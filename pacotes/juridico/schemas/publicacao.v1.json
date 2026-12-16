@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Publicações do processo",
+  "description": "Comunicações publicadas em diário (DJEN e afins) para um processo.",
+  "type": "object",
+  "required": ["numero_processo", "publicacoes"],
+  "additionalProperties": false,
+  "properties": {
+    "numero_processo": {"type": "string", "format": "cnj"},
+    "publicacoes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "data_disponibilizacao", "tribunal", "texto"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "data_disponibilizacao": {"type": "string", "format": "date"},
+          "tribunal": {"type": "string", "pattern": "^[A-Z0-9]{2,10}$"},
+          "orgao": {"type": ["string", "null"]},
+          "tipo_comunicacao": {"type": ["string", "null"]},
+          "tipo_documento": {"type": ["string", "null"]},
+          "classe": {"type": ["string", "null"]},
+          "texto": {"type": "string", "minLength": 10},
+          "destinatarios": {"type": "array", "items": {"type": "string"}},
+          "advogados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["nome"],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {"type": "string"},
+                "oab": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "link": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

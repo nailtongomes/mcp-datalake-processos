@@ -1,0 +1,154 @@
+"""Tabelas (SQLAlchemy Core). Mudança aqui exige migration nova (D-02)."""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Column,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
+
+metadata = MetaData()
+
+# Corpo dos brutos, endereçado pelo conteúdo: o mesmo HTML enviado duas vezes ocupa uma linha.
+# Fica separado de ``brutos`` para que a tabela consultada pelo worker continue pequena e para
+# que a retenção (D-05) apague só o corpo.
+conteudos = Table(
+    "conteudos",
+    metadata,
+    Column("hash", String(64), primary_key=True),
+    Column("compressao", String(8), nullable=False),  # "zlib"
+    Column("tamanho", Integer, nullable=False),  # bytes originais
+    Column("corpo", LargeBinary, nullable=False),
+    Column("criado_em", Float, nullable=False),
+)
+
+brutos = Table(
+    "brutos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("chave", String(300), nullable=False),
+    Column("fonte", String(80), nullable=False),
+    Column("entidade", String(200), nullable=False),
+    Column("tipo", String(80), nullable=False),
+    Column("origem", Text, nullable=True),  # URL ou descrição de onde foi extraído
+    Column("motor", String(80), nullable=True),  # sugestão do robô
+    Column("formato", String(8), nullable=False),  # html, json, texto
+    Column("hash_bruto", String(64), nullable=False),
+    Column("assinatura", String(64), nullable=False),  # assinatura de formato (D-09)
+    Column("trecho", Text, nullable=False),  # início do conteúdo, para referência
+    Column("tamanho", Integer, nullable=False),
+    Column("metadados", JSON, nullable=True),
+    Column("estado", String(16), nullable=False),
+    Column("erro", Text, nullable=True),
+    Column("grupo_id", Integer, ForeignKey("grupos.id"), nullable=True),
+    Column("limpo_id", Integer, nullable=True),
+    Column("script", String(120), nullable=True),
+    Column("script_versao", Integer, nullable=True),
+    Column("tentativas", Integer, nullable=False, server_default="0"),
+    Column("primeira_passagem", Integer, nullable=True),  # 1: limpo sem intervenção (D-13)
+    Column("repeticoes", Integer, nullable=False, server_default="0"),
+    Column("reservado_ate", Float, nullable=True),
+    Column("reservado_por", String(40), nullable=True),
+    Column("capturado_em", Float, nullable=True),
+    Column("recebido_em", Float, nullable=False),
+    Column("ultimo_recebimento", Float, nullable=False),
+    Column("processado_em", Float, nullable=True),
+    Column("corpo_descartado_em", Float, nullable=True),
+    Column("robo", String(40), nullable=True),
+)
+Index("ix_brutos_chave", brutos.c.chave, brutos.c.id)
+Index("ix_brutos_estado", brutos.c.estado, brutos.c.id)
+Index("ix_brutos_entidade", brutos.c.entidade)
+Index("ix_brutos_grupo", brutos.c.grupo_id, brutos.c.estado)
+Index("ix_brutos_hash", brutos.c.hash_bruto)
+
+# Versões limpas publicadas. Uma linha nova só quando o hash do conteúdo limpo muda (D-04).
+limpos = Table(
+    "limpos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("chave", String(300), nullable=False),
+    Column("fonte", String(80), nullable=False),
+    Column("entidade", String(200), nullable=False),
+    Column("tipo", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("schema_versao", Integer, nullable=False),
+    Column("dados", JSON, nullable=False),
+    Column("hash_limpo", String(64), nullable=False),
+    Column("script", String(120), nullable=False),
+    Column("script_versao", Integer, nullable=False),
+    Column("script_sha", String(64), nullable=True),
+    Column("bruto_id", Integer, ForeignKey("brutos.id"), nullable=False),
+    Column("publicado_em", Float, nullable=False),
+    UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
+)
+Index("ix_limpos_entidade", limpos.c.entidade, limpos.c.id)
+Index("ix_limpos_tipo", limpos.c.tipo, limpos.c.id)
+
+# Quem pode ler cada chave (D-11). Acúmulo: um robô que captura para outro cliente amplia a lista.
+acessos = Table(
+    "acessos",
+    metadata,
+    Column("chave", String(300), primary_key=True),
+    Column("cliente", String(80), primary_key=True),
+    Column("concedido_em", Float, nullable=False),
+)
+Index("ix_acessos_cliente", acessos.c.cliente, acessos.c.chave)
+
+# Retrato de cada versão de script já carregada: auditoria e reprocesso reproduzível (D-08).
+scripts = Table(
+    "scripts",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nome", String(120), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("sha", String(64), nullable=False),
+    Column("tipo", String(80), nullable=False),
+    Column("pacote", String(80), nullable=False),
+    Column("codigo", Text, nullable=False),
+    Column("registrado_em", Float, nullable=False),
+    UniqueConstraint("nome", "versao", name="uq_scripts_nome_versao"),
+)
+
+# Pendências agrupadas por formato parecido (D-09).
+grupos = Table(
+    "grupos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("chave_grupo", String(64), nullable=False, unique=True),
+    Column("tipo", String(80), nullable=False),
+    Column("fonte", String(80), nullable=False),
+    Column("motor", String(80), nullable=True),
+    Column("formato", String(8), nullable=False),
+    Column("assinatura", String(64), nullable=False),
+    Column("motivo", String(32), nullable=False),  # último motivo: sem_script, schema_invalido...
+    Column("ultimo_erro", Text, nullable=True),
+    Column("estado", String(16), nullable=False),  # aberto, resolvido
+    Column("primeiro_visto", Float, nullable=False),
+    Column("ultimo_visto", Float, nullable=False),
+    Column("resolvido_em", Float, nullable=True),
+    Column("reaberturas", Integer, nullable=False, server_default="0"),
+)
+Index("ix_grupos_estado", grupos.c.estado)
+
+auditoria = Table(
+    "auditoria",
+    metadata,
+    Column("id", BigInteger().with_variant(Integer, "sqlite"), primary_key=True),
+    Column("quando", Float, nullable=False),
+    Column("quem", String(40), nullable=False),
+    Column("acao", String(40), nullable=False),
+    Column("alvo", String(300), nullable=True),
+    Column("detalhes", JSON, nullable=True),
+)

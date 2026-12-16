@@ -1,0 +1,19 @@
+# Uso: cp deploy/.env.example .env  (preencha os tokens)  &&  docker compose up -d --build
+services:
+  datalake:
+    build: .
+    image: datalake:local
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - datalake-data:/data
+      # Biblioteca editável sem rebuild: git pull aqui e POST /v1/biblioteca/recarregar.
+      - ./pacotes:/app/pacotes:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  datalake-data:
