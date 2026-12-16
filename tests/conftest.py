@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from datalake.api.app import create_app
+from datalake.config import Settings
+from datalake.servicos import Servicos
+
+RAIZ = Path(__file__).resolve().parent.parent
+PACOTE = RAIZ / "pacotes" / "juridico"
+FIXTURES = PACOTE / "fixtures"
+
+TOKENS = {
+    "robo": "robo-token-0123456789abcdef",
+    "leitor_a": "leitor-a-token-0123456789ab",
+    "leitor_b": "leitor-b-token-0123456789ab",
+    "ia": "ia-token-0123456789abcdefgh",
+    "curador": "curador-token-0123456789abcd",
+}
+
+
+def cabecalho(papel: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKENS[papel]}"}
+
+
+@pytest.fixture
+def pacote(tmp_path: Path) -> Path:
+    """Cópia do pacote jurídico, para os testes poderem acrescentar scripts."""
+    destino = tmp_path / "pacotes" / "juridico"
+    shutil.copytree(PACOTE, destino)
+    return destino
+
+
+@pytest.fixture
+def settings(tmp_path: Path, pacote: Path) -> Settings:
+    return Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'datalake.db'}",
+        data_dir=tmp_path,
+        pacotes=[pacote],
+        tokens=[
+            f"robo:{TOKENS['robo']}",
+            f"leitor@a:{TOKENS['leitor_a']}",
+            f"leitor@b:{TOKENS['leitor_b']}",
+            f"ia:{TOKENS['ia']}",
+            f"curador:{TOKENS['curador']}",
+        ],
+        executor_processos=1,
+        script_timeout_seconds=5,
+        sqlite_synchronous="NORMAL",
+    )
+
+
+class Cliente:
+    """TestClient com atalhos: ``processar()`` roda o worker até esvaziar a fila."""
+
+    def __init__(self, client: TestClient, servicos: Servicos) -> None:
+        self.http = client
+        self.servicos = servicos
+
+    def processar(self) -> int:
+        n: int = self.http.portal.call(self.servicos.pipeline.processar_tudo)  # type: ignore[union-attr]
+        return n
+
+    def enviar(self, chave: str, conteudo: Any, **extra: Any) -> dict[str, Any]:
+        r = self.http.post(
+            "/v1/brutos",
+            json={"chave": chave, "conteudo": conteudo, **extra},
+            headers=cabecalho("robo"),
+        )
+        assert r.status_code == 202, r.text
+        resultado: dict[str, Any] = r.json()
+        return resultado
+
+    def get(self, url: str, papel: str = "curador", **kw: Any) -> Any:
+        return self.http.get(url, headers=cabecalho(papel), **kw)
+
+    def post(self, url: str, papel: str = "curador", **kw: Any) -> Any:
+        return self.http.post(url, headers=cabecalho(papel), **kw)
+
+
+@pytest.fixture
+def cliente(settings: Settings) -> Iterator[Cliente]:
+    servicos = Servicos(settings)
+    app = create_app(settings, servicos, tarefas=False)
+    with TestClient(app) as client:
+        yield Cliente(client, servicos)
+
+
+def fixture_texto(caminho: str) -> str:
+    return (FIXTURES / caminho).read_text(encoding="utf-8")

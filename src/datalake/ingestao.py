@@ -1,0 +1,200 @@
+"""Recebimento dos brutos (D-01, D-04, D-05, D-11).
+
+O robô envia e esquece. A resposta (``novo``, ``repetido``, ``nova_versao``) existe para quem
+quiser olhar, mas nada depende dela: a classificação é assíncrona.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import zlib
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from . import estados
+from .chaves import Chave, parse_chave
+from .config import Settings
+from .db import Database
+from .formatos import Formato, assinatura, detectar, trecho
+from .hashing import hash_bruto
+from .schema import acessos, brutos, conteudos
+
+
+class ItemInvalido(ValueError):
+    pass
+
+
+@dataclass
+class Entrada:
+    chave: str
+    conteudo: str | dict[str, Any] | list[Any]
+    origem: str | None = None
+    motor: str | None = None
+    formato: Formato | None = None
+    clientes: list[str] = field(default_factory=list)
+    metadados: dict[str, Any] | None = None
+    capturado_em: datetime | None = None
+
+
+@dataclass
+class Preparado:
+    chave: Chave
+    entrada: Entrada
+    corpo: bytes
+    formato: Formato
+    hash: str
+    assinatura: str
+    trecho: str
+
+
+def preparar(entrada: Entrada, settings: Settings) -> Preparado:
+    """Parte de CPU (hash, parse do HTML): roda fora do loop e fora do lock de escrita."""
+    chave = parse_chave(entrada.chave)
+    if isinstance(entrada.conteudo, str):
+        texto = entrada.conteudo
+    else:
+        texto = json.dumps(entrada.conteudo, ensure_ascii=False)
+    if "\x00" in texto:
+        raise ItemInvalido("conteúdo com caractere nulo")
+    corpo = texto.encode("utf-8")
+    if not corpo.strip():
+        raise ItemInvalido("conteúdo vazio")
+    if len(corpo) > settings.max_bruto_bytes:
+        raise ItemInvalido(f"conteúdo maior que {settings.max_bruto_bytes} bytes")
+    formato = entrada.formato or detectar(texto)
+    return Preparado(
+        chave=chave,
+        entrada=entrada,
+        corpo=corpo,
+        formato=formato,
+        hash=hash_bruto(corpo),
+        assinatura=assinatura(texto, formato),
+        trecho=trecho(texto, formato, settings.trecho_chars),
+    )
+
+
+def comprimir(corpo: bytes) -> bytes:
+    return zlib.compress(corpo, 6)
+
+
+def descomprimir(corpo: bytes, compressao: str) -> bytes:
+    if compressao != "zlib":
+        raise ValueError(f"compressão desconhecida: {compressao}")
+    return zlib.decompress(corpo)
+
+
+async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agora: float) -> None:
+    if not clientes:
+        return
+    existentes = set(
+        (
+            await conn.execute(
+                select(acessos.c.cliente).where(
+                    acessos.c.chave == chave, acessos.c.cliente.in_(clientes)
+                )
+            )
+        ).scalars()
+    )
+    novos = [
+        {"chave": chave, "cliente": c, "concedido_em": agora}
+        for c in dict.fromkeys(clientes)
+        if c not in existentes
+    ]
+    if novos:
+        await conn.execute(insert(acessos), novos)
+
+
+async def _gravar(
+    conn: AsyncConnection, p: Preparado, robo: str | None, agora: float
+) -> dict[str, Any]:
+    chave = p.chave.texto
+    ultimo = (
+        await conn.execute(
+            select(brutos.c.id, brutos.c.hash_bruto)
+            .where(brutos.c.chave == chave)
+            .order_by(brutos.c.id.desc())
+            .limit(1)
+        )
+    ).first()
+    await _conceder(conn, chave, p.entrada.clientes, agora)
+    if ultimo is not None and ultimo.hash_bruto == p.hash:
+        await conn.execute(
+            update(brutos)
+            .where(brutos.c.id == ultimo.id)
+            .values(repeticoes=brutos.c.repeticoes + 1, ultimo_recebimento=agora)
+        )
+        return {"chave": chave, "status": "repetido", "id": ultimo.id}
+
+    tem_corpo = (
+        await conn.execute(select(func.count()).where(conteudos.c.hash == p.hash))
+    ).scalar_one()
+    if not tem_corpo:
+        await conn.execute(
+            insert(conteudos).values(
+                hash=p.hash,
+                compressao="zlib",
+                tamanho=len(p.corpo),
+                corpo=comprimir(p.corpo),
+                criado_em=agora,
+            )
+        )
+    e = p.entrada
+    resultado = await conn.execute(
+        insert(brutos).values(
+            chave=chave,
+            fonte=p.chave.fonte,
+            entidade=p.chave.entidade,
+            tipo=p.chave.tipo,
+            origem=e.origem,
+            motor=e.motor,
+            formato=p.formato,
+            hash_bruto=p.hash,
+            assinatura=p.assinatura,
+            trecho=p.trecho,
+            tamanho=len(p.corpo),
+            metadados=e.metadados,
+            estado=estados.RECEBIDO,
+            capturado_em=e.capturado_em.timestamp() if e.capturado_em else None,
+            recebido_em=agora,
+            ultimo_recebimento=agora,
+            robo=robo,
+        )
+    )
+    return {
+        "chave": chave,
+        "status": "novo" if ultimo is None else "nova_versao",
+        "id": resultado.inserted_primary_key[0] if resultado.inserted_primary_key else None,
+    }
+
+
+async def ingerir(
+    db: Database, entradas: list[Entrada], robo: str | None = None
+) -> list[dict[str, Any]]:
+    """Grava um lote numa transação. Um item inválido não derruba os outros."""
+    settings = db.settings
+
+    def preparar_todos() -> list[Preparado | str]:
+        saida: list[Preparado | str] = []
+        for entrada in entradas:
+            try:
+                saida.append(preparar(entrada, settings))
+            except ValueError as exc:
+                saida.append(str(exc))
+        return saida
+
+    preparados = await asyncio.to_thread(preparar_todos)
+    resultados: list[dict[str, Any]] = []
+    async with db.escrita() as conn:
+        agora = time.time()
+        for entrada, p in zip(entradas, preparados, strict=True):
+            if isinstance(p, str):
+                resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
+            else:
+                resultados.append(await _gravar(conn, p, robo, agora))
+    return resultados

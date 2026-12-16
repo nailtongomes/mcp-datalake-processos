@@ -1,0 +1,96 @@
+"""Configuração via variáveis de ambiente (prefixo ``DATALAKE_``)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DIA = 86_400
+
+PAPEIS = ("robo", "leitor", "ia", "curador")
+
+
+def _split_csv(value: object) -> object:
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    return value
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DATALAKE_", extra="ignore")
+
+    # --- Banco -----------------------------------------------------------
+    database_url: str = "sqlite+aiosqlite:///./data/datalake.db"
+    data_dir: Path = Path("./data")
+    auto_migrate: bool = True
+    sqlite_busy_timeout_ms: int = 5_000
+    # FULL: o 202 vale mesmo com queda de energia (mesma escolha do mensageiro, D-64 de lá).
+    sqlite_synchronous: Literal["FULL", "NORMAL"] = "FULL"
+
+    # --- Biblioteca (schemas e scripts) ------------------------------------
+    # Pastas de pacotes, cada uma com schemas/, scripts/ e fixtures/ (D-07).
+    pacotes: Annotated[list[Path], NoDecode] = Field(
+        default_factory=lambda: [Path("./pacotes/juridico")]
+    )
+
+    # --- Acesso ---------------------------------------------------------
+    # Lista "papel:token" ou "leitor@cliente:token", separada por vírgula (D-10).
+    tokens: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    # --- Ingestão --------------------------------------------------------
+    max_bruto_bytes: int = 5 * 1024 * 1024
+    max_lote_itens: int = 500
+    trecho_chars: int = 400
+
+    # --- Classificação ---------------------------------------------------
+    worker_enabled: bool = True
+    worker_lote: int = 32
+    worker_intervalo_seconds: float = 2.0
+    executor_processos: int = 2
+    script_timeout_seconds: float = 10.0
+    # Reserva de um bloco de pendências para tratamento externo (IA, n8n): D-12.
+    reserva_externa_seconds: int = 30 * 60
+
+    # --- Retenção --------------------------------------------------------
+    # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
+    retencao_bruto_seconds: int = 30 * DIA
+    manutencao_intervalo_seconds: int = DIA
+
+    # --- HTTP ------------------------------------------------------------
+    host: str = "0.0.0.0"  # noqa: S104 - serviço em contêiner
+    port: int = 8080
+
+    @field_validator("tokens", "pacotes", mode="before")
+    @classmethod
+    def _csv(cls, value: object) -> object:
+        return _split_csv(value)
+
+    @model_validator(mode="after")
+    def _tokens_validos(self) -> Settings:
+        vistos: set[str] = set()
+        for entrada in self.tokens:
+            papel, _, token = entrada.partition(":")
+            nome = papel.split("@", 1)[0]
+            if nome not in PAPEIS or not token:
+                raise ValueError(
+                    f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}"
+                )
+            if nome == "leitor" and "@" not in papel:
+                raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
+            if token in vistos:
+                raise ValueError("o mesmo token aparece duas vezes")
+            vistos.add(token)
+        return self
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

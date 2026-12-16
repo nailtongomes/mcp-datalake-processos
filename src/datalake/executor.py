@@ -1,0 +1,134 @@
+"""Execução dos scripts fora do processo da API (D-08).
+
+Cada item vai para um processo do pool (``spawn``), que recebe o código dos candidatos, chama
+``reconhece`` na ordem de preferência e ``extrai`` no escolhido. O processo da API só valida a
+saída. Assim um script lento, que trava ou que estoura memória não derruba a API nem o worker.
+
+Isolamento de verdade (sem rede, sem banco, sistema de arquivos só leitura) para scripts
+propostos por IA vem no PR2, com um contêiner próprio (D-15). Aqui o limite é de tempo e de
+memória por processo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import multiprocessing
+import os
+import sys
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import asdict
+from types import ModuleType
+from typing import Any
+
+from .biblioteca import Candidato
+
+_MEMORIA_BYTES = 512 * 1024 * 1024
+_cache: dict[str, ModuleType] = {}
+
+
+def _iniciar_filho() -> None:
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (_MEMORIA_BYTES, _MEMORIA_BYTES))
+    except (ImportError, ValueError, OSError):  # pragma: no cover - fora do Linux
+        pass
+    os.environ.clear()  # o script não vê tokens nem URLs do serviço
+
+
+def _modulo(nome: str, sha: str, codigo: str) -> ModuleType:
+    mod = _cache.get(sha)
+    if mod is None:
+        mod = ModuleType(f"datalake_script_{nome}_{sha[:8]}")
+        exec(compile(codigo, f"<script {nome}>", "exec"), mod.__dict__)  # noqa: S102
+        _cache[sha] = mod
+    return mod
+
+
+def _erro(exc: BaseException) -> str:
+    ultimo = traceback.extract_tb(exc.__traceback__)[-1:] if exc.__traceback__ else []
+    onde = f" (linha {ultimo[0].lineno})" if ultimo else ""
+    return f"{type(exc).__name__}: {exc}{onde}"[:2000]
+
+
+def classificar(item: str, candidatos: list[dict[str, Any]]) -> dict[str, Any]:
+    """Roda no processo filho. Devolve só tipos simples (JSON)."""
+    reconheceram: list[dict[str, Any]] = []
+    for c in candidatos:
+        try:
+            mod = _modulo(c["nome"], c["sha"], c["codigo"])
+            if mod.reconhece(item):
+                reconheceram.append(c)
+        except Exception as exc:
+            return {
+                "status": "excecao",
+                "script": c["nome"],
+                "versao": c["versao"],
+                "erro": f"reconhece: {_erro(exc)}",
+            }
+    if not reconheceram:
+        return {"status": "sem_script"}
+    escolhido = reconheceram[0]
+    empatados = [c["nome"] for c in reconheceram if tuple(c["rank"]) == tuple(escolhido["rank"])]
+    if len(empatados) > 1:
+        return {"status": "ambiguo", "erro": "mais de um script reconhece: " + ", ".join(empatados)}
+    base = {"script": escolhido["nome"], "versao": escolhido["versao"], "sha": escolhido["sha"]}
+    try:
+        dados = _modulo(escolhido["nome"], escolhido["sha"], escolhido["codigo"]).extrai(item)
+        json.dumps(dados)
+    except Exception as exc:
+        return {"status": "excecao", **base, "erro": f"extrai: {_erro(exc)}"}
+    return {"status": "ok", **base, "dados": dados}
+
+
+class Executor:
+    def __init__(self, processos: int, timeout: float) -> None:
+        self.processos = max(1, processos)
+        self.timeout = timeout
+        self._pool: ProcessPoolExecutor | None = None
+        self._vagas = asyncio.Semaphore(self.processos)
+        self._geracao = 0  # muda a cada pool descartado
+
+    def _novo_pool(self) -> ProcessPoolExecutor:
+        # spawn: o filho não herda threads, conexões nem o estado do loop da API.
+        ctx = multiprocessing.get_context("spawn" if sys.platform != "win32" else None)
+        return ProcessPoolExecutor(self.processos, mp_context=ctx, initializer=_iniciar_filho)
+
+    def _encerrar_pool(self) -> None:
+        pool, self._pool = self._pool, None
+        self._geracao += 1
+        if pool is None:
+            return
+        # Um filho preso num laço não termina sozinho: mata os processos antes de descartar o
+        # pool. ``_processes`` é interno, mas é a única forma de interromper um ProcessPool.
+        for proc in list(getattr(pool, "_processes", {}).values()):
+            proc.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    async def executar(self, item: str, candidatos: list[Candidato]) -> dict[str, Any]:
+        if not candidatos:
+            return {"status": "sem_script"}
+        payload = [asdict(c) for c in candidatos]
+        async with self._vagas:
+            if self._pool is None:
+                self._pool = self._novo_pool()
+            geracao = self._geracao
+            loop = asyncio.get_running_loop()
+            futuro = loop.run_in_executor(self._pool, classificar, item, payload)
+            try:
+                return await asyncio.wait_for(futuro, self.timeout)
+            except TimeoutError:
+                self._encerrar_pool()
+                return {"status": "timeout", "erro": f"passou de {self.timeout:g} s"}
+            except (BrokenProcessPool, MemoryError) as exc:
+                if geracao != self._geracao:
+                    # Outro item estourou o tempo e o pool foi descartado: este não tem culpa.
+                    return {"status": "interrompido"}
+                self._encerrar_pool()
+                return {"status": "excecao", "erro": f"processo do script caiu: {exc!r}"[:500]}
+
+    def fechar(self) -> None:
+        self._encerrar_pool()

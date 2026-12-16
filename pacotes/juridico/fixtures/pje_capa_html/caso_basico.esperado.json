@@ -1,0 +1,25 @@
+{
+  "numero": "0801234-56.2024.8.20.0001",
+  "classe": "PROCEDIMENTO COMUM CÍVEL (7)",
+  "assuntos": ["Indenização por Dano Moral (10433)", "Práticas Abusivas (6220)"],
+  "orgao_julgador": "3ª Vara Cível da Comarca de Natal",
+  "data_distribuicao": "2024-03-05",
+  "valor_causa": 15000.0,
+  "partes": [
+    {
+      "polo": "ativo",
+      "nome": "MARIA DE TESTE",
+      "papel": "autor",
+      "documento": "000.000.001-91",
+      "advogados": [{"nome": "JOSE EXEMPLO", "oab": "RN1234"}]
+    },
+    {
+      "polo": "passivo",
+      "nome": "EMPRESA EXEMPLO LTDA",
+      "papel": "reu",
+      "documento": "00.000.000/0001-91",
+      "advogados": []
+    }
+  ],
+  "consultado_em": "2026-12-16T10:31:02"
+}

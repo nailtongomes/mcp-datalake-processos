@@ -1,0 +1,39 @@
+{
+  "status": "success",
+  "message": "Sucesso",
+  "count": 2,
+  "items": [
+    {
+      "id": 412000002,
+      "data_disponibilizacao": "2024-05-10",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "texto": "<p>Fica a parte autora intimada para, no prazo de 15 dias, apresentar réplica à contestação.</p>",
+      "numero_processo": "08012345620248200001",
+      "numeroprocessocommascara": "0801234-56.2024.8.20.0001",
+      "tipoDocumento": "Despacho",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "link": "https://pje.exemplo.jus.br/documento/412000002",
+      "destinatarios": [{"nome": "MARIA DE TESTE", "polo": "A"}],
+      "destinatarioadvogados": [
+        {"advogado": {"nome": "JOSE EXEMPLO", "numero_oab": "1234", "uf_oab": "RN"}}
+      ]
+    },
+    {
+      "id": 412000001,
+      "data_disponibilizacao": "2024-04-02",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Citação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "texto": "Cite-se a parte ré para contestar no prazo legal.",
+      "numero_processo": "08012345620248200001",
+      "numeroprocessocommascara": "0801234-56.2024.8.20.0001",
+      "tipoDocumento": "Decisão",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "link": null,
+      "destinatarios": [{"nome": "EMPRESA EXEMPLO LTDA", "polo": "P"}],
+      "destinatarioadvogados": []
+    }
+  ]
+}

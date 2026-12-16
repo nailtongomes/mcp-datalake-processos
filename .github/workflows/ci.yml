@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qualidade:
+    name: formatação, lint, tipos e testes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff format --check src tests pacotes examples
+      - run: uv run ruff check src tests pacotes examples
+      - run: uv run mypy
+      # Biblioteca: contrato dos scripts, schemas e todos os casos aprovados (D-07).
+      - run: uv run datalake biblioteca
+      - run: uv run pytest
+
+  imagem:
+    name: build da imagem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t datalake:ci .
