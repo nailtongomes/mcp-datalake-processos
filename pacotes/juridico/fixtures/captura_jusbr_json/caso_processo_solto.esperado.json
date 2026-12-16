@@ -1,0 +1,53 @@
+{
+  "fragmentos": [
+    {
+      "fonte": "jusbr",
+      "tipo": "capa",
+      "dados": {
+        "numero": "1000002-22.2026.4.06.0002",
+        "tribunal": "TRF6",
+        "classe": "Procedimento do Juizado Especial Cível",
+        "assuntos": [
+          "Empréstimo consignado"
+        ],
+        "orgao_julgador": "Juízo da 1ª Vara Federal de Exemplo",
+        "comarca": null,
+        "grau": "1° Grau",
+        "data_distribuicao": "2026-05-04",
+        "valor_causa": 5000.0,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "CICLANO DE EXEMPLO",
+            "papel": null,
+            "documento": "00000000272",
+            "tipo_documento": "cpf",
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "INSTITUTO FICTICIO",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "jusbr",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "1000002-22.2026.4.06.0002",
+        "movimentos": [
+          {
+            "id": "m93793923737a9932",
+            "data_hora": "2026-05-04T11:22:04",
+            "descricao": "Distribuído por sorteio"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -225,3 +225,5 @@ __marimo__/
 # datalake
 data/
 .env
+# amostras reais (dados de processos): nunca no repositório
+amostras/

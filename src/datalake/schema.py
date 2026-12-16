@@ -152,3 +152,59 @@ auditoria = Table(
     Column("alvo", String(300), nullable=True),
     Column("detalhes", JSON, nullable=True),
 )
+
+# --- Camada de conhecimento (D-20, D-21) -----------------------------------------------------
+
+# Visão consolidada materializada por entidade: lista, busca e fila de conflitos sem recalcular
+# tudo a cada leitura. Recalculada a cada publicação da entidade e quando as regras mudam.
+entidades = Table(
+    "entidades",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("consolidado", JSON, nullable=False),
+    Column("fontes", JSON, nullable=False),
+    Column("tipos", JSON, nullable=False),
+    Column("registros", Integer, nullable=False),
+    Column("conflitos", Integer, nullable=False),
+    Column("busca", Text, nullable=False),
+    Column("regras_sha", String(16), nullable=False),
+    Column("atualizado_em", Float, nullable=False),
+)
+Index("ix_entidades_conflitos", entidades.c.conflitos)
+Index("ix_entidades_atualizado", entidades.c.atualizado_em)
+
+# Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI
+# ou já no envio do robô.
+etiquetas = Table(
+    "etiquetas",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("etiqueta", String(80), primary_key=True),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+)
+Index("ix_etiquetas_etiqueta", etiquetas.c.etiqueta, etiquetas.c.entidade)
+
+# Visão de cliente por etiqueta: o cliente lê toda entidade com a etiqueta, inclusive as que
+# ganharem a etiqueta depois (complementa o acesso por chave da D-11).
+visoes = Table(
+    "visoes",
+    metadata,
+    Column("cliente", String(80), primary_key=True),
+    Column("etiqueta", String(80), primary_key=True),
+    Column("criado_em", Float, nullable=False),
+)
+Index("ix_visoes_etiqueta", visoes.c.etiqueta)
+
+# Decisão humana (ou de agente) sobre um campo em conflito.
+resolucoes = Table(
+    "resolucoes",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("campo", String(80), primary_key=True),
+    Column("valor", JSON, nullable=False),
+    Column("valores_vistos", JSON, nullable=False),  # formas normalizadas na hora da decisão
+    Column("autor", String(40), nullable=False),
+    Column("motivo", Text, nullable=True),
+    Column("criado_em", Float, nullable=False),
+)

@@ -29,4 +29,12 @@ GRUPO_ABERTO = "aberto"
 GRUPO_RESOLVIDO = "resolvido"
 
 # Motivos de pendência (coluna ``grupos.motivo`` e prefixo de ``brutos.erro``).
-MOTIVOS = ("sem_script", "sem_schema", "ambiguo", "excecao", "timeout", "schema_invalido")
+MOTIVOS = (
+    "sem_script",
+    "sem_schema",
+    "ambiguo",
+    "excecao",
+    "timeout",
+    "schema_invalido",
+    "entidade_divergente",
+)

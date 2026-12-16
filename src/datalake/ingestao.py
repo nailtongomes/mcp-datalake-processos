@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import estados
 from .chaves import Chave, parse_chave
 from .config import Settings
+from .conhecimento import etiquetar, normalizar_etiqueta
 from .db import Database
 from .formatos import Formato, assinatura, detectar, trecho
 from .hashing import hash_bruto
@@ -38,6 +39,7 @@ class Entrada:
     motor: str | None = None
     formato: Formato | None = None
     clientes: list[str] = field(default_factory=list)
+    etiquetas: list[str] = field(default_factory=list)
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
 
@@ -56,6 +58,7 @@ class Preparado:
 def preparar(entrada: Entrada, settings: Settings) -> Preparado:
     """Parte de CPU (hash, parse do HTML): roda fora do loop e fora do lock de escrita."""
     chave = parse_chave(entrada.chave)
+    entrada.etiquetas = [normalizar_etiqueta(e) for e in entrada.etiquetas]
     if isinstance(entrada.conteudo, str):
         texto = entrada.conteudo
     else:
@@ -197,4 +200,6 @@ async def ingerir(
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
             else:
                 resultados.append(await _gravar(conn, p, robo, agora))
+                if p.entrada.etiquetas:
+                    await etiquetar(conn, [p.chave.entidade], p.entrada.etiquetas, robo or "robo")
     return resultados

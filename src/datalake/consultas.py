@@ -5,19 +5,17 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
+from .biblioteca import Biblioteca
+from .conhecimento import consolidar_entidade, escopo_limpos, etiquetas_de
+from .consolidacao import normalizar
 from .pipeline import carregar_corpo
-from .schema import acessos, brutos, grupos, limpos
+from .schema import brutos, entidades, etiquetas, grupos, limpos
 
-
-def _escopo(cliente: str | None) -> ColumnElement[bool] | None:
-    """``None``: sem filtro (curador, ia). Com cliente: só chaves liberadas para ele."""
-    if cliente is None:
-        return None
-    return limpos.c.chave.in_(select(acessos.c.chave).where(acessos.c.cliente == cliente))
+_escopo = escopo_limpos
 
 
 def _ref_bruto(linha: Any) -> dict[str, Any]:
@@ -102,9 +100,10 @@ async def listar_limpos(
 
 
 async def nota_entidade(
-    conn: AsyncConnection, entidade: str, *, cliente: str | None
+    conn: AsyncConnection, entidade: str, *, cliente: str | None, bib: Biblioteca
 ) -> dict[str, Any]:
-    """Tudo o que se sabe de uma entidade, por fonte e tipo: a última versão limpa de cada chave."""
+    """Tudo o que se sabe de uma entidade: a visão consolidada (D-20) e, embaixo, a última versão
+    limpa de cada chave, com a referência ao bruto de onde saiu."""
     ultimas = (
         select(limpos.c.chave, func.max(limpos.c.versao).label("versao"))
         .where(limpos.c.entidade == entidade)
@@ -124,9 +123,25 @@ async def nota_entidade(
         "entidade": entidade,
         "fontes": sorted({r["fonte"] for r in registros}),
         "tipos": sorted({r["tipo"] for r in registros}),
+        "consolidado": None,
         "registros": registros,
     }
+    if registros and cliente is None:
+        linha = (
+            await conn.execute(
+                select(entidades.c.consolidado).where(entidades.c.entidade == entidade)
+            )
+        ).first()
+        nota["consolidado"] = (
+            linha.consolidado
+            if linha is not None
+            else await consolidar_entidade(conn, entidade, bib)
+        )
+    elif registros:
+        # O leitor só vê o consolidado do que lhe foi liberado: calculado na hora.
+        nota["consolidado"] = await consolidar_entidade(conn, entidade, bib, cliente)
     if cliente is None:
+        nota["etiquetas"] = (await etiquetas_de(conn, [entidade]))[entidade]
         pendentes = (
             await conn.execute(
                 select(brutos.c.chave, func.count())
@@ -136,6 +151,68 @@ async def nota_entidade(
         ).all()
         nota["pendentes"] = {chave: n for chave, n in pendentes}
     return nota
+
+
+async def listar_entidades(
+    conn: AsyncConnection,
+    *,
+    cliente: str | None,
+    q: str | None = None,
+    etiqueta: str | None = None,
+    sem_etiqueta: bool = False,
+    com_conflito: bool = False,
+    fonte: str | None = None,
+    depois_de: str | None = None,
+    limite: int = 50,
+) -> dict[str, Any]:
+    """Lista paginada (por nome da entidade) para a UI e para montar visões em bloco."""
+    consulta = select(entidades).order_by(entidades.c.entidade).limit(limite + 1)
+    if depois_de:
+        consulta = consulta.where(entidades.c.entidade > depois_de)
+    if q:
+        termo = f"%{normalizar(q)}%"
+        consulta = consulta.where(
+            or_(entidades.c.entidade.like(f"%{q.strip()}%"), entidades.c.busca.like(termo))
+        )
+    if etiqueta:
+        consulta = consulta.where(
+            entidades.c.entidade.in_(
+                select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == etiqueta)
+            )
+        )
+    if sem_etiqueta:
+        consulta = consulta.where(entidades.c.entidade.not_in(select(etiquetas.c.entidade)))
+    if com_conflito:
+        consulta = consulta.where(entidades.c.conflitos > 0)
+    if fonte:
+        consulta = consulta.where(func.instr(func.json(entidades.c.fontes), f'"{fonte}"') > 0)
+    if cliente is not None:
+        visiveis = select(limpos.c.entidade).where(_escopo(cliente))  # type: ignore[arg-type]
+        consulta = consulta.where(entidades.c.entidade.in_(visiveis))
+    linhas = (await conn.execute(consulta)).all()
+    mais = len(linhas) > limite
+    linhas = linhas[:limite]
+    rotulos = await etiquetas_de(conn, [r.entidade for r in linhas]) if cliente is None else {}
+    itens = []
+    for r in linhas:
+        item: dict[str, Any] = {"entidade": r.entidade, "atualizado_em": r.atualizado_em}
+        if cliente is None:
+            campos = r.consolidado["campos"]
+            item |= {
+                "fontes": r.fontes,
+                "tipos": r.tipos,
+                "registros": r.registros,
+                "conflitos": r.conflitos,
+                "etiquetas": rotulos.get(r.entidade, []),
+                "resumo": {
+                    c: campos[c]["valor"]
+                    for c in ("classe", "orgao_julgador", "tribunal", "valor_causa")
+                    if c in campos
+                },
+                "partes": [p.get("nome") for p in r.consolidado["listas"].get("partes", [])][:6],
+            }
+        itens.append(item)
+    return {"itens": itens, "proximo": itens[-1]["entidade"] if mais and itens else None}
 
 
 async def versoes(

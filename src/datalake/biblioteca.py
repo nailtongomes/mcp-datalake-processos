@@ -18,6 +18,18 @@ Contrato de um script::
     def reconhece(item: str) -> bool: ...
     def extrai(item: str) -> dict: ...   # validado pelo schema do tipo
 
+Extensões de schema (lidas pelo serviço, nunca executadas):
+
+    x-volatil      campos ignorados no hash do limpo (D-04)
+    x-desmembra    o tipo é um envelope ``{"fragmentos": [{"tipo", "fonte"?, "dados"}]}``: cada
+                   fragmento é validado pelo schema do seu tipo e publicado na sua chave (D-18)
+    x-colecao      ``{"campo": "publicacoes", "id": "id", "ordem": "data"}``: versões novas
+                   acumulam itens em vez de substituir a lista (D-19)
+    x-entidade     ``{"valor_causa": "valor_causa", "partes": {"caminho": "partes",
+                   "chave": ["documento", "nome"]}}``: o que entra na visão consolidada (D-20)
+
+``pacote.json`` (opcional) na raiz do pacote: ``{"prioridade_fontes": ["jusbr", "autos"]}``.
+
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
 """
@@ -56,12 +68,31 @@ class BibliotecaInvalida(ValueError):
 
 
 @dataclass(frozen=True)
+class Colecao:
+    campo: str
+    id: str
+    ordem: str | None = None
+
+
+@dataclass(frozen=True)
+class Lista:
+    """Campo de lista na visão consolidada: itens de fontes diferentes juntados por chave."""
+
+    caminho: str
+    chave: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Schema:
     tipo: str
     versao: int
     documento: dict[str, Any]
     volateis: tuple[str, ...]
     validador: Draft202012Validator = field(compare=False, repr=False)
+    desmembra: bool = False
+    colecao: Colecao | None = None
+    campos: dict[str, str] = field(default_factory=dict)  # campo consolidado -> caminho
+    listas: dict[str, Lista] = field(default_factory=dict)
 
     def erros(self, dados: Any, limite: int = 5) -> list[str]:
         saida = []
@@ -103,6 +134,19 @@ class Biblioteca:
     schemas: dict[str, Schema] = field(default_factory=dict)  # tipo -> versão vigente
     scripts: dict[str, Script] = field(default_factory=dict)
     pastas: list[Path] = field(default_factory=list)
+    prioridade_fontes: list[str] = field(default_factory=list)
+
+    @property
+    def regras_sha(self) -> str:
+        """Muda quando muda o que a visão consolidada lê: reconsolidar as entidades (D-20)."""
+        regras = {
+            "prioridade": self.prioridade_fontes,
+            "tipos": {
+                t: [s.documento.get("x-entidade"), s.documento.get("x-colecao")]
+                for t, s in sorted(self.schemas.items())
+            },
+        }
+        return hashlib.sha256(json.dumps(regras, sort_keys=True).encode()).hexdigest()[:16]
 
     def candidatos(self, tipo: str, formato: str, motor: str | None) -> list[Candidato]:
         saida = []
@@ -181,13 +225,57 @@ def _ler_schema(caminho: Path) -> Schema:
     volateis = documento.get("x-volatil", [])
     if not isinstance(volateis, list) or not all(isinstance(v, str) for v in volateis):
         raise BibliotecaInvalida(f"{caminho}: x-volatil deve ser uma lista de caminhos")
+    colecao = documento.get("x-colecao")
+    if colecao is not None:
+        if (
+            not isinstance(colecao, dict)
+            or not isinstance(colecao.get("campo"), str)
+            or not isinstance(colecao.get("id"), str)
+            or not isinstance(colecao.get("ordem", ""), str)
+        ):
+            raise BibliotecaInvalida(f"{caminho}: x-colecao precisa de campo e id (textos)")
+        colecao = Colecao(colecao["campo"], colecao["id"], colecao.get("ordem"))
+    campos: dict[str, str] = {}
+    listas: dict[str, Lista] = {}
+    entidade = documento.get("x-entidade", {})
+    if not isinstance(entidade, dict):
+        raise BibliotecaInvalida(f"{caminho}: x-entidade deve ser um objeto")
+    for nome, regra in entidade.items():
+        if isinstance(regra, str):
+            campos[nome] = regra
+        elif (
+            isinstance(regra, dict)
+            and isinstance(regra.get("caminho"), str)
+            and isinstance(regra.get("chave"), list)
+            and regra["chave"]
+            and all(isinstance(c, str) for c in regra["chave"])
+        ):
+            listas[nome] = Lista(regra["caminho"], tuple(regra["chave"]))
+        else:
+            raise BibliotecaInvalida(
+                f"{caminho}: x-entidade.{nome} deve ser um caminho ou {{caminho, chave: [...]}}"
+            )
     return Schema(
         tipo=m["tipo"],
         versao=int(m["versao"]),
         documento=documento,
         volateis=tuple(volateis),
         validador=Draft202012Validator(documento, format_checker=checker),
+        desmembra=bool(documento.get("x-desmembra")),
+        colecao=colecao,
+        campos=campos,
+        listas=listas,
     )
+
+
+def ler_caminho(dados: Any, caminho: str) -> Any:
+    """``a.b.c`` em dicionários aninhados; ``None`` se algum pedaço não existir."""
+    atual = dados
+    for parte in caminho.split("."):
+        if not isinstance(atual, dict):
+            return None
+        atual = atual.get(parte)
+    return atual
 
 
 def carregar(pastas: Iterable[Path]) -> Biblioteca:
@@ -197,6 +285,15 @@ def carregar(pastas: Iterable[Path]) -> Biblioteca:
         if not pasta.is_dir():
             raise BibliotecaInvalida(f"pacote não encontrado: {pasta}")
         bib.pastas.append(pasta)
+        config = pasta / "pacote.json"
+        if config.exists():
+            try:
+                prioridade = json.loads(config.read_text(encoding="utf-8"))["prioridade_fontes"]
+            except (ValueError, KeyError) as exc:
+                raise BibliotecaInvalida(f"{config}: precisa de prioridade_fontes") from exc
+            if not isinstance(prioridade, list) or not all(isinstance(f, str) for f in prioridade):
+                raise BibliotecaInvalida(f"{config}: prioridade_fontes deve ser lista de textos")
+            bib.prioridade_fontes += [f for f in prioridade if f not in bib.prioridade_fontes]
         for caminho in sorted((pasta / "schemas").glob("*.json")):
             schema = _ler_schema(caminho)
             atual = bib.schemas.get(schema.tipo)

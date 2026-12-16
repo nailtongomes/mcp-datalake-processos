@@ -85,7 +85,7 @@ async def verificar_fixtures(
                     script.tipo, fx.formato, script.motores[0] if script.motores else None
                 ),
             )
-            r = validar(bib.schemas.get(script.tipo), script.tipo, saida)
+            r = validar(bib.schemas, script.tipo, saida)
             erro = None
             if r.motivo is not None:
                 erro = f"{r.motivo}: {r.erro}"
@@ -147,7 +147,7 @@ def _classificar(args: argparse.Namespace) -> int:
                 texto = arq.read_text(encoding="utf-8", errors="replace")
                 fmt = detectar(texto)
                 r = await executor.executar(texto, bib.candidatos(args.tipo, fmt, args.motor))
-                saida.append((arq, validar(bib.schemas.get(args.tipo), args.tipo, r)))
+                saida.append((arq, validar(bib.schemas, args.tipo, r)))
             return saida
         finally:
             executor.fechar()

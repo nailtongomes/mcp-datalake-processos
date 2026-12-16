@@ -32,6 +32,37 @@ As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.m
 | **Script** | Arquivo Python com `TIPO`, `VERSAO`, `reconhece()` e `extrai()`; cada registro limpo diz qual script e versão o gerou (D-08) |
 | **Fixture** | Caso aprovado = teste. Corrigir um formato não pode quebrar outro (D-07) |
 | **Grupo** | Pendências com a mesma assinatura de formato (D-09) |
+| **Captura (envelope)** | Algo que chega com vários pedaços (consolidado do n8n, capa com movimentos, lote de publicações). O script devolve fragmentos e cada um é publicado na sua chave (D-18) |
+| **Coleção** | Tipo cuja lista acumula entre capturas (publicações, movimentos): uma publicação solta não apaga as outras, repetida não duplica, vazio não apaga o que se sabia (D-19) |
+| **Visão consolidada** | Um valor por campo, escolhido por prioridade de fonte, com quem confirma e quem discorda; partes, publicações e movimentos juntados entre fontes (D-20) |
+| **Conflito** | Fontes que discordam num campo. Fica numa fila (`?conflitos=true`) até alguém resolver; resolução que fica velha reabre (D-20) |
+| **Etiqueta e visão** | Etiquetas em bloco por entidade; um cliente pode ler tudo que tem uma etiqueta (D-21) |
+
+## Várias fontes, uma visão
+
+O mesmo processo chega por caminhos diferentes, em horários diferentes e com sujeira diferente:
+um consolidado do n8n (JusBR + DJEN + petição inicial), uma publicação solta, um array de
+publicações, a capa de outro tribunal, um documento. O serviço:
+
+1. **desmembra** o que chega em pedaços com fonte e tipo (`jusbr:…:capa`, `djen:…:publicacao`,
+   `autos:…:peticao-inicial`, `jusbr:…:movimentacao`);
+2. **acumula** coleções sem duplicar (id pelo texto normalizado) e sem regredir;
+3. **recusa** dados de outro processo colados na chave errada (`entidade_divergente`);
+4. **consolida** por entidade: cada campo com o valor escolhido, as fontes que confirmam e as
+   alternativas. Exemplo com dados reais: o valor da causa da capa do JusBR e o extraído da
+   petição inicial batem e viram "confirmado por 2 fontes"; se discordassem, o processo entra
+   na fila de conflitos;
+5. deixa **organizar**: etiquetas em bloco (UI ou API, ou já no envio do robô) e visões de
+   cliente por etiqueta.
+
+Fluxo no n8n: mande tudo como `n8n:<cnj>:captura` (o script reconhece a forma) ou com o tipo
+certo quando souber (`autos:<cnj>:peticao-inicial`). Etiquete no envio (`"etiquetas":
+["campanha-x"]`) para já cair no agrupamento.
+
+**UI de curadoria**: `GET /ui` (token de `ia` ou `curador`). Lista com busca por CNJ, parte,
+documento e classe; filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco
+para etiquetar; painel do processo com a visão consolidada, botões para decidir conflitos,
+partes, publicações, movimentos e os registros de cada fonte.
 
 ## Contrato de um script
 
@@ -68,10 +99,17 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 
 | Método e rota | Papel | Para quê |
 |---|---|---|
-| `POST /v1/brutos` | robo | Envia um item: `chave`, `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `metadados`, `capturado_em`. `202` |
+| `POST /v1/brutos` | robo | Envia um item: `chave`, `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas`, `metadados`, `capturado_em`. `202` |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades/{entidade}` | leitor, ia | A nota da entidade, todas as fontes |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
+| `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos e a última versão de cada fonte |
+| `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
+| `GET /v1/etiquetas` | ia | Etiquetas, quantas entidades e quais clientes as veem |
+| `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
+| `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
+| `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
+| `POST /v1/entidades:reconsolidar` | curador | Recalcula entidades com regras antigas (também roda ao recarregar a biblioteca) |
 | `GET /v1/chaves/{chave}/versoes` | leitor, ia | Histórico de versões limpas |
 | `GET /v1/biblioteca`, `GET /v1/tipos/{tipo}/schema` | leitor, ia | Tipos, schemas e scripts ativos |
 | `GET /v1/resumo?janela_horas=24` | ia | Texto do dia e métricas (D-13) |
@@ -112,7 +150,11 @@ Medir a taxa de acerto da biblioteca sobre amostras, sem banco:
 
 ```bash
 uv run datalake classificar amostras/pje/ --tipo capa --motor tjrn-pje-1g
+uv run datalake classificar amostras/consolidados/ --tipo captura
 ```
+
+A pasta `amostras/` está no `.gitignore`: dado real de processo não entra no repositório. Para
+virar fixture, anonimize (nomes, CPF/CNPJ, OAB, endereços) e salve em `pacotes/.../fixtures/`.
 
 ## Desenvolvimento
 
@@ -126,8 +168,9 @@ uv run pytest
 
 ## Próximos passos
 
-- **PR2: o ciclo que aprende.** Propostas de script (IA ou humano) rodando isoladas contra as
-  amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit na
-  biblioteca; scripts e fixtures a partir das amostras reais.
-- **PR3.** Servidor MCP (FastMCP) para agentes consumirem a nota da entidade e as pendências;
-  adaptadores para os schemas dos clientes; painel; PostgreSQL.
+- **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
+  amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.
+- **MCP (FastMCP)** para agentes lerem a nota consolidada, a fila de conflitos e resolverem.
+- **Documentos além da petição inicial** (sentença, decisão, contestação) e análises de IA
+  como fontes (`llm-xyz:<cnj>:analise-...`) entrando na mesma visão.
+- Adaptadores para os schemas dos clientes; PostgreSQL quando o volume pedir.

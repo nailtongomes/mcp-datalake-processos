@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Publicações do processo",
+  "description": "Comunicações publicadas em diário (DJEN e afins). v2: coleção (acumula entre capturas); id derivado do texto normalizado, para a mesma publicação vinda de capturas diferentes ser um item só; data e tribunal opcionais (nem toda captura traz).",
+  "type": "object",
+  "required": ["publicacoes"],
+  "additionalProperties": false,
+  "x-colecao": {"campo": "publicacoes", "id": "id", "ordem": "data_disponibilizacao"},
+  "x-entidade": {
+    "numero": "numero_processo",
+    "publicacoes": {"caminho": "publicacoes", "chave": ["id"]}
+  },
+  "properties": {
+    "numero_processo": {"type": ["string", "null"], "format": "cnj"},
+    "publicacoes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "texto"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^t[0-9a-f]{16}$"},
+          "id_origem": {"type": ["string", "null"]},
+          "data_disponibilizacao": {"type": ["string", "null"], "format": "date"},
+          "tribunal": {"type": ["string", "null"], "pattern": "^[A-Z0-9]{2,10}$"},
+          "orgao": {"type": ["string", "null"]},
+          "tipo_comunicacao": {"type": ["string", "null"]},
+          "tipo_documento": {"type": ["string", "null"]},
+          "classe": {"type": ["string", "null"]},
+          "texto": {"type": "string", "minLength": 10},
+          "destinatarios": {"type": "array", "items": {"type": "string"}},
+          "advogados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["nome"],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {"type": "string"},
+                "oab": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "link": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ from sqlalchemy import insert, select
 
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
+from .conhecimento import reconsolidar
 from .db import Database, migrate
 from .executor import Executor
 from .pipeline import Pipeline
@@ -86,7 +87,10 @@ class Servicos:
         reprocessados = await self.pipeline.reprocessar_pendentes() if novos else 0
         if novos:
             log.info("scripts novos: %s; %d pendentes de volta à fila", novos, reprocessados)
+        # Regras da visão consolidada mudaram (x-entidade, prioridade): recalcula (D-20).
+        reconsolidadas = await reconsolidar(self.db, bib)
         return {
+            "reconsolidadas": reconsolidadas,
             "scripts_novos": novos,
             "reprocessados": reprocessados,
             "recuperados": recuperados,

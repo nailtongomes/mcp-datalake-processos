@@ -1,0 +1,107 @@
+{
+  "fragmentos": [
+    {
+      "fonte": "jusbr",
+      "tipo": "capa",
+      "dados": {
+        "numero": "1000001-11.2026.8.19.0001",
+        "tribunal": "TJRJ",
+        "classe": "Procedimento do Juizado Especial Cível",
+        "assuntos": [],
+        "orgao_julgador": "1º Juizado Especial Cível da Comarca de Exemplo",
+        "comarca": null,
+        "grau": "1° Grau",
+        "data_distribuicao": "2026-11-06",
+        "valor_causa": 12345.67,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "FULANA DE TAL",
+            "papel": null,
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "BANCO FICTICIO S/A",
+            "papel": null,
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": []
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "jusbr",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "1000001-11.2026.8.19.0001",
+        "movimentos": [
+          {
+            "id": "mb0d751dbe895598a",
+            "data_hora": "2026-11-06T12:23:35.167",
+            "descricao": "Distribuído por sorteio"
+          },
+          {
+            "id": "m0f60c1e77ebaf6b0",
+            "data_hora": "2026-11-10T16:20:08",
+            "descricao": "Expedida/certificada a intimação eletrônica"
+          },
+          {
+            "id": "m7957c2617b461ebf",
+            "data_hora": "2026-11-10T16:20:08",
+            "descricao": "Expedida/certificada a intimação eletrônica"
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "djen",
+      "tipo": "publicacao",
+      "dados": {
+        "numero_processo": "1000001-11.2026.8.19.0001",
+        "publicacoes": [
+          {
+            "id": "tcd2bf32623dfb86f",
+            "id_origem": null,
+            "data_disponibilizacao": null,
+            "tribunal": "TJRJ",
+            "orgao": null,
+            "tipo_comunicacao": null,
+            "tipo_documento": null,
+            "classe": null,
+            "texto": "SENTENÇA Processo: 1000001-11.2026.8.19.0001 AUTOR: FULANA DE TAL RÉU: BANCO FICTICIO S/A. HOMOLOGO A DESISTÊNCIA e JULGO EXTINTO o processo, sem julgamento do mérito."
+          },
+          {
+            "id": "t16384d4dc6f7590a",
+            "id_origem": null,
+            "data_disponibilizacao": "2026-11-18",
+            "tribunal": "TJRJ",
+            "orgao": null,
+            "tipo_comunicacao": "Intimação",
+            "tipo_documento": null,
+            "classe": null,
+            "texto": "Não há procuração anexada. Regularize-se no prazo de 05 dias, sob pena de extinção. I-se."
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "autos",
+      "tipo": "peticao-inicial",
+      "dados": {
+        "numero_processo": "1000001-11.2026.8.19.0001",
+        "texto": "AO JUIZADO ESPECIAL CÍVEL DA COMARCA DE EXEMPLO\n\nFULANA DE TAL, brasileira, CPF 000.000.001-91, vem propor AÇÃO DECLARATÓRIA em face de BANCO FICTICIO S.A., CNPJ 00.000.000/0001-91.\n\n[TRUNCADO PELO PIPELINE: 1000 caracteres do MIOLO do documento foram omitidos.]\n\nDO VALOR DA CAUSA\n\nDá-se à causa o valor de R$ 12.345,67.\n\nNestes termos,\npede deferimento.\n\nBELTRANO ADVOGADO\nOAB/RJ 012.345",
+        "paginas": 1,
+        "truncado": true,
+        "caracteres_originais": 3200,
+        "valor_causa": 12345.67,
+        "oabs": [
+          "RJ012345"
+        ]
+      }
+    }
+  ]
+}

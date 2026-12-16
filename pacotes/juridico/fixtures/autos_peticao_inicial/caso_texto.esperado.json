@@ -1,0 +1,10 @@
+{
+  "texto": "EXCELENTÍSSIMO SENHOR DOUTOR JUIZ DE DIREITO DA VARA CÍVEL DE EXEMPLO\n\nCICLANO DE EXEMPLO, CPF 000.000.002-72, vem, por seu advogado (OAB MG123456), propor\nAÇÃO DECLARATÓRIA C/C DANOS MORAIS em face de INSTITUTO FICTICIO.\n\nDO VALOR DA CAUSA\nAtribui-se à causa o valor de R$ 5.000,00 (cinco mil reais).\n\nTermos em que, pede deferimento.\nAdvogado Exemplo - OAB/MG 123.456",
+  "paginas": null,
+  "truncado": false,
+  "caracteres_originais": null,
+  "valor_causa": 5000.0,
+  "oabs": [
+    "MG123456"
+  ]
+}
