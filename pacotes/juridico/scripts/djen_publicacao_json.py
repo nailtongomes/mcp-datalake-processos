@@ -2,13 +2,17 @@
 
 Formato inspirado na resposta pública do Comunica/DJEN (``items`` com ``siglaTribunal``,
 ``numeroprocessocommascara``, ``destinatarioadvogados``...). Ajuste com amostras reais.
+
+v2 (schema publicacao.v2): ``id`` vem do texto normalizado (a mesma publicação capturada por
+caminhos diferentes vira um item só); o id do DJEN vai para ``id_origem``.
 """
 
+import hashlib
 import json
 import re
 
 TIPO = "publicacao"
-VERSAO = 1
+VERSAO = 2
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
@@ -54,16 +58,18 @@ def extrai(item):
             for a in i.get("destinatarioadvogados") or []
             if a.get("advogado")
         ]
+        texto = _texto(i.get("texto"))
         publicacoes.append(
             {
-                "id": str(i["id"]),
+                "id": "t" + hashlib.sha256(texto.casefold().encode("utf-8")).hexdigest()[:16],
+                "id_origem": str(i["id"]),
                 "data_disponibilizacao": i["data_disponibilizacao"],
                 "tribunal": i["siglaTribunal"],
                 "orgao": i.get("nomeOrgao"),
                 "tipo_comunicacao": i.get("tipoComunicacao"),
                 "tipo_documento": i.get("tipoDocumento"),
                 "classe": i.get("nomeClasse"),
-                "texto": _texto(i.get("texto")),
+                "texto": texto,
                 "destinatarios": [d["nome"] for d in i.get("destinatarios") or []],
                 "advogados": advogados,
                 "link": i.get("link"),

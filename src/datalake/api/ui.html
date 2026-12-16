@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>datalake · curadoria</title>
+<style>
+  :root { --borda:#d9dce1; --suave:#f5f6f8; --texto:#1d2330; --apagado:#6b7280; --alerta:#b45309; --alerta-bg:#fef3c7; --ok:#047857; --acao:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--texto); background:#fff; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--borda); position:sticky; top:0; background:#fff; z-index:2; }
+  header h1 { font-size:15px; margin:0 8px 0 0; }
+  header .resumo { color:var(--apagado); flex:1; }
+  input, select, button { font:inherit; padding:5px 8px; border:1px solid var(--borda); border-radius:6px; background:#fff; }
+  button { cursor:pointer; } button.primario { background:var(--acao); color:#fff; border-color:var(--acao); }
+  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.1fr); height:calc(100vh - 51px); }
+  section { overflow:auto; padding:12px 16px; } section + section { border-left:1px solid var(--borda); background:var(--suave); }
+  .filtros, .bloco { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .bloco { padding:8px; background:var(--suave); border-radius:8px; }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px; border-bottom:1px solid var(--borda); vertical-align:top; }
+  th { font-weight:600; color:var(--apagado); font-size:12px; } tr.linha { cursor:pointer; } tr.linha:hover, tr.ativa { background:#eef2ff; }
+  .chip { display:inline-block; padding:0 7px; border-radius:10px; background:#e5e7eb; font-size:12px; margin:1px 2px; }
+  .conflito { background:var(--alerta-bg); color:var(--alerta); } .apagado { color:var(--apagado); font-size:12px; }
+  .cartao { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); }
+  .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); }
+  .campo:last-child { border:0; } .alt { margin:3px 0 0; } .alt button { padding:1px 6px; font-size:12px; }
+  details { margin:4px 0; } summary { cursor:pointer; } .texto { white-space:pre-wrap; font-size:13px; max-height:260px; overflow:auto; background:var(--suave); padding:6px; border-radius:6px; }
+  #erro { color:#b91c1c; }
+</style>
+</head>
+<body>
+<header>
+  <h1>datalake</h1>
+  <span class="resumo" id="resumo">informe o token (ia ou curador)</span>
+  <input id="token" type="password" placeholder="token" size="22">
+  <button id="entrar">Entrar</button>
+</header>
+<main>
+  <section>
+    <div class="filtros">
+      <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
+      <select id="etiqueta"><option value="">todas as etiquetas</option></select>
+      <label><input type="checkbox" id="conflitos"> com conflito</label>
+      <label><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
+      <button id="buscar">Buscar</button>
+    </div>
+    <div class="bloco">
+      <label><input type="checkbox" id="todos"> página</label>
+      <span id="selecionadas" class="apagado">0 selecionadas</span>
+      <input id="novaEtiqueta" placeholder="etiqueta (ex.: cliente-acme)" size="22">
+      <button class="primario" id="aplicar">Etiquetar</button>
+      <button id="remover">Remover etiqueta</button>
+    </div>
+    <div id="erro"></div>
+    <table><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
+    <p><button id="mais" hidden>Carregar mais</button></p>
+  </section>
+  <section id="detalhe"><p class="apagado">Escolha um processo para ver a visão consolidada, os conflitos e as fontes.</p></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v) => typeof v === "number" ? v.toLocaleString("pt-BR", {maximumFractionDigits: 2}) : (typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
+let token = localStorage.getItem("datalake-token") || "";
+let cursor = null; let selecionadas = new Set(); let atual = null;
+
+async function api(caminho, opcoes = {}) {
+  const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
+  if (!r.ok) { const corpo = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${corpo.detail ? JSON.stringify(corpo.detail) : r.statusText}`); }
+  return r.json();
+}
+function erro(e) { $("erro").textContent = e ? String(e.message || e) : ""; }
+
+async function iniciar() {
+  erro();
+  try {
+    const r = await api("/v1/resumo"); $("resumo").textContent = r.texto;
+  } catch (e) { $("resumo").textContent = "resumo indisponível para este token"; }
+  try {
+    const { etiquetas } = await api("/v1/etiquetas");
+    $("etiqueta").innerHTML = '<option value="">todas as etiquetas</option>' + etiquetas.map((e) =>
+      `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
+  } catch (e) { erro(e); }
+  buscar(true);
+}
+
+async function buscar(doZero) {
+  erro();
+  if (doZero) { cursor = null; $("lista").innerHTML = ""; selecionadas.clear(); contar(); }
+  const p = new URLSearchParams({limite: "50"});
+  if ($("q").value) p.set("q", $("q").value);
+  if ($("etiqueta").value) p.set("etiqueta", $("etiqueta").value);
+  if ($("conflitos").checked) p.set("conflitos", "true");
+  if ($("semEtiqueta").checked) p.set("sem_etiqueta", "true");
+  if (cursor) p.set("depois_de", cursor);
+  try {
+    const r = await api("/v1/entidades?" + p);
+    for (const e of r.itens) $("lista").insertAdjacentHTML("beforeend", linha(e));
+    cursor = r.proximo; $("mais").hidden = !cursor;
+  } catch (e) { erro(e); }
+}
+
+function linha(e) {
+  const resumo = e.resumo || {};
+  return `<tr class="linha" data-e="${esc(e.entidade)}">
+    <td><input type="checkbox" class="sel" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
+    <td><b>${esc(e.entidade)}</b>${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
+      <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}</div></td>
+    <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
+    <td>${(e.fontes || []).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</td>
+    <td>${(e.etiquetas || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</td></tr>`;
+}
+
+function contar() { $("selecionadas").textContent = `${selecionadas.size} selecionada${selecionadas.size === 1 ? "" : "s"}`; }
+
+async function etiquetar(remover) {
+  const etiqueta = $("novaEtiqueta").value.trim();
+  if (!etiqueta || !selecionadas.size) { erro("escolha processos e informe a etiqueta"); return; }
+  try {
+    const r = await api("/v1/etiquetas", {method: "POST", body: JSON.stringify({etiquetas: [etiqueta], entidades: [...selecionadas], remover})});
+    erro(); $("selecionadas").textContent = `${r.alteradas} alteração(ões) aplicada(s)`;
+    await iniciar();
+  } catch (e) { erro(e); }
+}
+
+async function abrir(entidade) {
+  atual = entidade;
+  document.querySelectorAll("tr.linha").forEach((tr) => tr.classList.toggle("ativa", tr.dataset.e === entidade));
+  try { desenhar(await api("/v1/entidades/" + encodeURIComponent(entidade))); } catch (e) { erro(e); }
+}
+
+function desenhar(nota) {
+  const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}};
+  const campos = Object.entries(c.campos).map(([nome, info]) => `
+    <div class="campo"><div><b>${esc(nome)}</b>${info.conflito ? ' <span class="chip conflito">conflito</span>' : ""}</div>
+      <div>${esc(fmt(info.valor))} <span class="apagado">— ${esc(info.fonte)}${info.fontes.length > 1 || info.fonte === "curador" ? " · confirmam: " + esc(info.fontes.join(", ")) : ""}${info.resolvido_por ? " · resolvido por " + esc(info.resolvido_por) : ""}</span>
+      ${info.alternativas.map((a) => `<div class="alt apagado">outra fonte diz <b>${esc(fmt(a.valor))}</b> (${esc(a.fontes.join(", "))})
+        <button data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(a.valor))}">usar este</button></div>`).join("")}
+      ${info.conflito && !info.resolvido_por ? `<div class="alt"><button data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(info.valor))}">confirmar ${esc(fmt(info.valor))}</button></div>` : ""}
+      ${info.resolvido_por ? `<div class="alt"><button data-desfazer="${esc(nome)}">desfazer resolução</button></div>` : ""}
+      </div></div>`).join("");
+  const partes = (c.listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
+      ${p.divergencias ? `<div class="apagado">variações: ${esc(Object.entries(p.divergencias).map(([k, v]) => k + ": " + v.join(" | ")).join("; "))}</div>` : ""}</div></div>`).join("");
+  const pubs = (c.listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
+  const movs = (c.listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc((m.data_hora || "").replace("T", " ").slice(0, 16))}</div><div>${esc(m.descricao)}</div></div>`).join("");
+  const regs = nota.registros.map((r) => `<details><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span></summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div></details>`).join("");
+  $("detalhe").innerHTML = `
+    <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
+    <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}${nota.pendentes && Object.keys(nota.pendentes).length ? " · pendentes: " + esc(JSON.stringify(nota.pendentes)) : ""}</p>
+    <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
+    ${partes ? `<div class="cartao"><h3>Partes</h3>${partes}</div>` : ""}
+    ${pubs ? `<div class="cartao"><h3>Publicações (${c.listas.publicacoes.length})</h3>${pubs}</div>` : ""}
+    ${movs ? `<div class="cartao"><h3>Movimentos (${c.listas.movimentos.length})</h3>${movs}</div>` : ""}
+    <div class="cartao"><h3>Registros por fonte</h3>${regs}</div>`;
+}
+
+$("detalhe").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button"); if (!b || !atual) return;
+  try {
+    if (b.dataset.desfazer) await api(`/v1/entidades/${encodeURIComponent(atual)}/resolucoes/${encodeURIComponent(b.dataset.desfazer)}`, {method: "DELETE"});
+    else if (b.dataset.campo) {
+      const motivo = prompt("Motivo (opcional):") ?? undefined;
+      await api(`/v1/entidades/${encodeURIComponent(atual)}/resolucoes`, {method: "POST", body: JSON.stringify({campo: b.dataset.campo, valor: JSON.parse(b.dataset.valor), motivo: motivo || null})});
+    }
+    await abrir(atual);
+  } catch (e) { erro(e); }
+});
+$("lista").addEventListener("click", (ev) => {
+  const cb = ev.target.closest("input.sel");
+  if (cb) { cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); contar(); return; }
+  const tr = ev.target.closest("tr.linha"); if (tr) abrir(tr.dataset.e);
+});
+$("todos").addEventListener("change", (ev) => {
+  document.querySelectorAll("input.sel").forEach((cb) => { cb.checked = ev.target.checked; cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); }); contar();
+});
+$("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); };
+$("buscar").onclick = () => buscar(true);
+$("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
+$("mais").onclick = () => buscar(false);
+$("aplicar").onclick = () => etiquetar(false);
+$("remover").onclick = () => etiquetar(true);
+if (token) { $("token").value = token; iniciar(); }
+</script>
+</body>
+</html>

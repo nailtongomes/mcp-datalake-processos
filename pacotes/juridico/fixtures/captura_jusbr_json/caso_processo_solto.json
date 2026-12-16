@@ -1,0 +1,21 @@
+{
+  "numero_processo": "1000002-22.2026.4.06.0002",
+  "tribunal": "TRF6",
+  "classe": "Procedimento do Juizado Especial Cível",
+  "assunto": "Empréstimo consignado",
+  "valor_acao": 5000,
+  "data_ajuizamento": "2026-05-04T11:22:04",
+  "grau": "1° Grau",
+  "orgao_julgador": "Juízo da 1ª Vara Federal de Exemplo",
+  "comarca": "",
+  "partes": [
+    {"polo": "ATIVO", "nome": "CICLANO DE EXEMPLO", "documento": "CPF 00000000272"},
+    {"polo": "PASSIVO", "nome": "INSTITUTO FICTICIO", "documento": ""},
+    {"polo": "TERCEIRO", "nome": "  ", "documento": null}
+  ],
+  "movimentos": [
+    {"dataHora": "2026-05-04T11:22:04", "descricao": "Distribuído por sorteio"},
+    {"dataHora": "", "descricao": "sem data: ignorado"}
+  ],
+  "_formato": "v1"
+}

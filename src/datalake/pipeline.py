@@ -14,12 +14,14 @@ from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
-from .biblioteca import Biblioteca, Schema
+from .biblioteca import Biblioteca, Schema, ler_caminho
+from .chaves import ChaveInvalida, normalizar_entidade, parse_chave
+from .conhecimento import atualizar_entidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
 from .ingestao import descomprimir
-from .schema import brutos, conteudos, grupos, limpos
+from .schema import acessos, brutos, conteudos, grupos, limpos
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,16 @@ class NaoEncontrado(LookupError):
 
 
 @dataclass
+class Fragmento:
+    """Um pedaço publicável: o próprio item, ou um fragmento de um envelope (D-18)."""
+
+    tipo: str
+    fonte: str | None  # None: a fonte da chave do bruto
+    dados: Any
+    schema: Schema
+
+
+@dataclass
 class Resultado:
     """Saída de uma classificação, já validada (ou com o motivo da pendência)."""
 
@@ -42,6 +54,7 @@ class Resultado:
     script: str | None = None
     script_versao: int | None = None
     script_sha: str | None = None
+    fragmentos: list[Fragmento] | None = None
 
 
 def novo_id(resultado: CursorResult[Any]) -> int:
@@ -55,7 +68,15 @@ def chave_grupo(fonte: str, tipo: str, formato: str, assinatura: str) -> str:
     return hashlib.sha256(f"{fonte}|{tipo}|{formato}|{assinatura}".encode()).hexdigest()[:32]
 
 
-def validar(schema: Schema | None, tipo: str, saida: dict[str, Any]) -> Resultado:
+def validar(
+    schemas: dict[str, Schema], tipo: str, saida: dict[str, Any], entidade: str | None = None
+) -> Resultado:
+    """Valida a saída de um script (ou de um agente externo) contra o schema do tipo.
+
+    Envelope (``x-desmembra``): cada fragmento passa pelo schema do seu tipo. Com ``entidade``,
+    um número de processo nos dados diferente do da chave é recusado (``entidade_divergente``):
+    melhor parar do que misturar dois processos na mesma nota.
+    """
     status = saida["status"]
     if status != "ok":
         motivo = "excecao" if status == "interrompido" else status
@@ -66,12 +87,74 @@ def validar(schema: Schema | None, tipo: str, saida: dict[str, Any]) -> Resultad
             script_versao=saida.get("versao"),
         )
     base = {"script": saida["script"], "script_versao": saida["versao"], "script_sha": saida["sha"]}
+    schema = schemas.get(tipo)
     if schema is None:
         return Resultado(motivo="sem_schema", erro=f"tipo {tipo!r} sem schema", **base)
-    erros = schema.erros(saida["dados"])
+    dados = saida["dados"]
+    erros = schema.erros(dados)
     if erros:
         return Resultado(motivo="schema_invalido", erro="; ".join(erros), **base)
-    return Resultado(motivo=None, dados=saida["dados"], **base)
+
+    fragmentos: list[Fragmento] = []
+    if schema.desmembra:
+        vistos: set[tuple[str | None, str]] = set()
+        for i, f in enumerate(dados["fragmentos"]):
+            onde = f"fragmentos[{i}] ({f['tipo']})"
+            sub = schemas.get(f["tipo"])
+            if sub is None:
+                return Resultado(motivo="sem_schema", erro=f"{onde}: tipo sem schema", **base)
+            if sub.desmembra:
+                return Resultado(
+                    motivo="schema_invalido", erro=f"{onde}: envelope dentro de envelope", **base
+                )
+            if erros := sub.erros(f["dados"]):
+                return Resultado(
+                    motivo="schema_invalido", erro=f"{onde}: {'; '.join(erros)}", **base
+                )
+            alvo = (f.get("fonte"), f["tipo"])
+            if alvo in vistos:
+                return Resultado(
+                    motivo="schema_invalido", erro=f"{onde}: fonte e tipo repetidos", **base
+                )
+            vistos.add(alvo)
+            fragmentos.append(Fragmento(f["tipo"], f.get("fonte"), f["dados"], sub))
+    else:
+        fragmentos.append(Fragmento(tipo, None, dados, schema))
+
+    if entidade is not None:
+        for f in fragmentos:
+            caminho = f.schema.campos.get("numero")
+            numero = ler_caminho(f.dados, caminho) if caminho else None
+            if isinstance(numero, str) and numero and normalizar_entidade(numero) != entidade:
+                return Resultado(
+                    motivo="entidade_divergente",
+                    erro=f"{f.tipo}: os dados são do processo {numero}, a chave é de {entidade}",
+                    **base,
+                )
+    return Resultado(motivo=None, dados=dados, fragmentos=fragmentos, **base)
+
+
+def _vazio(valor: Any) -> bool:
+    return valor is None or valor == "" or valor == [] or valor == {}
+
+
+def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> dict[str, Any]:
+    """Coleção (D-19): a lista da versão nova é a união com a anterior, pelo ``id`` do item."""
+    assert schema.colecao is not None
+    c = schema.colecao
+    itens: dict[Any, Any] = {}
+    for item in [*(anterior.get(c.campo) or []), *(novo.get(c.campo) or [])]:
+        # Mesmo id: a captura mais nova completa a anterior, mas vazio não apaga o que se sabia.
+        # Sem isso, uma fonte pobre e uma rica se alternariam criando versões sem fim.
+        atual = itens.get(item.get(c.id), {})
+        itens[item.get(c.id)] = {**atual, **{k: v for k, v in item.items() if not _vazio(v)}}
+    lista = sorted(
+        itens.values(),
+        key=lambda x: (str(x.get(c.ordem) or "") if c.ordem else "", str(x.get(c.id))),
+    )
+    mesclado = {**anterior, **{k: v for k, v in novo.items() if not _vazio(v)}}
+    mesclado[c.campo] = lista
+    return mesclado
 
 
 async def _fechar_grupo_se_vazio(conn: AsyncConnection, grupo_id: int, agora: float) -> None:
@@ -91,49 +174,103 @@ async def _fechar_grupo_se_vazio(conn: AsyncConnection, grupo_id: int, agora: fl
         )
 
 
-async def _publicar(
+async def _publicar_fragmento(
     conn: AsyncConnection,
     bruto: Any,
+    chave: str,
+    fonte: str,
+    f: Fragmento,
     r: Resultado,
-    schema: Schema,
     agora: float,
-    automatico: bool,
-) -> dict[str, Any]:
-    hl = hash_limpo(r.dados, schema.volateis)
+) -> tuple[str, int | None]:
     ultimo = (
         await conn.execute(
-            select(limpos.c.id, limpos.c.versao, limpos.c.hash_limpo, limpos.c.bruto_id)
-            .where(limpos.c.chave == bruto.chave)
+            select(
+                limpos.c.id, limpos.c.versao, limpos.c.hash_limpo, limpos.c.bruto_id, limpos.c.dados
+            )
+            .where(limpos.c.chave == chave)
             .order_by(limpos.c.versao.desc())
             .limit(1)
         )
     ).first()
-    limpo_id: int | None
-    if ultimo is not None and ultimo.bruto_id > bruto.id:
+    dados = f.dados
+    if f.schema.colecao is not None:
+        # Coleção não volta no tempo: só acumula. Uma captura antiga ainda pode trazer itens.
+        # Mesmo a primeira versão passa pela mescla, para a ordem dos itens ser sempre a mesma.
+        dados = _mesclar(ultimo.dados if ultimo is not None else {}, dados, f.schema)
+    elif ultimo is not None and ultimo.bruto_id > bruto.id:
         # Reprocesso de uma captura antiga depois que uma mais nova já foi publicada: não
         # pode voltar no tempo.
-        estado, limpo_id = estados.SUPERADO, None
-    elif ultimo is not None and ultimo.hash_limpo == hl:
-        estado, limpo_id = estados.SEM_MUDANCA, ultimo.id
-    else:
-        res = await conn.execute(
-            insert(limpos).values(
-                chave=bruto.chave,
-                fonte=bruto.fonte,
-                entidade=bruto.entidade,
-                tipo=bruto.tipo,
-                versao=(ultimo.versao + 1) if ultimo else 1,
-                schema_versao=schema.versao,
-                dados=r.dados,
-                hash_limpo=hl,
-                script=r.script,
-                script_versao=r.script_versao,
-                script_sha=r.script_sha,
-                bruto_id=bruto.id,
-                publicado_em=agora,
-            )
+        return estados.SUPERADO, None
+    hl = hash_limpo(dados, f.schema.volateis)
+    if ultimo is not None and ultimo.hash_limpo == hl:
+        return estados.SEM_MUDANCA, ultimo.id
+    res = await conn.execute(
+        insert(limpos).values(
+            chave=chave,
+            fonte=fonte,
+            entidade=bruto.entidade,
+            tipo=f.tipo,
+            versao=(ultimo.versao + 1) if ultimo else 1,
+            schema_versao=f.schema.versao,
+            dados=dados,
+            hash_limpo=hl,
+            script=r.script,
+            script_versao=r.script_versao,
+            script_sha=r.script_sha,
+            bruto_id=bruto.id,
+            publicado_em=agora,
         )
-        estado, limpo_id = estados.LIMPO, novo_id(res)
+    )
+    return estados.LIMPO, novo_id(res)
+
+
+async def _herdar_acessos(conn: AsyncConnection, origem: str, destino: str, agora: float) -> None:
+    """Fragmento publicado em outra chave: quem lia a chave do envelope lê o fragmento (D-11)."""
+    clientes = (
+        await conn.execute(select(acessos.c.cliente).where(acessos.c.chave == origem))
+    ).scalars()
+    for cliente in list(clientes):
+        existe = (
+            await conn.execute(
+                select(func.count()).where(acessos.c.chave == destino, acessos.c.cliente == cliente)
+            )
+        ).scalar_one()
+        if not existe:
+            await conn.execute(
+                insert(acessos).values(chave=destino, cliente=cliente, concedido_em=agora)
+            )
+
+
+async def _publicar(
+    conn: AsyncConnection,
+    bruto: Any,
+    r: Resultado,
+    bib: Biblioteca,
+    agora: float,
+    automatico: bool,
+) -> dict[str, Any]:
+    assert r.fragmentos is not None
+    resultados: list[dict[str, Any]] = []
+    for f in r.fragmentos:
+        fonte = f.fonte or bruto.fonte
+        try:
+            chave = parse_chave(f"{fonte}:{bruto.entidade}:{f.tipo}").texto
+        except ChaveInvalida as exc:
+            raise ValueError(f"fragmento {f.tipo}: {exc}") from exc
+        estado, limpo_id = await _publicar_fragmento(conn, bruto, chave, fonte, f, r, agora)
+        if chave != bruto.chave:
+            await _herdar_acessos(conn, bruto.chave, chave, agora)
+        resultados.append({"chave": chave, "estado": estado, "limpo_id": limpo_id})
+
+    publicados = [x for x in resultados if x["estado"] == estados.LIMPO]
+    if publicados:
+        estado, limpo_id = estados.LIMPO, publicados[0]["limpo_id"]
+    elif all(x["estado"] == estados.SUPERADO for x in resultados):
+        estado, limpo_id = estados.SUPERADO, None
+    else:
+        estado = estados.SEM_MUDANCA
+        limpo_id = next((x["limpo_id"] for x in resultados if x["limpo_id"]), None)
     await conn.execute(
         update(brutos)
         .where(brutos.c.id == bruto.id)
@@ -149,9 +286,11 @@ async def _publicar(
             primeira_passagem=1 if automatico and bruto.tentativas <= 1 else 0,
         )
     )
+    if publicados:
+        await atualizar_entidade(conn, bruto.entidade, bib)
     if bruto.grupo_id is not None:
         await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
-    return {"id": bruto.id, "estado": estado, "limpo_id": limpo_id}
+    return {"id": bruto.id, "estado": estado, "limpo_id": limpo_id, "fragmentos": resultados}
 
 
 async def _pendenciar(conn: AsyncConnection, bruto: Any, r: Resultado, agora: float) -> None:
@@ -283,14 +422,12 @@ class Pipeline:
                         .values(estado=estados.RECEBIDO, tentativas=brutos.c.tentativas - 1)
                     )
                 return
-            r = validar(self.biblioteca.schemas.get(bruto.tipo), bruto.tipo, saida)
+            r = validar(self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade)
         agora = time.time()
         atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": tentativas})
         async with self.db.escrita() as conn:
             if r.motivo is None:
-                await _publicar(
-                    conn, atual, r, self.biblioteca.schemas[bruto.tipo], agora, automatico=True
-                )
+                await _publicar(conn, atual, r, self.biblioteca, agora, automatico=True)
             else:
                 await _pendenciar(conn, atual, r, agora)
 
@@ -411,10 +548,14 @@ class Pipeline:
             if schema is None:
                 raise Conflito(f"tipo {bruto.tipo!r} não tem schema; publique o schema antes")
             saida = {"status": "ok", "script": f"externo:{autor}", "versao": 0, "sha": None}
-            r = validar(schema, bruto.tipo, {**saida, "dados": dados})
+            r = validar(
+                self.biblioteca.schemas, bruto.tipo, {**saida, "dados": dados}, bruto.entidade
+            )
             if r.motivo is not None:
-                raise ValueError(f"não passou no schema {bruto.tipo}.v{schema.versao}: {r.erro}")
-            return await _publicar(conn, bruto, r, schema, time.time(), automatico=False)
+                raise ValueError(
+                    f"não passou no schema {bruto.tipo}.v{schema.versao}: {r.motivo}: {r.erro}"
+                )
+            return await _publicar(conn, bruto, r, self.biblioteca, time.time(), automatico=False)
 
     async def descartar(self, bruto_id: int, motivo: str) -> None:
         agora = time.time()

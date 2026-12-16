@@ -99,7 +99,7 @@ limite de memória, tempo por item); um script preso é morto e o pool recriado.
 carregada é guardada no banco (nome, versão, SHA-256 e código) e cada registro limpo diz qual
 script, versão e SHA o gerou. A mesma `VERSAO` com código diferente é recusada: aumente a versão.
 
-**D-15. Isolamento forte para código gerado por IA (PR2).**
+**D-15. Isolamento forte para código gerado por IA (próximo PR do ciclo que aprende).**
 Script proposto por IA rodará num contêiner próprio, sem rede (`network_mode: none`), sem acesso
 ao banco, sistema de arquivos só leitura, recebendo jobs por uma pasta compartilhada; e só entra
 na biblioteca com aprovação humana do diff contra as amostras novas e as fixtures antigas.
@@ -124,4 +124,52 @@ A API não chama provedores de IA. Um agente (n8n, Claude Code, script) pede um 
 grupo (`POST /v1/grupos/{id}/reservar?n=10`: itens com o conteúdo e o schema do tipo, reservados
 por 30 minutos), trata como quiser e devolve (`POST /v1/brutos/{id}/classificacao`). A devolução
 passa pelo mesmo schema; publicada, registra o script como `externo:<autor>` e conta como
-intervenção na métrica (D-13). Propor um **script** (e não só o dado) é o PR2.
+intervenção na métrica (D-13). Propor um **script** (e não só o dado) fica para depois da
+camada de conhecimento (D-18 a D-21), que passou na frente com os dados reais.
+
+## Conhecimento: várias fontes, uma visão
+
+Os dados reais chegam em pedaços (consolidado JusBR + DJEN + petição, publicação solta, lista
+de publicações, capa sozinha), repetidos, de execuções separadas e com fontes que discordam.
+Os itens abaixo organizam isso sem que o robô ou o n8n precisem saber como.
+
+**D-18. Envelope: uma captura, vários fragmentos.**
+Um tipo cujo schema tem `x-desmembra` (no pacote jurídico, `captura`) recebe o que vier; o
+script devolve `{"fragmentos": [{"tipo", "fonte"?, "dados"}]}`. Cada fragmento passa pelo schema
+do seu tipo e é publicado na chave `fonte:entidade:tipo` dele (sem `fonte`, vale a do bruto).
+Tudo ou nada: um fragmento inválido manda o bruto inteiro para pendências. O script pode dar a
+fonte real de cada pedaço (`jusbr`, `djen`, `autos`): o consolidado do n8n é transporte, não
+fonte; a origem continua rastreável pelo `bruto_id`. Quem lia a chave do envelope (D-11) passa a
+ler as chaves dos fragmentos. Sempre que os dados trazem o número do processo (`x-entidade.numero`)
+e ele difere da entidade da chave, o item vai para pendências como `entidade_divergente`:
+melhor parar do que juntar dois processos na mesma nota.
+
+**D-19. Coleções acumulam (complementa D-01 e D-05).**
+Um tipo com `x-colecao` (`publicacao`, `movimentacao`) não substitui a lista a cada captura: a
+versão nova é a união com a anterior pelo `id` do item, ordenada por `ordem`. O `id` vem do
+conteúdo normalizado (texto da publicação; data + descrição + ocorrência do movimento), para que
+a mesma publicação vinda do DJEN, do consolidado ou de um array solto seja um item só. No mesmo
+`id`, campo vazio não apaga o que já se sabia (sem isso, uma fonte pobre e uma rica gerariam
+versões alternadas sem fim). Coleção nunca fica `superado`: captura antiga ainda pode trazer item
+que faltava. Item não é removido; publicação não "deixa de existir".
+
+**D-20. Visão consolidada por entidade, com conflitos explícitos.**
+O schema diz o que entra (`x-entidade`): campos simples (`valor_causa: "valor_causa"`) e listas
+juntadas por chave (`partes` por documento ou nome). Para cada campo, o valor vem da fonte de
+maior prioridade (`pacote.json`, `prioridade_fontes`; desconhecidas depois, por nome; empate:
+a mais recente), e a resposta mostra **quem confirma** e **as alternativas**. Comparação
+tolerante: sem acento, caixa, pontuação e espaços; números em centavos. Discordância é
+**conflito**: conta na entidade e aparece em `GET /v1/entidades?conflitos=true`. Uma resolução
+(`POST /v1/entidades/{e}/resolucoes`, papel `ia` ou `curador`, auditada) fixa o valor sem
+alterar nenhuma fonte; ela guarda os valores vistos na hora, e um valor novo depois **reabre** o
+conflito. A visão é materializada na tabela `entidades`, recalculada na mesma transação de cada
+publicação e, quando as regras mudam (`regras_sha`), ao recarregar a biblioteca. O leitor de
+cliente recebe a visão calculada na hora só com o que lhe foi liberado (sem vazar fonte que ele
+não pode ler), e não vê etiquetas nem pendências.
+
+**D-21. Etiquetas e visões de cliente.**
+Etiqueta é por entidade, livre (`[a-z0-9._:-]`), aplicada em bloco (`POST /v1/etiquetas`, UI) ou
+no envio do robô (`etiquetas` no bruto). Uma **visão** liga um cliente a uma etiqueta: ele lê
+toda entidade com ela, inclusive as que forem etiquetadas depois, somando ao acesso por chave
+(D-11). Tirar a etiqueta tira o acesso. A UI (`/ui`) é uma página estática que só chama a API
+com o token guardado no navegador: sem sessão, sem build, sem dependência nova.

@@ -9,15 +9,17 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
-from .. import __version__, consultas, estados
+from .. import __version__, conhecimento, consultas, estados
 from ..biblioteca import BibliotecaInvalida
+from ..chaves import normalizar_entidade
 from ..config import Settings
 from ..db import current_revision, head_revision
 from ..ingestao import Entrada, ingerir
@@ -30,6 +32,7 @@ from .auth import Autenticador, Identidade, exigir
 log = logging.getLogger(__name__)
 
 _TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
+_UI = Path(__file__).with_name("ui.html")
 
 
 class BrutoIn(BaseModel):
@@ -42,6 +45,9 @@ class BrutoIn(BaseModel):
     formato: Literal["html", "json", "texto"] | None = None
     clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
         default_factory=list, max_length=200
+    )
+    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(
+        default_factory=list, max_length=20, description="etiquetas da entidade (D-21)"
     )
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
@@ -61,6 +67,24 @@ class ClassificacaoIn(BaseModel):
 
 class DescarteIn(BaseModel):
     motivo: str = Field(min_length=3, max_length=300)
+
+
+class EtiquetagemIn(BaseModel):
+    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
+    remover: bool = False
+
+
+class VisaoIn(BaseModel):
+    cliente: str = Field(pattern=_TEXTO_CURTO)
+    etiqueta: str = Field(max_length=80)
+    ativa: bool = True
+
+
+class ResolucaoIn(BaseModel):
+    campo: str = Field(max_length=80)
+    valor: Any
+    motivo: str | None = Field(default=None, max_length=500)
 
 
 async def _auditar(
@@ -205,18 +229,112 @@ def create_app(
                 limite=limite,
             )
 
+    @app.get("/v1/entidades", tags=["consumo"])
+    async def listar_entidades(
+        q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
+        etiqueta: str | None = None,
+        sem_etiqueta: bool = False,
+        conflitos: bool = Query(False, description="só entidades com conflito aberto"),
+        fonte: str | None = None,
+        depois_de: str | None = None,
+        limite: int = Query(50, ge=1, le=500),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
+        async with servicos.db.leitura() as conn:
+            return await consultas.listar_entidades(
+                conn,
+                cliente=ident.escopo,
+                q=q,
+                etiqueta=etiqueta,
+                sem_etiqueta=sem_etiqueta,
+                com_conflito=conflitos,
+                fonte=fonte,
+                depois_de=depois_de,
+                limite=limite,
+            )
+
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"])
     async def entidade(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
-        """A "nota" da entidade: a última versão limpa de cada fonte e tipo."""
-        from ..chaves import normalizar_entidade
-
+        """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte."""
         async with servicos.db.leitura() as conn:
             nota = await consultas.nota_entidade(
-                conn, normalizar_entidade(entidade), cliente=ident.escopo
+                conn,
+                normalizar_entidade(entidade),
+                cliente=ident.escopo,
+                bib=servicos.biblioteca,
             )
         if not nota["registros"] and not nota.get("pendentes"):
             raise NaoEncontrado("nada publicado para esta entidade")
         return nota
+
+    # --- Organização: etiquetas, visões e conflitos (D-20, D-21) ---------------------------
+
+    @app.post("/v1/etiquetas", tags=["organização"])
+    async def etiquetar(corpo: EtiquetagemIn, ident: Identidade = ia) -> dict[str, int]:
+        """Aplica (ou remove) etiquetas em bloco. Entidade ainda sem dados pode ser etiquetada."""
+        alvo = [normalizar_entidade(e) for e in corpo.entidades]
+        async with servicos.db.escrita() as conn:
+            n = await conhecimento.etiquetar(
+                conn, alvo, corpo.etiquetas, ident.impressao, corpo.remover
+            )
+        await _auditar(
+            servicos,
+            ident,
+            "desetiquetar" if corpo.remover else "etiquetar",
+            ",".join(corpo.etiquetas),
+            {"entidades": len(alvo), "alteradas": n},
+        )
+        return {"alteradas": n}
+
+    @app.get("/v1/etiquetas", tags=["organização"])
+    async def listar_etiquetas(_: Identidade = ia) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {"etiquetas": await conhecimento.contar_etiquetas(conn)}
+
+    @app.put("/v1/visoes", tags=["organização"])
+    async def visao(corpo: VisaoIn, ident: Identidade = curador) -> dict[str, Any]:
+        """Cliente passa a ler (ou deixa de ler) toda entidade com a etiqueta."""
+        async with servicos.db.escrita() as conn:
+            await conhecimento.definir_visao(conn, corpo.cliente, corpo.etiqueta, corpo.ativa)
+        await _auditar(servicos, ident, "visao", corpo.cliente, corpo.model_dump())
+        return corpo.model_dump()
+
+    @app.post("/v1/entidades/{entidade}/resolucoes", tags=["organização"])
+    async def resolver(entidade: str, corpo: ResolucaoIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Decide um conflito: o valor passa a valer na visão consolidada. Fontes não mudam."""
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.escrita() as conn:
+            r = await conhecimento.resolver(
+                conn,
+                servicos.biblioteca,
+                nome,
+                corpo.campo,
+                corpo.valor,
+                ident.impressao,
+                corpo.motivo,
+            )
+        await _auditar(servicos, ident, "resolver", f"{nome}#{corpo.campo}", corpo.model_dump())
+        return r
+
+    @app.delete("/v1/entidades/{entidade}/resolucoes/{campo}", tags=["organização"])
+    async def desfazer(entidade: str, campo: str, ident: Identidade = ia) -> dict[str, str]:
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.escrita() as conn:
+            await conhecimento.desfazer_resolucao(conn, servicos.biblioteca, nome, campo)
+        await _auditar(servicos, ident, "desfazer_resolucao", f"{nome}#{campo}")
+        return {"entidade": nome, "campo": campo}
+
+    @app.post("/v1/entidades:reconsolidar", tags=["organização"])
+    async def reconsolidar(ident: Identidade = curador) -> dict[str, int]:
+        n = await conhecimento.reconsolidar(servicos.db, servicos.biblioteca)
+        await _auditar(servicos, ident, "reconsolidar", None, {"entidades": n})
+        return {"reconsolidadas": n}
+
+    @app.get("/ui", include_in_schema=False)
+    async def ui() -> HTMLResponse:
+        """Tela única para curadoria: o token fica no navegador, a página só chama a API."""
+        return HTMLResponse(_UI.read_text(encoding="utf-8"))
 
     @app.get("/v1/chaves/{chave}/versoes", tags=["consumo"])
     async def chave_versoes(chave: str, ident: Identidade = leitor) -> dict[str, Any]:

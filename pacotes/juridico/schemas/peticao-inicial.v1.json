@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Petição inicial",
+  "description": "Texto da petição inicial (extraído do PDF dos autos) e o que dá para tirar dele sem IA: valor da causa e OABs citadas. truncado: o texto veio cortado na captura.",
+  "type": "object",
+  "required": ["texto", "truncado"],
+  "additionalProperties": false,
+  "x-entidade": {
+    "numero": "numero_processo",
+    "valor_causa": "valor_causa"
+  },
+  "properties": {
+    "numero_processo": {"type": ["string", "null"], "format": "cnj"},
+    "texto": {"type": "string", "minLength": 50},
+    "paginas": {"type": ["integer", "null"], "minimum": 0},
+    "truncado": {"type": "boolean"},
+    "caracteres_originais": {"type": ["integer", "null"], "minimum": 0},
+    "valor_causa": {"type": ["number", "null"], "minimum": 0},
+    "oabs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}[0-9]{1,8}$"}}
+  }
+}

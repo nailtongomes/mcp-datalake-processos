@@ -54,6 +54,7 @@ class Datalake:
         origem: str | None = None,
         motor: str | None = None,
         clientes: list[str] | None = None,
+        etiquetas: list[str] | None = None,
         metadados: dict[str, Any] | None = None,
     ) -> str:
         """Devolve ``novo``, ``repetido``, ``nova_versao`` ou ``guardado`` (sem conexão)."""
@@ -63,6 +64,7 @@ class Datalake:
             "origem": origem,
             "motor": motor,
             "clientes": clientes or [],
+            "etiquetas": etiquetas or [],
             "metadados": metadados,
             "capturado_em": datetime.now(UTC).isoformat(),
         }

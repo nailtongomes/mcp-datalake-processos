@@ -1,0 +1,24 @@
+{
+  "fragmentos": [
+    {
+      "fonte": "djen",
+      "tipo": "publicacao",
+      "dados": {
+        "numero_processo": null,
+        "publicacoes": [
+          {
+            "id": "t16384d4dc6f7590a",
+            "id_origem": null,
+            "data_disponibilizacao": "2026-11-18",
+            "tribunal": null,
+            "orgao": "1º Juizado Especial Cível da Comarca de Exemplo",
+            "tipo_comunicacao": "Intimação",
+            "tipo_documento": "Despacho",
+            "classe": null,
+            "texto": "Não há procuração anexada. Regularize-se no prazo de 05 dias, sob pena de extinção. I-se."
+          }
+        ]
+      }
+    }
+  ]
+}

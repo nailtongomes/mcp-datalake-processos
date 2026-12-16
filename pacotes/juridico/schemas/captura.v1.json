@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Captura (envelope)",
+  "description": "Algo capturado que contém vários pedaços (consolidado do n8n, capa com movimentos, lote de publicações). O script devolve fragmentos; cada um é validado pelo schema do seu tipo e publicado na chave fonte:entidade:tipo do fragmento.",
+  "type": "object",
+  "x-desmembra": true,
+  "required": ["fragmentos"],
+  "additionalProperties": false,
+  "properties": {
+    "fragmentos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["tipo", "dados"],
+        "additionalProperties": false,
+        "properties": {
+          "tipo": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,79}$"},
+          "fonte": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$"},
+          "dados": {"type": "object"}
+        }
+      }
+    }
+  }
+}
