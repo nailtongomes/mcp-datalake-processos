@@ -89,6 +89,13 @@ captura JusBR por processo, o item cru do DJEN e a **resposta crua da API do PDP
 duas tramitações sem duplicar o que se repete). Texto gravado com acento quebrado por algum
 dump ("C铆vel") é corrigido.
 
+A **ficha do robô de capa do PJe** (o documento do banco do robô, ou só o `dados`, com
+`detalhes_capa_processual`, `polo_ativo`/`polo_passivo` e `dados_formatados`) tem script
+próprio: envie como `<system_code>:<cnj>:captura` (ex.: `tjma-1g-pje:0800000-00.2026.8.10.0001:captura`).
+Vira capa (com classe sem o código, segredo de justiça, justiça gratuita, tutela/liminar,
+prioridade, competência), o endereço no sistema (`idProcesso` do link: o pedido seguinte do
+processo já vai direto) e os andamentos que vierem no histórico.
+
 O que chega sem script não se perde: fica **pendente**, agrupado com os outros do mesmo formato
 (D-09). A IA pega o grupo (`POST /v1/grupos/{id}/reservar`), escreve e testa um script nas
 amostras, e o script entra **por PR na biblioteca** (revisado, com fixtures); ao recarregar a

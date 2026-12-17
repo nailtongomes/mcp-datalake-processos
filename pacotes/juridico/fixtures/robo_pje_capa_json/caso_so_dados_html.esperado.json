@@ -1,0 +1,72 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "1000020-20.2026.8.10.0002",
+        "tribunal": "TJXX",
+        "classe": "APELAÇÃO CÍVEL",
+        "classe_codigo": "198",
+        "assuntos": [
+          "Tarifas"
+        ],
+        "orgao_julgador": "3ª Câmara Cível Exemplo",
+        "comarca": "Tribunal Exemplo",
+        "grau": "G2",
+        "data_distribuicao": "2026-12-04",
+        "data_autuacao": "2026-12-03",
+        "valor_causa": 3840.02,
+        "competencia": null,
+        "cargo_judicial": null,
+        "segredo_justica": true,
+        "justica_gratuita": false,
+        "tutela_liminar": true,
+        "prioridades": [],
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "BANCO EXEMPLO S.A.",
+            "papel": "APELANTE",
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "CICLANO ADVOGADO",
+                "oab": "YY00002"
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "FULANA DE TAL",
+            "papel": "APELADO",
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": []
+          }
+        ],
+        "consultado_em": "2026-12-15T03:12:11"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "1000020-20.2026.8.10.0002",
+        "movimentos": [
+          {
+            "id": "m8d1c475cc78bb963",
+            "data_hora": "2026-12-05T08:00:00",
+            "descricao": "Conclusos ao relator",
+            "grau": "G2"
+          },
+          {
+            "id": "mcef00b26cbbaa619",
+            "data_hora": "2026-12-05T08:00:00",
+            "descricao": "Conclusos ao relator",
+            "grau": "G2"
+          }
+        ]
+      }
+    }
+  ]
+}

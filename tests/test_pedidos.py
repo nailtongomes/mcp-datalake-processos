@@ -546,3 +546,38 @@ def test_espera_longa_acorda_com_pedido_novo(cliente: Cliente) -> None:
     assert not t.is_alive()
     assert [p["peca"] for p in resultado["itens"]] == ["capa"]
     assert resultado["segundos"] < 10  # acordou pelo aviso, não pelo fim da espera
+
+
+def test_ficha_do_robo_pje_alimenta_capa_endereco_e_fecha_pedido(cliente: Cliente) -> None:
+    """Formato do robô de capa (documento inteiro do banco do robô): a mesma captura vira capa
+    (com segredo, gratuidade e prioridade), endereço no sistema e andamentos, e atende o pedido."""
+    ficha = json.loads(fixture_texto("robo_pje_capa_json/caso_documento_completo.json"))
+    cnj = ficha["dados"]["numero_processo"]
+    [pid] = _pedir(cliente, [{"entidade": cnj, "peca": "capa"}])["ids"]
+    assert _pedido(cliente, pid)["rota"] == "aberta"  # tribunal 8.10 fora do catálogo de teste
+    [p] = _reservar(cliente, "tjxx-1g-pje", tribunais=["8.10"])
+    assert p["id"] == pid
+
+    cliente.enviar(f"tjxx-1g-pje:{cnj}:captura", ficha)
+    cliente.processar()
+    assert _pedido(cliente, pid)["estado"] == "atendido"
+    nota = cliente.get(f"/v1/entidades/{cnj}", "ia").json()
+    campos = {k: v["valor"] for k, v in nota["consolidado"]["campos"].items()}
+    assert campos["classe"] == "PROCEDIMENTO COMUM CÍVEL" and campos["classe_codigo"] == "7"
+    assert campos["segredo_justica"] is False and campos["justica_gratuita"] is True
+    assert campos["prioridades"] == ["Idoso(a)"] and campos["valor_causa"] == 10000.0
+    assert campos["data_autuacao"] == "2026-12-11" and campos["grau"] == "G1"
+    listas = nota["consolidado"]["listas"]
+    assert [m["descricao"] for m in listas["movimentos"]] == [
+        "Distribuído por sorteio",
+        "Expedição de citação",
+    ]
+    # O endereço que veio na ficha: localizar pelo id interno e rotear os próximos pedidos.
+    r = cliente.get("/v1/localizar?sistema=tjxx-1g-pje&id_interno=1234567", "robo").json()
+    assert r["entidade"] == cnj
+    [novo] = _pedir(cliente, [{"entidade": cnj, "peca": "movimentos"}])["ids"]
+    p = _pedido(cliente, novo)
+    assert (p["rota"], p["sistema"]) == ("endereco", "tjxx-1g-pje")
+    [p] = _reservar(cliente, "tjxx-1g-pje")
+    assert p["acessos"][0]["id_interno"] == "1234567"
+    assert "jsessionid" not in p["acessos"][0]["url"] and "token" not in p["acessos"][0]["url"]

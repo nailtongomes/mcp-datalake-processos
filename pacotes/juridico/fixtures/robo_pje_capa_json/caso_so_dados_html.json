@@ -1,0 +1,13 @@
+{
+  "numero_processo": "10000202020268100002",
+  "tribunal": "TJXX-2G-PJE",
+  "link_processo": "javascript:alert(1)",
+  "data_extracao_dados": "15/12/2026 03:12:11",
+  "detalhes_capa_processual": "<dl> <dt>Classe judicial</dt> <dd>APELAÇÃO CÍVEL (198)</dd> <dt>Assunto</dt> <dd> <ul> <li>Tarifas (11807)</li> </ul> </dd> <dt>Jurisdição</dt> <dd>Tribunal Exemplo</dd> <dt>Autuação</dt> <dd>03 dez 2026</dd> <dt>Última distribuição</dt> <dd>04 dez 2026</dd> <dt>Valor da causa</dt> <dd>R$ 3.840,02</dd> <dt>Segredo de justiça?</dt> <dd>SIM</dd> <dt>Justiça gratuita?</dt> <dd>NÃO</dd> <dt>Tutela/liminar?</dt> <dd>SIM</dd> <dt>Prioridade?</dt> <dd>NÃO</dd> </dl> <div> <dl> <dt>Órgão julgador</dt> <dd>3ª Câmara Cível Exemplo</dd> </dl> </div>",
+  "polo_ativo": "<table> <thead> <tr> <th>  Polo ativo </th> </tr> </thead> <tbody> <tr> <td> BANCO EXEMPLO S.A. - CNPJ: 00.000.000/0001-91 (APELANTE)      CICLANO ADVOGADO - OAB YY00002 - CPF: 000.000.003-53 (ADVOGADO)     </td> </tr> </tbody> </table>",
+  "polo_passivo": "<table> <thead> <tr> <th>  Polo passivo </th> </tr> </thead> <tbody> <tr> <td> FULANA DE TAL - CPF: 000.000.001-91 (APELADO)    </td> </tr> </tbody> </table>",
+  "linha_tempo_otimizada": [
+    {"data": "05/12/2026 08:00", "descricao": "Conclusos ao relator"},
+    {"data": "05/12/2026 08:00", "descricao": "Conclusos ao relator"}
+  ]
+}
