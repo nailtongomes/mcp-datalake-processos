@@ -9,7 +9,7 @@
   "x-entidade": {
     "numero": "numero",
     "tribunal": "tribunal",
-    "classe": "classe",
+    "classe": {"caminho": "classe", "data": "consultado_em"},
     "orgao_julgador": "orgao_julgador",
     "comarca": "comarca",
     "grau": "grau",

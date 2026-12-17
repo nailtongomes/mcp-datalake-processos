@@ -7,11 +7,20 @@ Formas reconhecidas (todas viram fragmentos, D-18):
 - processo solto: o próprio ``dados_processo`` (tem ``partes`` e ``movimentos``) -> capa e
   movimentação (``jusbr``);
 - publicações soltas: uma publicação ou uma lista delas (``texto`` + campos do DJEN) ->
-  publicações (``djen``).
+  publicações (``djen``);
+- (v2) captura JusBR por processo: ``{"processo": {"numero_cnj", ...}, "partes", "movimentos",
+  "documentos", "peticao_inicial", "publicacoes", "coletado_em"}`` -> capa (datada pela
+  coleta), movimentação e índice de documentos (``jusbr``), petição (``autos``), publicações;
+- (v2) item cru do DJEN (resposta da API de comunicações: um item, uma lista ou ``{"items"}``)
+  -> publicações (``djen``) com advogados, OAB, destinatários e link.
+
+Publicação vinda de caminhos diferentes (resumo do n8n ou item cru do DJEN) recebe o mesmo
+``id`` (hash do texto sem HTML), para virar um item só na coleção.
 
 Sujeira conhecida e tratada: campos vazios (``""``), comarca ``JurisdicaoLocal#0001``,
 documento ``"CPF 00000000191"``, publicações repetidas, andamentos repetidos no mesmo segundo,
-petição truncada pelo pipeline (``[TRUNCADO PELO PIPELINE...]``).
+petição truncada pelo pipeline (``[TRUNCADO PELO PIPELINE...]``), petição sem texto
+(``texto: null``: não vira registro vazio; o índice de documentos mostra que ela existe).
 """
 
 import hashlib
@@ -19,7 +28,7 @@ import json
 import re
 
 TIPO = "captura"
-VERSAO = 1
+VERSAO = 2
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -42,6 +51,18 @@ _VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
 _CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
 _OAB = re.compile(r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(\d[\d.]{2,9}\d)")
 _TRUNCADO = "[TRUNCADO PELO PIPELINE"
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _eh_djen(x):
+    return isinstance(x, dict) and "siglaTribunal" in x and "texto" in x
+
+
+def _itens_djen(d):
+    if isinstance(d, dict) and isinstance(d.get("items"), list):
+        d = d["items"]
+    itens = d if isinstance(d, list) else [d]
+    return itens if itens and all(_eh_djen(x) for x in itens) else None
 
 
 def _eh_publicacao(x):
@@ -54,6 +75,11 @@ def _eh_publicacao(x):
 
 
 def _forma(d):
+    processo = d.get("processo") if isinstance(d, dict) else None
+    if isinstance(processo, dict) and processo.get("numero_cnj"):
+        return "jusbr_v2"
+    if _itens_djen(d):
+        return "djen"
     if isinstance(d, dict) and "numero_processo" in d and any(k in d for k in _SECOES):
         return "consolidado"
     if isinstance(d, dict) and "partes" in d and "movimentos" in d and "numero_processo" in d:
@@ -76,6 +102,10 @@ def _texto(valor):
     return " ".join(str(valor or "").split())
 
 
+def _sem_html(valor):
+    return _texto(_TAGS.sub(" ", str(valor or "")))
+
+
 def _ou_nada(valor):
     valor = _texto(valor)
     return valor or None
@@ -95,19 +125,35 @@ def _data(valor):
     return None
 
 
+def _advogado(a):
+    if isinstance(a, str):
+        return {"nome": _texto(a), "oab": None} if len(_texto(a)) >= 2 else None
+    if not isinstance(a, dict) or len(_texto(a.get("nome"))) < 2:
+        return None
+    oab = _texto(a.get("oab")).upper().replace(" ", "").replace("/", "").replace("-", "")
+    if not oab and a.get("numero_oab") and a.get("uf_oab"):
+        oab = f"{a['uf_oab']}{a['numero_oab']}".upper()
+    return {
+        "nome": _texto(a["nome"]),
+        "oab": oab if re.match(r"^[A-Z]{2}\d{1,7}[A-Z]?$", oab) else None,
+    }
+
+
 def _parte(p):
     documento, tipo_doc = None, None
     if m := _DOC.match(str(p.get("documento") or "")):
         documento = re.sub(r"\D", "", m.group(2)) or None
         if documento:
-            tipo_doc = (m.group(1) or ("CPF" if len(documento) == 11 else "CNPJ")).lower()
+            declarado = m.group(1) or p.get("documento_tipo")
+            tipo_doc = (declarado or ("CPF" if len(documento) == 11 else "CNPJ")).lower()
+    advogados = [a for a in map(_advogado, p.get("advogados") or []) if a]
     return {
         "polo": _POLOS.get(str(p.get("polo") or "").upper(), "outros"),
         "nome": _texto(p.get("nome")),
         "papel": _ou_nada(p.get("papel")),
         "documento": documento,
         "tipo_documento": tipo_doc if tipo_doc in ("cpf", "cnpj") else None,
-        "advogados": [],
+        "advogados": sorted(advogados, key=lambda a: a["nome"]),
     }
 
 
@@ -116,12 +162,15 @@ def _capa(dp):
     if comarca and "#" in comarca:  # "JurisdicaoLocal#0001": código interno, não é comarca
         comarca = None
     valor = dp.get("valor_acao")
-    assunto = _ou_nada(dp.get("assunto"))
-    return {
+    assuntos = dp.get("assuntos")
+    if not isinstance(assuntos, list):
+        assuntos = [dp.get("assunto")]
+    assuntos = [a for a in (_ou_nada(x) for x in assuntos) if a and len(a) >= 2]
+    capa = {
         "numero": dp["numero_processo"],
         "tribunal": _ou_nada(dp.get("tribunal")),
         "classe": _texto(dp.get("classe") or dp.get("classe_cnj_bruta")),
-        "assuntos": [assunto] if assunto else [],
+        "assuntos": assuntos,
         "orgao_julgador": _texto(dp.get("orgao_julgador")),
         "comarca": comarca,
         "grau": _ou_nada(dp.get("grau")),
@@ -132,13 +181,17 @@ def _capa(dp):
             key=lambda p: (p["polo"], p["nome"]),
         ),
     }
+    if consultado := _ou_nada(dp.get("consultado_em")):
+        capa["consultado_em"] = consultado  # data da foto: a classe mais recente vence (D-22)
+    return capa
 
 
 def _movimentos(numero, movimentos):
     vistos = {}
     saida = []
     for m in movimentos or []:
-        data_hora, descricao = _texto(m.get("dataHora")), _texto(m.get("descricao"))
+        data_hora = _texto(m.get("dataHora") or m.get("data_hora"))
+        descricao = _texto(m.get("descricao"))
         if not data_hora or not descricao:
             continue
         base = (data_hora, descricao.casefold())
@@ -157,13 +210,41 @@ def _movimentos(numero, movimentos):
 def _publicacoes(numero, itens, tribunal=None):
     unicas = {}
     for p in itens or []:
-        texto = _texto(p.get("texto"))
+        if not isinstance(p, dict):
+            continue
+        texto = _sem_html(p.get("texto"))
         if len(texto) < 10:
             continue
         pid = _hash("t", texto.casefold())
-        unicas.setdefault(
-            pid,
-            {
+        if _eh_djen(p):
+            pub = {
+                "id": pid,
+                "id_origem": _ou_nada(p.get("id")),
+                "data_disponibilizacao": _data(p.get("data_disponibilizacao")),
+                "tribunal": _ou_nada(p.get("siglaTribunal")) or tribunal,
+                "orgao": _ou_nada(p.get("nomeOrgao")),
+                "tipo_comunicacao": _ou_nada(p.get("tipoComunicacao")),
+                "tipo_documento": _ou_nada(p.get("tipoDocumento")),
+                "classe": _ou_nada(p.get("nomeClasse")),
+                "texto": texto,
+                "destinatarios": [
+                    _texto(x.get("nome")) for x in p.get("destinatarios") or [] if x.get("nome")
+                ],
+                "advogados": sorted(
+                    (
+                        a
+                        for a in (
+                            _advogado(x.get("advogado"))
+                            for x in p.get("destinatarioadvogados") or []
+                        )
+                        if a
+                    ),
+                    key=lambda a: a["nome"],
+                ),
+                "link": _ou_nada(p.get("link")),
+            }
+        else:
+            pub = {
                 "id": pid,
                 "id_origem": None,
                 "data_disponibilizacao": _data(p.get("data_disponibilizacao")),
@@ -173,8 +254,11 @@ def _publicacoes(numero, itens, tribunal=None):
                 "tipo_documento": _ou_nada(p.get("tipo_documento")),
                 "classe": _ou_nada(p.get("nome_classe")),
                 "texto": texto,
-            },
-        )
+            }
+        # A mesma publicação duas vezes na captura: fica a versão com mais campos preenchidos.
+        atual = unicas.get(pid)
+        if atual is None or sum(1 for v in pub.values() if v) > sum(1 for v in atual.values() if v):
+            unicas[pid] = pub
     if not unicas:
         return None
     lista = sorted(unicas.values(), key=lambda x: (x["data_disponibilizacao"] or "", x["id"]))
@@ -214,6 +298,62 @@ def _peticao(numero, pi, meta):
     }
 
 
+def _documentos(numero, docs):
+    saida = {}
+    for d in docs or []:
+        if not isinstance(d, dict):
+            continue
+        nome, tipo = _texto(d.get("nome")), _texto(d.get("tipo"))
+        ident = _texto(d.get("documento_id") or d.get("id"))
+        if not ident and isinstance(d.get("sequencia"), int):
+            ident = f"seq{d['sequencia']}"
+        if not ident or not (nome or tipo):
+            continue
+        tamanho_texto = d.get("tamanho_texto")
+        tamanho = d.get("tamanho_bytes")
+        seq = d.get("sequencia")
+        saida[ident[:100]] = {
+            "id": ident[:100],
+            "sequencia": seq if isinstance(seq, int) else None,
+            "nome": nome or tipo,
+            "tipo": tipo or nome,
+            "data_juntada": _ou_nada(d.get("data_juntada")),
+            "sigilo": _ou_nada(d.get("sigilo")),
+            "mime": _ou_nada(d.get("mime")),
+            "tamanho_bytes": tamanho if isinstance(tamanho, int) and tamanho >= 0 else None,
+            "tem_texto": tamanho_texto > 0 if isinstance(tamanho_texto, int) else None,
+        }
+    if not saida:
+        return None
+    lista = sorted(saida.values(), key=lambda x: (x["data_juntada"] or "", x["id"]))
+    return {"numero_processo": numero, "documentos": lista}
+
+
+def _jusbr_v2(d):
+    proc = d["processo"]
+    numero = _texto(proc["numero_cnj"])
+    tribunal = _ou_nada(proc.get("tribunal"))
+    dp = {
+        **proc,
+        "numero_processo": numero,
+        "partes": d.get("partes"),
+        "consultado_em": d.get("coletado_em"),
+    }
+    fragmentos = []
+    if _texto(proc.get("classe")) and _texto(proc.get("orgao_julgador")):
+        fragmentos += _fragmento("jusbr", "capa", _capa(dp))
+    fragmentos += _fragmento("jusbr", "movimentacao", _movimentos(numero, d.get("movimentos")))
+    fragmentos += _fragmento("jusbr", "documentos", _documentos(numero, d.get("documentos")))
+    if isinstance(d.get("peticao_inicial"), dict):
+        fragmentos += _fragmento(
+            "autos", "peticao-inicial", _peticao(numero, d["peticao_inicial"], {})
+        )
+    fragmentos += _fragmento(
+        "djen", "publicacao", _publicacoes(numero, d.get("publicacoes"), tribunal)
+    )
+    return fragmentos
+
+
 def _fragmento(fonte, tipo, dados):
     return [{"fonte": fonte, "tipo": tipo, "dados": dados}] if dados else []
 
@@ -222,7 +362,16 @@ def extrai(item):
     d = json.loads(item)
     forma = _forma(d)
     fragmentos = []
-    if forma == "consolidado":
+    if forma == "jusbr_v2":
+        fragmentos += _jusbr_v2(d)
+    elif forma == "djen":
+        itens = _itens_djen(d)
+        numeros = {_texto(i.get("numeroprocessocommascara")) for i in itens} - {""}
+        if len(numeros) > 1:
+            raise ValueError(f"esperava publicações de um processo, vieram {len(numeros)}")
+        numero = numeros.pop() if numeros else None
+        fragmentos += _fragmento("djen", "publicacao", _publicacoes(numero, itens))
+    elif forma == "consolidado":
         numero = d["numero_processo"]
         tribunal = _ou_nada(d.get("tribunal"))
         dp = d.get("dados_processo")

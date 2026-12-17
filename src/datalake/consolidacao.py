@@ -3,10 +3,13 @@
 Função pura (sem banco): recebe a última versão limpa de cada chave da entidade e devolve
 
 - ``campos``: um valor por campo (``x-entidade`` nos schemas), escolhido pela resolução do
-  curador ou pela prioridade das fontes, com as fontes que concordam e as alternativas;
+  curador ou pelo critério do campo (D-22): ``prioridade`` das fontes (o padrão) ou
+  ``recente`` (o fato mais novo vence; valor que um andamento diz ter sido substituído perde),
+  com as fontes que concordam e as alternativas;
 - ``conflitos``: campos em que as fontes discordam e ninguém resolveu;
 - ``listas``: itens de listas (partes, publicações, movimentos) juntados entre fontes pela
-  chave declarada, com ``fontes`` e as ``divergencias`` de cada item.
+  chave declarada, com ``fontes`` e as ``divergencias`` de cada item;
+- ``marcos``: os itens que importam (sentença, trânsito em julgado...), pelas regras do pacote.
 
 Comparação tolerante: sem acento, sem caixa, sem pontuação; números arredondados em centavos.
 "BANCO FICTICIO S/A" e "Banco Ficticio S.A." concordam; 43442.95 e 43442.950 também.
@@ -19,7 +22,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
-from .biblioteca import Biblioteca, ler_caminho
+from .biblioteca import Biblioteca, Campo, ler_caminho
 
 _NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
@@ -31,6 +34,7 @@ class Registro:
     tipo: str
     dados: Any
     publicado_em: float
+    externo: bool = False  # publicado por um agente externo (IA), não por script (D-24)
 
 
 def normalizar(valor: Any) -> str:
@@ -65,78 +69,48 @@ def _vazio(valor: Any) -> bool:
     return valor is None or valor == "" or valor == [] or valor == {}
 
 
+def _data(valor: Any) -> str | None:
+    """Datas ISO comparadas como texto: ``2026-11-24`` e ``2026-12-16T23:34:37`` ordenam bem."""
+    return valor[:19] if isinstance(valor, str) and len(valor) >= 10 else None
+
+
 class _Ordem:
     def __init__(self, prioridade: list[str]) -> None:
         self.posicao = {f: i for i, f in enumerate(prioridade)}
 
-    def __call__(self, r: Registro) -> tuple[int, str, float]:
-        # Fonte da lista primeiro; desconhecidas depois, por nome; empate: a mais recente.
-        return (self.posicao.get(r.fonte, len(self.posicao)), r.fonte, -r.publicado_em)
+    def __call__(self, r: Registro) -> tuple[bool, int, str, float]:
+        # Script antes de agente externo (D-24); fonte da lista primeiro; desconhecidas depois,
+        # por nome; empate: a mais recente.
+        return (r.externo, self.posicao.get(r.fonte, len(self.posicao)), r.fonte, -r.publicado_em)
 
 
-def consolidar(
-    registros: list[Registro],
-    bib: Biblioteca,
-    resolucoes: dict[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    resolucoes = resolucoes or {}
-    ordenados = sorted(registros, key=_Ordem(bib.prioridade_fontes))
+@dataclass
+class _Candidato:
+    valor: Any
+    fonte: str
+    data: str | None
+    ordem: int  # posição do registro na ordem de prioridade
 
-    # --- Campos simples -------------------------------------------------------------------
-    candidatos: dict[str, list[tuple[Any, Registro]]] = {}
-    for r in ordenados:
-        schema = bib.schemas.get(r.tipo)
-        if schema is None:
+
+def _valor_de(r: Registro, campo: Campo) -> tuple[Any, str | None]:
+    if campo.lista is None:
+        data = ler_caminho(r.dados, campo.data) if campo.data else None
+        return ler_caminho(r.dados, campo.caminho), _data(data)
+    melhor: tuple[Any, str | None] = (None, None)
+    itens = ler_caminho(r.dados, campo.lista)
+    for item in itens if isinstance(itens, list) else []:
+        if not isinstance(item, dict):
             continue
-        for campo, caminho in schema.campos.items():
-            valor = ler_caminho(r.dados, caminho)
-            if not _vazio(valor):
-                candidatos.setdefault(campo, []).append((valor, r))
+        valor = ler_caminho(item, campo.caminho)
+        data = _data(ler_caminho(item, campo.data or ""))
+        if not _vazio(valor) and data and (melhor[1] is None or data > melhor[1]):
+            melhor = (valor, data)
+    return melhor
 
-    campos: dict[str, Any] = {}
-    conflitos: list[dict[str, Any]] = []
-    for campo, lista in sorted(candidatos.items()):
-        grupos: dict[str, dict[str, Any]] = {}
-        for valor, r in lista:  # já na ordem de prioridade
-            g = grupos.setdefault(comparavel(valor), {"valor": valor, "fontes": []})
-            if r.fonte not in g["fontes"]:
-                g["fontes"].append(r.fonte)
-        valores = list(grupos.values())
-        escolhido = valores[0]
-        saida: dict[str, Any] = {
-            "valor": escolhido["valor"],
-            "fonte": escolhido["fontes"][0],
-            "fontes": escolhido["fontes"],
-            "conflito": len(valores) > 1,
-            "alternativas": valores[1:],
-        }
-        resolucao = resolucoes.get(campo)
-        if resolucao is not None:
-            vistos = set(resolucao.get("valores_vistos") or [])
-            novos = [v for k, v in grupos.items() if k not in vistos]
-            saida.update(
-                valor=resolucao["valor"],
-                fonte="curador",
-                fontes=grupos.get(comparavel(resolucao["valor"]), {"fontes": []})["fontes"],
-                alternativas=[
-                    v for v in valores if comparavel(v["valor"]) != comparavel(resolucao["valor"])
-                ],
-                resolvido_por=resolucao.get("autor"),
-                # Valor que nenhuma fonte trazia quando o curador decidiu: a dúvida volta.
-                conflito=bool(novos),
-            )
-        campos[campo] = saida
-        if saida["conflito"]:
-            conflitos.append(
-                {
-                    "campo": campo,
-                    "escolhido": saida["valor"],
-                    "criterio": "resolução desatualizada" if resolucao else "prioridade da fonte",
-                    "valores": valores,
-                }
-            )
 
-    # --- Listas ---------------------------------------------------------------------------
+def _juntar_listas(
+    ordenados: list[Registro], bib: Biblioteca
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None]]:
     listas: dict[str, list[dict[str, Any]]] = {}
     ordem_lista: dict[str, str | None] = {}
     for r in ordenados:
@@ -179,6 +153,186 @@ def consolidar(
         campo_ordem = ordem_lista.get(nome)
         if campo_ordem:
             itens.sort(key=lambda x, c=campo_ordem: str(x.get(c) or ""))  # type: ignore[misc]
+    return listas, ordem_lista
+
+
+def _transicoes(
+    listas: dict[str, list[dict[str, Any]]], bib: Biblioteca, prioridade: dict[str, int]
+) -> dict[str, list[dict[str, Any]]]:
+    """Andamentos que mudam o valor de um campo ("Evoluída a classe de A para B")."""
+    saida: dict[str, list[dict[str, Any]]] = {}
+    for t in bib.transicoes:
+        for item in listas.get(t.lista, []):
+            texto, data = item.get(t.texto), _data(item.get(t.data))
+            m = t.padrao.search(texto) if isinstance(texto, str) and data else None
+            if m is None:
+                continue
+            de, para = " ".join(m["de"].split()), " ".join(m["para"].split())
+            if de and para and comparavel(de) != comparavel(para):
+                fonte = item["fontes"][0]
+                saida.setdefault(t.campo, []).append(
+                    {"de": de, "para": para, "data": data, "fonte": fonte, "texto": texto}
+                )
+    for lista in saida.values():
+        lista.sort(key=lambda x: (x["data"], prioridade.get(x["fonte"], len(prioridade))))
+    return saida
+
+
+def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[dict[str, Any]]:
+    """Marca os itens que importam (D-23). O padrão casa com o texto normalizado (sem acento,
+    minúsculo); o item continua na lista completa, só ganha ``marco``."""
+    if bib.marcos is None:
+        return []
+    m = bib.marcos
+    saida = []
+    for item in listas.get(m.lista, []):
+        texto = item.get(m.texto)
+        if not isinstance(texto, str):
+            continue
+        forma = normalizar(texto)
+        for nome, padrao in m.regras:
+            if padrao.search(forma):
+                item["marco"] = nome
+                saida.append({"data": item.get(m.data), "marco": nome, "descricao": texto})
+                break
+    saida.sort(key=lambda x: str(x["data"] or ""))
+    return saida
+
+
+def _decidir(
+    candidatos: list[_Candidato],
+    transicoes: list[dict[str, Any]],
+    criterio: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Agrupa valores equivalentes e ordena os grupos; diz se sobra dúvida (conflito).
+
+    Valor que um andamento diz ter sido substituído (``de``), sem andamento posterior que o
+    traga de volta (``para``), fica por último e marcado com ``substituido_em``.
+    """
+    ultima_saida: dict[str, str] = {}
+    ultima_entrada: dict[str, str] = {}
+    for t in transicoes:
+        ultima_saida[comparavel(t["de"])] = max(
+            t["data"], ultima_saida.get(comparavel(t["de"]), "")
+        )
+        k = comparavel(t["para"])
+        ultima_entrada[k] = max(t["data"], ultima_entrada.get(k, ""))
+
+    def substituido_em(k: str) -> str | None:
+        saiu = ultima_saida.get(k)
+        return saiu if saiu and ultima_entrada.get(k, "") < saiu else None
+
+    grupos: dict[str, dict[str, Any]] = {}
+    for c in sorted(candidatos, key=lambda c: c.ordem):
+        g = grupos.setdefault(
+            comparavel(c.valor), {"valor": c.valor, "fontes": [], "data": None, "_ordem": c.ordem}
+        )
+        if c.fonte not in g["fontes"]:
+            g["fontes"].append(c.fonte)
+        if c.data and (g["data"] is None or c.data > g["data"]):
+            g["data"] = c.data
+    for k, g in grupos.items():
+        g["substituido_em"] = substituido_em(k)
+
+    lista = sorted(grupos.values(), key=lambda g: g["_ordem"])
+    if criterio == "recente":
+        lista.sort(key=lambda g: g["data"] or "", reverse=True)
+        lista.sort(key=lambda g: g["data"] is None)
+    lista.sort(key=lambda g: g["substituido_em"] is not None)
+
+    vivos = [g for g in lista if g["substituido_em"] is None]
+    if criterio == "recente":
+        # Valores de datas diferentes são evolução, não briga; dúvida é empate no topo.
+        duvida = len(vivos) > 1 and vivos[0]["data"] == vivos[1]["data"]
+    else:
+        duvida = len(vivos) > 1
+    saida = []
+    for g in lista:
+        g.pop("_ordem")
+        saida.append({k: v for k, v in g.items() if v is not None})
+    return saida, duvida
+
+
+def consolidar(
+    registros: list[Registro],
+    bib: Biblioteca,
+    resolucoes: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    resolucoes = resolucoes or {}
+    ordem = _Ordem(bib.prioridade_fontes)
+    ordenados = sorted(registros, key=ordem)
+    listas, _ = _juntar_listas(ordenados, bib)
+    transicoes = _transicoes(listas, bib, ordem.posicao)
+    marcos = _marcos(listas, bib)
+
+    # --- Campos simples -------------------------------------------------------------------
+    candidatos: dict[str, list[_Candidato]] = {}
+    for i, r in enumerate(ordenados):
+        schema = bib.schemas.get(r.tipo)
+        if schema is None:
+            continue
+        for nome, campo in schema.campos.items():
+            valor, data = _valor_de(r, campo)
+            if not _vazio(valor):
+                candidatos.setdefault(nome, []).append(_Candidato(valor, r.fonte, data, i))
+    for nome, lista_t in transicoes.items():
+        for t in lista_t:  # o valor novo de uma transição também é evidência, datada
+            pos = ordem.posicao.get(t["fonte"], len(ordem.posicao))
+            candidatos.setdefault(nome, []).append(
+                _Candidato(t["para"], t["fonte"], t["data"], pos)
+            )
+
+    campos: dict[str, Any] = {}
+    conflitos: list[dict[str, Any]] = []
+    for nome, lista in sorted(candidatos.items()):
+        criterio = bib.criterios.get(nome, "prioridade")
+        valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio)
+        escolhido = valores[0]
+        saida: dict[str, Any] = {
+            "valor": escolhido["valor"],
+            "fonte": escolhido["fontes"][0],
+            "fontes": escolhido["fontes"],
+            "conflito": duvida,
+            "alternativas": valores[1:],
+        }
+        if criterio != "prioridade":
+            saida["criterio"] = criterio
+        if escolhido.get("data"):
+            saida["data"] = escolhido["data"]
+        if nome in transicoes:
+            saida["transicoes"] = [
+                {k: t[k] for k in ("de", "para", "data", "fonte")} for t in transicoes[nome]
+            ]
+        resolucao = resolucoes.get(nome)
+        if resolucao is not None:
+            vistos = set(resolucao.get("valores_vistos") or [])
+            novos = [v for v in valores if comparavel(v["valor"]) not in vistos]
+            mesmo = [v for v in valores if comparavel(v["valor"]) == comparavel(resolucao["valor"])]
+            saida.update(
+                valor=resolucao["valor"],
+                fonte="curador",
+                fontes=mesmo[0]["fontes"] if mesmo else [],
+                alternativas=[
+                    v for v in valores if comparavel(v["valor"]) != comparavel(resolucao["valor"])
+                ],
+                resolvido_por=resolucao.get("autor"),
+                # Valor que nenhuma fonte trazia quando o curador decidiu: a dúvida volta.
+                conflito=bool(novos),
+            )
+        campos[nome] = saida
+        if saida["conflito"]:
+            conflitos.append(
+                {
+                    "campo": nome,
+                    "escolhido": saida["valor"],
+                    "criterio": (
+                        "resolução desatualizada"
+                        if resolucao
+                        else ("mais recente" if criterio == "recente" else "prioridade da fonte")
+                    ),
+                    "valores": valores,
+                }
+            )
 
     fontes = sorted({r.fonte for r in registros})
     return {
@@ -186,6 +340,7 @@ def consolidar(
         "campos": campos,
         "conflitos": conflitos,
         "listas": listas,
+        "marcos": marcos,
     }
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
@@ -22,6 +22,7 @@ from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
 from ..config import Settings
 from ..db import current_revision, head_revision
+from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
@@ -254,8 +255,14 @@ def create_app(
                 limite=limite,
             )
 
-    @app.get("/v1/entidades/{entidade:path}", tags=["consumo"])
-    async def entidade(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
+    @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
+    async def entidade(
+        entidade: str,
+        formato: Literal["json", "md"] = Query(
+            "json", description="md: ficha objetiva em Markdown, para pessoas e agentes de IA"
+        ),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any] | PlainTextResponse:
         """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte."""
         async with servicos.db.leitura() as conn:
             nota = await consultas.nota_entidade(
@@ -266,6 +273,8 @@ def create_app(
             )
         if not nota["registros"] and not nota.get("pendentes"):
             raise NaoEncontrado("nada publicado para esta entidade")
+        if formato == "md":
+            return PlainTextResponse(ficha_markdown(nota), media_type="text/markdown")
         return nota
 
     # --- Organização: etiquetas, visões e conflitos (D-20, D-21) ---------------------------

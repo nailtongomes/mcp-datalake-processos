@@ -1,4 +1,39 @@
 {
-  "descricao": "Pacote jurídico: capa, movimentação, publicações e petição inicial de processos.",
-  "prioridade_fontes": ["curador", "jusbr", "tjrn-pje-1g", "pje-1g", "autos", "djen"]
+  "descricao": "Pacote jurídico: capa, movimentação, publicações, documentos e petição inicial de processos.",
+  "prioridade_fontes": ["curador", "jusbr", "tjrn-pje-1g", "pje-1g", "autos", "djen"],
+  "criterios": {
+    "classe": "recente"
+  },
+  "transicoes": [
+    {
+      "campo": "classe",
+      "lista": "movimentos",
+      "texto": "descricao",
+      "data": "data_hora",
+      "padrao": "(?:evolu[ií]da a classe|classe processual alterada) de #?(?P<de>[^#(]+?)#?(?: \\(\\d+\\))? para #?(?P<para>[^#(]+?)#?(?: \\(\\d+\\))?\\.?$"
+    }
+  ],
+  "marcos": {
+    "lista": "movimentos",
+    "texto": "descricao",
+    "data": "data_hora",
+    "regras": [
+      {"marco": "distribuição", "padrao": "^distribuid[oa]"},
+      {"marco": "trânsito em julgado", "padrao": "transit"},
+      {"marco": "remessa ao 2º grau", "padrao": "instancia superior|grau de recurso"},
+      {"marco": "retorno do 2º grau", "padrao": "^recebidos os autos$|^autos devolvidos|baixa dos autos"},
+      {"marco": "acórdão", "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido"},
+      {"marco": "sentença", "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^sentenca|homologad|resolucao do merito"},
+      {"marco": "extinção", "padrao": "^extint[oa]"},
+      {"marco": "decisão", "padrao": "^(outras )?decis(ao|oes)( proferida)?$|embargos de declaracao (nao )?acolhidos|\\bliminar\\b|tutela"},
+      {"marco": "recurso", "padrao": "apelacao|agravo|recurso especial|recurso extraordinario"},
+      {"marco": "mudança de classe", "padrao": "evoluida a classe"},
+      {"marco": "cumprimento de sentença", "padrao": "cumprimento de sentenca|execucao cumprimento"},
+      {"marco": "audiência", "padrao": "audiencia"},
+      {"marco": "suspensão", "padrao": "suspens"},
+      {"marco": "arquivamento", "padrao": "arquivad|baixa definitiva"},
+      {"marco": "reativação", "padrao": "reativa"},
+      {"marco": "alvará", "padrao": "alvara"}
+    ]
+  }
 }

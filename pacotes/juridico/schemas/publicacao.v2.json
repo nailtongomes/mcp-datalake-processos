@@ -8,6 +8,7 @@
   "x-colecao": {"campo": "publicacoes", "id": "id", "ordem": "data_disponibilizacao"},
   "x-entidade": {
     "numero": "numero_processo",
+    "classe": {"lista": "publicacoes", "caminho": "classe", "data": "data_disponibilizacao"},
     "publicacoes": {"caminho": "publicacoes", "chave": ["id"]}
   },
   "properties": {

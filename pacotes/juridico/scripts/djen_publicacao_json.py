@@ -5,6 +5,8 @@ Formato inspirado na resposta pública do Comunica/DJEN (``items`` com ``siglaTr
 
 v2 (schema publicacao.v2): ``id`` vem do texto normalizado (a mesma publicação capturada por
 caminhos diferentes vira um item só); o id do DJEN vai para ``id_origem``.
+v3: aceita também um item avulso (o objeto de uma comunicação, fora de ``items``); advogados
+em ordem de nome (a mesma publicação por outro caminho não vira versão nova).
 """
 
 import hashlib
@@ -12,7 +14,7 @@ import json
 import re
 
 TIPO = "publicacao"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
@@ -20,7 +22,7 @@ MOTORES = ("djen",)
 def _itens(item):
     dados = json.loads(item)
     if isinstance(dados, dict):
-        dados = dados.get("items")
+        dados = dados.get("items") if "items" in dados else [dados]
     return dados if isinstance(dados, list) else None
 
 
@@ -71,7 +73,7 @@ def extrai(item):
                 "classe": i.get("nomeClasse"),
                 "texto": texto,
                 "destinatarios": [d["nome"] for d in i.get("destinatarios") or []],
-                "advogados": advogados,
+                "advogados": sorted(advogados, key=lambda a: a["nome"]),
                 "link": i.get("link"),
             }
         )

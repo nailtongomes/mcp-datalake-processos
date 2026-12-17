@@ -16,6 +16,7 @@ from .consolidacao import Registro, comparavel, consolidar, texto_busca
 from .db import Database
 from .schema import acessos, entidades, etiquetas, limpos, resolucoes, visoes
 
+EXTERNO = "externo:"  # prefixo do "script" de quem publicou por fora (D-12, D-24)
 ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,79}$")
 
 
@@ -52,12 +53,24 @@ async def registros_atuais(
         .subquery()
     )
     q = select(
-        limpos.c.chave, limpos.c.fonte, limpos.c.tipo, limpos.c.dados, limpos.c.publicado_em
+        limpos.c.chave,
+        limpos.c.fonte,
+        limpos.c.tipo,
+        limpos.c.dados,
+        limpos.c.publicado_em,
+        limpos.c.script,
     ).join(ultimas, and_(ultimas.c.chave == limpos.c.chave, ultimas.c.versao == limpos.c.versao))
     if (escopo := escopo_limpos(cliente)) is not None:
         q = q.where(escopo)
     return [
-        Registro(r.chave, r.fonte, r.tipo, r.dados, r.publicado_em)
+        Registro(
+            r.chave,
+            r.fonte,
+            r.tipo,
+            r.dados,
+            r.publicado_em,
+            externo=str(r.script or "").startswith(EXTERNO),
+        )
         for r in (await conn.execute(q)).all()
     ]
 
