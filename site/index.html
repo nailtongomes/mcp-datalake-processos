@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>datalake · painel</title>
+<style>
+  :root { --fundo:#fafaf8; --texto:#1d1d1b; --fraco:#6b6b66; --linha:#e4e3de; --ok:#2f7d4f; --atencao:#b7791f; --critico:#b83232; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--fundo); color:var(--texto); }
+  header, main { max-width:1100px; margin:0 auto; padding:16px 20px; }
+  header { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:baseline; border-bottom:1px solid var(--linha); }
+  header h1 { font-size:18px; margin:0; }
+  nav a { color:var(--fraco); margin-right:14px; text-decoration:none; }
+  nav a:hover { color:var(--texto); }
+  .estado { display:inline-block; padding:2px 10px; border-radius:999px; color:#fff; font-weight:600; font-size:13px; }
+  .ok { background:var(--ok); } .atencao { background:var(--atencao); } .critico { background:var(--critico); }
+  .cartoes { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:16px 0; }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:8px; padding:12px 14px; }
+  .cartao b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+  .cartao span { color:var(--fraco); font-size:13px; }
+  h2 { font-size:15px; margin:28px 0 8px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--linha); font-size:14px; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--linha); vertical-align:top; }
+  th { color:var(--fraco); font-weight:500; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .melhoria { background:#fff; border:1px solid var(--linha); border-left:4px solid var(--fraco); border-radius:6px; padding:10px 14px; margin-bottom:8px; }
+  .melhoria.alta { border-left-color:var(--critico); } .melhoria.media { border-left-color:var(--atencao); }
+  .melhoria small { color:var(--fraco); display:block; }
+  code { font-size:12px; background:#f0efea; padding:1px 4px; border-radius:3px; word-break:break-all; }
+  .barras { display:flex; align-items:flex-end; gap:2px; height:60px; background:#fff; border:1px solid var(--linha); padding:6px; border-radius:8px; }
+  .barras div { flex:1; background:#8a9a8f; min-height:1px; }
+  .aviso { color:var(--fraco); }
+  form { display:flex; gap:8px; margin-top:8px; }
+  input { flex:1; padding:6px 8px; border:1px solid var(--linha); border-radius:6px; font:inherit; }
+  button { padding:6px 12px; border:1px solid var(--linha); background:#fff; border-radius:6px; font:inherit; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>datalake de processos</h1>
+  <span id="estado" class="estado">…</span>
+  <nav><a href="docs.html?doc=README.md">Documentação</a><a href="docs.html?doc=melhoria.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></nav>
+</header>
+<main>
+  <p class="aviso" id="origem">Carregando a telemetria pública…</p>
+  <div class="cartoes" id="cartoes"></div>
+  <h2>Recebidos por hora (últimas 24 h)</h2>
+  <div class="barras" id="barras"></div>
+  <h2>Melhorias sugeridas</h2>
+  <div id="melhorias"></div>
+  <h2>Robôs</h2>
+  <table id="motores"></table>
+  <h2>Pendências abertas</h2>
+  <table id="grupos"></table>
+  <h2>Recusas na entrada (desde a última subida)</h2>
+  <table id="recusas"></table>
+  <form id="trocar"><input id="url" placeholder="https://datalake.seu-dominio" aria-label="URL do serviço"><button>Usar este serviço</button></form>
+</main>
+<script>
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = (id) => document.getElementById(id);
+const tabela = (el, cab, linhas) => {
+  el.innerHTML = linhas.length
+    ? `<tr>${cab.map((c, i) => `<th class="${typeof linhas[0][i] === "number" ? "n" : ""}">${esc(c)}</th>`).join("")}</tr>` +
+      linhas.map((l) => `<tr>${l.map((v) => `<td class="${typeof v === "number" ? "n" : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")
+    : `<tr><td class="aviso">nada</td></tr>`;
+};
+
+async function urlDoServico() {
+  const daBusca = new URLSearchParams(location.search).get("url");
+  if (daBusca) return daBusca.replace(/\/$/, "");
+  const salva = localStorage.getItem("datalake-url");
+  if (salva) return salva;
+  try { return (await (await fetch("config.json")).json()).url || ""; } catch { return ""; }
+}
+
+async function carregar() {
+  const url = await urlDoServico();
+  $("url").value = url;
+  if (!url) { $("origem").textContent = "Informe abaixo a URL pública do serviço (ou configure a variável DATALAKE_URL_PUBLICA no repositório)."; return; }
+  let t;
+  try {
+    const r = await fetch(`${url}/v1/telemetria`);
+    t = await r.json();
+  } catch (e) {
+    $("origem").textContent = `Não consegui ler ${url}/v1/telemetria (${e}). O serviço precisa de HTTPS e telemetria pública.`;
+    $("estado").className = "estado critico"; $("estado").textContent = "sem contato";
+    return;
+  }
+  $("origem").innerHTML = `Serviço <code>${esc(url)}</code> · versão ${esc(t.servico.versao)} · ${esc(t.servico.agora)} · atualiza a cada minuto · <a href="${esc(url)}/v1/telemetria.md">versão para agentes</a>`;
+  $("estado").className = `estado ${t.estado}`; $("estado").textContent = t.estado;
+  const e = t.esteira, v = t.volume_24h;
+  const cartoes = [
+    [v.recebidos, "recebidos em 24 h"],
+    [e.na_fila, "na fila agora"],
+    [e.latencia_p95_seconds ?? "–", "latência p95 (s)"],
+    [e.sem_intervencao_pct != null ? `${e.sem_intervencao_pct}%` : "–", "sem intervenção"],
+    [t.fichas.total, "fichas"],
+    [t.pendencias.grupos_abertos, "formatos pendentes"],
+  ];
+  $("cartoes").innerHTML = cartoes.map(([n, r]) => `<div class="cartao"><b>${esc(n)}</b><span>${esc(r)}</span></div>`).join("");
+  const max = Math.max(1, ...v.por_hora);
+  $("barras").innerHTML = v.por_hora.map((n, i) => `<div title="${24 - i} h atrás: ${n}" style="height:${(100 * n) / max}%"></div>`).join("");
+  $("melhorias").innerHTML = t.melhorias.length
+    ? t.melhorias.map((m) => `<div class="melhoria ${esc(m.gravidade)}"><b>${esc(m.titulo)}</b><small>${esc(m.gravidade)} · ${esc(m.codigo)}${m.onde ? ` · <code>${esc(m.onde)}</code>` : ""}</small>${esc(m.acao)}<small><code>${esc(JSON.stringify(m.evidencia))}</code></small></div>`).join("")
+    : `<p class="aviso">Nada a fazer agora.</p>`;
+  tabela($("motores"), ["motor", "24 h", "média 7 d", "limpos", "sem mudança", "pendentes"],
+    t.motores.map((m) => [m.motor, m.recebidos_24h, m.media_diaria_7d, m.limpos, m.sem_mudanca, m.pendentes]));
+  tabela($("grupos"), ["grupo", "fonte", "tipo", "formato", "motivo", "itens", "desde"],
+    t.pendencias.grupos.map((g) => [g.grupo, g.fonte, g.tipo, g.formato, g.motivo, g.itens, g.primeiro_visto]));
+  tabela($("recusas"), ["rota", "motivo", "vezes"], (t.http?.recusas || []).map((r) => [r.rota, r.motivo, r.n]));
+}
+
+$("trocar").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const v = $("url").value.trim().replace(/\/$/, "");
+  if (v) localStorage.setItem("datalake-url", v); else localStorage.removeItem("datalake-url");
+  carregar();
+});
+carregar();
+setInterval(carregar, 60_000);
+</script>
+</body>
+</html>
