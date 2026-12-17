@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Onde o processo está em cada sistema",
+  "description": "O endereço do processo em cada sistema (PJe, eproc, portal do tribunal): id interno e link estável, para o robô ir direto depois do login. Coleção por sistema e grau: um robô que só conhece um sistema não apaga os outros. Link sem parâmetro de sessão (expira e é credencial).",
+  "type": "object",
+  "required": ["acessos"],
+  "additionalProperties": false,
+  "x-colecao": {"campo": "acessos", "id": "id", "ordem": "sistema"},
+  "x-entidade": {
+    "numero": "numero_processo",
+    "acessos": {"caminho": "acessos", "chave": ["id"]}
+  },
+  "properties": {
+    "numero_processo": {"type": ["string", "null"], "format": "cnj"},
+    "acessos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "sistema"],
+        "additionalProperties": false,
+        "anyOf": [
+          {"required": ["id_interno"], "properties": {"id_interno": {"type": "string"}}},
+          {"required": ["url"], "properties": {"url": {"type": "string"}}}
+        ],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9._-]{1,60}(@[a-z0-9]{1,10})?$"},
+          "sistema": {"type": "string", "pattern": "^[a-z0-9._-]{1,60}$"},
+          "grau": {"type": ["string", "null"], "maxLength": 10},
+          "id_interno": {"type": ["string", "null"], "maxLength": 200},
+          "url": {"type": ["string", "null"], "maxLength": 2000},
+          "extras": {
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,39}$"},
+            "additionalProperties": {"type": "string", "maxLength": 500}
+          }
+        }
+      }
+    }
+  }
+}

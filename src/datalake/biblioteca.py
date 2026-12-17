@@ -53,7 +53,8 @@ Extensões de schema (lidas pelo serviço, nunca executadas):
 
 Indicadores (D-27) são fatos com data e evidência (o trecho que casou), não decisões: "revelia
 decretada em 2025-05-20", "desfecho: improcedente". O grupo ``alvo`` guarda quem o andamento
-nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?".
+nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?"; o
+grupo ``valor`` captura uma quantia (``R$ 1.234,56``), que vira ``montante`` (D-33).
 
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
@@ -466,8 +467,8 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         if not isinstance(em, list) or any(x not in listas for x in em):
             raise BibliotecaInvalida(f"{config}: {onde}: em deve citar listas de indicadores")
         padrao = _regex(config, onde, r.get("padrao"))
-        if padrao.groupindex and set(padrao.groupindex) != {"alvo"}:
-            raise BibliotecaInvalida(f"{config}: {onde}: o único grupo com nome aceito é alvo")
+        if not set(padrao.groupindex) <= {"alvo", "valor"}:
+            raise BibliotecaInvalida(f"{config}: {onde}: grupos com nome aceitos: alvo e valor")
         ignorar = _regex(config, onde, r["ignorar"]) if r.get("ignorar") is not None else None
         regras.append(RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i))
     for nome in escolha:

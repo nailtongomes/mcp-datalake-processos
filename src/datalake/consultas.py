@@ -12,6 +12,7 @@ from . import estados
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .conhecimento import consolidar_entidade, escopo_limpos, etiquetas_de
+from .consolidacao import normalizar
 from .pipeline import carregar_corpo
 from .schema import brutos, entidades, grupos, limpos
 
@@ -126,17 +127,16 @@ async def nota_entidade(
         "consolidado": None,
         "registros": registros,
     }
-    if registros and cliente is None:
+    if cliente is None:
         linha = (
             await conn.execute(
                 select(entidades.c.consolidado).where(entidades.c.entidade == entidade)
             )
         ).first()
-        nota["consolidado"] = (
-            linha.consolidado
-            if linha is not None
-            else await consolidar_entidade(conn, entidade, bib)
-        )
+        if linha is not None:
+            nota["consolidado"] = linha.consolidado  # inclui entidade só com anotações (D-32)
+        elif registros:
+            nota["consolidado"] = await consolidar_entidade(conn, entidade, bib)
     elif registros:
         # O leitor só vê o consolidado do que lhe foi liberado: calculado na hora.
         nota["consolidado"] = await consolidar_entidade(conn, entidade, bib, cliente)
@@ -371,4 +371,54 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
             "p50": _percentil(duracoes, 0.5),
             "p95": _percentil(duracoes, 0.95),
         },
+    }
+
+
+# --- Navegação do robô (D-31) ---------------------------------------------------------------
+
+
+async def consolidado(conn: AsyncConnection, entidade: str) -> dict[str, Any] | None:
+    linha = (
+        await conn.execute(select(entidades.c.consolidado).where(entidades.c.entidade == entidade))
+    ).first()
+    return None if linha is None else dict(linha.consolidado)
+
+
+def filtrar_documentos(
+    entidade: str,
+    c: dict[str, Any],
+    *,
+    tipo: str | None = None,
+    q: str | None = None,
+    ident: str | None = None,
+    desde: str | None = None,
+    ate: str | None = None,
+    limite: int = 200,
+) -> dict[str, Any]:
+    docs = c.get("listas", {}).get("documentos", [])
+    total = len(docs)
+    if tipo:
+        alvo = normalizar(tipo)
+        docs = [d for d in docs if alvo in normalizar(d.get("tipo"))]
+    if q:
+        alvo = normalizar(q)
+        docs = [d for d in docs if alvo in normalizar(f"{d.get('nome', '')} {d.get('tipo', '')}")]
+    if ident:
+        docs = [
+            d
+            for d in docs
+            if ident in (d.get("id"), *(d.get("ids") or {}).values())
+            or ident == str(d.get("sequencia"))
+        ]
+    if desde:
+        docs = [d for d in docs if str(d.get("data_juntada") or "") >= desde]
+    if ate:
+        docs = [d for d in docs if str(d.get("data_juntada") or "")[: len(ate)] <= ate]
+    docs = sorted(docs, key=lambda d: str(d.get("data_juntada") or ""), reverse=True)
+    return {
+        "entidade": entidade,
+        "acessos": c.get("listas", {}).get("acessos", []),
+        "total": total,
+        "encontrados": len(docs),
+        "documentos": docs[:limite],
     }

@@ -10,6 +10,7 @@ com as dúvidas explícitas, para o leitor não tomar um valor em conflito como 
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -134,6 +135,31 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             )
         linhas.append("")
 
+    if financeiro := c.get("financeiro"):
+        linhas += [
+            "## Financeiro",
+            "",
+            "Quantias ligadas ao processo, cada uma com a origem. Fonte é dado capturado;"
+            " indicador é quantia achada num texto (andamento ou publicação); anotação veio de"
+            " fora (IA, planilha, pessoa). Não são somadas: a mesma quantia pode aparecer em"
+            " mais de um lugar.",
+            "",
+            "| Item | Valor | Data | Origem | Evidência |",
+            "|---|---|---|---|---|",
+        ]
+        for f in financeiro:
+            origem = f["origem"] + (f" ({f['fonte']})" if f.get("fonte") else "")
+            if f.get("confianca"):
+                origem += f", confiança {f['confianca']}"
+            rotulo = ROTULOS.get(f["item"], f["item"].replace("_", " ").capitalize())
+            data = _data(f.get("data"))[:10] if f.get("data") else ""
+            evidencia = _celula(f.get("evidencia") or "")
+            linhas.append(
+                f"| {rotulo} | {_valor('valor_causa', f['valor'])} | {data} | {_celula(origem)}"
+                f" | {evidencia} |"
+            )
+        linhas.append("")
+
     if partes := listas.get("partes"):
         linhas += ["## Partes", "", *_partes(partes), ""]
 
@@ -157,6 +183,48 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             data = _data(info.get("data"))[:10]
             linhas.append(f"| {rotulo} | {valor} | {data} | {nomeados} | {evidencia} |")
         linhas.append("")
+
+    if notas := c.get("anotacoes"):
+        linhas += [
+            "## Anotações (de fora)",
+            "",
+            "O que foi descoberto fora das fontes (IA, planilha, leitura humana) e devolvido à"
+            " ficha. Não substitui dado de fonte.",
+            "",
+            "| Campo | Valor | Fonte | Documento | Evidência |",
+            "|---|---|---|---|---|",
+        ]
+        for campo, itens in notas.items():
+            for a in itens:
+                valor = a["valor"]
+                texto = (
+                    json.dumps(valor, ensure_ascii=False)
+                    if isinstance(valor, list | dict)
+                    else _valor(
+                        "valor_causa" if a.get("categoria") == "financeiro" else campo, valor
+                    )
+                )
+                fonte = a["fonte"] + (f" ({a['gerado_em'][:10]})" if a.get("gerado_em") else "")
+                linhas.append(
+                    f"| {campo} | {_celula(texto)} | {_celula(fonte)} |"
+                    f" {_celula(a.get('documento') or '')} | {_celula(a.get('evidencia') or '')} |"
+                )
+        linhas.append("")
+
+    if acessos := listas.get("acessos"):
+        linhas += ["## Onde acessar", ""]
+        for a in acessos:
+            partes_a = [f"**{a['sistema']}**" + (f" ({a['grau']})" if a.get("grau") else "")]
+            if a.get("id_interno"):
+                partes_a.append(f"id interno `{a['id_interno']}`")
+            if a.get("url"):
+                partes_a.append(f"<{a['url']}>")
+            linhas.append("- " + " · ".join(partes_a))
+        linhas += [
+            "",
+            f"Documentos com ids e links: `GET /v1/entidades/{nota['entidade']}/documentos`.",
+            "",
+        ]
 
     movimentos = listas.get("movimentos", [])
     if marcos := c.get("marcos"):

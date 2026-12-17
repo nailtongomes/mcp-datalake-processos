@@ -312,6 +312,68 @@
         "em": [
           "movimentos"
         ]
+      },
+      {
+        "indicador": "valor_condenacao",
+        "padrao": "condeno .{0,250}?(pagamento|pagar|quantia|importancia|valor|indenizacao)[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "valor_acordo",
+        "padrao": "(acordo|transacao)[^;]{0,200}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "valor_execucao",
+        "padrao": "(cumprimento de sentenca|execucao|debito|calculos?|valor atualizado)[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "bloqueio_judicial",
+        "padrao": "(sisbajud|bacenjud|bloquei\\w*|penhor\\w*)[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})"
+      },
+      {
+        "indicador": "bloqueio_judicial",
+        "padrao": "sisbajud|bacenjud|bloqueio de valores|penhora (on.?line|de valores)",
+        "ignorar": "desbloqueio|cancelad",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "deposito_judicial",
+        "padrao": "deposit\\w*[^;]{0,120}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})"
+      },
+      {
+        "indicador": "deposito_judicial",
+        "padrao": "guia (de )?deposito judicial|comprovante de deposito judicial",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "alvara",
+        "padrao": "alvara[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})"
+      },
+      {
+        "indicador": "alvara",
+        "padrao": "alvara (expedido|de levantamento|eletronico)|expedicao de alvara|expedido alvara",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "multa",
+        "padrao": "multa[^;]{0,100}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "em": [
+          "publicacoes"
+        ]
       }
     ]
   }

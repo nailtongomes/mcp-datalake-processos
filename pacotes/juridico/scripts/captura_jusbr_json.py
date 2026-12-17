@@ -27,14 +27,19 @@ documento ``"CPF 00000000191"``, publicações repetidas, andamentos repetidos n
 petição truncada pelo pipeline (``[TRUNCADO PELO PIPELINE...]``), petição sem texto
 (``texto: null``: não vira registro vazio; o índice de documentos mostra que ela existe),
 texto UTF-8 gravado como GBK por algum dump (``"C铆vel"`` volta a ser ``"Cível"``).
+
+(v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
+(``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
+(``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
 """
 
 import hashlib
 import json
 import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -332,6 +337,38 @@ def _peticao(numero, pi, meta):
     }
 
 
+_SESSAO = re.compile(
+    r"^(jsessionid|sessionid|session|sid|token|access_token|auth|key|apikey|signature|sig"
+    r"|expires|x-amz-.*|x-goog-.*|cid|conversationid)$",
+    re.I,
+)
+_NOME_CHAVE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def _link_estavel(url):
+    url = _texto(url)
+    if not url:
+        return None
+    partes = urlsplit(url)
+    if partes.scheme and partes.scheme.lower() not in ("http", "https"):
+        return None
+    caminho = re.sub(r";jsessionid=[^/?#]*", "", partes.path, flags=re.I)
+    query = [(k, v) for k, v in parse_qsl(partes.query, keep_blank_values=True)]
+    query = [(k, v) for k, v in query if not _SESSAO.match(k)]
+    return urlunsplit((partes.scheme, partes.netloc, caminho, urlencode(query), ""))[:2000]
+
+
+def _mapa(valor, limpar):
+    if not isinstance(valor, dict):
+        return {}
+    saida = {}
+    for k, v in valor.items():
+        k = str(k).lower()
+        if _NOME_CHAVE.match(k) and (v := limpar(v)):
+            saida[k] = v
+    return saida
+
+
 def _documentos(numero, docs):
     saida = {}
     for d in docs or []:
@@ -357,6 +394,13 @@ def _documentos(numero, docs):
             "tamanho_bytes": tamanho if isinstance(tamanho, int) and tamanho >= 0 else None,
             "tem_texto": tamanho_texto > 0 if isinstance(tamanho_texto, int) else None,
         }
+        ids = _mapa(d.get("ids"), lambda v: _texto(v)[:200] if _texto(v) not in ("", "0") else None)
+        links = d.get("links") if isinstance(d.get("links"), dict) else {}
+        links = _mapa({**links, "url": d.get("url")}, _link_estavel)
+        if ids:
+            saida[ident[:100]]["ids"] = ids
+        if links:
+            saida[ident[:100]]["links"] = links
     if not saida:
         return None
     lista = sorted(saida.values(), key=lambda x: (x["data_juntada"] or "", x["id"]))
@@ -431,6 +475,8 @@ def _documentos_pdpj(docs):
                 "mime": arquivo.get("tipo"),
                 "tamanho_bytes": arquivo.get("tamanho"),
                 "tamanho_texto": arquivo.get("tamanhoTexto"),
+                "ids": {"origem": d.get("idOrigem"), "codex": d.get("idCodex")},
+                "links": {"binario": d.get("hrefBinario"), "texto": d.get("hrefTexto")},
             }
         )
     return saida

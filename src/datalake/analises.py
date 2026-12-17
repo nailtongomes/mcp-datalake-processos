@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import time
+import zlib
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -97,9 +99,13 @@ class Filtro:
         if self.alterado_desde:
             consulta = consulta.where(entidades.c.mudou_em >= _epoch(self.alterado_desde))
         for nome in self.tem:
-            consulta = consulta.where(
-                func.json_extract(entidades.c.resumo, f"$.indicadores.{nome}").is_not(None)
+            # tem=anot_<campo>: há anotação externa para o campo (D-32)
+            caminho = (
+                f"$.anotacoes.{nome.removeprefix('anot_')}"
+                if nome.startswith("anot_")
+                else f"$.indicadores.{nome}"
             )
+            consulta = consulta.where(func.json_extract(entidades.c.resumo, caminho).is_not(None))
         if cliente is not None:
             visiveis = select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
             consulta = consulta.where(entidades.c.entidade.in_(visiveis))
@@ -253,7 +259,7 @@ _FIXAS = (
     "fontes",
     "etiquetas",
 )
-_SUFIXOS = ("_data", "_evidencia", "_ocorrencias", "_alvos", "_parte")
+_SUFIXOS = ("_data", "_evidencia", "_ocorrencias", "_alvos", "_parte", "_montante")
 _CAMPOS_PADRAO = (
     "classe",
     "tribunal",
@@ -371,6 +377,13 @@ class Colunas:
                 v = (info is not None) if booleano else (info["valor"] if info else None)
             elif nome.startswith("qtd_"):
                 v = res.get("contagens", {}).get(nome.removeprefix("qtd_"), 0)
+            elif nome.startswith("anot_"):
+                v = res.get("anotacoes", {}).get(nome.removeprefix("anot_"))
+                if isinstance(v, list | dict):
+                    v = json.dumps(v, ensure_ascii=False)
+            elif nome.startswith("fin_"):
+                item = nome.removeprefix("fin_")
+                v = next((f["valor"] for f in res.get("financeiro", []) if f["item"] == item), None)
             else:
                 v = self._sufixo(nome, inds)
                 if v is _NADA:
@@ -392,6 +405,8 @@ class Colunas:
                 return (info.get("data") or "")[:10] or None
             if sufixo == "_alvos":
                 return "; ".join(info.get("alvos", []))
+            if sufixo == "_montante":
+                return info.get("montante")
             return info.get(sufixo[1:])
         return _NADA
 
@@ -474,3 +489,82 @@ def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, An
             g["valor_causa"] = round(g.get("valor_causa", 0.0) + float(valor), 2)
     ordem = sorted(grupos, key=lambda k: (-grupos[k]["entidades"], k))
     return [grupos[k] for k in ordem]
+
+
+# --- Itens em formato longo (D-34) -----------------------------------------------------------
+
+LISTAS_ITENS = (
+    "movimentos",
+    "documentos",
+    "publicacoes",
+    "partes",
+    "acessos",
+    "marcos",
+    "indicadores",
+    "anotacoes",
+    "financeiro",
+)
+LOTE_ITENS = 100  # entidades por leitura: o consolidado inteiro é grande
+
+
+def _itens_de(consolidado: dict[str, Any], lista: str) -> list[dict[str, Any]]:
+    if lista in ("marcos", "financeiro"):
+        return list(consolidado.get(lista) or [])
+    if lista == "indicadores":
+        return [{"indicador": k, **v} for k, v in (consolidado.get("indicadores") or {}).items()]
+    if lista == "anotacoes":
+        return [
+            {"campo": campo, **a}
+            for campo, itens in (consolidado.get("anotacoes") or {}).items()
+            for a in itens
+        ]
+    return list((consolidado.get("listas") or {}).get(lista, []))
+
+
+async def itens(
+    db: Database,
+    filtro: Filtro,
+    lista: str,
+    depois_de: str | None = None,
+    limite_entidades: int | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Uma linha por item (andamento, documento, publicação...) com a entidade na frente: o
+    formato que DuckDB/Polars leem direto. Retomável: ``depois_de`` = última entidade lida."""
+    if lista not in LISTAS_ITENS:
+        raise ValueError(f"lista: use {', '.join(LISTAS_ITENS)}")
+    depois = depois_de or ""
+    entregues = 0
+    while True:
+        tamanho = LOTE_ITENS
+        if limite_entidades is not None:
+            tamanho = min(tamanho, limite_entidades - entregues)
+        if tamanho <= 0:
+            return
+        consulta = filtro.aplicar(
+            select(entidades.c.entidade, entidades.c.consolidado)
+            .where(entidades.c.entidade > depois)
+            .order_by(entidades.c.entidade)
+            .limit(tamanho)
+        )
+        async with db.leitura() as conn:
+            lote = (await conn.execute(consulta)).all()
+        for r in lote:
+            for item in _itens_de(r.consolidado or {}, lista):
+                yield {"entidade": r.entidade, **item}
+        entregues += len(lote)
+        if len(lote) < tamanho:
+            return
+        depois = lote[-1].entidade
+
+
+class Gzip:
+    """Compressão incremental (gzip) para respostas em streaming."""
+
+    def __init__(self) -> None:
+        self._z = zlib.compressobj(6, zlib.DEFLATED, 31)
+
+    def parte(self, dados: bytes) -> bytes:
+        return self._z.compress(dados)
+
+    def fim(self) -> bytes:
+        return self._z.flush()

@@ -11,7 +11,10 @@ Função pura (sem banco): recebe a última versão limpa de cada chave da entid
   chave declarada, com ``fontes`` e as ``divergencias`` de cada item;
 - ``marcos``: os itens que importam (sentença, trânsito em julgado...), pelas regras do pacote;
 - ``indicadores``: fatos tirados dos textos (revelia decretada, desfecho, citação...), cada um
-  com valor, data e o trecho que serviu de evidência (D-27).
+  com valor, data e o trecho que serviu de evidência (D-27); quantias viram ``montante`` (D-33);
+- ``anotacoes``: o que foi descoberto por fora e devolvido (D-32), separado dos fatos;
+- ``financeiro``: valor da causa, quantias achadas nos textos e anotações financeiras, juntos,
+  cada um com origem e data (D-33): é a matéria-prima de quem calcula risco.
 
 ``resumo`` reduz tudo isso ao que uma análise em massa lê (D-28): poucos KB por entidade.
 
@@ -223,6 +226,17 @@ def sem_acento(texto: str) -> str:
     return _sem_acento(texto)[0]
 
 
+_QUANTIA = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?$|^\d+(?:,\d{1,2})?$")
+
+
+def quantia(texto: str) -> float | None:
+    """``1.234,56`` -> 1234.56 (formato brasileiro); ``None`` se não for uma quantia."""
+    texto = texto.strip()
+    if not _QUANTIA.match(texto):
+        return None
+    return float(texto.replace(".", "").replace(",", "."))
+
+
 _EVIDENCIA = 90  # caracteres de cada lado do trecho que casou
 
 
@@ -263,6 +277,10 @@ def _indicadores(
                 if "alvo" in m.re.groupindex and m["alvo"]:
                     alvo_ini, alvo_fim = origem[m.start("alvo")], origem[m.end("alvo") - 1] + 1
                     achado["alvo"] = " ".join(texto[alvo_ini:alvo_fim].split()).strip(" -.,;")
+                if "valor" in m.re.groupindex and m["valor"]:
+                    montante = quantia(m["valor"])
+                    if montante is not None:
+                        achado["montante"] = montante
                 achados.setdefault(regra.indicador, []).append(achado)
     saida: dict[str, dict[str, Any]] = {}
     for nome, lista in sorted(achados.items()):
@@ -284,6 +302,13 @@ def _indicadores(
         alvos = sorted({a["alvo"] for a in lista if a.get("alvo")})
         if alvos:
             info["alvos"] = alvos[:20]
+        com_montante = [a for a in lista if "montante" in a]
+        if com_montante:
+            info["montante"] = com_montante[0]["montante"]
+            vistos: dict[tuple[str, float], None] = {}
+            for a in com_montante:
+                vistos.setdefault((a["data"] or "", a["montante"]), None)
+            info["montantes"] = [{"data": d or None, "montante": v} for d, v in list(vistos)[:10]]
         saida[nome] = info
     return saida
 
@@ -342,10 +367,84 @@ def _decidir(
     return saida, duvida
 
 
+def _anotacoes(anotacoes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Anotações atuais por campo, a mais recente primeiro (D-32)."""
+    saida: dict[str, list[dict[str, Any]]] = {}
+    for a in sorted(
+        anotacoes, key=lambda a: (a.get("gerado_em") or "", a.get("criado_em") or 0), reverse=True
+    ):
+        item = {
+            k: a.get(k)
+            for k in (
+                "id",
+                "valor",
+                "fonte",
+                "documento",
+                "categoria",
+                "evidencia",
+                "confianca",
+                "gerado_em",
+            )
+            if a.get(k) not in (None, "")
+        }
+        saida.setdefault(a["campo"], []).append(item)
+    return dict(sorted(saida.items()))
+
+
+def _numero(valor: Any) -> float | None:
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int | float):
+        return float(valor)
+    if isinstance(valor, str):
+        return quantia(valor.replace("R$", "").strip())
+    return None
+
+
+def _financeiro(
+    campos: dict[str, Any],
+    indicadores: dict[str, dict[str, Any]],
+    anotacoes: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Tudo o que é dinheiro, num lugar só, com a origem de cada número (D-33)."""
+    itens: list[dict[str, Any]] = []
+    for nome, info in campos.items():
+        if nome.startswith("valor") and (v := _numero(info.get("valor"))) is not None:
+            itens.append({"item": nome, "valor": v, "origem": "fonte", "fonte": info.get("fonte")})
+    for nome, info in indicadores.items():
+        if "montante" in info:
+            itens.append(
+                {
+                    "item": nome,
+                    "valor": info["montante"],
+                    "data": info.get("data"),
+                    "origem": "indicador",
+                    "evidencia": info.get("evidencia"),
+                }
+            )
+    for campo, lista in anotacoes.items():
+        for a in lista:
+            if a.get("categoria") == "financeiro" and (v := _numero(a.get("valor"))) is not None:
+                itens.append(
+                    {
+                        "item": campo,
+                        "valor": v,
+                        "data": a.get("gerado_em"),
+                        "origem": "anotação",
+                        "fonte": a.get("fonte"),
+                        "evidencia": a.get("evidencia"),
+                        "confianca": a.get("confianca"),
+                        "documento": a.get("documento"),
+                    }
+                )
+    return [{k: v for k, v in i.items() if v not in (None, "")} for i in itens]
+
+
 def consolidar(
     registros: list[Registro],
     bib: Biblioteca,
     resolucoes: dict[str, dict[str, Any]] | None = None,
+    anotacoes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     resolucoes = resolucoes or {}
     ordem = _Ordem(bib.prioridade_fontes)
@@ -425,6 +524,7 @@ def consolidar(
             )
 
     fontes = sorted({r.fonte for r in registros})
+    notas = _anotacoes(anotacoes or [])
     return {
         "fontes": fontes,
         "campos": campos,
@@ -432,6 +532,8 @@ def consolidar(
         "listas": listas,
         "marcos": marcos,
         "indicadores": indicadores,
+        "anotacoes": notas,
+        "financeiro": _financeiro(campos, indicadores, notas),
     }
 
 
@@ -476,6 +578,14 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
         ),
         "contagens": {nome: len(itens) for nome, itens in sorted(listas.items())},
         "fontes": consolidado.get("fontes", []),
+        "anotacoes": {
+            campo: lista[0]["valor"] for campo, lista in consolidado.get("anotacoes", {}).items()
+        },
+        "financeiro": consolidado.get("financeiro", []),
+        "acessos": [
+            {k: a.get(k) for k in ("sistema", "grau", "id_interno") if a.get(k)}
+            for a in listas.get("acessos", [])
+        ],
     }
 
 

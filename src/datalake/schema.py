@@ -215,3 +215,44 @@ resolucoes = Table(
     Column("motivo", Text, nullable=True),
     Column("criado_em", Float, nullable=False),
 )
+
+# Anotações: o que se descobriu por fora (IA local, planilha do cliente, leitura humana) e se
+# devolve para a ficha (D-32). Ficam separadas dos fatos das fontes: nunca sobrescrevem um
+# campo de script. Versão nova do mesmo (campo, fonte, documento) aposenta a anterior.
+anotacoes = Table(
+    "anotacoes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entidade", String(200), nullable=False),
+    Column("campo", String(80), nullable=False),
+    Column("valor", JSON, nullable=False),
+    Column("fonte", String(80), nullable=False),
+    Column("documento", String(100), nullable=False, server_default=""),  # "" = o processo
+    Column("categoria", String(40), nullable=True),  # financeiro, risco, prazo...
+    Column("evidencia", Text, nullable=True),
+    Column("confianca", String(20), nullable=True),
+    Column("gerado_em", String(25), nullable=True),  # quando a inferência foi feita
+    Column("autor", String(40), nullable=False),  # impressão do token
+    Column("criado_em", Float, nullable=False),
+    Column("substituida_em", Float, nullable=True),
+)
+Index("ix_anotacoes_entidade", anotacoes.c.entidade, anotacoes.c.substituida_em)
+Index(
+    "ix_anotacoes_atual",
+    anotacoes.c.entidade,
+    anotacoes.c.campo,
+    anotacoes.c.fonte,
+    anotacoes.c.documento,
+    anotacoes.c.substituida_em,
+)
+
+# Endereço do processo em cada sistema: do id interno para a entidade (o robô caiu numa tela sem
+# o CNJ). Derivado da coleção ``acessos`` a cada consolidação (D-31).
+enderecos = Table(
+    "enderecos",
+    metadata,
+    Column("sistema", String(60), primary_key=True),
+    Column("id_interno", String(200), primary_key=True),
+    Column("entidade", String(200), nullable=False),
+)
+Index("ix_enderecos_entidade", enderecos.c.entidade)

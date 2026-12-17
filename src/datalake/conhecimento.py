@@ -9,14 +9,23 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
 from .db import Database
-from .schema import acessos, entidades, etiquetas, limpos, resolucoes, visoes
+from .schema import (
+    acessos,
+    anotacoes,
+    enderecos,
+    entidades,
+    etiquetas,
+    limpos,
+    resolucoes,
+    visoes,
+)
 
 EXTERNO = "externo:"  # prefixo do "script" de quem publicou por fora (D-12, D-24)
 ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,79}$")
@@ -90,13 +99,43 @@ async def consolidar_entidade(
     return consolidar(registros, bib, await _resolucoes(conn, entidade))
 
 
+async def anotacoes_atuais(conn: AsyncConnection, entidade: str) -> list[dict[str, Any]]:
+    linhas = (
+        await conn.execute(
+            select(anotacoes).where(
+                anotacoes.c.entidade == entidade, anotacoes.c.substituida_em.is_(None)
+            )
+        )
+    ).all()
+    return [dict(r._mapping) for r in linhas]
+
+
+async def _enderecos(conn: AsyncConnection, entidade: str, consolidado: dict[str, Any]) -> None:
+    await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
+    linhas = {
+        (str(a["sistema"]), str(a["id_interno"])): None
+        for a in consolidado["listas"].get("acessos", [])
+        if a.get("sistema") and a.get("id_interno")
+    }
+    if linhas:
+        await conn.execute(
+            sqlite_insert(enderecos).prefix_with("OR REPLACE"),
+            [{"sistema": s, "id_interno": i, "entidade": entidade} for s, i in linhas],
+        )
+
+
 async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Biblioteca) -> None:
-    """Recalcula e grava a visão materializada. Chamado na mesma transação da publicação."""
+    """Recalcula e grava a visão materializada. Chamado na mesma transação da publicação.
+
+    Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
     registros = await registros_atuais(conn, entidade)
-    if not registros:
+    notas = await anotacoes_atuais(conn, entidade)
+    if not registros and not notas:
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
+        await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
         return
-    consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade))
+    consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade), notas)
+    await _enderecos(conn, entidade, consolidado)
     res = resumo(consolidado, bib)
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
@@ -275,3 +314,84 @@ async def desfazer_resolucao(
         delete(resolucoes).where(resolucoes.c.entidade == entidade, resolucoes.c.campo == campo)
     )
     await atualizar_entidade(conn, entidade, bib)
+
+
+# --- Anotações externas (D-32) --------------------------------------------------------------
+
+CAMPO_ANOTACAO = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+
+
+async def anotar(
+    conn: AsyncConnection, bib: Biblioteca, itens: list[dict[str, Any]], autor: str
+) -> dict[str, int]:
+    """Grava anotações; a do mesmo (entidade, campo, fonte, documento) com outro valor aposenta
+    a anterior (fica no histórico); com o mesmo valor, nada muda. Reconsolida as entidades."""
+    agora = time.time()
+    novas = iguais = 0
+    tocadas: set[str] = set()
+    for item in itens:
+        chave = (
+            anotacoes.c.entidade == item["entidade"],
+            anotacoes.c.campo == item["campo"],
+            anotacoes.c.fonte == item["fonte"],
+            anotacoes.c.documento == (item.get("documento") or ""),
+            anotacoes.c.substituida_em.is_(None),
+        )
+        atual = (await conn.execute(select(anotacoes).where(*chave))).first()
+        if (
+            atual is not None
+            and comparavel(atual.valor) == comparavel(item["valor"])
+            and all(
+                getattr(atual, k) == item.get(k) for k in ("categoria", "evidencia", "confianca")
+            )
+        ):
+            iguais += 1
+            continue
+        if atual is not None:
+            await conn.execute(update(anotacoes).where(*chave).values(substituida_em=agora))
+        await conn.execute(
+            insert(anotacoes).values(
+                **{**item, "documento": item.get("documento") or ""},
+                autor=autor,
+                criado_em=agora,
+            )
+        )
+        novas += 1
+        tocadas.add(item["entidade"])
+    for nome in sorted(tocadas):
+        await atualizar_entidade(conn, nome, bib)
+    return {"gravadas": novas, "sem_mudanca": iguais, "entidades": len(tocadas)}
+
+
+async def retirar_anotacao(conn: AsyncConnection, bib: Biblioteca, anotacao_id: int) -> str:
+    """Retira uma anotação (fica no histórico como substituída, sem sucessora)."""
+    linha = (await conn.execute(select(anotacoes).where(anotacoes.c.id == anotacao_id))).first()
+    if linha is None or linha.substituida_em is not None:
+        raise LookupError("anotação não encontrada ou já substituída")
+    await conn.execute(
+        update(anotacoes).where(anotacoes.c.id == anotacao_id).values(substituida_em=time.time())
+    )
+    await atualizar_entidade(conn, linha.entidade, bib)
+    return str(linha.entidade)
+
+
+async def historico_anotacoes(
+    conn: AsyncConnection, entidade: str, todas: bool
+) -> list[dict[str, Any]]:
+    q = select(anotacoes).where(anotacoes.c.entidade == entidade)
+    if not todas:
+        q = q.where(anotacoes.c.substituida_em.is_(None))
+    linhas = (await conn.execute(q.order_by(anotacoes.c.campo, anotacoes.c.id.desc()))).all()
+    return [dict(r._mapping) for r in linhas]
+
+
+async def localizar(conn: AsyncConnection, sistema: str, id_interno: str) -> str | None:
+    linha = (
+        await conn.execute(
+            select(enderecos.c.entidade).where(
+                enderecos.c.sistema == sistema.strip().lower(),
+                enderecos.c.id_interno == id_interno.strip(),
+            )
+        )
+    ).first()
+    return None if linha is None else str(linha.entidade)

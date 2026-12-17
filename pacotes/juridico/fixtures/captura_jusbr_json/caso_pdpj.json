@@ -142,7 +142,9 @@
       "quantidadePaginas": 3,
       "tamanho": 1000,
       "tamanhoTexto": 800
-     }
+     },
+     "hrefBinario": "/processos/1000004-49.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
+     "hrefTexto": "https://sistema.exemplo.jus.br/documento/texto;jsessionid=ABC123?idDocumento=2&token=xyz"
     }
    ],
    "tribunal": {

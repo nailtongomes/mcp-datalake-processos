@@ -281,3 +281,50 @@ sem regra fixa. `GET /v1/analises/contagem?por=` agrupa até 3 colunas com a som
 causa. Leitor de cliente não usa estas rotas: o resumo junta todas as fontes, e o escopo do
 leitor (D-11) é por chave.
 
+## Navegação, dados de fora e dinheiro
+
+A API continua leve: guarda, consolida e entrega fatos. O trabalho demorado (ler muito dado,
+inferir com IA, montar relatório que a ficha não tem) acontece fora, e o que se descobre volta.
+
+**D-31. O robô pergunta à base onde ir.**
+Documentos guardam os ids em cada sistema (`ids`: origem, codex...) e links estáveis (`links`:
+binário, texto) — `documentos.v2`, script de captura v4. O tipo novo `acesso` (script
+`acesso_json`) é o endereço do processo em cada sistema: `{sistema, grau, id_interno, url,
+extras}`, enviado pelo robô depois do login (`robo-x:<cnj>:acesso`); coleção por sistema e grau.
+Link é guardado **sem parâmetro de sessão** (`jsessionid`, `token`, assinatura de URL
+temporária...): expira e é credencial; esquema que não seja http(s) é recusado. Parâmetros
+estáveis (no PJe, `id` e `ca`) ficam. `GET /v1/entidades/{e}/documentos` (filtros por tipo,
+nome, id em qualquer sistema, intervalo de juntada) e `GET /v1/localizar?sistema=&id_interno=`
+(do id interno para o CNJ, pela tabela `enderecos`, derivada a cada consolidação) aceitam o
+token do robô: é a única leitura que o papel `robo` tem.
+
+**D-32. Anotações: o que se descobriu por fora volta para a ficha, sem virar fato.**
+`POST /v1/anotacoes:lote` (até 5 mil): `{entidade, campo, valor, fonte, documento?, categoria?,
+evidencia?, confianca?, gerado_em?}`. Ficam em tabela própria e numa seção própria do
+consolidado e da ficha; nunca sobrescrevem campo de fonte (isso continua sendo D-24, via
+classificação de bruto). Mesma (entidade, campo, fonte, documento) com valor novo aposenta a
+anterior, que fica no histórico (`GET /v1/entidades/{e}/anotacoes?historico=true`); igual não
+grava. `DELETE /v1/anotacoes/{id}` retira. Processo sem nenhuma captura pode ser anotado: a
+ficha começa por fora. Na tabela, `anot_<campo>`; no filtro, `tem=anot_<campo>`. O leitor de
+cliente não vê anotações (o escopo dele é por chave, D-11). Anotação que se repete e acerta é
+candidata a virar regra de indicador ou script.
+
+**D-33. Financeiro: todo valor em dinheiro num lugar, com a origem, sem somar.**
+Regra de indicador pode capturar uma quantia (grupo `valor`, formato brasileiro) que vira
+`montante`. O pacote jurídico traz condenação, acordo, execução, bloqueio judicial, depósito,
+alvará e multa (as que olham publicação exigem contexto de decisão; as de andamento marcam o
+fato mesmo sem quantia). O consolidado ganha `financeiro`: valor da causa (fonte), quantias dos
+textos (indicador, com evidência) e anotações `categoria: financeiro` (com fonte e confiança).
+Os valores **não são somados**: a mesma quantia aparece em mais de um lugar, e corrigir, somar
+ou provisionar é cálculo de risco de quem consome (cada cliente lê o processo de um jeito). A
+ficha tem a seção "Financeiro"; a tabela, `fin_<item>` e `<indicador>_montante`.
+
+**D-34. Exportar em formato longo, analisar fora.**
+`GET /v1/analises/itens?lista=movimentos|documentos|publicacoes|partes|acessos|marcos|
+indicadores|anotacoes|financeiro&<filtro>`: uma linha JSON por item, com a entidade, em
+`jsonl.gz` (padrão) e em streaming, lendo 100 entidades por vez; retoma-se com `depois_de`.
+DuckDB e Polars leem direto (`read_json_auto('movimentos.jsonl.gz')`) e convertem para Parquet
+em uma linha. Parquet na API e exportação assíncrona (job, aviso, download) ficaram de fora: o
+streaming dá conta de 30 mil processos sem fila nem disco no servidor; se um export passar de
+alguns minutos, a auditoria (que registra cada export) mostra, e aí vale um job.
+
