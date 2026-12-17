@@ -35,6 +35,11 @@ requests.post(
 )
 ```
 
+Para marcar o processo (cliente, advogado, serviço), mande `"etiquetas":
+"novo_processo;cliente_kje;adv_fulano;servico_arquivamento"`: elas somam às aplicadas na UI e
+montam bases depois (`GET /v1/entidades?etiqueta=cliente_kje;servico_arquivamento;!arquivado`:
+`;` exige todas, `!` exclui). Etiqueta inválida é ignorada, nunca derruba a captura (D-45).
+
 O resto (classificar, consolidar a ficha, guardar o que não tem script, refazer depois) é do
 serviço (D-40). [`examples/robo_simples.py`](examples/robo_simples.py) tem a mesma chamada com
 arquivo local para quando a rede cair.
@@ -262,7 +267,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
 | `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
-| `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas`, `metadados`, `capturado_em`. `202` |
+| `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |

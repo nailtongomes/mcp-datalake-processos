@@ -68,8 +68,10 @@ class BrutoIn(BaseModel):
     clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
         default_factory=list, max_length=200
     )
-    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(
-        default_factory=list, max_length=20, description="etiquetas da entidade (D-21)"
+    etiquetas: str | list[Annotated[str, Field(max_length=2000)]] = Field(
+        default_factory=list,
+        max_length=2000,
+        description='etiquetas da entidade (D-21, D-45): lista ou "cliente_x;novo_processo"',
     )
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
@@ -113,7 +115,9 @@ class FiltroIn(BaseModel):
     """Recorte da base (o mesmo de ``GET /v1/entidades``)."""
 
     q: str | None = Field(default=None, max_length=200)
-    etiqueta: str | None = Field(default=None, max_length=80)
+    etiqueta: str | None = Field(
+        default=None, max_length=800, description="uma ou várias: a;b (todas), !c (sem)"
+    )
     sem_etiqueta: bool = False
     conflitos: bool = False
     fonte: str | None = Field(default=None, pattern=_TEXTO_CURTO)
@@ -146,7 +150,7 @@ class ListaIn(BaseModel):
 
 def _filtro_query(
     q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
-    etiqueta: str | None = Query(None, max_length=80),
+    etiqueta: str | None = Query(None, max_length=800),
     sem_etiqueta: bool = False,
     conflitos: bool = Query(False, description="só entidades com conflito aberto"),
     fonte: str | None = Query(None, max_length=80),
@@ -541,6 +545,8 @@ def create_app(
         if resultado["status"] == "invalido":
             raise ValueError(resultado["erro"])
         servicos.pipeline.acordar.set()
+        if resultado.get("etiquetas_ignoradas"):
+            medidor.recusa("/v1/brutos", "etiqueta inválida ignorada (a captura entrou)")
         return resultado
 
     @app.post("/v1/brutos:lote", tags=["robôs"])
@@ -556,6 +562,8 @@ def create_app(
             contagem[r["status"]] = contagem.get(r["status"], 0) + 1
             if r["status"] == "invalido":
                 medidor.recusa("/v1/brutos:lote", str(r.get("erro", "")))
+            elif r.get("etiquetas_ignoradas"):
+                medidor.recusa("/v1/brutos:lote", "etiqueta inválida ignorada (a captura entrou)")
         return {"resultados": resultados, "contagem": contagem}
 
     # --- Consumo do limpo -----------------------------------------------------------------

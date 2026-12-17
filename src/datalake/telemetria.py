@@ -492,10 +492,10 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 saida.append(
                     _m(
                         "robo_enviando_invalido",
-                        "alta",
+                        "media" if r["motivo"].startswith("etiqueta") else "alta",
                         f"Envios recusados em {r['rota']}: {r['motivo']}",
-                        "O robô está montando o envio errado; corrigir no robô (a captura não "
-                        "entra no datalake).",
+                        "O robô está montando o envio errado; corrigir no robô (recusa: a "
+                        "captura não entra; etiqueta ignorada: entra sem a etiqueta).",
                         r,
                         r["rota"],
                     )

@@ -7,6 +7,7 @@ chamada. O datalake classifica, consolida a ficha e registra o que deu errado; o
 Uso::
 
     enviar("tjrn-pje-1g", "0801234-56.2024.8.20.0001", "capa", html, origem=url)
+    enviar(..., etiquetas="novo_processo;cliente_kje;adv_fulano;servico_arquivamento")
 
 O ``tipo`` diz o que a página é (capa, movimentacao, publicacao, documentos...). Se a
 biblioteca ainda não tiver script para o formato, o item fica guardado num grupo de pendências
@@ -22,6 +23,9 @@ from typing import Any
 
 import requests
 
+# Etiquetas: ``"a;b;c"`` ou lista. Marcam o processo (não a captura) e servem para montar bases
+# e visões por cliente, advogado ou serviço depois (D-21, D-45). Etiqueta inválida é ignorada,
+# nunca derruba a captura.
 URL = os.environ.get("DATALAKE_URL", "http://127.0.0.1:8080")
 TOKEN = os.environ.get("DATALAKE_TOKEN", "")
 PENDENTES = Path(".datalake-pendentes.jsonl")
@@ -52,6 +56,7 @@ def enviar(
     *,
     origem: str | None = None,
     motor: str | None = None,
+    etiquetas: str | list[str] | None = None,
 ) -> bool:
     """``True`` se chegou ao datalake; ``False`` se ficou guardada para reenviar."""
     item = {
@@ -61,6 +66,7 @@ def enviar(
         "conteudo": conteudo,
         "origem": origem,
         "motor": motor or fonte,
+        "etiquetas": etiquetas or [],
     }
     reenviar_pendentes()
     if _post(item):

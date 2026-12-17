@@ -68,7 +68,7 @@
     <div id="painelBase">
       <div class="filtros">
         <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
-        <select id="etiqueta"><option value="">todas as etiquetas</option></select>
+        <input id="etiqueta" list="etiquetasConhecidas" size="28" placeholder="etiquetas: a;b (todas), !c (sem)" title="uma ou várias: cliente_x;servico_y; !arquivado exclui"><datalist id="etiquetasConhecidas"></datalist>
         <label><input type="checkbox" id="conflitos"> com conflito</label>
         <label><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
         <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
@@ -82,7 +82,7 @@
           <option value="selecao">nas selecionadas</option>
           <option value="filtro">em tudo o que o filtro mostra</option>
         </select>
-        <input id="novaEtiqueta" placeholder="etiqueta (ex.: cliente-acme)" size="22">
+        <input id="novaEtiqueta" placeholder="etiquetas (ex.: cliente_acme;novo_processo)" size="22">
         <button class="primario" id="aplicar">Etiquetar</button>
         <button id="remover">Remover etiqueta</button>
         <button id="apagarEtiqueta" title="tira a etiqueta de todos os processos da base">Apagar etiqueta da base</button>
@@ -149,7 +149,7 @@ async function iniciar() {
   } catch (e) { /* papel sem acesso às análises */ }
   try {
     const { etiquetas } = await api("/v1/etiquetas");
-    $("etiqueta").innerHTML = '<option value="">todas as etiquetas</option>' + etiquetas.map((e) =>
+    $("etiquetasConhecidas").innerHTML = etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
   if (painel === "base") buscar(true); else pendencias();
@@ -268,13 +268,14 @@ function contar() { $("selecionadas").textContent = `${selecionadas.size} seleci
 
 async function etiquetar(remover) {
   const etiqueta = $("novaEtiqueta").value.trim();
+  const lista = etiqueta.split(/[;,]/).map((t) => t.trim()).filter(Boolean);  // "a;b" = duas
   const tudo = $("alcance").value === "filtro";
   if (!etiqueta || (!tudo && !selecionadas.size)) { erro("escolha processos (ou 'tudo o que o filtro mostra') e informe a etiqueta"); return; }
   if (tudo && !confirm(`${remover ? "Remover" : "Aplicar"} a etiqueta "${etiqueta}" em TODOS os processos do filtro atual?`)) return;
   try {
     const r = tudo
-      ? await api("/v1/etiquetas:filtro", {method: "POST", body: JSON.stringify({filtro: filtroCorpo(), etiquetas: [etiqueta], remover})})
-      : await api("/v1/etiquetas", {method: "POST", body: JSON.stringify({etiquetas: [etiqueta], entidades: [...selecionadas], remover})});
+      ? await api("/v1/etiquetas:filtro", {method: "POST", body: JSON.stringify({filtro: filtroCorpo(), etiquetas: lista, remover})})
+      : await api("/v1/etiquetas", {method: "POST", body: JSON.stringify({etiquetas: lista, entidades: [...selecionadas], remover})});
     erro(); $("selecionadas").textContent = `${r.alteradas} alteração(ões) aplicada(s)`;
     await iniciar();
   } catch (e) { erro(e); }
@@ -342,7 +343,7 @@ async function baixarCsv() {
   const p = filtroParams();
   if ($("parte").value.trim()) p.set("parte", $("parte").value.trim());
   if ($("evidencias").checked) p.set("evidencias", "true");
-  try { erro("gerando CSV…"); await baixar("/v1/analises/tabela?" + p, `analise-${$("etiqueta").value || "base"}.csv`); erro(); } catch (e) { erro(e); }
+  try { erro("gerando CSV…"); await baixar("/v1/analises/tabela?" + p, `analise-${($("etiqueta").value || "base").replace(/[^a-z0-9_.-]+/gi, "-")}.csv`); erro(); } catch (e) { erro(e); }
 }
 
 async function abrir(entidade) {
@@ -468,6 +469,7 @@ $("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; t
 $("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); };
 $("buscar").onclick = () => buscar(true);
 $("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
+$("etiqueta").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
 $("mais").onclick = () => buscar(false);
 $("aplicar").onclick = () => etiquetar(false);
 $("remover").onclick = () => etiquetar(true);

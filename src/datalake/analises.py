@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
 from .chaves import CNJ_FORMATADO, normalizar_entidade
-from .conhecimento import escopo_limpos, etiquetas_de, normalizar_etiqueta
+from .conhecimento import escopo_limpos, etiquetas_de, normalizar_etiqueta, separar_etiquetas
 from .consolidacao import normalizar, sem_acento
 from .db import Database
 from .schema import brutos, entidades, etiquetas, limpos, visoes
@@ -80,12 +80,14 @@ class Filtro:
             consulta = consulta.where(
                 or_(entidades.c.entidade.like(f"%{self.q.strip()}%"), entidades.c.busca.like(termo))
             )
-        if self.etiqueta:
-            consulta = consulta.where(
-                entidades.c.entidade.in_(
-                    select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == self.etiqueta)
-                )
-            )
+        # "cliente_kje;servico_arquivamento": todas; "!arquivado": sem esta (D-45).
+        for termo in separar_etiquetas(self.etiqueta):
+            rotulo = termo.lstrip("!").strip().lower()
+            com = select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == rotulo)
+            if termo.startswith("!"):
+                consulta = consulta.where(entidades.c.entidade.not_in(com))
+            else:
+                consulta = consulta.where(entidades.c.entidade.in_(com))
         if self.sem_etiqueta:
             consulta = consulta.where(entidades.c.entidade.not_in(select(etiquetas.c.entidade)))
         if self.conflitos:

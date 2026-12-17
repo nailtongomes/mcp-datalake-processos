@@ -304,3 +304,55 @@ def test_restaurar_recusa_arquivo_corrompido(settings: Settings, tmp_path: Any) 
         backup.restaurar(settings, ruim)
     with pytest.raises(backup.BackupInvalido):
         backup.restaurar(settings, tmp_path / "nao-existe.db")
+
+
+# --- Etiquetas na captura e bases por etiquetas (D-45) ----------------------------------------
+
+
+def test_robo_etiqueta_com_texto_separado_por_ponto_e_virgula(cliente: Cliente) -> None:
+    r = cliente.http.post(
+        "/v1/brutos",
+        headers=cabecalho("robo"),
+        json={
+            "fonte": "tjrn-pje-1g",
+            "entidade": CNJ,
+            "tipo": "capa",
+            "conteudo": HTML,
+            "etiquetas": "novo_processo; Cliente_KJE;adv fulano;serviço_arquivamento;não vale!",
+        },
+    )
+    assert r.status_code == 202, r.text
+    assert r.json()["etiquetas_ignoradas"] == ["não vale!"]  # a captura entrou mesmo assim
+    cliente.processar()
+    ficha = cliente.get(f"/v1/entidades/{CNJ}", "ia").json()
+    assert sorted(ficha["etiquetas"]) == [
+        "adv-fulano",
+        "cliente_kje",
+        "novo_processo",
+        "servico_arquivamento",
+    ]
+    t = _telemetria(cliente).json()
+    [m] = [m for m in t["melhorias"] if m["codigo"] == "robo_enviando_invalido"] or [None]
+    assert m is None  # uma só não basta para virar melhoria (mínimo 5)
+    assert t["http"]["recusas"][0]["motivo"].startswith("etiqueta inválida ignorada")
+
+
+def test_base_por_varias_etiquetas_e_exclusao(cliente: Cliente) -> None:
+    outro = "0809999-56.2024.8.20.0001"
+    cliente.enviar(f"tjrn-pje-1g:{CNJ}:capa", HTML, etiquetas=["cliente_kje", "servico_x"])
+    cliente.enviar(
+        f"tjrn-pje-1g:{outro}:capa",
+        HTML.replace("0801234", "0809999"),
+        etiquetas="cliente_kje;arquivado",
+    )
+    cliente.processar()
+
+    def entidades(etiqueta: str) -> list[str]:
+        r = cliente.get("/v1/entidades", "ia", params={"etiqueta": etiqueta})
+        assert r.status_code == 200, r.text
+        return sorted(e["entidade"] for e in r.json()["itens"])
+
+    assert entidades("cliente_kje") == [CNJ, outro]
+    assert entidades("cliente_kje;servico_x") == [CNJ]
+    assert entidades("cliente_kje;!arquivado") == [CNJ]
+    assert entidades("Cliente_KJE, arquivado") == [outro]

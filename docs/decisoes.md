@@ -168,7 +168,7 @@ cliente recebe a visão calculada na hora só com o que lhe foi liberado (sem va
 não pode ler), e não vê etiquetas nem pendências.
 
 **D-21. Etiquetas e visões de cliente.**
-Etiqueta é por entidade, livre (`[a-z0-9._:-]`), aplicada em bloco (`POST /v1/etiquetas`, UI) ou
+Etiqueta é por entidade, livre (`[a-z0-9_.:-]`; o `_` entrou com D-45), aplicada em bloco (`POST /v1/etiquetas`, UI) ou
 no envio do robô (`etiquetas` no bruto). Uma **visão** liga um cliente a uma etiqueta: ele lê
 toda entidade com ela, inclusive as que forem etiquetadas depois, somando ao acesso por chave
 (D-11). Tirar a etiqueta tira o acesso. A UI (`/ui`) é uma página estática que só chama a API
@@ -461,3 +461,16 @@ anterior e o banco do backup (a migration nova pode ter mudado o esquema) e marc
 recusada até sair outra. Preferido a Watchtower: sem contêiner com acesso ao socket do Docker e
 com backup e volta, que ele não faz. O site do Pages (documentação, OpenAPI e um painel que lê a
 telemetria pública do serviço) é republicado a cada push na `main`.
+
+**D-45. Etiquetas na captura como texto, tolerantes; bases por várias etiquetas.**
+O robô é quem sabe por que capturou (cliente, advogado, serviço contratado). `etiquetas` no
+envio aceita lista ou texto `"novo_processo;cliente_kje;adv_fulano;servico_arquivamento"` (`;`,
+`,` ou quebra de linha). Na captura a etiqueta é tolerante: minúscula, sem acento, espaço vira
+hífen, `_` passa a valer em toda etiqueta; o que ainda for inválido é ignorado e devolvido em
+`etiquetas_ignoradas` (e contado nas recusas da telemetria), sem perder a captura: etiqueta
+errada não pode custar o dado. A etiqueta marca o processo, não a captura, e soma às que a UI
+aplica. Para montar bases e visões, o filtro `etiqueta` aceita várias: `a;b` exige todas e
+`!c` exclui (`cliente_kje;servico_arquivamento;!arquivado`), na listagem, na tabela, na
+contagem e no etiquetar por filtro. Na UI o campo é texto com sugestões das etiquetas
+existentes, e aplicar `a;b` aplica as duas. "Qualquer uma" (OU) fica de fora até aparecer o
+caso: hoje se resolve com uma etiqueta-guarda-chuva aplicada pelo filtro.
