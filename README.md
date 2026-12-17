@@ -161,15 +161,25 @@ envia, D-31); o catálogo do pacote (`pacote.json`, `pedidos.tribunais`, com `de
 "não está aqui" passa ao próximo candidato; o endereço que chega corrige a rota dos outros
 pedidos do processo. Estados com 3 ou 4 sistemas custam tentativas na primeira vez, não depois.
 
+O catálogo do pacote já vem com o mapa do operador (89 tribunais, 211 sistemas, com o link de
+login de cada um), nos mesmos códigos que o robô usa (`TJMA-1G-PJE` -> `tjma-1g-pje`). Para
+atualizar quando o mapa mudar (regras escritas à mão, como `desde_ano`, são mantidas):
+
+```bash
+uv run datalake catalogo --sistemas https://www.n3wizards.com/orders/law-systems \
+  --sinonimos https://www.n3wizards.com/orders/sinonimos
+```
+
 ```jsonc
-// pacote.json (exemplo fictício: preencha com os sistemas reais de cada tribunal)
+// pacote.json (formato; exemplo com nomes fictícios)
 "pedidos": {
   "pecas": {"capa": {"tipos": ["capa"]},
             "documento": {"tipos": ["arquivo"], "alvo": "documento"},
             "copia_integral": {"tipos": ["arquivo"], "item": {"escopo": "integral"}}},
   "tribunais": {"8.19": [{"sistema": "eproc-tjxx", "desde_ano": 2024},
                          {"sistema": "pje-tjxx-1g", "ate_ano": 2023},
-                         {"sistema": "pje-tjxx-2g"}]}}
+                         {"sistema": "pje-tjxx-2g"}]},
+  "sistemas": {"pje-tjxx-1g": {"login": "https://pje.exemplo.jus.br/login.seam"}}}
 ```
 
 ```bash
@@ -319,8 +329,9 @@ uv run pytest
 
 ## Próximos passos
 
-- **Mapa real de sistemas** por tribunal no `pacote.json` (`pedidos.tribunais`), e token por
-  robô se for preciso restringir quem atende qual sistema (hoje o worker se declara).
+- **Regras finas do catálogo** onde um tribunal tem mais de um sistema no mesmo grau (ex.: PJe
+  e eproc no TJRJ, eSAJ e eproc no TJSP): `desde_ano`/`origens` encurtam as tentativas. Token
+  por robô se for preciso restringir quem atende qual sistema (hoje o worker se declara).
 
 - **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
   amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.

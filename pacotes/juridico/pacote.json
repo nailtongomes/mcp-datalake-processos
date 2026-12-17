@@ -419,6 +419,1420 @@
         }
       }
     },
-    "tribunais": {}
+    "tribunais": {
+      "1.00": [
+        {
+          "sistema": "stf-3g-cnj"
+        }
+      ],
+      "2.00": [
+        {
+          "sistema": "cnj-1g-pje"
+        }
+      ],
+      "3.00": [
+        {
+          "sistema": "stj-3g-cnj"
+        }
+      ],
+      "4.01": [
+        {
+          "sistema": "trf1-1g-pje"
+        },
+        {
+          "sistema": "trf1-2g-pje"
+        }
+      ],
+      "4.02": [
+        {
+          "sistema": "trf2-2g-eproc"
+        },
+        {
+          "sistema": "jfrj-1g-eproc"
+        },
+        {
+          "sistema": "jfes-1g-eproc"
+        }
+      ],
+      "4.03": [
+        {
+          "sistema": "trf3-1g-pje"
+        },
+        {
+          "sistema": "trf3-2g-pje"
+        }
+      ],
+      "4.04": [
+        {
+          "sistema": "trf4-2g-eproc"
+        },
+        {
+          "sistema": "jfrs-1g-eproc"
+        },
+        {
+          "sistema": "jfsc-1g-eproc"
+        },
+        {
+          "sistema": "jfpr-1g-eproc"
+        }
+      ],
+      "4.05": [
+        {
+          "sistema": "trf5-2g-pje"
+        },
+        {
+          "sistema": "trf5-1g-pje"
+        },
+        {
+          "sistema": "trf5-2g-pjetr"
+        }
+      ],
+      "4.06": [
+        {
+          "sistema": "trf6-2g-eproc"
+        },
+        {
+          "sistema": "jfmg-1g-eproc"
+        }
+      ],
+      "5.00": [
+        {
+          "sistema": "tst-3g-pje"
+        }
+      ],
+      "5.01": [
+        {
+          "sistema": "trt1-1g-pje"
+        },
+        {
+          "sistema": "trt1-2g-pje"
+        }
+      ],
+      "5.02": [
+        {
+          "sistema": "trt2-1g-pje"
+        },
+        {
+          "sistema": "trt2-2g-pje"
+        }
+      ],
+      "5.03": [
+        {
+          "sistema": "trt3-1g-pje"
+        },
+        {
+          "sistema": "trt3-2g-pje"
+        }
+      ],
+      "5.04": [
+        {
+          "sistema": "trt4-1g-pje"
+        },
+        {
+          "sistema": "trt4-2g-pje"
+        }
+      ],
+      "5.05": [
+        {
+          "sistema": "trt5-1g-pje"
+        },
+        {
+          "sistema": "trt5-2g-pje"
+        }
+      ],
+      "5.06": [
+        {
+          "sistema": "trt6-1g-pje"
+        },
+        {
+          "sistema": "trt6-2g-pje"
+        }
+      ],
+      "5.07": [
+        {
+          "sistema": "trt7-1g-pje"
+        },
+        {
+          "sistema": "trt7-2g-pje"
+        }
+      ],
+      "5.08": [
+        {
+          "sistema": "trt8-1g-pje"
+        },
+        {
+          "sistema": "trt8-2g-pje"
+        }
+      ],
+      "5.09": [
+        {
+          "sistema": "trt9-1g-pje"
+        },
+        {
+          "sistema": "trt9-2g-pje"
+        }
+      ],
+      "5.10": [
+        {
+          "sistema": "trt10-1g-pje"
+        },
+        {
+          "sistema": "trt10-2g-pje"
+        }
+      ],
+      "5.11": [
+        {
+          "sistema": "trt11-1g-pje"
+        },
+        {
+          "sistema": "trt11-2g-pje"
+        }
+      ],
+      "5.12": [
+        {
+          "sistema": "trt12-1g-pje"
+        },
+        {
+          "sistema": "trt12-2g-pje"
+        }
+      ],
+      "5.13": [
+        {
+          "sistema": "trt13-1g-pje"
+        },
+        {
+          "sistema": "trt13-2g-pje"
+        }
+      ],
+      "5.14": [
+        {
+          "sistema": "trt14-1g-pje"
+        },
+        {
+          "sistema": "trt14-2g-pje"
+        }
+      ],
+      "5.15": [
+        {
+          "sistema": "trt15-1g-pje"
+        },
+        {
+          "sistema": "trt15-2g-pje"
+        }
+      ],
+      "5.16": [
+        {
+          "sistema": "trt16-1g-pje"
+        },
+        {
+          "sistema": "trt16-2g-pje"
+        }
+      ],
+      "5.17": [
+        {
+          "sistema": "trt17-1g-pje"
+        },
+        {
+          "sistema": "trt17-2g-pje"
+        }
+      ],
+      "5.18": [
+        {
+          "sistema": "trt18-1g-pje"
+        },
+        {
+          "sistema": "trt18-2g-pje"
+        }
+      ],
+      "5.19": [
+        {
+          "sistema": "trt19-1g-pje"
+        },
+        {
+          "sistema": "trt19-2g-pje"
+        }
+      ],
+      "5.20": [
+        {
+          "sistema": "trt20-1g-pje"
+        },
+        {
+          "sistema": "trt20-2g-pje"
+        }
+      ],
+      "5.21": [
+        {
+          "sistema": "trt21-1g-pje"
+        },
+        {
+          "sistema": "trt21-2g-pje"
+        }
+      ],
+      "5.22": [
+        {
+          "sistema": "trt22-1g-pje"
+        },
+        {
+          "sistema": "trt22-2g-pje"
+        }
+      ],
+      "5.23": [
+        {
+          "sistema": "trt23-1g-pje"
+        },
+        {
+          "sistema": "trt23-2g-pje"
+        }
+      ],
+      "5.24": [
+        {
+          "sistema": "trt24-1g-pje"
+        },
+        {
+          "sistema": "trt24-2g-pje"
+        }
+      ],
+      "6.00": [
+        {
+          "sistema": "tse-3g-pje"
+        }
+      ],
+      "6.01": [
+        {
+          "sistema": "ze-ac-1g-pje"
+        },
+        {
+          "sistema": "tre-ac-2g-pje"
+        }
+      ],
+      "6.02": [
+        {
+          "sistema": "ze-al-1g-pje"
+        },
+        {
+          "sistema": "tre-al-2g-pje"
+        }
+      ],
+      "6.03": [
+        {
+          "sistema": "ze-ap-1g-pje"
+        },
+        {
+          "sistema": "tre-ap-2g-pje"
+        }
+      ],
+      "6.04": [
+        {
+          "sistema": "ze-am-1g-pje"
+        },
+        {
+          "sistema": "tre-am-2g-pje"
+        }
+      ],
+      "6.05": [
+        {
+          "sistema": "ze-ba-1g-pje"
+        },
+        {
+          "sistema": "tre-ba-2g-pje"
+        }
+      ],
+      "6.06": [
+        {
+          "sistema": "ze-ce-1g-pje"
+        },
+        {
+          "sistema": "tre-ce-2g-pje"
+        }
+      ],
+      "6.07": [
+        {
+          "sistema": "ze-df-1g-pje"
+        },
+        {
+          "sistema": "tre-df-2g-pje"
+        }
+      ],
+      "6.08": [
+        {
+          "sistema": "ze-es-1g-pje"
+        },
+        {
+          "sistema": "tre-es-2g-pje"
+        }
+      ],
+      "6.09": [
+        {
+          "sistema": "ze-go-1g-pje"
+        },
+        {
+          "sistema": "tre-go-2g-pje"
+        }
+      ],
+      "6.10": [
+        {
+          "sistema": "ze-ma-1g-pje"
+        },
+        {
+          "sistema": "tre-ma-2g-pje"
+        }
+      ],
+      "6.11": [
+        {
+          "sistema": "ze-mt-1g-pje"
+        },
+        {
+          "sistema": "tre-mt-2g-pje"
+        }
+      ],
+      "6.12": [
+        {
+          "sistema": "ze-ms-1g-pje"
+        },
+        {
+          "sistema": "tre-ms-2g-pje"
+        }
+      ],
+      "6.13": [
+        {
+          "sistema": "ze-mg-1g-pje"
+        },
+        {
+          "sistema": "tre-mg-2g-pje"
+        }
+      ],
+      "6.14": [
+        {
+          "sistema": "ze-pa-1g-pje"
+        },
+        {
+          "sistema": "tre-pa-2g-pje"
+        }
+      ],
+      "6.15": [
+        {
+          "sistema": "ze-pb-1g-pje"
+        },
+        {
+          "sistema": "tre-pb-2g-pje"
+        }
+      ],
+      "6.16": [
+        {
+          "sistema": "ze-pr-1g-pje"
+        },
+        {
+          "sistema": "tre-pr-2g-pje"
+        }
+      ],
+      "6.17": [
+        {
+          "sistema": "ze-pe-1g-pje"
+        },
+        {
+          "sistema": "tre-pe-2g-pje"
+        }
+      ],
+      "6.18": [
+        {
+          "sistema": "ze-pi-1g-pje"
+        },
+        {
+          "sistema": "tre-pi-2g-pje"
+        }
+      ],
+      "6.19": [
+        {
+          "sistema": "ze-rj-1g-pje"
+        },
+        {
+          "sistema": "tre-rj-2g-pje"
+        }
+      ],
+      "6.20": [
+        {
+          "sistema": "ze-rn-1g-pje"
+        },
+        {
+          "sistema": "tre-rn-2g-pje"
+        }
+      ],
+      "6.21": [
+        {
+          "sistema": "ze-rs-1g-pje"
+        },
+        {
+          "sistema": "tre-rs-2g-pje"
+        }
+      ],
+      "6.22": [
+        {
+          "sistema": "ze-ro-1g-pje"
+        },
+        {
+          "sistema": "tre-ro-2g-pje"
+        }
+      ],
+      "6.23": [
+        {
+          "sistema": "ze-rr-1g-pje"
+        },
+        {
+          "sistema": "tre-rr-2g-pje"
+        }
+      ],
+      "6.24": [
+        {
+          "sistema": "ze-sc-1g-pje"
+        },
+        {
+          "sistema": "tre-sc-2g-pje"
+        }
+      ],
+      "6.25": [
+        {
+          "sistema": "ze-se-1g-pje"
+        },
+        {
+          "sistema": "tre-se-2g-pje"
+        }
+      ],
+      "6.26": [
+        {
+          "sistema": "ze-sp-1g-pje"
+        },
+        {
+          "sistema": "tre-sp-2g-pje"
+        }
+      ],
+      "6.27": [
+        {
+          "sistema": "ze-to-1g-pje"
+        },
+        {
+          "sistema": "tre-to-2g-pje"
+        }
+      ],
+      "8.01": [
+        {
+          "sistema": "tjac-1g-esaj"
+        },
+        {
+          "sistema": "tjac-2g-esaj"
+        },
+        {
+          "sistema": "tjac-1g-eproc"
+        },
+        {
+          "sistema": "tjac-2g-eproc"
+        }
+      ],
+      "8.02": [
+        {
+          "sistema": "tjal-1g-esaj"
+        },
+        {
+          "sistema": "tjal-2g-esaj"
+        },
+        {
+          "sistema": "tjal-1g-eproc"
+        },
+        {
+          "sistema": "tjal-2g-eproc"
+        }
+      ],
+      "8.03": [
+        {
+          "sistema": "tjap-1g-pje"
+        },
+        {
+          "sistema": "tjap-2g-pje"
+        },
+        {
+          "sistema": "tjap-1g-tucujuris"
+        },
+        {
+          "sistema": "tjap-2g-tucujuris"
+        }
+      ],
+      "8.04": [
+        {
+          "sistema": "tjam-1g-projudi"
+        },
+        {
+          "sistema": "tjam-2g-projudi"
+        }
+      ],
+      "8.05": [
+        {
+          "sistema": "tjba-1g-pje"
+        },
+        {
+          "sistema": "tjba-2g-pje"
+        },
+        {
+          "sistema": "tjba-1g-projudi"
+        },
+        {
+          "sistema": "tjba-1g-eproc"
+        },
+        {
+          "sistema": "tjba-2g-eproc"
+        }
+      ],
+      "8.06": [
+        {
+          "sistema": "tjce-1g-pje"
+        },
+        {
+          "sistema": "tjce-2g-pje"
+        },
+        {
+          "sistema": "tjce-1g-esaj"
+        },
+        {
+          "sistema": "tjce-2g-esaj"
+        }
+      ],
+      "8.07": [
+        {
+          "sistema": "tjdf-1g-pje"
+        },
+        {
+          "sistema": "tjdf-2g-pje"
+        }
+      ],
+      "8.08": [
+        {
+          "sistema": "tjes-1g-pje"
+        },
+        {
+          "sistema": "tjes-2g-pje"
+        }
+      ],
+      "8.09": [
+        {
+          "sistema": "tjgo-1g-projudi"
+        },
+        {
+          "sistema": "tjgo-2g-projudi"
+        }
+      ],
+      "8.10": [
+        {
+          "sistema": "tjma-1g-pje"
+        },
+        {
+          "sistema": "tjma-2g-pje"
+        }
+      ],
+      "8.11": [
+        {
+          "sistema": "tjmt-1g-pje"
+        },
+        {
+          "sistema": "tjmt-2g-pje"
+        }
+      ],
+      "8.12": [
+        {
+          "sistema": "tjms-1g-eproc"
+        },
+        {
+          "sistema": "tjms-2g-eproc"
+        },
+        {
+          "sistema": "tjms-1g-esaj"
+        },
+        {
+          "sistema": "tjms-2g-esaj"
+        }
+      ],
+      "8.13": [
+        {
+          "sistema": "tjmg-1g-pje"
+        },
+        {
+          "sistema": "tjmg-2g-pjetr"
+        },
+        {
+          "sistema": "tjmg-1g-eproc"
+        },
+        {
+          "sistema": "tjmg-2g-eproc"
+        },
+        {
+          "sistema": "tjmg-2g-jpethemis"
+        }
+      ],
+      "8.14": [
+        {
+          "sistema": "tjpa-1g-pje"
+        },
+        {
+          "sistema": "tjpa-2g-pje"
+        }
+      ],
+      "8.15": [
+        {
+          "sistema": "tjpb-1g-pje"
+        },
+        {
+          "sistema": "tjpb-2g-pje"
+        }
+      ],
+      "8.16": [
+        {
+          "sistema": "tjpr-1g-projudi"
+        },
+        {
+          "sistema": "tjpr-2g-projudi"
+        },
+        {
+          "sistema": "tjpr-1g-eproc"
+        }
+      ],
+      "8.17": [
+        {
+          "sistema": "tjpe-1g-pje"
+        },
+        {
+          "sistema": "tjpe-2g-pje"
+        }
+      ],
+      "8.18": [
+        {
+          "sistema": "tjpi-1g-pje"
+        },
+        {
+          "sistema": "tjpi-2g-pje"
+        }
+      ],
+      "8.19": [
+        {
+          "sistema": "tjrj-1g-pje"
+        },
+        {
+          "sistema": "tjrj-1g-eproc"
+        },
+        {
+          "sistema": "tjrj-2g-eproc"
+        },
+        {
+          "sistema": "tjrj-1g-portal"
+        },
+        {
+          "sistema": "tjrj-2g-portal"
+        }
+      ],
+      "8.20": [
+        {
+          "sistema": "tjrn-1g-pje"
+        },
+        {
+          "sistema": "tjrn-2g-pje"
+        }
+      ],
+      "8.21": [
+        {
+          "sistema": "tjrs-1g-eproc"
+        },
+        {
+          "sistema": "tjrs-2g-eproc"
+        }
+      ],
+      "8.22": [
+        {
+          "sistema": "tjro-1g-pje"
+        },
+        {
+          "sistema": "tjro-2g-pje"
+        }
+      ],
+      "8.23": [
+        {
+          "sistema": "tjrr-1g-projudi"
+        },
+        {
+          "sistema": "tjrr-2g-projudi"
+        }
+      ],
+      "8.24": [
+        {
+          "sistema": "tjsc-1g-eproc"
+        },
+        {
+          "sistema": "tjsc-2g-eproc"
+        }
+      ],
+      "8.25": [
+        {
+          "sistema": "tjse-1g-eproc"
+        },
+        {
+          "sistema": "tjse-1g-portal"
+        },
+        {
+          "sistema": "tjse-2g-portal"
+        }
+      ],
+      "8.26": [
+        {
+          "sistema": "tjsp-1g-esaj"
+        },
+        {
+          "sistema": "tjsp-2g-esaj"
+        },
+        {
+          "sistema": "tjsp-1g-eproc"
+        },
+        {
+          "sistema": "tjsp-2g-eproc"
+        }
+      ],
+      "8.27": [
+        {
+          "sistema": "tjto-1g-eproc"
+        },
+        {
+          "sistema": "tjto-2g-eproc"
+        }
+      ]
+    },
+    "sistemas": {
+      "cnj-1g-pje": {
+        "login": "https://www.cnj.jus.br/pjecnj/login.seam"
+      },
+      "jfal-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jfce-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jfes-1g-eproc": {
+        "login": "https://eproc.jfes.jus.br/"
+      },
+      "jfmg-1g-eproc": {
+        "login": "https://eproc1g.trf6.jus.br/eproc/"
+      },
+      "jfpb-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jfpe-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jfpr-1g-eproc": {
+        "login": "https://eproc.jfpr.jus.br/eprocV2/"
+      },
+      "jfrj-1g-eproc": {
+        "login": "https://eproc.jfrj.jus.br/"
+      },
+      "jfrn-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jfrs-1g-eproc": {
+        "login": "https://eproc.jfrs.jus.br/eprocV2/"
+      },
+      "jfsc-1g-eproc": {
+        "login": "https://eproc.jfsc.jus.br/"
+      },
+      "jfse-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "jusbr-1g-cnj": {
+        "login": "https://www.jus.br/"
+      },
+      "jusbr-2g-cnj": {
+        "login": "https://www.jus.br/"
+      },
+      "jusbr-3g-cnj": {
+        "login": "https://www.jus.br/"
+      },
+      "stf-3g-cnj": {
+        "login": "https://www.jus.br/"
+      },
+      "stj-3g-cnj": {
+        "login": "https://www.jus.br/"
+      },
+      "tjac-1g-eproc": {
+        "login": "https://eproc1g.tjac.jus.br/eproc/"
+      },
+      "tjac-1g-esaj": {
+        "login": "https://esaj.tjac.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjac-2g-eproc": {
+        "login": "https://eproc2g.tjac.jus.br/eproc/"
+      },
+      "tjac-2g-esaj": {
+        "login": "https://esaj.tjac.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjal-1g-eproc": {
+        "login": "https://eproc1g.tjal.jus.br/eproc/"
+      },
+      "tjal-1g-esaj": {
+        "login": "https://www2.tjal.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjal-2g-eproc": {
+        "login": "https://eproc2g.tjal.jus.br/eproc/"
+      },
+      "tjal-2g-esaj": {
+        "login": "https://www2.tjal.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjam-1g-projudi": {
+        "login": "https://projudi.tjam.jus.br/projudi/"
+      },
+      "tjam-2g-projudi": {
+        "login": "https://projudi.tjam.jus.br/projudi/"
+      },
+      "tjap-1g-pje": {
+        "login": "https://pje.tjap.jus.br/1g/login.seam"
+      },
+      "tjap-1g-tucujuris": {
+        "login": "https://tucujuris.tjap.jus.br/pages/login/login.html"
+      },
+      "tjap-2g-pje": {
+        "login": "https://pje.tjap.jus.br/2g/login.seam"
+      },
+      "tjap-2g-tucujuris": {
+        "login": "https://tucujuris.tjap.jus.br/pages/login/login.html"
+      },
+      "tjba-1g-eproc": {
+        "login": "https://eproc1g.tjba.jus.br/eproc/"
+      },
+      "tjba-1g-pje": {
+        "login": "https://pje.tjba.jus.br/pje/login.seam"
+      },
+      "tjba-1g-projudi": {
+        "login": "https://projudi.tjba.jus.br/projudi/"
+      },
+      "tjba-2g-eproc": {
+        "login": "https://eproc2g.tjba.jus.br/eproc/"
+      },
+      "tjba-2g-pje": {
+        "login": "https://pje2g.tjba.jus.br/pje/login.seam"
+      },
+      "tjce-1g-esaj": {
+        "login": "https://esaj.tjce.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjce-1g-pje": {
+        "login": "https://pje.tjce.jus.br/pje1grau/login.seam"
+      },
+      "tjce-2g-esaj": {
+        "login": "https://esaj.tjce.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjce-2g-pje": {
+        "login": "https://pje.tjce.jus.br/pje2grau/login.seam"
+      },
+      "tjdf-1g-pje": {
+        "login": "https://pje.tjdft.jus.br/pje/login.seam"
+      },
+      "tjdf-2g-pje": {
+        "login": "https://pje2i.tjdft.jus.br/pje/login.seam"
+      },
+      "tjes-1g-pje": {
+        "login": "https://pje.tjes.jus.br/pje/login.seam"
+      },
+      "tjes-2g-pje": {
+        "login": "https://pje.tjes.jus.br/pje2g/login.seam"
+      },
+      "tjgo-1g-projudi": {
+        "login": "https://projudi.tjgo.jus.br/"
+      },
+      "tjgo-2g-projudi": {
+        "login": "https://projudi.tjgo.jus.br/"
+      },
+      "tjma-1g-pje": {
+        "login": "https://pje.tjma.jus.br/pje/login.seam"
+      },
+      "tjma-2g-pje": {
+        "login": "https://pje2.tjma.jus.br/pje2g/login.seam"
+      },
+      "tjmg-1g-eproc": {
+        "login": "https://eproc1g.tjmg.jus.br/eproc/"
+      },
+      "tjmg-1g-pje": {
+        "login": "https://pje.tjmg.jus.br/pje/login.seam"
+      },
+      "tjmg-2g-eproc": {
+        "login": "https://eproc2g.tjmg.jus.br/eproc/"
+      },
+      "tjmg-2g-jpe": {
+        "login": "https://pe.tjmg.jus.br/rupe/portaljus/intranet/principal.rupe"
+      },
+      "tjmg-2g-jpethemis": {
+        "login": "https://pe.tjmg.jus.br/rupe/portaljus/intranet/principal.rupe"
+      },
+      "tjmg-2g-pjetr": {
+        "login": "https://pjerecursal.tjmg.jus.br/pje/login.seam"
+      },
+      "tjms-1g-eproc": {
+        "login": "https://eproc1g.tjms.jus.br/eproc/"
+      },
+      "tjms-1g-esaj": {
+        "login": "https://esaj.tjms.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjms-2g-eproc": {
+        "login": "https://eproc2g.tjms.jus.br/eproc/"
+      },
+      "tjms-2g-esaj": {
+        "login": "https://esaj.tjms.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjmt-1g-pje": {
+        "login": "https://pje.tjmt.jus.br/pje/login.seam"
+      },
+      "tjmt-2g-pje": {
+        "login": "https://pje2.tjmt.jus.br/pje2/login.seam"
+      },
+      "tjpa-1g-pje": {
+        "login": "https://pje.tjpa.jus.br/pje/login.seam"
+      },
+      "tjpa-2g-pje": {
+        "login": "https://pje.tjpa.jus.br/pje-2g/login.seam"
+      },
+      "tjpb-1g-pje": {
+        "login": "https://pje.tjpb.jus.br/pje/login.seam"
+      },
+      "tjpb-2g-pje": {
+        "login": "https://pjesg.tjpb.jus.br/pje2g/login.seam"
+      },
+      "tjpe-1g-pje": {
+        "login": "https://pje.tjpe.jus.br/1g/login.seam"
+      },
+      "tjpe-2g-pje": {
+        "login": "https://pje.tjpe.jus.br/2g/login.seam"
+      },
+      "tjpi-1g-pje": {
+        "login": "https://pje.tjpi.jus.br/1g/login.seam"
+      },
+      "tjpi-2g-pje": {
+        "login": "https://pje.tjpi.jus.br/2g/login.seam"
+      },
+      "tjpr-1g-eproc": {
+        "login": "https://eproc1g.tjpr.jus.br/eproc/"
+      },
+      "tjpr-1g-projudi": {
+        "login": "https://projudi.tjpr.jus.br/projudi/"
+      },
+      "tjpr-2g-projudi": {
+        "login": "https://projudi.tjpr.jus.br/projudi/"
+      },
+      "tjrj-1g-eproc": {
+        "login": "https://eproc1g.tjrj.jus.br/eproc/"
+      },
+      "tjrj-1g-pje": {
+        "login": "https://tjrj.pje.jus.br/1g/login.seam"
+      },
+      "tjrj-1g-portal": {
+        "login": "https://www3.tjrj.jus.br/idserverjus-front/#/login?indGet=true&sgSist=PORTALSERVICOS"
+      },
+      "tjrj-2g-eproc": {
+        "login": "https://eproc2g.tjrj.jus.br/eproc/"
+      },
+      "tjrj-2g-portal": {
+        "login": "https://www3.tjrj.jus.br/idserverjus-front/#/login?indGet=true&sgSist=PORTALSERVICOS"
+      },
+      "tjrn-1g-pje": {
+        "login": "https://pje1g.tjrn.jus.br/pje/login.seam"
+      },
+      "tjrn-2g-pje": {
+        "login": "https://pje2g.tjrn.jus.br/pje/login.seam"
+      },
+      "tjro-1g-pje": {
+        "login": "https://pjepg.tjro.jus.br/pje/login.seam"
+      },
+      "tjro-2g-pje": {
+        "login": "https://pjesg.tjro.jus.br/pje/login.seam"
+      },
+      "tjrr-1g-projudi": {
+        "login": "https://projudi.tjrr.jus.br/projudi/"
+      },
+      "tjrr-2g-projudi": {
+        "login": "https://projudi.tjrr.jus.br/projudi/"
+      },
+      "tjrs-1g-eproc": {
+        "login": "https://eproc1g.tjrs.jus.br/eproc/index.php?sso=N"
+      },
+      "tjrs-2g-eproc": {
+        "login": "https://eproc2g.tjrs.jus.br/eproc/index.php?sso=N"
+      },
+      "tjsc-1g-eproc": {
+        "login": "https://eproc1g.tjsc.jus.br/eproc/"
+      },
+      "tjsc-2g-eproc": {
+        "login": "https://eproc2g.tjsc.jus.br/eproc/externo_controlador.php?acao=principal"
+      },
+      "tjse-1g-eproc": {
+        "login": "https://eproc1g.tjse.jus.br/eproc/"
+      },
+      "tjse-1g-portal": {
+        "login": "https://www.tjse.jus.br/portal/"
+      },
+      "tjse-2g-portal": {
+        "login": "https://www.tjse.jus.br/portal/"
+      },
+      "tjsp-1g-eproc": {
+        "login": "https://eproc1g.tjsp.jus.br/eproc/index.php?sso=N"
+      },
+      "tjsp-1g-esaj": {
+        "login": "https://esaj.tjsp.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjsp-2g-eproc": {
+        "login": "https://eproc2g.tjsp.jus.br/eproc/index.php?sso=N"
+      },
+      "tjsp-2g-esaj": {
+        "login": "https://esaj.tjsp.jus.br/sajcas/login#aba-certificado"
+      },
+      "tjto-1g-eproc": {
+        "login": "https://eproc1.tjto.jus.br/eprocV2_prod_1grau/"
+      },
+      "tjto-2g-eproc": {
+        "login": "https://eproc2.tjto.jus.br/eprocV2_prod_2grau/"
+      },
+      "tre-ac-2g-pje": {
+        "login": "https://pje.tre-ac.jus.br/pje/login.seam"
+      },
+      "tre-al-2g-pje": {
+        "login": "https://pje.tre-al.jus.br/pje/login.seam"
+      },
+      "tre-am-2g-pje": {
+        "login": "https://pje.tre-am.jus.br/pje/login.seam"
+      },
+      "tre-ap-2g-pje": {
+        "login": "https://pje.tre-ap.jus.br/pje/login.seam"
+      },
+      "tre-ba-2g-pje": {
+        "login": "https://pje.tre-ba.jus.br/pje/login.seam"
+      },
+      "tre-ce-2g-pje": {
+        "login": "https://pje.tre-ce.jus.br/pje/login.seam"
+      },
+      "tre-df-2g-pje": {
+        "login": "https://pje.tre-df.jus.br/pje/login.seam"
+      },
+      "tre-es-2g-pje": {
+        "login": "https://pje.tre-es.jus.br/pje/login.seam"
+      },
+      "tre-go-2g-pje": {
+        "login": "https://pje.tre-go.jus.br/pje/login.seam"
+      },
+      "tre-ma-2g-pje": {
+        "login": "https://pje.tre-ma.jus.br/pje/login.seam"
+      },
+      "tre-mg-2g-pje": {
+        "login": "https://pje.tre-mg.jus.br/pje/login.seam"
+      },
+      "tre-ms-2g-pje": {
+        "login": "https://pje.tre-ms.jus.br/pje/login.seam"
+      },
+      "tre-mt-2g-pje": {
+        "login": "https://pje.tre-mt.jus.br/pje/login.seam"
+      },
+      "tre-pa-2g-pje": {
+        "login": "https://pje.tre-pa.jus.br/pje/login.seam"
+      },
+      "tre-pb-2g-pje": {
+        "login": "https://pje.tre-pb.jus.br/pje/login.seam"
+      },
+      "tre-pe-2g-pje": {
+        "login": "https://pje.tre-pe.jus.br/pje/login.seam"
+      },
+      "tre-pi-2g-pje": {
+        "login": "https://pje.tre-pi.jus.br/pje/login.seam"
+      },
+      "tre-pr-2g-pje": {
+        "login": "https://pje.tre-pr.jus.br/pje/login.seam"
+      },
+      "tre-rj-2g-pje": {
+        "login": "https://pje.tre-rj.jus.br/pje/login.seam"
+      },
+      "tre-rn-2g-pje": {
+        "login": "https://pje.tre-rn.jus.br/pje/login.seam"
+      },
+      "tre-ro-2g-pje": {
+        "login": "https://pje.tre-ro.jus.br/pje/login.seam"
+      },
+      "tre-rr-2g-pje": {
+        "login": "https://pje.tre-rr.jus.br/pje/login.seam"
+      },
+      "tre-rs-2g-pje": {
+        "login": "https://pje.tre-rs.jus.br/pje/login.seam"
+      },
+      "tre-sc-2g-pje": {
+        "login": "https://pje.tre-sc.jus.br/pje/login.seam"
+      },
+      "tre-se-2g-pje": {
+        "login": "https://pje.tre-se.jus.br/pje/login.seam"
+      },
+      "tre-sp-2g-pje": {
+        "login": "https://pje.tre-sp.jus.br/pje/login.seam"
+      },
+      "tre-to-2g-pje": {
+        "login": "https://pje.tre-to.jus.br/pje/login.seam"
+      },
+      "trf1-1g-pje": {
+        "login": "https://pje1g.trf1.jus.br/pje/login.seam"
+      },
+      "trf1-2g-pje": {
+        "login": "https://pje2g.trf1.jus.br/pje/login.seam"
+      },
+      "trf2-2g-eproc": {
+        "login": "https://eproc.trf2.jus.br/eproc/"
+      },
+      "trf3-1g-pje": {
+        "login": "https://pje1g.trf3.jus.br/pje/login.seam"
+      },
+      "trf3-2g-pje": {
+        "login": "https://pje2g.trf3.jus.br/pje/login.seam"
+      },
+      "trf4-2g-eproc": {
+        "login": "https://eproc.trf4.jus.br/eproc2trf4/"
+      },
+      "trf5-1g-pje": {
+        "login": "https://pje1g.trf5.jus.br/pje/login.seam"
+      },
+      "trf5-2g-pje": {
+        "login": "https://pjett.trf5.jus.br/pje/login.seam"
+      },
+      "trf5-2g-pjetr": {
+        "login": "https://pje2g.trf5.jus.br/pje/login.seam"
+      },
+      "trf5-tr-pje": {
+        "login": "https://pje2g.trf5.jus.br/pje/login.seam"
+      },
+      "trf6-2g-eproc": {
+        "login": "https://eproc2g.trf6.jus.br/eproc/"
+      },
+      "trt1-1g-pje": {
+        "login": "https://pje.trt1.jus.br/primeirograu/login.seam"
+      },
+      "trt1-2g-pje": {
+        "login": "https://pje.trt1.jus.br/segundograu/login.seam"
+      },
+      "trt10-1g-pje": {
+        "login": "https://pje.trt10.jus.br/primeirograu/login.seam"
+      },
+      "trt10-2g-pje": {
+        "login": "https://pje.trt10.jus.br/segundograu/login.seam"
+      },
+      "trt11-1g-pje": {
+        "login": "https://pje.trt11.jus.br/primeirograu/login.seam"
+      },
+      "trt11-2g-pje": {
+        "login": "https://pje.trt11.jus.br/segundograu/login.seam"
+      },
+      "trt12-1g-pje": {
+        "login": "https://pje.trt12.jus.br/primeirograu/login.seam"
+      },
+      "trt12-2g-pje": {
+        "login": "https://pje.trt12.jus.br/segundograu/login.seam"
+      },
+      "trt13-1g-pje": {
+        "login": "https://pje.trt13.jus.br/primeirograu/login.seam"
+      },
+      "trt13-2g-pje": {
+        "login": "https://pje.trt13.jus.br/segundograu/login.seam"
+      },
+      "trt14-1g-pje": {
+        "login": "https://pje.trt14.jus.br/primeirograu/login.seam"
+      },
+      "trt14-2g-pje": {
+        "login": "https://pje.trt14.jus.br/segundograu/login.seam"
+      },
+      "trt15-1g-pje": {
+        "login": "https://pje.trt15.jus.br/primeirograu/login.seam"
+      },
+      "trt15-2g-pje": {
+        "login": "https://pje.trt15.jus.br/segundograu/login.seam"
+      },
+      "trt16-1g-pje": {
+        "login": "https://pje.trt16.jus.br/primeirograu/login.seam"
+      },
+      "trt16-2g-pje": {
+        "login": "https://pje.trt16.jus.br/segundograu/login.seam"
+      },
+      "trt17-1g-pje": {
+        "login": "https://pje.trt17.jus.br/primeirograu/login.seam"
+      },
+      "trt17-2g-pje": {
+        "login": "https://pje.trt17.jus.br/segundograu/login.seam"
+      },
+      "trt18-1g-pje": {
+        "login": "https://pje.trt18.jus.br/primeirograu/login.seam"
+      },
+      "trt18-2g-pje": {
+        "login": "https://pje.trt18.jus.br/segundograu/login.seam"
+      },
+      "trt19-1g-pje": {
+        "login": "https://pje.trt19.jus.br/primeirograu/login.seam"
+      },
+      "trt19-2g-pje": {
+        "login": "https://pje.trt19.jus.br/segundograu/login.seam"
+      },
+      "trt2-1g-pje": {
+        "login": "https://pje.trt2.jus.br/primeirograu/login.seam"
+      },
+      "trt2-2g-pje": {
+        "login": "https://pje.trt2.jus.br/segundograu/login.seam"
+      },
+      "trt20-1g-pje": {
+        "login": "https://pje.trt20.jus.br/primeirograu/login.seam"
+      },
+      "trt20-2g-pje": {
+        "login": "https://pje.trt20.jus.br/segundograu/login.seam"
+      },
+      "trt21-1g-pje": {
+        "login": "https://pje.trt21.jus.br/primeirograu/login.seam"
+      },
+      "trt21-2g-pje": {
+        "login": "https://pje.trt21.jus.br/segundograu/login.seam"
+      },
+      "trt22-1g-pje": {
+        "login": "https://pje.trt22.jus.br/primeirograu/login.seam"
+      },
+      "trt22-2g-pje": {
+        "login": "https://pje.trt22.jus.br/segundograu/login.seam"
+      },
+      "trt23-1g-pje": {
+        "login": "https://pje.trt23.jus.br/primeirograu/login.seam"
+      },
+      "trt23-2g-pje": {
+        "login": "https://pje.trt23.jus.br/segundograu/login.seam"
+      },
+      "trt24-1g-pje": {
+        "login": "https://pje.trt24.jus.br/primeirograu/login.seam"
+      },
+      "trt24-2g-pje": {
+        "login": "https://pje.trt24.jus.br/segundograu/login.seam"
+      },
+      "trt3-1g-pje": {
+        "login": "https://pje.trt3.jus.br/primeirograu/login.seam"
+      },
+      "trt3-2g-pje": {
+        "login": "https://pje.trt3.jus.br/segundograu/login.seam"
+      },
+      "trt4-1g-pje": {
+        "login": "https://pje.trt4.jus.br/primeirograu/login.seam"
+      },
+      "trt4-2g-pje": {
+        "login": "https://pje.trt4.jus.br/segundograu/login.seam"
+      },
+      "trt5-1g-pje": {
+        "login": "https://pje.trt5.jus.br/primeirograu/login.seam"
+      },
+      "trt5-2g-pje": {
+        "login": "https://pje.trt5.jus.br/segundograu/login.seam"
+      },
+      "trt6-1g-pje": {
+        "login": "https://pje.trt6.jus.br/primeirograu/login.seam"
+      },
+      "trt6-2g-pje": {
+        "login": "https://pje.trt6.jus.br/segundograu/login.seam"
+      },
+      "trt7-1g-pje": {
+        "login": "https://pje.trt7.jus.br/primeirograu/login.seam"
+      },
+      "trt7-2g-pje": {
+        "login": "https://pje.trt7.jus.br/segundograu/login.seam"
+      },
+      "trt8-1g-pje": {
+        "login": "https://pje.trt8.jus.br/primeirograu/login.seam"
+      },
+      "trt8-2g-pje": {
+        "login": "https://pje.trt8.jus.br/segundograu/login.seam"
+      },
+      "trt9-1g-pje": {
+        "login": "https://pje.trt9.jus.br/primeirograu/login.seam"
+      },
+      "trt9-2g-pje": {
+        "login": "https://pje.trt9.jus.br/segundograu/login.seam"
+      },
+      "tse-3g-pje": {
+        "login": "https://pje.tse.jus.br/pje/login.seam"
+      },
+      "tst-3g-pje": {
+        "login": "https://pje.tst.jus.br/tst/login.seam"
+      },
+      "ze-ac-1g-pje": {
+        "login": "https://pje1g-ac.tse.jus.br/pje/login.seam"
+      },
+      "ze-al-1g-pje": {
+        "login": "https://pje1g-al.tse.jus.br/pje/login.seam"
+      },
+      "ze-am-1g-pje": {
+        "login": "https://pje1g-am.tse.jus.br/pje/login.seam"
+      },
+      "ze-ap-1g-pje": {
+        "login": "https://pje1g-ap.tse.jus.br/pje/login.seam"
+      },
+      "ze-ba-1g-pje": {
+        "login": "https://pje1g-ba.tse.jus.br/pje/login.seam"
+      },
+      "ze-ce-1g-pje": {
+        "login": "https://pje1g-ce.tse.jus.br/pje/login.seam"
+      },
+      "ze-df-1g-pje": {
+        "login": "https://pje1g-df.tse.jus.br/pje/login.seam"
+      },
+      "ze-es-1g-pje": {
+        "login": "https://pje1g-es.tse.jus.br/pje/login.seam"
+      },
+      "ze-go-1g-pje": {
+        "login": "https://pje1g-go.tse.jus.br/pje/login.seam"
+      },
+      "ze-ma-1g-pje": {
+        "login": "https://pje1g-ma.tse.jus.br/pje/login.seam"
+      },
+      "ze-mg-1g-pje": {
+        "login": "https://pje1g-mg.tse.jus.br/pje/login.seam"
+      },
+      "ze-ms-1g-pje": {
+        "login": "https://pje1g-ms.tse.jus.br/pje/login.seam"
+      },
+      "ze-mt-1g-pje": {
+        "login": "https://pje1g-mt.tse.jus.br/pje/login.seam"
+      },
+      "ze-pa-1g-pje": {
+        "login": "https://pje1g-pa.tse.jus.br/pje/login.seam"
+      },
+      "ze-pb-1g-pje": {
+        "login": "https://pje1g-pb.tse.jus.br/pje/login.seam"
+      },
+      "ze-pe-1g-pje": {
+        "login": "https://pje1g-pe.tse.jus.br/pje/login.seam"
+      },
+      "ze-pi-1g-pje": {
+        "login": "https://pje1g-pi.tse.jus.br/pje/login.seam"
+      },
+      "ze-pr-1g-pje": {
+        "login": "https://pje1g-pr.tse.jus.br/pje/login.seam"
+      },
+      "ze-rj-1g-pje": {
+        "login": "https://pje1g-rj.tse.jus.br/pje/login.seam"
+      },
+      "ze-rn-1g-pje": {
+        "login": "https://pje1g-rn.tse.jus.br/pje/login.seam"
+      },
+      "ze-ro-1g-pje": {
+        "login": "https://pje1g-ro.tse.jus.br/pje/login.seam"
+      },
+      "ze-rr-1g-pje": {
+        "login": "https://pje1g-rr.tse.jus.br/pje/login.seam"
+      },
+      "ze-rs-1g-pje": {
+        "login": "https://pje1g-rs.tse.jus.br/pje/login.seam"
+      },
+      "ze-sc-1g-pje": {
+        "login": "https://pje1g-sc.tse.jus.br/pje/login.seam"
+      },
+      "ze-se-1g-pje": {
+        "login": "https://pje1g-se.tse.jus.br/pje/login.seam"
+      },
+      "ze-sp-1g-pje": {
+        "login": "https://pje1g-sp.tse.jus.br/pje/login.seam"
+      },
+      "ze-to-1g-pje": {
+        "login": "https://pje1g-to.tse.jus.br/pje/login.seam"
+      }
+    }
   }
 }

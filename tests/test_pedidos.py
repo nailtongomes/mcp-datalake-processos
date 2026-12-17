@@ -156,6 +156,8 @@ def test_casa_peca() -> None:
         ({"tribunais": {"8.19": [{"sistema": "x", "desde_ano": "2020"}]}}, "sistema"),
         ({"tribunais": {"8.19": [{"sistema": "x", "origens": ["1"]}]}}, "sistema"),
         ({"fila": {}}, "pecas?"),
+        ({"sistemas": {"tjxx-1g-pje": {"login": "javascript:x"}}}, "login"),
+        ({"sistemas": {"TJXX 1G": {"login": "https://x"}}}, "login"),
     ],
 )
 def test_catalogo_invalido_e_recusado(
@@ -180,6 +182,7 @@ def test_catalogo_exposto(cliente: Cliente) -> None:
     assert c["pecas"]["documento"]["alvo"] == "documento"
     assert c["pecas"]["copia_integral"]["item"] == {"escopo": "integral"}
     assert c["tribunais"]["8.19"][0] == {"sistema": "eproc-tjxx", "desde_ano": 2026}
+    assert c["sistemas"]["tjma-1g-pje"]["login"].startswith("https://")
 
 
 def test_fluxo_catalogo_reserva_e_atendimento_pela_esteira(cliente: Cliente) -> None:
@@ -581,3 +584,45 @@ def test_ficha_do_robo_pje_alimenta_capa_endereco_e_fecha_pedido(cliente: Client
     [p] = _reservar(cliente, "tjxx-1g-pje")
     assert p["acessos"][0]["id_interno"] == "1234567"
     assert "jsessionid" not in p["acessos"][0]["url"] and "token" not in p["acessos"][0]["url"]
+
+
+def test_catalogo_montado_do_mapa_do_operador(tmp_path: Path) -> None:
+    from datalake import catalogo
+    from datalake.cli import main
+
+    sistemas = {"TJXX-1G-PJE": "https://pje.exemplo.jus.br/login.seam", "TRE XX-2G-PJE": "ftp://x"}
+    sinonimos = {"8.99": ["TJXX-1G-PJE", "TJXX-2G-PJE", "TJXX-1G-PJE"], "6.99": ["TRE XX-2G-PJE"]}
+    atual = {"tribunais": {"8.99": [{"sistema": "tjxx-2g-pje", "desde_ano": 2025}]}}
+    novo = catalogo.montar(sistemas, sinonimos, atual)
+    # Códigos em minúsculas, sem espaço, sem repetir; a regra escrita à mão continua.
+    assert novo["tribunais"] == {
+        "6.99": [{"sistema": "tre-xx-2g-pje"}],
+        "8.99": [{"sistema": "tjxx-1g-pje"}, {"sistema": "tjxx-2g-pje", "desde_ano": 2025}],
+    }
+    assert novo["sistemas"] == {"tjxx-1g-pje": {"login": "https://pje.exemplo.jus.br/login.seam"}}
+    with pytest.raises(ValueError, match=r"J\.TR"):
+        catalogo.montar({}, {"TJXX": ["x"]})
+
+    # O comando grava no pacote, que continua válido, e aceita {"data": ...} como o site.
+    destino = tmp_path / "juridico"
+    shutil.copytree(PACOTE, destino)
+    (tmp_path / "s.json").write_text(json.dumps({"data": sistemas, "status": "success"}))
+    (tmp_path / "n.json").write_text(json.dumps({"data": sinonimos}))
+    args = ["catalogo", "--sistemas", str(tmp_path / "s.json"), "--sinonimos"]
+    assert main([*args, str(tmp_path / "n.json"), "--pacote", str(destino)]) == 0
+    bib = carregar([destino])
+    assert [r.sistema for r in bib.tribunais["8.99"]] == ["tjxx-1g-pje", "tjxx-2g-pje"]
+    assert bib.sistemas["tjxx-1g-pje"]["login"].startswith("https://")
+    (tmp_path / "n.json").write_text(json.dumps({"data": {"8.99": ["TJ XX!!"]}}))
+    assert main([*args, str(tmp_path / "n.json"), "--pacote", str(destino)]) == 0  # vira tj-xx
+    (tmp_path / "n.json").write_text(json.dumps({"data": {"899": ["x"]}}))
+    assert main([*args, str(tmp_path / "n.json"), "--pacote", str(destino)]) == 1
+
+
+def test_catalogo_real_do_pacote() -> None:
+    """O catálogo versionado (gerado do mapa do operador) cobre os tribunais em uso."""
+    bib = carregar([PACOTE])
+    assert [r.sistema for r in bib.tribunais["8.10"]] == ["tjma-1g-pje", "tjma-2g-pje"]
+    assert pedidos.do_catalogo(bib, "1000010-10.2026.8.10.0001")[0] == "tjma-1g-pje"
+    assert bib.sistemas["tjma-1g-pje"]["login"].startswith("https://pje.tjma.jus.br/")
+    assert all(r.sistema == r.sistema.lower() for rotas in bib.tribunais.values() for r in rotas)
