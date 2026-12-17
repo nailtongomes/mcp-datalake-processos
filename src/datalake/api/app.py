@@ -17,7 +17,8 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import insert, select
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -29,6 +30,7 @@ from .. import (
     consultas,
     estados,
     pedidos,
+    propostas,
     reanalise,
     sinais,
     telemetria,
@@ -45,6 +47,7 @@ from ..pipeline import Conflito, NaoEncontrado
 from ..schema import auditoria, etiquetas
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, exigir
+from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +102,36 @@ class LoteIn(BaseModel):
 class ClassificacaoIn(BaseModel):
     dados: dict[str, Any]
     autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+
+
+class DevolvidoIn(BaseModel):
+    bruto_id: int
+    dados: dict[str, Any]
+
+
+class ScriptIn(BaseModel):
+    nome: str = Field(pattern=r"^[a-z][a-z0-9_]{0,119}$")
+    codigo: str = Field(min_length=20, max_length=500_000)
+
+
+class DevolucaoIn(BaseModel):
+    """Lote processado por fora (D-48): os dados e, se houver, o script que os gerou."""
+
+    itens: list[DevolvidoIn] = Field(default_factory=list, max_length=500)
+    autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    script: ScriptIn | None = None
+    amostra: int = Field(default=100, ge=1, le=1000)
+
+
+class PropostaIn(ScriptIn):
+    grupo_id: int | None = None
+    autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    amostra: int = Field(default=100, ge=1, le=1000)
+
+
+class DecisaoIn(BaseModel):
+    motivo: str | None = Field(default=None, max_length=500)
+    forcar: bool = False  # aprova mesmo com bloqueio (fixture quebrada, backtest piorou)
 
 
 class DescarteIn(BaseModel):
@@ -350,6 +383,19 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
             await asyncio.wait_for(parar.wait(), intervalo)
 
 
+def _decodificar(corpo: bytes, charset: str | None) -> str:
+    """Bytes de página de tribunal para texto: charset declarado, senão UTF-8, senão cp1252."""
+    if charset:
+        try:
+            return corpo.decode(charset, "replace")
+        except LookupError:
+            pass
+    try:
+        return corpo.decode("utf-8")
+    except UnicodeDecodeError:
+        return corpo.decode("cp1252", "replace")
+
+
 def _rota(request: Request) -> str:
     rota = request.scope.get("route")
     return getattr(rota, "path", None) or "(sem rota)"
@@ -365,6 +411,8 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         info = await servicos.iniciar()
         log.info("biblioteca: %s", info)
+        pilha = contextlib.AsyncExitStack()
+        await pilha.enter_async_context(mcp.session_manager.run())
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
         if tarefas and settings.worker_enabled:
@@ -377,6 +425,7 @@ def create_app(
             for t in rodando:
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(t, 10)
+            await pilha.aclose()
             await servicos.fechar()
 
     app = FastAPI(
@@ -391,9 +440,34 @@ def create_app(
     app.state.medidor = medidor
     cache_telemetria: dict[str, Any] = {}
 
+    # MCP (D-49): /mcp, com o token de leitor ou ia; cada ferramenta chama a rota da API.
+    mcp = criar_servidor_mcp(app)
+    app.router.routes.append(
+        RotaMcp(
+            mcp.streamable_http_app(
+                streamable_http_path="/mcp",
+                json_response=True,
+                stateless_http=True,
+                # Proteção contra DNS rebinding é para servidor local sem senha; aqui toda
+                # chamada exige Bearer (o navegador de um site hostil não tem o token).
+                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+            ),
+            app.state.autenticador,
+        ),
+    )
+
     @app.middleware("http")
     async def _medir(request: Request, call_next: RequestResponseEndpoint) -> Response:
         inicio = time.perf_counter()
+        tamanho = request.headers.get("content-length", "")
+        if tamanho.isdigit() and int(tamanho) > settings.max_requisicao_bytes:
+            medidor.recusa(
+                "(qualquer rota)", "requisição grande demais (413)"
+            )  # sem o caminho: pode ter CNJ
+            return JSONResponse(
+                {"detail": f"requisição maior que {settings.max_requisicao_bytes} bytes"},
+                status_code=413,
+            )
         resposta = await call_next(request)
         rota = request.scope.get("route")
         caminho = getattr(rota, "path", None) or "(sem rota)"
@@ -539,6 +613,59 @@ def create_app(
     @app.post("/v1/brutos", status_code=202, tags=["robôs"])
     async def enviar(item: BrutoIn, ident: Identidade = robo) -> dict[str, Any]:
         """Envia e esquece. ``status``: novo, repetido, nova_versao (ou invalido)."""
+        return await _ingerir_um(item, ident)
+
+    @app.post("/v1/brutos/{fonte}/{entidade}/{tipo}", status_code=202, tags=["robôs"])
+    async def enviar_cru(
+        fonte: str,
+        entidade: str,
+        tipo: str,
+        request: Request,
+        origem: str | None = Query(None, max_length=2000),
+        motor: str | None = Query(None, pattern=_TEXTO_CURTO),
+        etiquetas: str | None = Query(None, max_length=2000, description='"a;b;c"'),
+        clientes: str | None = Query(None, max_length=2000, description='"a,b"'),
+        ident: Identidade = robo,
+    ) -> dict[str, Any]:
+        """O corpo é a própria captura (HTML, texto, Markdown, JSON), sem envelope (D-46).
+
+        Feito para o nó HTTP do n8n e para ``curl --data-binary @pagina.html``. O formato vem
+        do ``Content-Type`` (``charset`` respeitado; sem ele, UTF-8 e depois Windows-1252)."""
+        corpo = await request.body()
+        tipo_midia, _, parametros = request.headers.get("content-type", "").partition(";")
+        tipo_midia = tipo_midia.strip().lower()
+        charset = parametros.partition("charset=")[2].strip().strip('"') or None
+        texto = _decodificar(corpo, charset)
+        conteudo: str | dict[str, Any] | list[Any] = texto
+        formato: str | None = None
+        if "json" in tipo_midia:
+            try:
+                conteudo = json.loads(texto)
+                formato = "json"
+            except ValueError:
+                formato = "texto"
+        elif "html" in tipo_midia:
+            formato = "html"
+        elif tipo_midia.startswith("text/"):
+            formato = "texto"
+        try:
+            item = BrutoIn(
+                fonte=fonte,
+                entidade=entidade,
+                tipo=tipo,
+                conteudo=conteudo,
+                origem=origem,
+                motor=motor,
+                formato=formato,  # type: ignore[arg-type]
+                etiquetas=etiquetas or [],
+                clientes=_lista_param(clientes) or [],
+            )
+        except ValidationError as exc:
+            erros = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+            raise ValueError(erros) from exc
+        return await _ingerir_um(item, ident)
+
+    async def _ingerir_um(item: BrutoIn, ident: Identidade) -> dict[str, Any]:
         [resultado] = await ingerir(
             servicos.db, [item.entrada()], ident.impressao, servicos.biblioteca
         )
@@ -1085,6 +1212,14 @@ def create_app(
         if not 1 <= len(grupos) <= 3:
             raise ValueError("por: de 1 a 3 colunas")
         cols = Colunas(servicos.biblioteca, list(dict.fromkeys([*grupos, "valor_causa"])), parte)
+        rapido = await analises.contar_sql(servicos.db, filtro, cols, grupos)
+        if rapido is not None:
+            return {
+                "por": grupos,
+                "total": sum(g["entidades"] for g in rapido),
+                "valor_causa": round(sum(g.get("valor_causa", 0.0) for g in rapido), 2),
+                "grupos": rapido,
+            }
         itens = [x async for x in analises.linhas(servicos.db, filtro, cols)]
         return {
             "por": grupos,
@@ -1295,6 +1430,208 @@ def create_app(
         await servicos.pipeline.descartar(bruto_id, corpo.motivo)
         await _auditar(servicos, ident, "descartar", f"bruto:{bruto_id}", {"motivo": corpo.motivo})
         return {"estado": estados.DESCARTADO}
+
+    # --- Pendências processadas por fora e propostas de script (D-48) ------------------------
+
+    @app.get("/v1/pendencias/exportar", tags=["pendências"])
+    async def exportar_pendencias(
+        tipo: str | None = Query(None, max_length=80),
+        grupo_id: int | None = None,
+        motivo: str | None = Query(None, max_length=40),
+        depois_de: int = Query(0, ge=0),
+        limite: int = Query(200, ge=1, le=2000),
+        _: Identidade = ia,
+    ) -> StreamingResponse:
+        """Pendências com o conteúdo, em JSONL (uma por linha). Pagine com ``depois_de`` = o
+        último ``bruto_id`` recebido. A primeira linha traz o schema de cada tipo exportado."""
+        itens = await propostas.exportar(
+            servicos.db,
+            tipo=tipo,
+            grupo_id=grupo_id,
+            motivo=motivo,
+            depois_de=depois_de,
+            limite=limite,
+        )
+        tipos = sorted({i["tipo"] for i in itens})
+        cabecalho = {
+            "_schemas": {
+                t: servicos.biblioteca.schemas[t].documento
+                for t in tipos
+                if t in servicos.biblioteca.schemas
+            },
+            "itens": len(itens),
+            "proximo_depois_de": itens[-1]["bruto_id"] if itens else None,
+        }
+
+        def linhas() -> Any:
+            yield json.dumps(cabecalho, ensure_ascii=False) + "\n"
+            for item in itens:
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+
+        return StreamingResponse(linhas(), media_type="application/x-ndjson")
+
+    async def _avaliar_e_registrar(
+        script: Any,
+        ident: Identidade,
+        autor: str,
+        grupo_id: int | None,
+        devolvidos: dict[int, Any] | None,
+        amostra: int,
+    ) -> dict[str, Any]:
+        avaliacao = await propostas.avaliar(
+            servicos.db,
+            servicos.biblioteca,
+            servicos.executor,
+            script,
+            grupo_id=grupo_id,
+            devolvidos=devolvidos,
+            amostra=amostra,
+        )
+        async with servicos.db.escrita() as conn:
+            pid = await propostas.registrar(conn, script, autor, avaliacao, grupo_id)
+        await _auditar(
+            servicos,
+            ident,
+            "propor_script",
+            f"proposta:{pid}",
+            {"script": avaliacao["script"], "aprovavel": avaliacao["aprovavel"]},
+        )
+        return {"id": pid, "estado": propostas.AVALIADA, **avaliacao}
+
+    @app.post("/v1/pendencias/devolver", tags=["pendências"])
+    async def devolver(corpo: DevolucaoIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Lote processado por fora. Cada item passa pelo schema e publica na hora; um item
+        ruim não derruba os outros. Com ``script``, ele vira uma proposta avaliada (inclusive
+        contra o que foi devolvido) para o curador aprovar."""
+        if not corpo.itens and corpo.script is None:
+            raise ValueError("envie itens, script ou os dois")
+        autor = corpo.autor or ident.impressao.replace("token:", "token-")
+        script = (
+            propostas.ler(corpo.script.codigo, corpo.script.nome, servicos.biblioteca)
+            if corpo.script
+            else None
+        )
+        resultados = []
+        for item in corpo.itens:
+            try:
+                r = await servicos.pipeline.classificacao_externa(item.bruto_id, item.dados, autor)
+                resultados.append({"bruto_id": item.bruto_id, "ok": True, **r})
+            except (ValueError, Conflito, NaoEncontrado) as erro:
+                resultados.append({"bruto_id": item.bruto_id, "ok": False, "erro": str(erro)})
+        publicados = sum(1 for r in resultados if r["ok"])
+        await _auditar(
+            servicos,
+            ident,
+            "devolver_lote",
+            None,
+            {"itens": len(resultados), "publicados": publicados},
+        )
+        proposta = None
+        if script is not None:
+            proposta = await _avaliar_e_registrar(
+                script,
+                ident,
+                autor,
+                None,
+                {i.bruto_id: i.dados for i in corpo.itens},
+                corpo.amostra,
+            )
+        return {
+            "publicados": publicados,
+            "recusados": len(resultados) - publicados,
+            "itens": resultados,
+            "proposta": proposta,
+        }
+
+    @app.post("/v1/propostas", status_code=201, tags=["biblioteca"])
+    async def propor(corpo: PropostaIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Script novo ou corrigido. É avaliado na hora (fixtures, pendências, backtest) sem
+        mudar nada; só vale depois que o curador aprova."""
+        script = propostas.ler(corpo.codigo, corpo.nome, servicos.biblioteca)
+        autor = corpo.autor or ident.impressao.replace("token:", "token-")
+        return await _avaliar_e_registrar(script, ident, autor, corpo.grupo_id, None, corpo.amostra)
+
+    @app.get("/v1/propostas", tags=["biblioteca"])
+    async def listar_propostas(
+        estado: Literal["avaliada", "aprovada", "recusada"] | None = None,
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {"propostas": await propostas.listar(conn, estado)}
+
+    @app.get("/v1/propostas/{proposta_id}", tags=["biblioteca"])
+    async def ver_proposta(proposta_id: int, _: Identidade = ia) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            p = await propostas.obter(conn, proposta_id)
+        p.pop("codigo")
+        return p
+
+    @app.get("/v1/propostas/{proposta_id}/codigo", tags=["biblioteca"])
+    async def codigo_proposta(proposta_id: int, _: Identidade = ia) -> PlainTextResponse:
+        """O arquivo exato, para commitar no repositório (mesma VERSAO, mesmo conteúdo)."""
+        async with servicos.db.leitura() as conn:
+            p = await propostas.obter(conn, proposta_id)
+        return PlainTextResponse(
+            p["codigo"],
+            media_type="text/x-python; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{p["nome"]}.py"'},
+        )
+
+    @app.post("/v1/propostas/{proposta_id}/aprovar", tags=["biblioteca"])
+    async def aprovar_proposta(
+        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Grava no pacote local e recarrega a biblioteca: vale já, sem build nem deploy."""
+        decisao = corpo or DecisaoIn()
+        async with servicos.db.leitura() as conn:
+            p = await propostas.obter(conn, proposta_id)
+        if p["estado"] != propostas.AVALIADA:
+            raise Conflito("a proposta já foi decidida")
+        if not p["avaliacao"].get("aprovavel") and not decisao.forcar:
+            raise Conflito(
+                "a avaliação tem bloqueios: "
+                + "; ".join(p["avaliacao"].get("bloqueios", []))
+                + " (use forcar=true para aprovar assim mesmo)"
+            )
+        # Releitura: a biblioteca pode ter mudado desde a avaliação (outra versão aprovada).
+        propostas.ler(p["codigo"], p["nome"], servicos.biblioteca)
+        caminho = await asyncio.to_thread(
+            propostas.gravar_no_pacote_local, settings, p["nome"], p["codigo"]
+        )
+        async with servicos.db.escrita() as conn:
+            await propostas.decidir(
+                conn, proposta_id, propostas.APROVADA, ident.impressao, decisao.motivo
+            )
+        info = await servicos.recarregar_biblioteca()
+        await _auditar(
+            servicos,
+            ident,
+            "aprovar_proposta",
+            f"proposta:{proposta_id}",
+            {"script": f"{p['nome']}@{p['versao']}", "forcado": decisao.forcar},
+        )
+        return {
+            "id": proposta_id,
+            "estado": propostas.APROVADA,
+            "arquivo": caminho,
+            "reprocessados": info["reprocessados"],
+            "scripts_novos": info["scripts_novos"],
+        }
+
+    @app.post("/v1/propostas/{proposta_id}/recusar", tags=["biblioteca"])
+    async def recusar_proposta(
+        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        async with servicos.db.escrita() as conn:
+            await propostas.decidir(
+                conn,
+                proposta_id,
+                propostas.RECUSADA,
+                ident.impressao,
+                corpo.motivo if corpo else None,
+            )
+        await _auditar(servicos, ident, "recusar_proposta", f"proposta:{proposta_id}")
+        return {"id": proposta_id, "estado": propostas.RECUSADA}
 
     # --- Administração ----------------------------------------------------------------------
 

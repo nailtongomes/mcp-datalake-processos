@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.3",
     "jsonschema>=4.23",
     "selectolax>=1.0",
+    "mcp>=2.3",
 ]
 
 [project.scripts]

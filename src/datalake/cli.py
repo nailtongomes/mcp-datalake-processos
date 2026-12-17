@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .biblioteca import BibliotecaInvalida, carregar, fixtures
+from .biblioteca import BibliotecaInvalida, carregar
 from .config import get_settings
 from .executor import Executor
 from .formatos import detectar
@@ -62,49 +62,14 @@ async def verificar_fixtures(
     Um caso falha se outro script o "roubar", se a saída mudar ou se não passar no schema.
     É o que garante que corrigir um formato não quebra outro.
     """
-    from .pipeline import validar
+    from .propostas import rodar_fixtures
 
     bib = carregar(pastas)
     executor = Executor(processos=2, timeout=limite_seconds)
-    resultados = []
     try:
-        for fx in fixtures(bib):
-            script = bib.scripts.get(fx.script)
-            if script is None:
-                resultados.append(
-                    {
-                        "caso": f"{fx.script}/{fx.caso}",
-                        "ok": False,
-                        "erro": "pasta de fixtures sem script com esse nome",
-                    }
-                )
-                continue
-            texto = fx.caminho.read_text(encoding="utf-8")
-            saida = await executor.executar(
-                texto,
-                bib.candidatos(
-                    script.tipo, fx.formato, script.motores[0] if script.motores else None
-                ),
-            )
-            r = validar(bib.schemas, script.tipo, saida)
-            erro = None
-            if r.motivo is not None:
-                erro = f"{r.motivo}: {r.erro}"
-            elif r.script != fx.script:
-                erro = f"quem reconheceu foi {r.script}, não {fx.script}"
-            elif r.dados != fx.esperado:
-                erro = "saída diferente do esperado"
-            resultados.append(
-                {
-                    "caso": f"{fx.script}/{fx.caso}",
-                    "ok": erro is None,
-                    "erro": erro,
-                    "obtido": r.dados if erro else None,
-                }
-            )
+        return await rodar_fixtures(bib, executor)
     finally:
         executor.fechar()
-    return resultados
 
 
 def _biblioteca(args: argparse.Namespace) -> int:

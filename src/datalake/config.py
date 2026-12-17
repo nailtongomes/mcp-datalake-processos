@@ -42,7 +42,10 @@ class Settings(BaseSettings):
     tokens: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # --- Ingestão --------------------------------------------------------
+    # Texto/HTML acima disso é cortado (o começo fica); JSON acima disso é recusado (D-46).
     max_bruto_bytes: int = 5 * 1024 * 1024
+    # Corpo da requisição inteira (lote incluído): acima disso, 413 antes de ler.
+    max_requisicao_bytes: int = 64 * 1024 * 1024
     max_lote_itens: int = 500
     trecho_chars: int = 400
 
@@ -108,6 +111,11 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def pacote_local(self) -> Path:
+        """Scripts aprovados pela API (D-48): ficam no volume, valem sem build nem deploy."""
+        return self.data_dir / "pacote-local"
 
     @property
     def backup_dir(self) -> Path:

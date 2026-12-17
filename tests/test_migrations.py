@@ -14,7 +14,16 @@ def test_schema_matches_migrations(settings: Settings) -> None:
     engine = make_sync_engine(settings)
     try:
         with engine.connect() as conn:
-            diff = compare_metadata(MigrationContext.configure(conn), metadata)
+            # O índice de texto (FTS5, D-47) vive fora do metadata: tabela virtual e sombras.
+            contexto = MigrationContext.configure(
+                conn,
+                opts={
+                    "include_name": lambda nome, tipo, _: (
+                        not (tipo == "table" and str(nome).startswith("entidades_fts"))
+                    )
+                },
+            )
+            diff = compare_metadata(contexto, metadata)
     finally:
         engine.dispose()
     assert diff == []

@@ -56,6 +56,7 @@ class Preparado:
     assinatura: str
     trecho: str
     etiquetas_ignoradas: list[str] = field(default_factory=list)
+    truncado_de: int | None = None  # bytes originais, quando o texto passou do limite
 
 
 def preparar(entrada: Entrada, settings: Settings) -> Preparado:
@@ -67,13 +68,26 @@ def preparar(entrada: Entrada, settings: Settings) -> Preparado:
         texto = entrada.conteudo
     else:
         texto = json.dumps(entrada.conteudo, ensure_ascii=False)
-    if "\x00" in texto:
-        raise ItemInvalido("conteúdo com caractere nulo")
-    corpo = texto.encode("utf-8")
+    # Dado corrompido não derruba a captura (D-46): nulo sai, surrogate solto vira "?".
+    texto = texto.replace("\x00", "")
+    corpo = texto.encode("utf-8", "replace")
     if not corpo.strip():
         raise ItemInvalido("conteúdo vazio")
+    truncado_de = None
     if len(corpo) > settings.max_bruto_bytes:
-        raise ItemInvalido(f"conteúdo maior que {settings.max_bruto_bytes} bytes")
+        e_json = not isinstance(entrada.conteudo, str) or entrada.formato == "json"
+        if e_json or texto.lstrip()[:1] in ("{", "["):
+            raise ItemInvalido(
+                f"JSON maior que {settings.max_bruto_bytes} bytes não pode ser cortado: "
+                "envie em partes (um fragmento por tipo) ou só o trecho útil"
+            )
+        # HTML/texto: guarda o começo (onde fica a capa) e registra o corte.
+        truncado_de = len(corpo)
+        texto = corpo[: settings.max_bruto_bytes].decode("utf-8", "ignore")
+        corpo = texto.encode("utf-8")
+        entrada.metadados = {**(entrada.metadados or {}), "truncado_de_bytes": truncado_de}
+    else:
+        texto = corpo.decode("utf-8")
     formato = entrada.formato or detectar(texto)
     return Preparado(
         chave=chave,
@@ -84,6 +98,7 @@ def preparar(entrada: Entrada, settings: Settings) -> Preparado:
         assinatura=assinatura(texto, formato),
         trecho=trecho(texto, formato, settings.trecho_chars),
         etiquetas_ignoradas=ignoradas,
+        truncado_de=truncado_de,
     )
 
 
@@ -213,6 +228,8 @@ async def ingerir(
                 gravado = await _gravar(conn, p, robo, agora)
                 if p.etiquetas_ignoradas:
                     gravado["etiquetas_ignoradas"] = p.etiquetas_ignoradas
+                if p.truncado_de:
+                    gravado["truncado_de_bytes"] = p.truncado_de
                 resultados.append(gravado)
                 if gravado["status"] == "repetido" and bib is not None:
                     anterior = (

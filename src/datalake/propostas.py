@@ -1,0 +1,336 @@
+"""Propostas de script: avaliar antes, aprovar com um clique, valer sem deploy (D-48).
+
+O ciclo para dado sem script (ou com script quebrado):
+
+1. ``GET /v1/pendencias/exportar``: as capturas pendentes, com o conteúdo, em JSONL.
+2. Fora daqui (IA, n8n, você), cada captura vira dado e alguém escreve ou corrige o script.
+3. ``POST /v1/pendencias/devolver``: os dados processados (publicam na hora, se passarem no
+   schema) e, opcionalmente, o código do script que os gerou.
+4. A proposta é avaliada sem gravar nada: fixtures aprovadas (nenhuma pode quebrar),
+   pendências do tipo (quantas o script resolve), backtest contra as capturas guardadas
+   (``piorou`` trava) e, se veio de uma devolução, se o script reproduz o que foi devolvido.
+5. O curador aprova: o arquivo vai para o pacote local (no volume ``/data``), a biblioteca é
+   recarregada e as pendências voltam para a fila. O código fica disponível para o commit no
+   repositório; quando a imagem trouxer a mesma versão, o local deixa de valer sozinho.
+
+O código proposto nunca roda no processo da API: só a AST é lida aqui (D-08); a execução é
+no pool isolado do executor, como a de qualquer script.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+from typing import Any
+
+from sqlalchemy import insert, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from . import estados
+from .biblioteca import Biblioteca, BibliotecaInvalida, Script, fixtures, script_de_codigo
+from .config import Settings
+from .db import Database
+from .executor import Executor
+from .pipeline import Conflito, NaoEncontrado, carregar_corpo, validar
+from .reanalise import _candidato, backtest
+from .schema import brutos, propostas
+
+AVALIADA = "avaliada"
+APROVADA = "aprovada"
+RECUSADA = "recusada"
+
+
+async def rodar_fixtures(bib: Biblioteca, executor: Executor) -> list[dict[str, Any]]:
+    """Cada caso aprovado contra a biblioteca inteira (D-07): roubo, mudança ou schema."""
+    resultados = []
+    for fx in fixtures(bib):
+        script = bib.scripts.get(fx.script)
+        if script is None:
+            resultados.append(
+                {
+                    "caso": f"{fx.script}/{fx.caso}",
+                    "ok": False,
+                    "erro": "pasta de fixtures sem script com esse nome",
+                }
+            )
+            continue
+        texto = fx.caminho.read_text(encoding="utf-8")
+        saida = await executor.executar(
+            texto,
+            bib.candidatos(script.tipo, fx.formato, script.motores[0] if script.motores else None),
+        )
+        r = validar(bib.schemas, script.tipo, saida)
+        erro = None
+        if r.motivo is not None:
+            erro = f"{r.motivo}: {r.erro}"
+        elif r.script != fx.script:
+            erro = f"quem reconheceu foi {r.script}, não {fx.script}"
+        elif r.dados != fx.esperado:
+            erro = "saída diferente do esperado"
+        resultados.append(
+            {
+                "caso": f"{fx.script}/{fx.caso}",
+                "ok": erro is None,
+                "erro": erro,
+                "obtido": r.dados if erro else None,
+            }
+        )
+    return resultados
+
+
+def ler(codigo: str, nome: str, bib: Biblioteca) -> Script:
+    """Contrato do script proposto (sem executar). Mesmo nome de um script existente: a
+    ``VERSAO`` tem de ser maior (é uma correção dele)."""
+    script = script_de_codigo(codigo, nome, "proposta")
+    if script.tipo not in bib.schemas:
+        raise BibliotecaInvalida(f"tipo {script.tipo!r} não tem schema; publique o schema antes")
+    atual = bib.scripts.get(nome)
+    if atual is not None and script.versao <= atual.versao:
+        raise BibliotecaInvalida(
+            f"{nome} já está na versão {atual.versao}: a proposta precisa de VERSAO maior"
+        )
+    return script
+
+
+async def avaliar(
+    db: Database,
+    bib: Biblioteca,
+    executor: Executor,
+    script: Script,
+    *,
+    grupo_id: int | None = None,
+    devolvidos: dict[int, Any] | None = None,
+    amostra: int = 100,
+) -> dict[str, Any]:
+    """Tudo o que é preciso para decidir, sem gravar nada."""
+    inicio = time.time()
+    com_ele = dataclasses.replace(bib, scripts={**bib.scripts, script.nome: script})
+    casos = await rodar_fixtures(com_ele, executor)
+    quebradas = [c for c in casos if not c["ok"]]
+
+    # Pendências do tipo (ou do grupo): quantas ele resolve.
+    condicoes = [brutos.c.estado.in_(estados.PENDENTES), brutos.c.tipo == script.tipo]
+    if grupo_id is not None:
+        condicoes.append(brutos.c.grupo_id == grupo_id)
+    if script.formatos:
+        condicoes.append(brutos.c.formato.in_(script.formatos))
+    async with db.leitura() as conn:
+        linhas = (
+            await conn.execute(
+                select(brutos.c.id, brutos.c.entidade, brutos.c.hash_bruto)
+                .where(*condicoes)
+                .order_by(brutos.c.id.desc())
+                .limit(amostra)
+            )
+        ).all()
+        corpos = [(b, await carregar_corpo(conn, b.hash_bruto)) for b in linhas]
+    candidato = _candidato(script)
+    pendencias: dict[str, int] = {}
+    exemplos_falha: list[dict[str, Any]] = []
+    for b, texto in corpos:
+        if texto is None:
+            continue
+        r = validar(
+            bib.schemas, script.tipo, await executor.executar(texto, [candidato]), b.entidade
+        )
+        chave = "resolve" if r.motivo is None else r.motivo
+        pendencias[chave] = pendencias.get(chave, 0) + 1
+        if r.motivo and r.motivo != "sem_script" and len(exemplos_falha) < 5:
+            exemplos_falha.append({"bruto_id": b.id, "erro": f"{r.motivo}: {r.erro}"[:500]})
+
+    # Confere com o que foi devolvido processado por fora.
+    conferencia = None
+    if devolvidos:
+        iguais = 0
+        diferentes: list[dict[str, Any]] = []
+        async with db.leitura() as conn:
+            alvos = (
+                await conn.execute(
+                    select(brutos.c.id, brutos.c.entidade, brutos.c.hash_bruto).where(
+                        brutos.c.id.in_(list(devolvidos))
+                    )
+                )
+            ).all()
+            textos = [(b, await carregar_corpo(conn, b.hash_bruto)) for b in alvos]
+        for b, texto in textos:
+            if texto is None:
+                continue
+            r = validar(
+                bib.schemas, script.tipo, await executor.executar(texto, [candidato]), b.entidade
+            )
+            esperado = validar(
+                bib.schemas,
+                script.tipo,
+                {
+                    "status": "ok",
+                    "script": "externo",
+                    "versao": 0,
+                    "sha": None,
+                    "dados": devolvidos[b.id],
+                },
+                b.entidade,
+            )
+            if r.motivo is None and r.dados == esperado.dados:
+                iguais += 1
+            elif len(diferentes) < 10:
+                diferentes.append(
+                    {
+                        "bruto_id": b.id,
+                        "erro": f"{r.motivo}: {r.erro}"[:500] if r.motivo else None,
+                        "campos": sorted(
+                            k
+                            for k in set(r.dados or {}) | set(esperado.dados or {})
+                            if isinstance(r.dados, dict)
+                            and isinstance(esperado.dados, dict)
+                            and r.dados.get(k) != esperado.dados.get(k)
+                        )[:20],
+                    }
+                )
+        conferencia = {"iguais": iguais, "diferentes": diferentes}
+
+    teste = await backtest(db, bib, executor, script, None, amostra)
+    piorou = teste["contagem"].get("piorou", 0)
+    motivos = []
+    if quebradas:
+        motivos.append(f"{len(quebradas)} fixture(s) quebrada(s)")
+    if piorou:
+        motivos.append(f"piorou {piorou} captura(s) no backtest")
+    return {
+        "script": f"{script.nome}@{script.versao}",
+        "tipo": script.tipo,
+        "aprovavel": not motivos,
+        "bloqueios": motivos,
+        "fixtures": {"total": len(casos), "quebradas": quebradas[:10]},
+        "pendencias": pendencias,
+        "exemplos_de_falha": exemplos_falha,
+        "conferencia_com_devolvidos": conferencia,
+        "backtest": teste,
+        "segundos": round(time.time() - inicio, 2),
+    }
+
+
+async def registrar(
+    conn: AsyncConnection,
+    script: Script,
+    autor: str,
+    avaliacao: dict[str, Any],
+    grupo_id: int | None,
+) -> int:
+    resultado = await conn.execute(
+        insert(propostas).values(
+            nome=script.nome,
+            tipo=script.tipo,
+            versao=script.versao,
+            sha=script.sha,
+            codigo=script.codigo,
+            grupo_id=grupo_id,
+            autor=autor,
+            estado=AVALIADA,
+            avaliacao=avaliacao,
+            criado_em=time.time(),
+        )
+    )
+    chave = resultado.inserted_primary_key
+    assert chave is not None
+    return int(chave[0])
+
+
+async def obter(conn: AsyncConnection, proposta_id: int) -> dict[str, Any]:
+    linha = (await conn.execute(select(propostas).where(propostas.c.id == proposta_id))).first()
+    if linha is None:
+        raise NaoEncontrado("proposta não encontrada")
+    return dict(linha._mapping)
+
+
+async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, Any]]:
+    consulta = (
+        select(
+            propostas.c.id,
+            propostas.c.nome,
+            propostas.c.tipo,
+            propostas.c.versao,
+            propostas.c.grupo_id,
+            propostas.c.autor,
+            propostas.c.estado,
+            propostas.c.criado_em,
+            propostas.c.decidido_em,
+            propostas.c.avaliacao["aprovavel"].label("aprovavel"),
+        )
+        .order_by(propostas.c.id.desc())
+        .limit(200)
+    )
+    if estado:
+        consulta = consulta.where(propostas.c.estado == estado)
+    return [dict(r._mapping) for r in (await conn.execute(consulta)).all()]
+
+
+def gravar_no_pacote_local(settings: Settings, nome: str, codigo: str) -> str:
+    pasta = settings.pacote_local / "scripts"
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"{nome}.py"
+    temporario = destino.with_suffix(".tmp")
+    temporario.write_text(codigo, encoding="utf-8")
+    temporario.replace(destino)
+    return str(destino)
+
+
+async def decidir(
+    conn: AsyncConnection, proposta_id: int, estado: str, quem: str, motivo: str | None
+) -> None:
+    feito = await conn.execute(
+        update(propostas)
+        .where(propostas.c.id == proposta_id, propostas.c.estado == AVALIADA)
+        .values(estado=estado, decidido_em=time.time(), decidido_por=quem, motivo=motivo)
+    )
+    if not feito.rowcount:
+        raise Conflito("a proposta já foi decidida")
+
+
+async def exportar(
+    db: Database,
+    *,
+    tipo: str | None = None,
+    grupo_id: int | None = None,
+    motivo: str | None = None,
+    depois_de: int = 0,
+    limite: int = 500,
+) -> list[dict[str, Any]]:
+    """Pendências com o conteúdo, do id mais antigo para o mais novo (``depois_de`` pagina)."""
+    condicoes = [
+        brutos.c.estado.in_(estados.PENDENTES),
+        brutos.c.corpo_descartado_em.is_(None),
+        brutos.c.id > depois_de,
+    ]
+    if tipo:
+        condicoes.append(brutos.c.tipo == tipo)
+    if grupo_id is not None:
+        condicoes.append(brutos.c.grupo_id == grupo_id)
+    if motivo:
+        condicoes.append(brutos.c.erro.like(f"{motivo}%"))
+    saida = []
+    async with db.leitura() as conn:
+        linhas = (
+            await conn.execute(
+                select(
+                    brutos.c.id,
+                    brutos.c.chave,
+                    brutos.c.entidade,
+                    brutos.c.tipo,
+                    brutos.c.formato,
+                    brutos.c.motor,
+                    brutos.c.origem,
+                    brutos.c.grupo_id,
+                    brutos.c.erro,
+                    brutos.c.hash_bruto,
+                )
+                .where(*condicoes)
+                .order_by(brutos.c.id)
+                .limit(limite)
+            )
+        ).all()
+        for b in linhas:
+            item = dict(b._mapping)
+            item["bruto_id"] = item.pop("id")
+            item["conteudo"] = await carregar_corpo(conn, item.pop("hash_bruto"))
+            saida.append(item)
+    return saida

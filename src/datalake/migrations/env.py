@@ -12,11 +12,19 @@ config = context.config
 target_metadata = metadata
 
 
+def _incluir(nome: str | None, tipo: str, _: object) -> bool:
+    """O índice de texto (FTS5, migration 0007) fica fora do autogenerate."""
+    return not (tipo == "table" and str(nome).startswith("entidades_fts"))
+
+
 def run() -> None:
     connection = config.attributes.get("connection")
     if connection is not None:
         context.configure(
-            connection=connection, target_metadata=target_metadata, render_as_batch=True
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=True,
+            include_name=_incluir,
         )
         with context.begin_transaction():
             context.run_migrations()
@@ -24,7 +32,12 @@ def run() -> None:
     settings = config.attributes.get("settings") or get_settings()
     engine = make_sync_engine(settings)
     with engine.connect() as conn:
-        context.configure(connection=conn, target_metadata=target_metadata, render_as_batch=True)
+        context.configure(
+            connection=conn,
+            target_metadata=target_metadata,
+            render_as_batch=True,
+            include_name=_incluir,
+        )
         with context.begin_transaction():
             context.run_migrations()
         conn.commit()
