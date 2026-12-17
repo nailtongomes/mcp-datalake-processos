@@ -1,0 +1,53 @@
+name: site
+
+# Site no GitHub Pages: documentação, API (OpenAPI) e o painel que lê a telemetria pública
+# do serviço em produção (variável do repositório DATALAKE_URL_PUBLICA, D-44).
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/**", "README.md", "src/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --no-dev
+      - name: monta o site
+        env:
+          URL_PUBLICA: ${{ vars.DATALAKE_URL_PUBLICA }}
+        run: |
+          mkdir -p _site
+          cp -r site/. _site/
+          cp README.md _site/README.md
+          cp docs/*.md _site/
+          uv run --no-dev datalake openapi > _site/openapi.json
+          python3 -c "import json,os; print(json.dumps({'url': os.environ.get('URL_PUBLICA','').rstrip('/')}))" > _site/config.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  publicar:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

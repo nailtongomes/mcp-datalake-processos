@@ -13,12 +13,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import insert, select
+from starlette.middleware.base import RequestResponseEndpoint
 
-from .. import __version__, analises, conhecimento, consultas, estados, pedidos, reanalise
+from .. import (
+    __version__,
+    analises,
+    backup,
+    conhecimento,
+    consultas,
+    estados,
+    pedidos,
+    reanalise,
+    sinais,
+    telemetria,
+)
 from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
@@ -39,7 +53,12 @@ _UI = Path(__file__).with_name("ui.html")
 
 
 class BrutoIn(BaseModel):
-    chave: str = Field(max_length=300, description="fonte:entidade:tipo")
+    """Uma captura. Mande ``chave`` ou, se preferir, ``fonte`` + ``entidade`` + ``tipo`` (D-40)."""
+
+    chave: str | None = Field(default=None, max_length=300, description="fonte:entidade:tipo")
+    fonte: str | None = Field(default=None, max_length=80, description="sem chave: ex. tjrn-pje-1g")
+    entidade: str | None = Field(default=None, max_length=200, description="sem chave: o CNJ")
+    tipo: str | None = Field(default=None, max_length=80, description="sem chave: ex. capa")
     conteudo: str | dict[str, Any] | list[Any] = Field(
         description="HTML, texto ou JSON (texto ou objeto) como foi capturado"
     )
@@ -55,8 +74,20 @@ class BrutoIn(BaseModel):
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
 
+    @model_validator(mode="after")
+    def _montar_chave(self) -> BrutoIn:
+        partes = (self.fonte, self.entidade, self.tipo)
+        if self.chave is None:
+            if not all(partes):
+                raise ValueError("envie chave (fonte:entidade:tipo) ou fonte, entidade e tipo")
+            self.chave = ":".join(p.strip() for p in partes if p)
+        elif any(partes):
+            raise ValueError("envie chave ou fonte/entidade/tipo, não os dois")
+        return self
+
     def entrada(self) -> Entrada:
-        return Entrada(**self.model_dump())
+        dados = self.model_dump(exclude={"fonte", "entidade", "tipo"})
+        return Entrada(**dados)
 
 
 class LoteIn(BaseModel):
@@ -256,6 +287,20 @@ class ResolucaoIn(BaseModel):
     motivo: str | None = Field(default=None, max_length=500)
 
 
+class SinalIn(BaseModel):
+    categoria: Literal["dado_errado", "dado_faltando", "desatualizado", "erro", "lento", "sugestao"]
+    texto: str = Field(min_length=3, max_length=4000, description="o que está errado ou falta")
+    entidade: str | None = Field(default=None, max_length=200)
+    chave: str | None = Field(default=None, max_length=300)
+    contexto: dict[str, Any] | None = Field(
+        default=None, description="livre e pequeno: ferramenta MCP, campo, valor esperado..."
+    )
+
+
+class ResolucaoSinalIn(BaseModel):
+    resolucao: str = Field(min_length=3, max_length=2000)
+
+
 async def _auditar(
     servicos: Servicos, quem: Identidade, acao: str, alvo: str | None, detalhes: Any = None
 ) -> None:
@@ -263,6 +308,15 @@ async def _auditar(
         await conn.execute(
             insert(auditoria).values(
                 quando=time.time(), quem=quem.impressao, acao=acao, alvo=alvo, detalhes=detalhes
+            )
+        )
+
+
+async def _auditar_sistema(servicos: Servicos, acao: str, detalhes: Any) -> None:
+    async with servicos.db.escrita() as conn:
+        await conn.execute(
+            insert(auditoria).values(
+                quando=time.time(), quem="sistema", acao=acao, detalhes=detalhes
             )
         )
 
@@ -275,8 +329,26 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
             log.info("retenção: %s", resultado)
         except Exception:
             log.exception("falha na manutenção")
+        recente = backup.ultimo(servicos.settings)
+        if (
+            servicos.settings.backup_diario
+            and servicos.settings.arquivo_banco is not None
+            # Reinício não refaz o backup do dia (cópia de GBs a cada restart).
+            and (recente is None or recente["idade_seconds"] > 20 * 3600)
+        ):
+            try:
+                feito = await asyncio.to_thread(backup.fazer, servicos.settings)
+                log.info("backup: %s", feito)
+                await _auditar_sistema(servicos, "backup", {"arquivo": feito["arquivo"]})
+            except Exception:
+                log.exception("falha no backup")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(parar.wait(), intervalo)
+
+
+def _rota(request: Request) -> str:
+    rota = request.scope.get("route")
+    return getattr(rota, "path", None) or "(sem rota)"
 
 
 def create_app(
@@ -311,6 +383,28 @@ def create_app(
     )
     app.state.servicos = servicos
     app.state.autenticador = Autenticador(settings)
+    medidor = telemetria.Medidor()
+    app.state.medidor = medidor
+    cache_telemetria: dict[str, Any] = {}
+
+    @app.middleware("http")
+    async def _medir(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        inicio = time.perf_counter()
+        resposta = await call_next(request)
+        rota = request.scope.get("route")
+        caminho = getattr(rota, "path", None) or "(sem rota)"
+        medidor.registrar(
+            request.method, caminho, resposta.status_code, (time.perf_counter() - inicio) * 1000
+        )
+        return resposta
+
+    @app.exception_handler(RequestValidationError)
+    async def _validacao(request: Request, exc: RequestValidationError) -> Response:
+        # Só local e tipo do erro: a mensagem do pydantic repete o valor recebido.
+        for erro in exc.errors()[:3]:
+            local = ".".join(str(p) for p in erro.get("loc", ()) if p != "body")
+            medidor.recusa(_rota(request), f"{erro.get('type')} em {local or 'corpo'}")
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(Conflito)
     async def _conflito(_: Request, exc: Conflito) -> JSONResponse:
@@ -329,7 +423,8 @@ def create_app(
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
     @app.exception_handler(ValueError)
-    async def _valor(_: Request, exc: ValueError) -> JSONResponse:
+    async def _valor(request: Request, exc: ValueError) -> JSONResponse:
+        medidor.recusa(_rota(request), str(exc))
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
     robo = Depends(exigir("robo"))
@@ -358,6 +453,83 @@ def create_app(
     ) -> dict[str, Any]:
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
+    # --- Telemetria e sinais (D-41, D-42) ---------------------------------------------------
+
+    async def _publico_ou_ia(request: Request) -> None:
+        if not settings.telemetria_publica:
+            await exigir("ia")(request)
+
+    async def _retrato() -> dict[str, Any]:
+        agora = time.time()
+        if cache_telemetria and agora - cache_telemetria["em"] < settings.telemetria_cache_seconds:
+            return dict(cache_telemetria["retrato"])
+        async with servicos.db.leitura() as conn:
+            retrato = await telemetria.coletar(conn, settings, servicos.biblioteca, medidor, agora)
+        retrato["melhorias"] = telemetria.melhorias(retrato, agora)
+        retrato["estado"] = telemetria.estado_geral(retrato["melhorias"])
+        cache_telemetria.update(em=agora, retrato=retrato)
+        return dict(retrato)
+
+    _CORS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=30"}
+
+    @app.get("/v1/telemetria", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_telemetria(
+        falhar: bool = Query(False, description="503 quando o estado for crítico (monitor)"),
+    ) -> JSONResponse:
+        """Retrato agregado e público do serviço com a lista de melhorias sugeridas.
+
+        Sem conteúdo de processo: contagens, tempos, nomes de fonte/tipo/script e motivos.
+        Para alertas, aponte um monitor (Uptime Kuma, n8n) para ``?falhar=true``.
+        """
+        retrato = await _retrato()
+        status = 503 if falhar and retrato["estado"] == "critico" else 200
+        return JSONResponse(retrato, status_code=status, headers=_CORS)
+
+    @app.get("/v1/telemetria.md", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_telemetria_md() -> PlainTextResponse:
+        """O mesmo retrato em Markdown curto: o formato para um agente ler de uma vez."""
+        texto = telemetria.markdown(await _retrato())
+        return PlainTextResponse(texto, media_type="text/markdown; charset=utf-8", headers=_CORS)
+
+    @app.post("/v1/sinais", status_code=201, tags=["telemetria"])
+    async def registrar_sinal(
+        corpo: SinalIn, ident: Identidade = Depends(exigir("robo", "leitor", "ia"))
+    ) -> dict[str, Any]:
+        """Algo errado ou faltando numa ficha, na API ou no MCP: vira item de melhoria."""
+        entidade = normalizar_entidade(corpo.entidade) if corpo.entidade else None
+        async with servicos.db.escrita() as conn:
+            sinal_id = await sinais.registrar(
+                conn,
+                corpo.categoria,
+                corpo.texto,
+                ident.impressao,
+                ident.papel,
+                entidade=entidade,
+                chave=corpo.chave,
+                contexto=corpo.contexto,
+            )
+        cache_telemetria.clear()
+        return {"id": sinal_id, "estado": sinais.ABERTO}
+
+    @app.get("/v1/sinais", tags=["telemetria"])
+    async def listar_sinais(
+        estado: Literal["aberto", "resolvido"] | None = "aberto",
+        limite: int = Query(100, ge=1, le=1000),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {"sinais": await sinais.listar(conn, estado, limite)}
+
+    @app.post("/v1/sinais/{sinal_id}/resolver", tags=["telemetria"])
+    async def resolver_sinal(
+        sinal_id: int, corpo: ResolucaoSinalIn, ident: Identidade = ia
+    ) -> dict[str, str]:
+        async with servicos.db.escrita() as conn:
+            await sinais.resolver(conn, sinal_id, corpo.resolucao)
+        await _auditar(servicos, ident, "resolver_sinal", f"sinal:{sinal_id}")
+        cache_telemetria.clear()
+        return {"estado": sinais.RESOLVIDO}
+
     # --- Robôs ----------------------------------------------------------------------------
 
     @app.post("/v1/brutos", status_code=202, tags=["robôs"])
@@ -382,6 +554,8 @@ def create_app(
         contagem: dict[str, int] = {}
         for r in resultados:
             contagem[r["status"]] = contagem.get(r["status"], 0) + 1
+            if r["status"] == "invalido":
+                medidor.recusa("/v1/brutos:lote", str(r.get("erro", "")))
         return {"resultados": resultados, "contagem": contagem}
 
     # --- Consumo do limpo -----------------------------------------------------------------
