@@ -25,6 +25,7 @@ Extensões de schema (lidas pelo serviço, nunca executadas):
                    fragmento é validado pelo schema do seu tipo e publicado na sua chave (D-18)
     x-colecao      ``{"campo": "publicacoes", "id": "id", "ordem": "data"}``: versões novas
                    acumulam itens em vez de substituir a lista (D-19)
+    x-plausivel    regras de plausibilidade por campo: lixo vai para a quarentena (D-38)
     x-entidade     o que entra na visão consolidada (D-20). Cada campo é um caminho
                    (``"valor_causa": "valor_causa"``), um caminho com a data do fato
                    (``{"caminho": "classe", "data": "consultado_em"}``), o item mais recente de
@@ -93,6 +94,7 @@ from jsonschema.exceptions import SchemaError
 
 from .chaves import CNJ_FORMATADO
 from .formatos import FORMATOS
+from .plausibilidade import Regra, RegraInvalida, ler_regras
 
 _NOME_SCRIPT = re.compile(r"^[a-z][a-z0-9_]{0,99}$")
 _NOME_SCHEMA = re.compile(r"^(?P<tipo>[a-z][a-z0-9_-]{0,79})\.v(?P<versao>\d+)\.json$")
@@ -215,6 +217,7 @@ class Schema:
     colecao: Colecao | None = None
     campos: dict[str, Campo] = field(default_factory=dict)
     listas: dict[str, Lista] = field(default_factory=dict)
+    plausivel: tuple[Regra, ...] = ()
 
     def erros(self, dados: Any, limite: int = 5) -> list[str]:
         saida = []
@@ -353,6 +356,10 @@ def _ler_schema(caminho: Path) -> Schema:
         Draft202012Validator.check_schema(documento)
     except (ValueError, SchemaError) as exc:
         raise BibliotecaInvalida(f"{caminho}: schema inválido: {exc}") from exc
+    try:
+        plausivel = ler_regras(documento.get("x-plausivel"))
+    except RegraInvalida as exc:
+        raise BibliotecaInvalida(f"{caminho}: {exc}") from exc
     volateis = documento.get("x-volatil", [])
     if not isinstance(volateis, list) or not all(isinstance(v, str) for v in volateis):
         raise BibliotecaInvalida(f"{caminho}: x-volatil deve ser uma lista de caminhos")
@@ -411,6 +418,7 @@ def _ler_schema(caminho: Path) -> Schema:
         colecao=colecao,
         campos=campos,
         listas=listas,
+        plausivel=plausivel,
     )
 
 

@@ -62,7 +62,7 @@ class Settings(BaseSettings):
 
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
-    retencao_bruto_seconds: int = 30 * DIA
+    retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
     manutencao_intervalo_seconds: int = DIA
 
     # --- HTTP ------------------------------------------------------------

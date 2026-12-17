@@ -6,14 +6,14 @@ import asyncio
 import hashlib
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, pedidos
+from . import estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave
 from .conhecimento import EXTERNO, atualizar_entidade
@@ -21,7 +21,7 @@ from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
 from .ingestao import descomprimir
-from .schema import acessos, brutos, conteudos, grupos, limpos
+from .schema import acessos, auditoria, brutos, conteudos, grupos, limpos
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +55,7 @@ class Resultado:
     script_versao: int | None = None
     script_sha: str | None = None
     fragmentos: list[Fragmento] | None = None
+    avisos: list[str] = field(default_factory=list)  # higiene e itens descartados (D-37, D-38)
 
 
 def novo_id(resultado: CursorResult[Any]) -> int:
@@ -90,7 +91,8 @@ def validar(
     schema = schemas.get(tipo)
     if schema is None:
         return Resultado(motivo="sem_schema", erro=f"tipo {tipo!r} sem schema", **base)
-    dados = saida["dados"]
+    # Higiene antes do schema (D-37): o que se valida e publica é o texto já limpo.
+    dados, avisos = higiene.limpar(saida["dados"])
     erros = schema.erros(dados)
     if erros:
         return Resultado(motivo="schema_invalido", erro="; ".join(erros), **base)
@@ -121,6 +123,16 @@ def validar(
     else:
         fragmentos.append(Fragmento(tipo, None, dados, schema))
 
+    # Plausibilidade (D-38): lixo que passa no schema vai para a quarentena.
+    implausiveis: list[str] = []
+    for f in fragmentos:
+        v = plausibilidade.verificar(f.dados, f.schema.plausivel)
+        prefixo = f"{f.tipo}: " if schema.desmembra else ""
+        implausiveis.extend(prefixo + e for e in v.erros)
+        avisos.extend(prefixo + a for a in v.avisos)
+    if implausiveis:
+        return Resultado(motivo="implausivel", erro="; ".join(implausiveis[:5]), **base)
+
     if entidade is not None:
         for f in fragmentos:
             campo = f.schema.campos.get("numero")
@@ -131,7 +143,7 @@ def validar(
                     erro=f"{f.tipo}: os dados são do processo {numero}, a chave é de {entidade}",
                     **base,
                 )
-    return Resultado(motivo=None, dados=dados, fragmentos=fragmentos, **base)
+    return Resultado(motivo=None, dados=dados, fragmentos=fragmentos, avisos=avisos, **base)
 
 
 def _vazio(valor: Any) -> bool:
@@ -286,6 +298,16 @@ async def _publicar(
             primeira_passagem=1 if automatico and bruto.tentativas <= 1 else 0,
         )
     )
+    if r.avisos:
+        await conn.execute(
+            auditoria.insert().values(
+                quando=agora,
+                quem="sistema",
+                acao="higiene",
+                alvo=bruto.chave,
+                detalhes={"bruto_id": bruto.id, "avisos": r.avisos[: higiene.MAX_AVISOS]},
+            )
+        )
     if publicados:
         await atualizar_entidade(conn, bruto.entidade, bib)
         if any(f.tipo == "acesso" for f in r.fragmentos):

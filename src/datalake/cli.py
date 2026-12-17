@@ -1,4 +1,5 @@
-"""Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca`` e ``classificar``."""
+"""Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
+``catalogo``, ``reanalisar`` e ``backtest``."""
 
 from __future__ import annotations
 
@@ -185,6 +186,100 @@ def _catalogo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reanalisar(args: argparse.Namespace) -> int:
+    """Simula (ou aplica) a reanálise de entidades com os scripts atuais (D-39)."""
+    from .reanalise import defasadas, reanalisar_lote
+    from .servicos import Servicos
+
+    async def rodar() -> dict[str, Any]:
+        servicos = Servicos(get_settings())
+        try:
+            await servicos.iniciar()
+            alvos = list(args.entidades)
+            if args.defasadas or args.script:
+                d = await defasadas(servicos.db, servicos.biblioteca, args.script, args.limite)
+                alvos += [e for e in d["entidades"] if e not in alvos]
+            return await reanalisar_lote(
+                servicos.db,
+                servicos.biblioteca,
+                servicos.executor,
+                alvos[: args.limite],
+                aplicar=args.aplicar,
+                quem="cli",
+            )
+        finally:
+            await servicos.fechar()
+
+    r = asyncio.run(rodar())
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        for item in r["itens"]:
+            resumo = item.get("resumo") or {}
+            partes = ", ".join(f"{k}: {v}" for k, v in resumo.items() if v)
+            print(f"{item['entidade']:28} {partes or item.get('erro', '')}")
+        acao = "aplicada" if r["aplicado"] else "simulada (use --aplicar para gravar)"
+        print(f"\n{r['entidades']} entidade(s), reanálise {acao}: {r['resumo']}")
+    return 0
+
+
+def _backtest(args: argparse.Namespace) -> int:
+    """Roda um script candidato contra capturas reais guardadas, sem gravar (D-39).
+
+    A base é a versão em produção (o retrato mais novo na tabela ``scripts`` com VERSAO menor
+    que a do candidato). Sai com 1 se alguma captura piorou: serve de trava antes do commit.
+    """
+    from sqlalchemy import select
+
+    from .biblioteca import _ler_script
+    from .db import Database
+    from .reanalise import backtest
+    from .schema import scripts
+
+    settings = get_settings()
+    try:
+        bib = carregar(settings.pacotes)
+        cand = _ler_script(Path(args.candidato), "candidato")
+    except (OSError, BibliotecaInvalida) as exc:
+        print(f"backtest não rodou: {exc}", file=sys.stderr)
+        return 2
+
+    async def rodar() -> dict[str, Any]:
+        db = Database(settings)
+        executor = Executor(processos=2, timeout=settings.script_timeout_seconds)
+        try:
+            async with db.leitura() as conn:
+                linha = (
+                    await conn.execute(
+                        select(scripts.c.nome, scripts.c.versao, scripts.c.sha, scripts.c.codigo)
+                        .where(scripts.c.nome == cand.nome, scripts.c.versao < cand.versao)
+                        .order_by(scripts.c.versao.desc())
+                        .limit(1)
+                    )
+                ).first()
+            base = dict(linha._mapping) if linha else None
+            return await backtest(db, bib, executor, cand, base, amostra=args.amostra)
+        finally:
+            executor.fechar()
+            await db.close()
+
+    r = asyncio.run(rodar())
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        base = f"v{r['base']}" if r["base"] else "nenhuma"
+        print(f"{r['script']}: candidato v{r['candidato']} contra {base}, {r['capturas']} capturas")
+        for situacao, n in sorted(r["contagem"].items()):
+            print(f"  {situacao:18} {n}")
+        for situacao, exemplos in r["exemplos"].items():
+            for ex in exemplos:
+                print(f"  [{situacao}] {json.dumps(ex, ensure_ascii=False)}")
+    if r["piorou"]:
+        print(f"\n{r['piorou']} captura(s) piorou(aram): revise antes de publicar", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
@@ -207,6 +302,19 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--sinonimos", required=True, help="arquivo ou URL: J.TR -> sistemas")
     k.add_argument("--pacote", default="pacotes/juridico")
     k.set_defaults(func=_catalogo)
+    r = sub.add_parser("reanalisar", help="simula ou aplica a reanálise de fichas (D-39)")
+    r.add_argument("entidades", nargs="*", help="números CNJ")
+    r.add_argument("--script", help="as entidades com saída de versão velha deste script")
+    r.add_argument("--defasadas", action="store_true", help="as defasadas de qualquer script")
+    r.add_argument("--limite", type=int, default=200)
+    r.add_argument("--aplicar", action="store_true", help="grava; sem isso só simula")
+    r.add_argument("--json", action="store_true")
+    r.set_defaults(func=_reanalisar)
+    t = sub.add_parser("backtest", help="script candidato contra capturas guardadas (D-39)")
+    t.add_argument("candidato", help="arquivo .py do script candidato")
+    t.add_argument("--amostra", type=int, default=200, help="capturas mais recentes do tipo")
+    t.add_argument("--json", action="store_true")
+    t.set_defaults(func=_backtest)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

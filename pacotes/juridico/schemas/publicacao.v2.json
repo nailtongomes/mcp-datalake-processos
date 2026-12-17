@@ -6,6 +6,9 @@
   "required": ["publicacoes"],
   "additionalProperties": false,
   "x-colecao": {"campo": "publicacoes", "id": "id", "ordem": "data_disponibilizacao"},
+  "x-plausivel": {
+    "publicacoes[].data_disponibilizacao": {"data": ["1900-01-01", "hoje+1"], "se_falhar": "descartar_item"}
+  },
   "x-entidade": {
     "numero": "numero_processo",
     "classe": {"lista": "publicacoes", "caminho": "classe", "data": "data_disponibilizacao"},

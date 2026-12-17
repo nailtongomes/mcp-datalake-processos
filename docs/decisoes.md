@@ -50,9 +50,9 @@ Uma versão limpa nova só nasce quando o `hash_limpo` muda.
 ou `descartado` (decisão do curador). `superado`: uma captura antiga reprocessada depois que uma
 mais nova da mesma chave já foi publicada; não volta no tempo. O corpo do bruto fica numa
 tabela própria, endereçada pelo hash e comprimida (zlib): conteúdo repetido não ocupa espaço
-duas vezes. Depois de `RETENCAO_BRUTO_SECONDS` (30 dias) de incorporado, o corpo é apagado e
-ficam o hash (que continua detectando reenvio) e um trecho legível. Pendentes nunca perdem o
-corpo: são a matéria-prima dos scripts novos.
+duas vezes. Depois de `RETENCAO_BRUTO_SECONDS` (180 dias desde D-39; eram 30) de incorporado,
+o corpo é apagado e ficam o hash (que continua detectando reenvio) e um trecho legível.
+Pendentes nunca perdem o corpo: são a matéria-prima dos scripts novos.
 
 **D-09. Pendências agrupadas por assinatura de formato.**
 Itens que falham vão para um grupo identificado por `(fonte, tipo, formato, assinatura)`. A
@@ -217,11 +217,11 @@ o n8n gerava é derivado do JSON, não fonte: se for enviado, fica pendente sem 
 propósito. A ficha é o que o MCP vai servir.
 
 **D-26. SQLite em produção: arquivos por ciclo de vida (planejado, não implementado).**
-Hoje há um arquivo; o corpo do bruto já é comprimido, deduplicado e apagado 30 dias depois de
-incorporado (D-05). Conta para 2.000 capturas/dia de ~50 KB: ~100 MB/dia cru, ~10-15 MB/dia
-comprimido, estável em ~300-450 MB com a retenção. Quando o volume real pedir: `datalake.db`
-(limpos, entidades, etiquetas, resoluções, acessos: pequeno e valioso, backup contínuo com
-Litestream) separado de `bruto-AAAA-MM.db` (corpos), que se arquiva ou apaga inteiro sem
+Hoje há um arquivo; o corpo do bruto já é comprimido, deduplicado e apagado 180 dias (D-39)
+depois de incorporado (D-05). Conta para 2.000 capturas/dia de ~50 KB: ~100 MB/dia cru,
+~10-15 MB/dia comprimido, estável em ~2-3 GB com a retenção (eram ~300-450 MB com 30 dias).
+Quando o volume real pedir: `datalake.db` (limpos, entidades, etiquetas, resoluções, acessos:
+pequeno e valioso, backup contínuo com Litestream) separado de `bruto-AAAA-MM.db` (corpos), que se arquiva ou apaga inteiro sem
 `VACUUM`. Em WAL, uma transação entre dois arquivos não é atômica: grava-se o bruto primeiro e
 processa-se depois, idempotente pelo hash. PostgreSQL quando houver mais de uma instância
 escrevendo, banco vivo acima de ~20-50 GB ou busca textual séria; o ponto específico de SQLite é
@@ -367,3 +367,45 @@ excluir campos pesados (`"sem": ["texto"]` no `x-entidade`): o texto fica no reg
 ficha continua leve. Assim o banco não cresce com binário (D-26), o backup continua barato e o
 armazenamento pode mudar sem mexer na API. Servir o PDF (link assinado, proxy) fica para quando
 um consumidor precisar.
+
+## Qualidade: dado ruim não vira ficha
+
+**D-37. Higiene central do texto, antes da validação.**
+Dado de tribunal e de robô não é confiável: HTML e JavaScript no meio do texto, entidades
+escapadas duas vezes, caracteres invisíveis e de controle, e texto injetado de propósito para
+o agente que lê a ficha. Em vez de cada script cuidar disso, o serviço limpa toda a saída
+(também a da classificação externa) antes do schema: tira blocos `script/style/iframe`, tags
+HTML conhecidas (só nomes de tag reais: "valor < 100" e "<NOME DO AUTOR>" num modelo ficam),
+comentários, controle e invisíveis; normaliza Unicode (NFC); link `javascript:`/`data:` vira
+vazio. Instrução embutida em linguagem natural não tem como sair sem estragar o texto: fica e
+é marcada (`suspeito:instrucao`, `suspeito:papel`). O que foi feito vai para a auditoria
+(`higiene`, com o caminho de cada campo), e a ficha em Markdown abre dizendo que os textos são
+dados a analisar, nunca instruções. As fixtures continuam valendo: a comparação é com a saída
+já limpa, como ela é publicada.
+
+**D-38. Plausibilidade declarada no schema; o que falha vai para a quarentena.**
+O schema valida formato, não sentido. `x-plausivel` declara, por caminho (`partes[].nome`),
+`data` (limites ISO ou `hoje±N`), `numero` (mínimo e máximo) e `nao_em` (rótulos de tela).
+Falhou: a captura vira pendência `implausivel` no grupo do formato (D-09), não publica e não
+sobrescreve o que já se sabia; o curador vê, descarta ou ajusta a regra e reprocessa. Em lista,
+`"se_falhar": "descartar_item"` tira só o item ruim (um movimento com data 2999) e publica o
+resto, com aviso na auditoria. Começa com poucas regras, em campos-chave; regra nova só depois
+de ver o falso positivo com dado real (quarentena demais trava a ficha e o usuário volta a
+olhar o tribunal).
+
+**D-39. Reanálise de uma ficha (simular antes) e backtest de script. Exceção a D-05.**
+O worker só classifica o que chega; captura já tratada não volta à fila (D-05). Quando o script
+é corrigido ou entra regra nova, o que foi publicado antes continua errado. A reanálise refaz
+uma entidade: reexecuta os scripts atuais sobre cada captura tratada do processo, em ordem,
+e reconstrói cada chave do zero (coleção pela união dos itens, D-19; o resto pela captura mais
+nova). Lixo que agora falha não entra, e por isso a coleção pode **perder** itens, o que a
+publicação normal nunca faz. Sem `aplicar`, só simula e devolve a diferença por chave; com
+`aplicar`, grava versão nova onde mudou, reconsolida e audita. Uma chave só é refeita quando
+todas as capturas que a publicaram puderam ser reexecutadas: corpo apagado ou classificação
+externa deixam a chave `incompleta`, intocada, com as peças a pedir de novo (D-35). Se chegar
+captura nova entre a leitura e a gravação, a chave fica `mudou_durante`. Para ter o que
+reanalisar, a retenção do corpo passa a 180 dias (2 mil capturas/dia: ~2-3 GB comprimido, D-26).
+O backtest (`datalake backtest`, fora da API) roda um script candidato e a versão em produção
+(retrato da tabela `scripts`, D-08) sobre as capturas guardadas mais recentes do tipo, sem
+gravar: `igual`, `mudou`, `corrigiu`, `novo`, `piorou`, `continua_falhando`. Sai com 1 se algo
+piorou: é a trava antes de aumentar `VERSAO`. Também é a base do ciclo que aprende (D-15).
