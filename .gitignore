@@ -170,7 +170,7 @@ conda-meta/
 .ropeproject
 
 # mkdocs/Zensical documentation
-/site
+# /site: aqui é o site do Pages (painel, docs), versionado
 
 # mypy
 .mypy_cache/
