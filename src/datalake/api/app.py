@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Str
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
-from .. import __version__, analises, conhecimento, consultas, estados, pedidos
+from .. import __version__, analises, conhecimento, consultas, estados, pedidos, reanalise
 from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
@@ -236,6 +236,18 @@ class VisaoIn(BaseModel):
     cliente: str = Field(pattern=_TEXTO_CURTO)
     etiqueta: str = Field(max_length=80)
     ativa: bool = True
+
+
+class ReanaliseIn(BaseModel):
+    aplicar: bool = False  # sem aplicar: só simula e devolve a diferença (D-39)
+
+
+class ReanaliseLoteIn(BaseModel):
+    entidades: list[str] = Field(default_factory=list, max_length=200)
+    script: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,120}$")
+    defasadas: bool = False  # as entidades com chave vinda de versão velha de script
+    aplicar: bool = False
+    limite: int = Field(default=50, ge=1, le=200)
 
 
 class ResolucaoIn(BaseModel):
@@ -938,6 +950,52 @@ def create_app(
             await conhecimento.desfazer_resolucao(conn, servicos.biblioteca, nome, campo)
         await _auditar(servicos, ident, "desfazer_resolucao", f"{nome}#{campo}")
         return {"entidade": nome, "campo": campo}
+
+    @app.post("/v1/entidades/{entidade}/reanalisar", tags=["qualidade"])
+    async def reanalisar(
+        entidade: str, corpo: ReanaliseIn | None = None, ident: Identidade = ia
+    ) -> dict[str, Any]:
+        """Refaz a ficha com os scripts e regras atuais sobre as capturas guardadas (D-39).
+
+        Sem ``aplicar``: simulação, devolve a diferença por chave e não grava nada."""
+        aplicar = bool(corpo and corpo.aplicar)
+        return await reanalise.reanalisar(
+            servicos.db,
+            servicos.biblioteca,
+            servicos.executor,
+            entidade,
+            aplicar=aplicar,
+            quem=ident.impressao,
+        )
+
+    @app.post("/v1/reanalises:lote", tags=["qualidade"])
+    async def reanalisar_lote(corpo: ReanaliseLoteIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Várias entidades de uma vez: uma lista, ou as defasadas (de um script ou de todos)."""
+        alvos = list(corpo.entidades)
+        if corpo.defasadas or corpo.script:
+            d = await reanalise.defasadas(
+                servicos.db, servicos.biblioteca, corpo.script, limite=corpo.limite
+            )
+            alvos += [e for e in d["entidades"] if e not in alvos]
+        if not alvos:
+            raise ValueError("informe entidades, script ou defasadas")
+        return await reanalise.reanalisar_lote(
+            servicos.db,
+            servicos.biblioteca,
+            servicos.executor,
+            alvos[: corpo.limite],
+            aplicar=corpo.aplicar,
+            quem=ident.impressao,
+        )
+
+    @app.get("/v1/qualidade/defasadas", tags=["qualidade"])
+    async def defasadas(
+        script: str | None = None,
+        limite: Annotated[int, Query(ge=1, le=1000)] = 200,
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """Entidades cuja ficha ainda usa saída de uma versão velha de script (D-39)."""
+        return await reanalise.defasadas(servicos.db, servicos.biblioteca, script, limite)
 
     @app.post("/v1/entidades:reconsolidar", tags=["organização"])
     async def reconsolidar(ident: Identidade = curador) -> dict[str, int]:

@@ -37,4 +37,5 @@ MOTIVOS = (
     "timeout",
     "schema_invalido",
     "entidade_divergente",
+    "implausivel",  # passou no schema, mas não faz sentido: quarentena (D-38)
 )

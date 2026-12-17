@@ -13,6 +13,13 @@
   "x-volatil": [
     "consultado_em"
   ],
+  "x-plausivel": {
+    "data_distribuicao": {"data": ["1900-01-01", "hoje+1"]},
+    "data_autuacao": {"data": ["1900-01-01", "hoje+1"]},
+    "valor_causa": {"numero": [0, 1e13]},
+    "partes[].nome": {"nao_em": ["polo ativo", "polo passivo", "parte", "partes", "nome", "advogado", "advogados", "representante", "terceiro interessado", "autor", "réu", "reu", "requerente", "requerido"]},
+    "partes[].advogados[].nome": {"nao_em": ["polo ativo", "polo passivo", "parte", "partes", "nome", "advogado", "advogados", "representante", "terceiro interessado", "autor", "réu", "reu", "requerente", "requerido"]}
+  },
   "x-entidade": {
     "numero": "numero",
     "tribunal": "tribunal",

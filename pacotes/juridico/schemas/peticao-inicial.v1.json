@@ -5,6 +5,9 @@
   "type": "object",
   "required": ["texto", "truncado"],
   "additionalProperties": false,
+  "x-plausivel": {
+    "valor_causa": {"numero": [0, 1e13]}
+  },
   "x-entidade": {
     "numero": "numero_processo",
     "valor_causa": "valor_causa"
