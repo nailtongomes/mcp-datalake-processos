@@ -124,8 +124,8 @@ A API não chama provedores de IA. Um agente (n8n, Claude Code, script) pede um 
 grupo (`POST /v1/grupos/{id}/reservar?n=10`: itens com o conteúdo e o schema do tipo, reservados
 por 30 minutos), trata como quiser e devolve (`POST /v1/brutos/{id}/classificacao`). A devolução
 passa pelo mesmo schema; publicada, registra o script como `externo:<autor>` e conta como
-intervenção na métrica (D-13). Propor um **script** (e não só o dado) fica para depois da
-camada de conhecimento (D-18 a D-21), que passou na frente com os dados reais.
+intervenção na métrica (D-13). O **script** que resolve o formato entra pela biblioteca, por PR
+revisado com fixtures (D-06, D-07, D-24); o envio de código pela API espera o isolamento de D-15.
 
 ## Conhecimento: várias fontes, uma visão
 
@@ -173,3 +173,56 @@ no envio do robô (`etiquetas` no bruto). Uma **visão** liga um cliente a uma e
 toda entidade com ela, inclusive as que forem etiquetadas depois, somando ao acesso por chave
 (D-11). Tirar a etiqueta tira o acesso. A UI (`/ui`) é uma página estática que só chama a API
 com o token guardado no navegador: sem sessão, sem build, sem dependência nova.
+
+## Ficha objetiva: confiável e enxuta
+
+O primeiro processo real completo (JusBR com 370 andamentos e 185 documentos, mais um item do
+DJEN) mostrou dois problemas: a prioridade fixa de fonte escolhia a classe errada, e o volume
+escondia o que importa. Os itens abaixo respondem a isso sem IA e sem código novo na API.
+
+**D-22. Critério por campo: prioridade ou fato mais recente; andamentos aposentam valores.**
+`pacote.json` declara `criterios` (`{"classe": "recente"}`); o padrão continua `prioridade`
+(D-20). Para `recente`, cada valor tem a **data do fato**: no schema, `x-entidade` aceita
+`{"caminho": "classe", "data": "consultado_em"}` (a capa vale na data da consulta) ou
+`{"lista": "publicacoes", "caminho": "classe", "data": "data_disponibilizacao"}` (a classe da
+publicação mais recente). Vence o mais novo; valores com data anterior aparecem como "antes", não
+como conflito; conflito é empate de data com valores diferentes. Além disso, `transicoes` no
+pacote dizem como reconhecer um andamento que muda um campo (regex com grupos `de` e `para`,
+como "Evoluída a classe de A para B"). O valor `B` vira evidência datada e o valor `A` fica
+**substituído** (`substituido_em`), a menos que outro andamento posterior volte para ele; isso
+vale mesmo que uma fonte mais recente ainda mostre `A` (portal desatualizado). Mudar
+`x-entidade` não muda o dado, só a leitura: não exige nova versão de schema; o `regras_sha`
+(que agora inclui as regras do pacote) recalcula as entidades ao recarregar.
+
+**D-23. Marcos: regras declarativas separam o que importa do ruído.**
+`pacote.json` → `marcos`: lista (`movimentos`), campo de texto e de data, e regras em ordem
+(`{"marco": "trânsito em julgado", "padrao": "transit"}`); a primeira que casa com o texto
+normalizado (sem acento, minúsculo) marca o item (`marco`) e o põe em `consolidado.marcos`.
+Nada é apagado: a lista completa continua disponível. São regex do pacote, revisadas no git e
+avaliadas só para casar texto; o processo da API continua sem executar código de pacote (D-08).
+Ajustar uma regra é editar o JSON e recarregar a biblioteca.
+
+**D-24. Dado classificado pela IA é ponte; script é solução.**
+A API aceita o dado que a IA classificou (D-12), mas na visão consolidada todo registro publicado
+por agente externo fica **abaixo** de qualquer registro de script, seja qual for a fonte. Se o
+script chegar depois e discordar, aparece como conflito, não como troca silenciosa. A métrica que
+importa é o % tratado por script: se a parte da IA não cair, a esteira não está aprendendo.
+
+**D-25. Ficha em Markdown, a saída para pessoas e agentes.**
+`GET /v1/entidades/{e}?formato=md` monta, sobre a mesma nota (mesmo escopo do leitor), uma ficha
+curta: dados com fonte e observação (substituído, conflito, decidido por), partes e advogados,
+marcos, as 3 publicações mais recentes, até 15 documentos principais (sem duplicatas do mesmo
+dia), pendências e a origem de cada registro. Valor em conflito sai marcado com ⚠. O `.md` que
+o n8n gerava é derivado do JSON, não fonte: se for enviado, fica pendente sem script, de
+propósito. A ficha é o que o MCP vai servir.
+
+**D-26. SQLite em produção: arquivos por ciclo de vida (planejado, não implementado).**
+Hoje há um arquivo; o corpo do bruto já é comprimido, deduplicado e apagado 30 dias depois de
+incorporado (D-05). Conta para 2.000 capturas/dia de ~50 KB: ~100 MB/dia cru, ~10-15 MB/dia
+comprimido, estável em ~300-450 MB com a retenção. Quando o volume real pedir: `datalake.db`
+(limpos, entidades, etiquetas, resoluções, acessos: pequeno e valioso, backup contínuo com
+Litestream) separado de `bruto-AAAA-MM.db` (corpos), que se arquiva ou apaga inteiro sem
+`VACUUM`. Em WAL, uma transação entre dois arquivos não é atômica: grava-se o bruto primeiro e
+processa-se depois, idempotente pelo hash. PostgreSQL quando houver mais de uma instância
+escrevendo, banco vivo acima de ~20-50 GB ou busca textual séria; o ponto específico de SQLite é
+o upsert em `conhecimento.py`, e o bruto iria para armazenamento de objetos.

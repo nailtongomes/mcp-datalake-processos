@@ -331,6 +331,12 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
         )
     ).all()
     duracoes = [g.resolvido_em - g.primeiro_visto for g in resolvidos]
+    total_entidades = int(
+        (await conn.execute(select(func.count()).select_from(entidades))).scalar_one()
+    )
+    com_conflito = int(
+        (await conn.execute(select(func.count()).where(entidades.c.conflitos > 0))).scalar_one()
+    )
     pct = round(100 * automaticos / processados, 1) if processados else None
 
     texto = f"{_plural(tratados, 'tratado', 'tratados')}"
@@ -363,6 +369,8 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
             round(agora - min(g.primeiro_visto for g in abertos), 1) if abertos else None
         ),
         "percentual_sem_intervencao": pct,
+        "entidades": total_entidades,
+        "entidades_com_conflito": com_conflito,
         "resolucao_formato_seconds": {
             "resolvidos": len(duracoes),
             "p50": _percentil(duracoes, 0.5),

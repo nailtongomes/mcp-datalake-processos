@@ -3,29 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>datalake · curadoria</title>
+<title>datalake · esteira</title>
 <style>
-  :root { --borda:#d9dce1; --suave:#f5f6f8; --texto:#1d2330; --apagado:#6b7280; --alerta:#b45309; --alerta-bg:#fef3c7; --ok:#047857; --acao:#1d4ed8; }
+  :root { --borda:#d9dce1; --suave:#f5f6f8; --texto:#1d2330; --apagado:#6b7280; --alerta:#b45309; --alerta-bg:#fef3c7; --ok:#047857; --ok-bg:#d1fae5; --acao:#1d4ed8; --acao-bg:#eef2ff; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--texto); background:#fff; }
-  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--borda); position:sticky; top:0; background:#fff; z-index:2; }
-  header h1 { font-size:15px; margin:0 8px 0 0; }
-  header .resumo { color:var(--apagado); flex:1; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--borda); background:#fff; }
+  header h1 { font-size:15px; margin:0 8px 0 0; } header .resumo { color:var(--apagado); flex:1; }
   input, select, button { font:inherit; padding:5px 8px; border:1px solid var(--borda); border-radius:6px; background:#fff; }
   button { cursor:pointer; } button.primario { background:var(--acao); color:#fff; border-color:var(--acao); }
-  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.1fr); height:calc(100vh - 51px); }
+  button.mini { padding:1px 6px; font-size:12px; }
+  /* A esteira: ingredientes entram, são padronizados, viram limpos e se juntam na base. */
+  .esteira { display:flex; align-items:stretch; gap:0; padding:12px 16px; border-bottom:1px solid var(--borda); background:var(--suave); }
+  .etapa { flex:1; background:#fff; border:1px solid var(--borda); border-radius:10px; padding:10px 12px; min-width:0; }
+  .etapa[data-painel] { cursor:pointer; } .etapa[data-painel]:hover { border-color:var(--acao); }
+  .etapa.ativa { border-color:var(--acao); box-shadow:0 0 0 2px var(--acao-bg); }
+  .etapa .titulo { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--apagado); }
+  .etapa .numero { font-size:22px; font-weight:650; } .etapa .sub { font-size:12px; color:var(--apagado); }
+  .etapa.atencao { border-color:var(--alerta); background:var(--alerta-bg); }
+  .seta { align-self:center; padding:0 8px; color:var(--apagado); font-size:20px; }
+  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(440px, 1.15fr); height:calc(100vh - 51px - 98px); }
   section { overflow:auto; padding:12px 16px; } section + section { border-left:1px solid var(--borda); background:var(--suave); }
   .filtros, .bloco { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
   .bloco { padding:8px; background:var(--suave); border-radius:8px; }
   table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px; border-bottom:1px solid var(--borda); vertical-align:top; }
-  th { font-weight:600; color:var(--apagado); font-size:12px; } tr.linha { cursor:pointer; } tr.linha:hover, tr.ativa { background:#eef2ff; }
+  th { font-weight:600; color:var(--apagado); font-size:12px; } tr.linha { cursor:pointer; } tr.linha:hover, tr.ativa { background:var(--acao-bg); }
   .chip { display:inline-block; padding:0 7px; border-radius:10px; background:#e5e7eb; font-size:12px; margin:1px 2px; }
-  .conflito { background:var(--alerta-bg); color:var(--alerta); } .apagado { color:var(--apagado); font-size:12px; }
+  .conflito { background:var(--alerta-bg); color:var(--alerta); } .confirmado { background:var(--ok-bg); color:var(--ok); }
+  .apagado { color:var(--apagado); font-size:12px; }
   .cartao { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
-  .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); }
+  .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); display:flex; gap:8px; align-items:center; }
   .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); }
-  .campo:last-child { border:0; } .alt { margin:3px 0 0; } .alt button { padding:1px 6px; font-size:12px; }
-  details { margin:4px 0; } summary { cursor:pointer; } .texto { white-space:pre-wrap; font-size:13px; max-height:260px; overflow:auto; background:var(--suave); padding:6px; border-radius:6px; }
+  .campo:last-child { border:0; } .alt { margin:3px 0 0; }
+  details { margin:4px 0; } summary { cursor:pointer; }
+  .texto { white-space:pre-wrap; font-size:13px; max-height:320px; overflow:auto; background:var(--suave); padding:6px; border-radius:6px; }
+  .grupo { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+  .grupo.ativo { border-color:var(--acao); }
   #erro { color:#b91c1c; }
 </style>
 </head>
@@ -36,55 +49,124 @@
   <input id="token" type="password" placeholder="token" size="22">
   <button id="entrar">Entrar</button>
 </header>
+<div class="esteira">
+  <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">2 · Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="eLimpos"><div class="titulo">3 · Limpos (24h)</div><div class="numero">–</div><div class="sub">versões publicadas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa ativa" id="eBase" data-painel="base"><div class="titulo">4 · Base consolidada</div><div class="numero">–</div><div class="sub">processos</div></div>
+</div>
 <main>
-  <section>
-    <div class="filtros">
-      <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
-      <select id="etiqueta"><option value="">todas as etiquetas</option></select>
-      <label><input type="checkbox" id="conflitos"> com conflito</label>
-      <label><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
-      <button id="buscar">Buscar</button>
+  <section id="esquerda">
+    <div id="painelBase">
+      <div class="filtros">
+        <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
+        <select id="etiqueta"><option value="">todas as etiquetas</option></select>
+        <label><input type="checkbox" id="conflitos"> com conflito</label>
+        <label><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
+        <button id="buscar">Buscar</button>
+      </div>
+      <div class="bloco">
+        <label><input type="checkbox" id="todos"> página</label>
+        <span id="selecionadas" class="apagado">0 selecionadas</span>
+        <input id="novaEtiqueta" placeholder="etiqueta (ex.: cliente-acme)" size="22">
+        <button class="primario" id="aplicar">Etiquetar</button>
+        <button id="remover">Remover etiqueta</button>
+      </div>
+      <table><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
+      <p><button id="mais" hidden>Carregar mais</button></p>
     </div>
-    <div class="bloco">
-      <label><input type="checkbox" id="todos"> página</label>
-      <span id="selecionadas" class="apagado">0 selecionadas</span>
-      <input id="novaEtiqueta" placeholder="etiqueta (ex.: cliente-acme)" size="22">
-      <button class="primario" id="aplicar">Etiquetar</button>
-      <button id="remover">Remover etiqueta</button>
+    <div id="painelPendencias" hidden>
+      <p class="apagado">Capturas que nenhum script reconheceu (ou cuja saída não passou no schema), agrupadas pela forma do conteúdo.
+        Um grupo é um formato: um script novo resolve todos os itens dele. Para a IA trabalhar o grupo por fora:
+        <code>POST /v1/grupos/{id}/reservar</code>, testar um script nas amostras, abrir o PR na biblioteca e recarregar.</p>
+      <div id="grupos"></div>
     </div>
     <div id="erro"></div>
-    <table><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
-    <p><button id="mais" hidden>Carregar mais</button></p>
   </section>
-  <section id="detalhe"><p class="apagado">Escolha um processo para ver a visão consolidada, os conflitos e as fontes.</p></section>
+  <section id="detalhe"><p class="apagado">Escolha um processo para ver a ficha consolidada, os conflitos e as fontes; ou um grupo pendente para ver a amostra.</p></section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = (v) => typeof v === "number" ? v.toLocaleString("pt-BR", {maximumFractionDigits: 2}) : (typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
+const quando = (v) => String(v || "").replace("T", " ").slice(0, 16) || "sem data";
+const idade = (s) => s == null ? "" : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} dias`;
 let token = localStorage.getItem("datalake-token") || "";
-let cursor = null; let selecionadas = new Set(); let atual = null;
+let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "base";
 
-async function api(caminho, opcoes = {}) {
+async function api(caminho, opcoes = {}, texto = false) {
   const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
   if (!r.ok) { const corpo = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${corpo.detail ? JSON.stringify(corpo.detail) : r.statusText}`); }
-  return r.json();
+  return texto ? r.text() : r.json();
 }
 function erro(e) { $("erro").textContent = e ? String(e.message || e) : ""; }
+function etapa(id, numero, sub, atencao) {
+  const el = $(id); el.querySelector(".numero").textContent = numero; el.querySelector(".sub").textContent = sub; el.classList.toggle("atencao", !!atencao);
+}
 
 async function iniciar() {
   erro();
   try {
     const r = await api("/v1/resumo"); $("resumo").textContent = r.texto;
+    etapa("eEntrada", r.recebidos, r.na_fila ? `${r.na_fila} na fila agora` : "fila vazia");
+    etapa("ePadronizacao", r.grupos_abertos, `${r.itens_parados} itens parados${r.formatos_novos ? ` · ${r.formatos_novos} formato(s) novo(s)` : ""}`, r.grupos_abertos > 0);
+    etapa("eLimpos", r.publicados, `${r.sem_mudanca} sem mudança${r.percentual_sem_intervencao != null ? ` · ${r.percentual_sem_intervencao}% sem intervenção` : ""}`);
+    etapa("eBase", r.entidades, r.entidades_com_conflito ? `processos · ${r.entidades_com_conflito} com conflito` : "processos · nenhum conflito", r.entidades_com_conflito > 0);
   } catch (e) { $("resumo").textContent = "resumo indisponível para este token"; }
   try {
     const { etiquetas } = await api("/v1/etiquetas");
     $("etiqueta").innerHTML = '<option value="">todas as etiquetas</option>' + etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
-  buscar(true);
+  if (painel === "base") buscar(true); else pendencias();
 }
 
+function trocar(nome) {
+  painel = nome;
+  $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias";
+  $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
+  if (nome === "base") buscar(true); else pendencias();
+}
+
+// --- Etapa 2: formatos pendentes -----------------------------------------------------------
+async function pendencias() {
+  erro();
+  try {
+    const { grupos } = await api("/v1/grupos?estado=aberto");
+    $("grupos").innerHTML = grupos.length ? grupos.map((g) => `
+      <div class="grupo" data-grupo="${g.id}">
+        <div><b>grupo #${g.id}</b> <span class="chip conflito">${esc(g.motivo)}</span> <span class="chip">${esc(g.fonte)}</span> <span class="chip">${esc(g.tipo)}</span> <span class="chip">${esc(g.formato)}</span></div>
+        <div class="apagado">${g.itens} item(ns) parado(s) · há ${idade(g.idade_seconds)}${g.reaberturas ? ` · reaberto ${g.reaberturas}x` : ""}</div>
+        ${g.ultimo_erro ? `<div class="apagado">erro: ${esc(g.ultimo_erro).slice(0, 300)}</div>` : ""}
+        ${g.exemplo ? `<div class="texto" style="max-height:90px">${esc(g.exemplo.trecho || "")}</div>` : ""}
+        <div class="alt">${g.exemplo ? `<button class="mini" data-exemplo="${g.exemplo.id}" data-grupo="${g.id}">ver amostra completa</button>` : ""}
+          <button class="mini" data-reprocessar="${g.id}">reprocessar (após script novo)</button></div>
+      </div>`).join("") : '<p class="apagado">Nenhum formato pendente: tudo o que chegou foi padronizado.</p>';
+  } catch (e) { erro(e); }
+}
+
+$("grupos").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  try {
+    if (b.dataset.exemplo) {
+      document.querySelectorAll(".grupo").forEach((g) => g.classList.toggle("ativo", g.dataset.grupo === b.dataset.grupo));
+      const bruto = await api(`/v1/brutos/${b.dataset.exemplo}?conteudo=true`);
+      let conteudo = bruto.conteudo ?? "(corpo indisponível)";
+      try { conteudo = JSON.stringify(JSON.parse(conteudo), null, 2); } catch (_) { /* não é JSON */ }
+      $("detalhe").innerHTML = `<h2 style="margin:0 0 4px">Amostra do grupo #${esc(b.dataset.grupo)}</h2>
+        <p class="apagado">bruto #${bruto.id} · ${esc(bruto.chave)} · ${esc(bruto.formato)} · motor ${esc(bruto.motor || "—")} · ${esc(bruto.erro || "")}</p>
+        <div class="cartao"><h3>Conteúdo cru</h3><div class="texto" style="max-height:none">${esc(conteudo)}</div></div>`;
+    } else if (b.dataset.reprocessar) {
+      const r = await api(`/v1/grupos/${b.dataset.reprocessar}/reprocessar`, {method: "POST"});
+      erro(`${r.reprocessados ?? 0} item(ns) de volta à fila`); setTimeout(iniciar, 1500);
+    }
+  } catch (e) { erro(e); }
+});
+
+// --- Etapa 4: base consolidada -------------------------------------------------------------
 async function buscar(doZero) {
   erro();
   if (doZero) { cursor = null; $("lista").innerHTML = ""; selecionadas.clear(); contar(); }
@@ -130,34 +212,67 @@ async function abrir(entidade) {
   try { desenhar(await api("/v1/entidades/" + encodeURIComponent(entidade))); } catch (e) { erro(e); }
 }
 
+function observacao(info) {
+  const partes = [];
+  if (info.criterio === "recente" && info.data) partes.push(`mais recente (${esc(quando(info.data))})`);
+  if (info.fontes.length > 1) partes.push(`<span class="chip confirmado">confirmado por ${esc(info.fontes.join(", "))}</span>`);
+  if (info.resolvido_por) partes.push(`decidido por ${esc(info.resolvido_por)}`);
+  return partes.join(" · ");
+}
+
 function desenhar(nota) {
-  const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}};
+  const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}, marcos: []};
+  const listas = c.listas || {};
   const campos = Object.entries(c.campos).map(([nome, info]) => `
     <div class="campo"><div><b>${esc(nome)}</b>${info.conflito ? ' <span class="chip conflito">conflito</span>' : ""}</div>
-      <div>${esc(fmt(info.valor))} <span class="apagado">— ${esc(info.fonte)}${info.fontes.length > 1 || info.fonte === "curador" ? " · confirmam: " + esc(info.fontes.join(", ")) : ""}${info.resolvido_por ? " · resolvido por " + esc(info.resolvido_por) : ""}</span>
-      ${info.alternativas.map((a) => `<div class="alt apagado">outra fonte diz <b>${esc(fmt(a.valor))}</b> (${esc(a.fontes.join(", "))})
-        <button data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(a.valor))}">usar este</button></div>`).join("")}
-      ${info.conflito && !info.resolvido_por ? `<div class="alt"><button data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(info.valor))}">confirmar ${esc(fmt(info.valor))}</button></div>` : ""}
-      ${info.resolvido_por ? `<div class="alt"><button data-desfazer="${esc(nome)}">desfazer resolução</button></div>` : ""}
+      <div>${esc(fmt(info.valor))} <span class="apagado">— ${esc(info.fonte)}</span> <span class="apagado">${observacao(info)}</span>
+      ${info.alternativas.map((a) => `<div class="alt apagado">${a.substituido_em ? `substituído em ${esc(quando(a.substituido_em))}:` : (info.conflito ? "outra fonte diz" : "antes:")} <b>${esc(fmt(a.valor))}</b> (${esc(a.fontes.join(", "))}${a.data ? " · " + esc(quando(a.data)) : ""})
+        <button class="mini" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(a.valor))}">usar este</button></div>`).join("")}
+      ${info.conflito && !info.resolvido_por ? `<div class="alt"><button class="mini" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(info.valor))}">confirmar ${esc(fmt(info.valor))}</button></div>` : ""}
+      ${info.resolvido_por ? `<div class="alt"><button class="mini" data-desfazer="${esc(nome)}">desfazer resolução</button></div>` : ""}
       </div></div>`).join("");
-  const partes = (c.listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
+  const partes = (listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
+      ${(p.advogados || []).length ? `<div class="apagado">adv.: ${esc(p.advogados.map((a) => a.nome + (a.oab ? " (" + a.oab + ")" : "")).join(", "))}</div>` : ""}
       ${p.divergencias ? `<div class="apagado">variações: ${esc(Object.entries(p.divergencias).map(([k, v]) => k + ": " + v.join(" | ")).join("; "))}</div>` : ""}</div></div>`).join("");
-  const pubs = (c.listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
-  const movs = (c.listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc((m.data_hora || "").replace("T", " ").slice(0, 16))}</div><div>${esc(m.descricao)}</div></div>`).join("");
-  const regs = nota.registros.map((r) => `<details><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span></summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div></details>`).join("");
+  const marcos = (c.marcos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data).slice(0, 10))}</div><div><span class="chip">${esc(m.marco)}</span> ${esc(m.descricao)}</div></div>`).join("");
+  const movs = (listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data_hora))}</div><div>${m.marco ? `<span class="chip">${esc(m.marco)}</span> ` : ""}${esc(m.descricao)}</div></div>`).join("");
+  const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
+  const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${d.tem_texto === false ? " · sem texto (OCR)" : ""}</span></div></div>`).join("");
+  const regs = nota.registros.map((r) => `<details data-chave="${esc(r.chave)}"><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span>
+      ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
+  const pend = nota.pendentes && Object.keys(nota.pendentes).length ? Object.entries(nota.pendentes).map(([k, n]) => `${esc(k)} (${n})`).join(", ") : "";
   $("detalhe").innerHTML = `
     <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
-    <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}${nota.pendentes && Object.keys(nota.pendentes).length ? " · pendentes: " + esc(JSON.stringify(nota.pendentes)) : ""}</p>
+    <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}
+      ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
+      <br><button class="mini" data-ficha="1">ficha em Markdown</button></p>
+    <div id="ficha"></div>
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
     ${partes ? `<div class="cartao"><h3>Partes</h3>${partes}</div>` : ""}
-    ${pubs ? `<div class="cartao"><h3>Publicações (${c.listas.publicacoes.length})</h3>${pubs}</div>` : ""}
-    ${movs ? `<div class="cartao"><h3>Movimentos (${c.listas.movimentos.length})</h3>${movs}</div>` : ""}
-    <div class="cartao"><h3>Registros por fonte</h3>${regs}</div>`;
+    ${marcos ? `<div class="cartao"><h3>Marcos (${c.marcos.length} de ${(listas.movimentos || []).length} andamentos)</h3>${marcos}</div>` : ""}
+    ${pubs ? `<div class="cartao"><h3>Publicações (${listas.publicacoes.length})</h3>${pubs}</div>` : ""}
+    ${docs ? `<div class="cartao"><h3>Documentos (${listas.documentos.length})</h3><details><summary class="apagado">índice completo</summary>${docs}</details></div>` : ""}
+    ${movs ? `<div class="cartao"><h3>Andamentos (${listas.movimentos.length})</h3><details><summary class="apagado">todos, inclusive o ruído</summary>${movs}</details></div>` : ""}
+    <div class="cartao"><h3>Registros por fonte (última versão de cada)</h3>${regs}</div>`;
 }
 
 $("detalhe").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b || !atual) return;
+  ev.preventDefault();
   try {
+    if (b.dataset.ficha) {
+      const md = await api(`/v1/entidades/${encodeURIComponent(atual)}?formato=md`, {}, true);
+      $("ficha").innerHTML = `<div class="cartao"><h3>Ficha (Markdown) <button class="mini" data-copiar="1">copiar</button></h3><div class="texto" style="max-height:none">${esc(md)}</div></div>`;
+      $("ficha").dataset.md = md;
+      return;
+    }
+    if (b.dataset.copiar) { await navigator.clipboard.writeText($("ficha").dataset.md || ""); b.textContent = "copiado"; return; }
+    if (b.dataset.versoes) {
+      const { versoes } = await api(`/v1/chaves/${encodeURIComponent(b.dataset.versoes)}/versoes`);
+      const alvo = b.closest("details"); alvo.open = true;
+      alvo.querySelector(".versoes").innerHTML = versoes.map((v) => `<details><summary>v${v.versao} · ${esc(new Date(v.publicado_em * 1000).toLocaleString("pt-BR"))} · ${esc(v.script.nome)}@${esc(v.script.versao)}</summary><div class="texto">${esc(JSON.stringify(v.dados, null, 2))}</div></details>`).join("");
+      return;
+    }
     if (b.dataset.desfazer) await api(`/v1/entidades/${encodeURIComponent(atual)}/resolucoes/${encodeURIComponent(b.dataset.desfazer)}`, {method: "DELETE"});
     else if (b.dataset.campo) {
       const motivo = prompt("Motivo (opcional):") ?? undefined;
@@ -174,6 +289,8 @@ $("lista").addEventListener("click", (ev) => {
 $("todos").addEventListener("change", (ev) => {
   document.querySelectorAll("input.sel").forEach((cb) => { cb.checked = ev.target.checked; cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); }); contar();
 });
+document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
+$("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
 $("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); };
 $("buscar").onclick = () => buscar(true);
 $("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });

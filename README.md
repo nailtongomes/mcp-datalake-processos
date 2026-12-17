@@ -52,17 +52,41 @@ publicações, a capa de outro tribunal, um documento. O serviço:
    alternativas. Exemplo com dados reais: o valor da causa da capa do JusBR e o extraído da
    petição inicial batem e viram "confirmado por 2 fontes"; se discordassem, o processo entra
    na fila de conflitos;
-5. deixa **organizar**: etiquetas em bloco (UI ou API, ou já no envio do robô) e visões de
-   cliente por etiqueta.
+5. escolhe pelo **critério do campo**: dado estável (valor da causa, partes) pela prioridade da
+   fonte; dado que muda (classe) pelo **fato mais recente**, e um andamento "Evoluída a classe de
+   A para B" aposenta o valor A. Caso real: o portal do JusBR mostrava "Procedimento Comum
+   Cível"; o DJEN de novembro e o andamento de 2022 mostram "Cumprimento de Sentença", e é isso
+   que a ficha mostra, com a anterior marcada como substituída;
+6. separa **marcos** do ruído: das 370 movimentações de um processo real, 29 são sentença,
+   trânsito, remessa, retorno, mudança de classe etc. (regras em `pacote.json`, sem código);
+7. deixa **organizar**: etiquetas em bloco (UI ou API, ou já no envio do robô) e visões de
+   cliente por etiqueta;
+8. entrega a **ficha objetiva** em Markdown (`GET /v1/entidades/{cnj}?formato=md`): dados com a
+   origem de cada valor, conflitos destacados, partes e advogados, marcos, publicações recentes,
+   documentos principais (sem as duplicatas) e o que ainda está pendente. É o formato para
+   agentes de IA (o MCP vai servir isto) e para notas de Obsidian.
+
+O que chega sem script não se perde: fica **pendente**, agrupado com os outros do mesmo formato
+(D-09). A IA pega o grupo (`POST /v1/grupos/{id}/reservar`), escreve e testa um script nas
+amostras, e o script entra **por PR na biblioteca** (revisado, com fixtures); ao recarregar a
+biblioteca os pendentes do grupo são reprocessados sozinhos. Para um caso isolado e urgente, a
+IA pode devolver o dado já classificado (`POST /v1/brutos/{id}/classificacao`): passa pelo mesmo
+schema, conta como intervenção e fica **abaixo** de qualquer dado de script na visão (D-24).
 
 Fluxo no n8n: mande tudo como `n8n:<cnj>:captura` (o script reconhece a forma) ou com o tipo
 certo quando souber (`autos:<cnj>:peticao-inicial`). Etiquete no envio (`"etiquetas":
 ["campanha-x"]`) para já cair no agrupamento.
 
-**UI de curadoria**: `GET /ui` (token de `ia` ou `curador`). Lista com busca por CNJ, parte,
-documento e classe; filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco
-para etiquetar; painel do processo com a visão consolidada, botões para decidir conflitos,
-partes, publicações, movimentos e os registros de cada fonte.
+**UI em forma de esteira**: `GET /ui` (token de `ia` ou `curador`). No topo, as quatro etapas
+com os números das últimas 24 horas: **entrada** → **padronização** (formatos sem script, em
+destaque quando há itens parados) → **limpos** (versões publicadas, % sem intervenção) →
+**base consolidada** (processos e quantos têm conflito). Clicar em padronização mostra os
+grupos pendentes com a amostra crua, para trabalhar com IA, e o botão de reprocessar depois do
+script novo. Clicar na base mostra a lista com busca por CNJ, parte, documento e classe;
+filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco para etiquetar; e o
+painel do processo: visão consolidada com quem confirma, o que foi substituído e botões para
+decidir conflitos; partes com advogados; marcos; publicações; índice de documentos; todos os
+andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
 
 ## Contrato de um script
 
@@ -103,7 +127,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
-| `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos e a última versão de cada fonte |
+| `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `GET /v1/etiquetas` | ia | Etiquetas, quantas entidades e quais clientes as veem |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
@@ -170,7 +194,9 @@ uv run pytest
 
 - **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
   amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.
-- **MCP (FastMCP)** para agentes lerem a nota consolidada, a fila de conflitos e resolverem.
+- **MCP (FastMCP)** para agentes: `buscar_processos`, `ficha_processo` (a ficha em Markdown),
+  `conflitos_abertos`, `resolver_conflito`. A ficha já está no formato que o agente vai ler.
 - **Documentos além da petição inicial** (sentença, decisão, contestação) e análises de IA
   como fontes (`llm-xyz:<cnj>:analise-...`) entrando na mesma visão.
-- Adaptadores para os schemas dos clientes; PostgreSQL quando o volume pedir.
+- Bruto em arquivos SQLite mensais, separados do banco vivo (D-26), quando o volume real pedir;
+  PostgreSQL depois disso. Adaptadores para os schemas dos clientes.

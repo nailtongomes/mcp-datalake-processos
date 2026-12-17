@@ -1,0 +1,151 @@
+{
+  "fragmentos": [
+    {
+      "fonte": "jusbr",
+      "tipo": "capa",
+      "dados": {
+        "numero": "1000003-33.2020.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Procedimento Comum Cível",
+        "assuntos": [
+          "Espécies de Contratos"
+        ],
+        "orgao_julgador": "9ª Vara Cível da Comarca de Exemplo",
+        "comarca": null,
+        "grau": "G1",
+        "data_distribuicao": "2020-03-02",
+        "valor_causa": 10000.0,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "EMPRESA EXEMPLO LTDA.",
+            "papel": null,
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "BELTRANO ADVOGADO",
+                "oab": null
+              },
+              {
+                "nome": "CICLANO ADVOGADO",
+                "oab": null
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "FULANO DE TAL",
+            "papel": null,
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": []
+          }
+        ],
+        "consultado_em": "2026-12-10T09:00:00.000Z"
+      }
+    },
+    {
+      "fonte": "jusbr",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "1000003-33.2020.8.20.0001",
+        "movimentos": [
+          {
+            "id": "mcf6f697f698b4841",
+            "data_hora": "2020-03-02T10:00:00",
+            "descricao": "Distribuído por sorteio"
+          },
+          {
+            "id": "m8edcc9aee324ca0e",
+            "data_hora": "2020-12-02T12:56:26.695",
+            "descricao": "Classe Processual alterada de #Não preenchido# para #Não preenchido#"
+          },
+          {
+            "id": "m3ff4cfc75195e353",
+            "data_hora": "2021-04-07T17:06:16.435",
+            "descricao": "Julgado procedente o pedido"
+          },
+          {
+            "id": "ma4589be3b4fb6235",
+            "data_hora": "2021-04-07T21:09:53.664",
+            "descricao": "Expedição de Outros documentos."
+          },
+          {
+            "id": "m477b6fbd1eef8263",
+            "data_hora": "2022-11-22T09:05:43.763",
+            "descricao": "Transitado em Julgado em 04/10/2022"
+          },
+          {
+            "id": "m12e7a90af0e9c576",
+            "data_hora": "2022-11-30T08:37:52.413",
+            "descricao": "Evoluída a classe de PROCEDIMENTO COMUM CÍVEL (7) para CUMPRIMENTO DE SENTENÇA (156)"
+          },
+          {
+            "id": "m85c3743f67a7263c",
+            "data_hora": "2026-01-28T12:43:54.405",
+            "descricao": "Remetidos os Autos (em grau de recurso) para instância superior"
+          },
+          {
+            "id": "mb12bd01f5a869fc3",
+            "data_hora": "2026-11-10T18:13:39.427",
+            "descricao": "Recebidos os autos"
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "jusbr",
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "1000003-33.2020.8.20.0001",
+        "documentos": [
+          {
+            "id": "doc-0001",
+            "sequencia": 1,
+            "nome": "Petição Inicial.pdf",
+            "tipo": "Petição Inicial",
+            "data_juntada": "2020-03-02T10:00:01.000",
+            "sigilo": "PUBLICO",
+            "mime": "application/pdf",
+            "tamanho_bytes": 1048576,
+            "tem_texto": false
+          },
+          {
+            "id": "doc-0002",
+            "sequencia": 2,
+            "nome": "Sentença.html",
+            "tipo": "Sentença",
+            "data_juntada": "2021-04-07T17:06:15.253",
+            "sigilo": "PUBLICO",
+            "mime": "text/html",
+            "tamanho_bytes": 20480,
+            "tem_texto": true
+          },
+          {
+            "id": "doc-0003",
+            "sequencia": 3,
+            "nome": "Acórdão.html",
+            "tipo": "Acórdão",
+            "data_juntada": "2022-07-26T17:04:33.782",
+            "sigilo": "PUBLICO",
+            "mime": "text/html",
+            "tamanho_bytes": 30000,
+            "tem_texto": true
+          },
+          {
+            "id": "doc-0004",
+            "sequencia": 4,
+            "nome": "Acórdão.html",
+            "tipo": "Acórdão",
+            "data_juntada": "2022-07-26T17:04:33.782",
+            "sigilo": "PUBLICO",
+            "mime": "text/html",
+            "tamanho_bytes": 30000,
+            "tem_texto": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -25,10 +25,22 @@ Extensões de schema (lidas pelo serviço, nunca executadas):
                    fragmento é validado pelo schema do seu tipo e publicado na sua chave (D-18)
     x-colecao      ``{"campo": "publicacoes", "id": "id", "ordem": "data"}``: versões novas
                    acumulam itens em vez de substituir a lista (D-19)
-    x-entidade     ``{"valor_causa": "valor_causa", "partes": {"caminho": "partes",
-                   "chave": ["documento", "nome"]}}``: o que entra na visão consolidada (D-20)
+    x-entidade     o que entra na visão consolidada (D-20). Cada campo é um caminho
+                   (``"valor_causa": "valor_causa"``), um caminho com a data do fato
+                   (``{"caminho": "classe", "data": "consultado_em"}``), o item mais recente de
+                   uma lista (``{"lista": "publicacoes", "caminho": "classe",
+                   "data": "data_disponibilizacao"}``) ou uma lista juntada entre fontes
+                   (``{"caminho": "partes", "chave": ["documento", "nome"]}``)
 
-``pacote.json`` (opcional) na raiz do pacote: ``{"prioridade_fontes": ["jusbr", "autos"]}``.
+``pacote.json`` (opcional) na raiz do pacote; tudo declarativo, nada executável (D-22, D-23)::
+
+    {"prioridade_fontes": ["jusbr", "autos"],
+     "criterios": {"classe": "recente"},
+     "transicoes": [{"campo": "classe", "lista": "movimentos", "texto": "descricao",
+                     "data": "data_hora",
+                     "padrao": "evolu[ií]da a classe de (?P<de>.+) para (?P<para>.+)"}],
+     "marcos": {"lista": "movimentos", "texto": "descricao", "data": "data_hora",
+                "regras": [{"marco": "sentença", "padrao": "^julgad[oa] procedente"}]}}
 
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
@@ -75,6 +87,39 @@ class Colecao:
 
 
 @dataclass(frozen=True)
+class Campo:
+    """Campo simples da visão consolidada. ``lista``: o valor vem do item mais recente dela."""
+
+    caminho: str
+    data: str | None = None
+    lista: str | None = None
+
+
+@dataclass(frozen=True)
+class Transicao:
+    """Um andamento que diz que o valor de um campo mudou (``de`` -> ``para``) numa data."""
+
+    campo: str
+    lista: str
+    texto: str
+    data: str
+    padrao: re.Pattern[str]
+
+
+@dataclass(frozen=True)
+class Marcos:
+    """Itens de uma lista que importam (sentença, trânsito...): o resto é ruído na ficha."""
+
+    lista: str
+    texto: str
+    data: str
+    regras: tuple[tuple[str, re.Pattern[str]], ...]
+
+
+CRITERIOS = ("prioridade", "recente")
+
+
+@dataclass(frozen=True)
 class Lista:
     """Campo de lista na visão consolidada: itens de fontes diferentes juntados por chave."""
 
@@ -91,7 +136,7 @@ class Schema:
     validador: Draft202012Validator = field(compare=False, repr=False)
     desmembra: bool = False
     colecao: Colecao | None = None
-    campos: dict[str, str] = field(default_factory=dict)  # campo consolidado -> caminho
+    campos: dict[str, Campo] = field(default_factory=dict)
     listas: dict[str, Lista] = field(default_factory=dict)
 
     def erros(self, dados: Any, limite: int = 5) -> list[str]:
@@ -135,12 +180,17 @@ class Biblioteca:
     scripts: dict[str, Script] = field(default_factory=dict)
     pastas: list[Path] = field(default_factory=list)
     prioridade_fontes: list[str] = field(default_factory=list)
+    criterios: dict[str, str] = field(default_factory=dict)  # campo -> prioridade | recente
+    transicoes: list[Transicao] = field(default_factory=list)
+    marcos: Marcos | None = None
+    regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
 
     @property
     def regras_sha(self) -> str:
         """Muda quando muda o que a visão consolidada lê: reconsolidar as entidades (D-20)."""
         regras = {
             "prioridade": self.prioridade_fontes,
+            "pacotes": self.regras_pacote,
             "tipos": {
                 t: [s.documento.get("x-entidade"), s.documento.get("x-colecao")]
                 for t, s in sorted(self.schemas.items())
@@ -235,14 +285,23 @@ def _ler_schema(caminho: Path) -> Schema:
         ):
             raise BibliotecaInvalida(f"{caminho}: x-colecao precisa de campo e id (textos)")
         colecao = Colecao(colecao["campo"], colecao["id"], colecao.get("ordem"))
-    campos: dict[str, str] = {}
+    campos: dict[str, Campo] = {}
     listas: dict[str, Lista] = {}
     entidade = documento.get("x-entidade", {})
     if not isinstance(entidade, dict):
         raise BibliotecaInvalida(f"{caminho}: x-entidade deve ser um objeto")
     for nome, regra in entidade.items():
         if isinstance(regra, str):
-            campos[nome] = regra
+            campos[nome] = Campo(regra)
+        elif (
+            isinstance(regra, dict)
+            and "chave" not in regra
+            and isinstance(regra.get("caminho"), str)
+            and set(regra) <= {"caminho", "data", "lista"}
+            and all(isinstance(regra.get(k, ""), str) for k in ("data", "lista"))
+            and (not regra.get("lista") or regra.get("data"))
+        ):
+            campos[nome] = Campo(regra["caminho"], regra.get("data"), regra.get("lista"))
         elif (
             isinstance(regra, dict)
             and isinstance(regra.get("caminho"), str)
@@ -253,7 +312,8 @@ def _ler_schema(caminho: Path) -> Schema:
             listas[nome] = Lista(regra["caminho"], tuple(regra["chave"]))
         else:
             raise BibliotecaInvalida(
-                f"{caminho}: x-entidade.{nome} deve ser um caminho ou {{caminho, chave: [...]}}"
+                f"{caminho}: x-entidade.{nome} deve ser um caminho, {{caminho, data?, lista?}}"
+                " (lista exige data) ou {caminho, chave: [...]}"
             )
     return Schema(
         tipo=m["tipo"],
@@ -265,6 +325,69 @@ def _ler_schema(caminho: Path) -> Schema:
         colecao=colecao,
         campos=campos,
         listas=listas,
+    )
+
+
+def _regex(config: Path, onde: str, padrao: Any) -> re.Pattern[str]:
+    if not isinstance(padrao, str) or not padrao:
+        raise BibliotecaInvalida(f"{config}: {onde}: padrao deve ser um texto")
+    try:
+        return re.compile(padrao, re.IGNORECASE)
+    except re.error as exc:
+        raise BibliotecaInvalida(f"{config}: {onde}: regex inválida: {exc}") from exc
+
+
+def _textos(config: Path, onde: str, regra: Any, nomes: tuple[str, ...]) -> dict[str, str]:
+    if not isinstance(regra, dict) or not all(isinstance(regra.get(n), str) for n in nomes):
+        raise BibliotecaInvalida(f"{config}: {onde} precisa de {', '.join(nomes)} (textos)")
+    return {n: regra[n] for n in nomes}
+
+
+def _ler_pacote(bib: Biblioteca, config: Path) -> None:
+    """Regras declarativas do pacote: prioridade, critérios, transições e marcos (D-22, D-23).
+
+    As expressões regulares são do pacote (revisadas no git) e só servem para casar texto:
+    continua não havendo código de pacote rodando na API (D-08)."""
+    try:
+        dados = json.loads(config.read_text(encoding="utf-8"))
+        prioridade = dados["prioridade_fontes"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise BibliotecaInvalida(f"{config}: precisa de prioridade_fontes") from exc
+    if not isinstance(prioridade, list) or not all(isinstance(f, str) for f in prioridade):
+        raise BibliotecaInvalida(f"{config}: prioridade_fontes deve ser lista de textos")
+    bib.prioridade_fontes += [f for f in prioridade if f not in bib.prioridade_fontes]
+
+    criterios = dados.get("criterios", {})
+    if not isinstance(criterios, dict) or any(c not in CRITERIOS for c in criterios.values()):
+        raise BibliotecaInvalida(f"{config}: criterios: campo -> {' | '.join(CRITERIOS)}")
+    bib.criterios.update(criterios)
+
+    transicoes = dados.get("transicoes", [])
+    if not isinstance(transicoes, list):
+        raise BibliotecaInvalida(f"{config}: transicoes deve ser uma lista")
+    for i, t in enumerate(transicoes):
+        onde = f"transicoes[{i}]"
+        campos = _textos(config, onde, t, ("campo", "lista", "texto", "data"))
+        padrao = _regex(config, onde, t.get("padrao"))
+        if not {"de", "para"} <= set(padrao.groupindex):
+            raise BibliotecaInvalida(f"{config}: {onde}: o padrao precisa dos grupos de e para")
+        bib.transicoes.append(Transicao(padrao=padrao, **campos))
+
+    marcos = dados.get("marcos")
+    if marcos is not None:
+        campos = _textos(config, "marcos", marcos, ("lista", "texto", "data"))
+        regras = marcos.get("regras")
+        if not isinstance(regras, list) or not regras:
+            raise BibliotecaInvalida(f"{config}: marcos.regras deve ser uma lista não vazia")
+        compiladas = []
+        for i, r in enumerate(regras):
+            onde = f"marcos.regras[{i}]"
+            nome = _textos(config, onde, r, ("marco",))["marco"]
+            compiladas.append((nome, _regex(config, onde, r.get("padrao"))))
+        bib.marcos = Marcos(regras=tuple(compiladas), **campos)
+
+    bib.regras_pacote.append(
+        {k: dados.get(k) for k in ("criterios", "transicoes", "marcos") if k in dados}
     )
 
 
@@ -287,13 +410,7 @@ def carregar(pastas: Iterable[Path]) -> Biblioteca:
         bib.pastas.append(pasta)
         config = pasta / "pacote.json"
         if config.exists():
-            try:
-                prioridade = json.loads(config.read_text(encoding="utf-8"))["prioridade_fontes"]
-            except (ValueError, KeyError) as exc:
-                raise BibliotecaInvalida(f"{config}: precisa de prioridade_fontes") from exc
-            if not isinstance(prioridade, list) or not all(isinstance(f, str) for f in prioridade):
-                raise BibliotecaInvalida(f"{config}: prioridade_fontes deve ser lista de textos")
-            bib.prioridade_fontes += [f for f in prioridade if f not in bib.prioridade_fontes]
+            _ler_pacote(bib, config)
         for caminho in sorted((pasta / "schemas").glob("*.json")):
             schema = _ler_schema(caminho)
             atual = bib.schemas.get(schema.tipo)

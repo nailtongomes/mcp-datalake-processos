@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import estados
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave
-from .conhecimento import atualizar_entidade
+from .conhecimento import EXTERNO, atualizar_entidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
@@ -123,8 +123,8 @@ def validar(
 
     if entidade is not None:
         for f in fragmentos:
-            caminho = f.schema.campos.get("numero")
-            numero = ler_caminho(f.dados, caminho) if caminho else None
+            campo = f.schema.campos.get("numero")
+            numero = ler_caminho(f.dados, campo.caminho) if campo and not campo.lista else None
             if isinstance(numero, str) and numero and normalizar_entidade(numero) != entidade:
                 return Resultado(
                     motivo="entidade_divergente",
@@ -547,7 +547,7 @@ class Pipeline:
             schema = self.biblioteca.schemas.get(bruto.tipo)
             if schema is None:
                 raise Conflito(f"tipo {bruto.tipo!r} não tem schema; publique o schema antes")
-            saida = {"status": "ok", "script": f"externo:{autor}", "versao": 0, "sha": None}
+            saida = {"status": "ok", "script": f"{EXTERNO}{autor}", "versao": 0, "sha": None}
             r = validar(
                 self.biblioteca.schemas, bruto.tipo, {**saida, "dados": dados}, bruto.entidade
             )

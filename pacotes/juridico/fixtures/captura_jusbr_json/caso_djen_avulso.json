@@ -1,0 +1,22 @@
+{
+  "id": 790000001,
+  "data_disponibilizacao": "2026-11-24",
+  "siglaTribunal": "TJRN",
+  "tipoComunicacao": "Intimação",
+  "nomeOrgao": "9ª Vara Cível da Comarca de Exemplo",
+  "texto": "PODER JUDICIÁRIO Processo: 1000003-33.2020.8.20.0001 DESPACHO <b>Vistos etc.</b> Intime-se a parte exequente para, no prazo de dez dias, apresentar planilha atualizada da dívida.",
+  "numero_processo": "10000033320208200001",
+  "meio": "D",
+  "link": "https://pje.exemplo.jus.br/documento/790000001",
+  "tipoDocumento": "Intimação",
+  "nomeClasse": "CUMPRIMENTO DE SENTENçA",
+  "codigoClasse": "156",
+  "ativo": true,
+  "status": "P",
+  "numeroprocessocommascara": "1000003-33.2020.8.20.0001",
+  "destinatarios": [{"comunicacao_id": 790000001, "nome": "EMPRESA EXEMPLO LTDA.", "polo": "A"}],
+  "destinatarioadvogados": [
+    {"advogado": {"id": 1, "nome": "CICLANO ADVOGADO", "numero_oab": "0002", "uf_oab": "RN"}},
+    {"advogado": {"id": 2, "nome": "BELTRANO ADVOGADO", "numero_oab": "0001", "uf_oab": "RN"}}
+  ]
+}

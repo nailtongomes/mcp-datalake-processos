@@ -1,0 +1,232 @@
+"""Ficha objetiva de uma entidade, em Markdown (D-25).
+
+Função pura sobre a nota (``consultas.nota_entidade``): o que um advogado, um cliente ou um
+agente de IA precisa ler primeiro, com a origem de cada valor. O ruído (centenas de andamentos,
+documentos repetidos) fica de fora; os detalhes continuam na API em JSON.
+
+É o formato pensado para servir agentes (MCP) e notas de Obsidian: texto curto, estável e
+com as dúvidas explícitas, para o leitor não tomar um valor em conflito como certo.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from .consolidacao import normalizar
+
+ROTULOS = {
+    "numero": "Número",
+    "tribunal": "Tribunal",
+    "classe": "Classe",
+    "orgao_julgador": "Órgão julgador",
+    "comarca": "Comarca",
+    "grau": "Grau",
+    "data_distribuicao": "Distribuição",
+    "valor_causa": "Valor da causa",
+}
+# Tipos de documento que contam a história do processo (comparados sem acento e sem caixa).
+DOCUMENTOS_CHAVE = (
+    "peticao inicial",
+    "contestacao",
+    "sentenca",
+    "acordao",
+    "decisao",
+    "transito",
+    "apelacao",
+    "embargos",
+    "laudo",
+    "cumprimento",
+    "contrarrazoes",
+    "recurso",
+)
+PUBLICACOES = 3
+DOCUMENTOS = 15
+TRECHO = 600
+
+
+def _celula(valor: Any) -> str:
+    return " ".join(str(valor).split()).replace("|", "\\|")
+
+
+def _valor(campo: str, valor: Any) -> str:
+    if campo == "valor_causa" and isinstance(valor, int | float):
+        inteiro, centavos = f"{float(valor):,.2f}".split(".")
+        return f"R$ {inteiro.replace(',', '.')},{centavos}"
+    return _celula(valor)
+
+
+def _data(valor: Any) -> str:
+    texto = str(valor or "")
+    return texto[:16].replace("T", " ") if texto else "sem data"
+
+
+def _observacao(info: dict[str, Any]) -> str:
+    partes = []
+    if info.get("resolvido_por"):
+        partes.append(f"decidido por {info['resolvido_por']}")
+    if info.get("criterio") == "recente" and info.get("data"):
+        partes.append(f"mais recente ({_data(info['data'])})")
+    for alt in info.get("alternativas", []):
+        quem = ", ".join(alt["fontes"])
+        if alt.get("substituido_em"):
+            partes.append(
+                f"substitui “{_celula(alt['valor'])}” ({quem}; "
+                f"mudou em {_data(alt['substituido_em'])})"
+            )
+        elif info.get("conflito"):
+            partes.append(f"**{quem} diz “{_celula(alt['valor'])}”**")
+        else:
+            partes.append(f"antes: “{_celula(alt['valor'])}” ({quem})")
+    return "; ".join(partes)
+
+
+def _partes(partes: list[dict[str, Any]]) -> list[str]:
+    linhas = []
+    for p in partes:
+        doc = p.get("documento")
+        tipo = (p.get("tipo_documento") or "").upper()
+        texto = f"- **{p.get('polo', 'outros')}**: {_celula(p.get('nome', ''))}"
+        if doc:
+            texto += f" ({tipo + ' ' if tipo else ''}{doc})"
+        advogados = [
+            a.get("nome", "") + (f" ({a['oab']})" if a.get("oab") else "")
+            for a in p.get("advogados") or []
+        ]
+        if advogados:
+            texto += " — adv.: " + ", ".join(advogados)
+        linhas.append(texto)
+    return linhas
+
+
+def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
+    c = nota.get("consolidado") or {"campos": {}, "conflitos": [], "listas": {}, "marcos": []}
+    campos: dict[str, Any] = c["campos"]
+    listas: dict[str, list[dict[str, Any]]] = c.get("listas", {})
+    quando = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(agora or time.time()))
+    linhas = [f"# Processo {nota['entidade']}", ""]
+    cabeca = [
+        f"Ficha gerada pelo datalake em {quando}.",
+        f"Fontes: {', '.join(nota['fontes']) or 'nenhuma'}.",
+    ]
+    if nota.get("etiquetas"):
+        cabeca.append(f"Etiquetas: {', '.join(nota['etiquetas'])}.")
+    linhas.append("> " + " ".join(cabeca))
+    if c["conflitos"]:
+        nomes = ", ".join(ROTULOS.get(x["campo"], x["campo"]) for x in c["conflitos"])
+        linhas.append(
+            f"> **Atenção: {len(c['conflitos'])} conflito(s) em aberto ({nomes}).** "
+            "O valor mostrado é provisório."
+        )
+    linhas.append("")
+
+    if campos:
+        linhas += ["## Dados", "", "| Campo | Valor | Fontes | Observação |", "|---|---|---|---|"]
+        ordem = [k for k in ROTULOS if k in campos] + sorted(k for k in campos if k not in ROTULOS)
+        for nome in ordem:
+            info = campos[nome]
+            valor = _valor(nome, info["valor"])
+            if info.get("conflito"):
+                valor = f"⚠ {valor}"
+            fontes = ", ".join(info["fontes"]) or info["fonte"]
+            linhas.append(
+                f"| {ROTULOS.get(nome, nome)} | {valor} | {fontes} | {_observacao(info)} |"
+            )
+        linhas.append("")
+
+    if partes := listas.get("partes"):
+        linhas += ["## Partes", "", *_partes(partes), ""]
+
+    movimentos = listas.get("movimentos", [])
+    if marcos := c.get("marcos"):
+        linhas += [f"## Marcos ({len(marcos)} de {len(movimentos)} andamentos)", ""]
+        linhas += [
+            f"- {_data(m['data'])[:10]} — **{m['marco']}** — {_celula(m['descricao'])}"
+            for m in reversed(marcos)
+        ]
+        linhas.append("")
+    elif movimentos:
+        linhas += [f"## Últimos andamentos ({len(movimentos)} no total)", ""]
+        linhas += [
+            f"- {_data(m.get('data_hora'))} — {_celula(m.get('descricao', ''))}"
+            for m in movimentos[-10:][::-1]
+        ]
+        linhas.append("")
+
+    if publicacoes := listas.get("publicacoes"):
+        linhas += [
+            f"## Publicações recentes ({min(PUBLICACOES, len(publicacoes))} de {len(publicacoes)})",
+            "",
+        ]
+        for p in publicacoes[::-1][:PUBLICACOES]:
+            titulo = " · ".join(
+                str(x)
+                for x in (
+                    p.get("data_disponibilizacao") or "sem data",
+                    p.get("tipo_comunicacao"),
+                    p.get("orgao"),
+                )
+                if x
+            )
+            texto = " ".join(str(p.get("texto", "")).split())
+            if len(texto) > TRECHO:
+                texto = texto[:TRECHO].rsplit(" ", 1)[0] + " […]"
+            linhas += [f"### {titulo}", "", f"> {texto}", ""]
+
+    if documentos := listas.get("documentos"):
+        # O mesmo documento juntado duas vezes no mesmo dia (espelho do 2º grau, html + html)
+        # aparece uma vez só.
+        unicos: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for d in documentos:
+            if any(t in normalizar(d.get("tipo", "")) for t in DOCUMENTOS_CHAVE):
+                k = (
+                    str(d.get("data_juntada") or "")[:10],
+                    normalizar(d.get("tipo", "")),
+                    normalizar(d.get("nome", "")),
+                )
+                unicos.setdefault(k, d)
+        chave = list(unicos.values())[::-1]
+        titulo = f"## Documentos principais ({len(chave)} de {len(documentos)} juntados"
+        if len(chave) > DOCUMENTOS:
+            titulo += f"; os {DOCUMENTOS} mais recentes"
+        linhas += [titulo + ")", ""]
+        if chave:
+            linhas += ["| Juntada | Tipo | Nome | Texto |", "|---|---|---|---|"]
+            for d in chave[:DOCUMENTOS]:
+                tem = d.get("tem_texto")
+                texto = "?" if tem is None else ("sim" if tem else "não (precisa OCR)")
+                linhas.append(
+                    f"| {_data(d.get('data_juntada'))[:10]} | {_celula(d.get('tipo', ''))}"
+                    f" | {_celula(d.get('nome', ''))} | {texto} |"
+                )
+        linhas.append("")
+        tipos = {r["tipo"] for r in nota.get("registros", [])}
+        if "peticao-inicial" not in tipos and any(
+            "peticao inicial" in normalizar(d.get("tipo", "")) for d in documentos
+        ):
+            linhas += ["Petição inicial juntada, mas o texto ainda não foi capturado.", ""]
+
+    if pendentes := nota.get("pendentes"):
+        linhas += ["## Pendências", ""]
+        linhas += [
+            f"- `{chave}`: {n} captura(s) aguardando padronização"
+            for chave, n in sorted(pendentes.items())
+        ]
+        linhas.append("")
+
+    if registros := nota.get("registros"):
+        linhas += [
+            "## Origem dos dados",
+            "",
+            "| Chave | Versão | Publicado | Por |",
+            "|---|---|---|---|",
+        ]
+        for r in registros:
+            publicado = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r["publicado_em"]))
+            script = r.get("script") or {}
+            por = str(script.get("nome") or "?")
+            if script.get("versao"):
+                por += f" v{script['versao']}"
+            linhas.append(f"| `{r['chave']}` | {r['versao']} | {publicado} | {_celula(por)} |")
+        linhas.append("")
+    return "\n".join(linhas).rstrip() + "\n"
