@@ -103,7 +103,9 @@ certo quando souber (`autos:<cnj>:peticao-inicial`). Etiquete no envio (`"etique
 **UI em forma de esteira**: `GET /ui` (token de `ia` ou `curador`). No topo, as quatro etapas
 com os números das últimas 24 horas: **entrada** → **padronização** (formatos sem script, em
 destaque quando há itens parados) → **limpos** (versões publicadas, % sem intervenção) →
-**base consolidada** (processos e quantos têm conflito). Clicar em padronização mostra os
+**base consolidada** (processos e quantos têm conflito), e ao lado os **pedidos aos robôs**
+(em aberto e a idade do mais antigo; clicar mostra as filas por sistema e o tempo até atender;
+na relação de casos, "pedir aos robôs" cria os pedidos de capa e andamentos do que falta). Clicar em padronização mostra os
 grupos pendentes com a amostra crua, para trabalhar com IA, e o botão de reprocessar depois do
 script novo. Clicar na base mostra a lista com busca por CNJ, parte, documento e classe;
 filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco para etiquetar; e o
@@ -136,6 +138,55 @@ curl -X POST $URL/v1/anotacoes:lote -H "$AUTH" -H 'Content-Type: application/jso
   -d '{"itens": [{"entidade": "1000004-49.2025.8.19.0001", "campo": "valor_condenacao_estimado",
        "valor": 12000, "fonte": "ia-local", "categoria": "financeiro", "confianca": "media"}]}'
 ```
+
+### Pedidos aos robôs (D-35) e PDF fora da API (D-36)
+
+Em vez de o n8n decidir sozinho o que buscar, a base guarda uma **fila de pedidos**: "processo
+X, capa"; "processo Y, petição inicial"; "cópia integral". O worker logado num sistema pergunta
+se há pedido para aquele sistema, captura e **só envia a captura** pelo `POST /v1/brutos` de
+sempre: a esteira fecha o pedido sozinha (mesmo se a captura vier igual à anterior). Só quando
+não consegue é que ele responde (`nao_encontrado`, `sem_acesso`, `inexistente`, `erro`).
+
+**Onde procurar.** O número CNJ dá o tribunal (`J.TR`), não o sistema. A rota é, nesta ordem: o
+sistema pedido explicitamente; os sistemas onde o processo já foi visto (o `acesso` que o robô
+envia, D-31); o catálogo do pacote (`pacote.json`, `pedidos.tribunais`, com `desde_ano`,
+`ate_ano` e `origens`); senão a fila fica **aberta** a quem disser atender o tribunal. Cada
+"não está aqui" passa ao próximo candidato; o endereço que chega corrige a rota dos outros
+pedidos do processo. Estados com 3 ou 4 sistemas custam tentativas na primeira vez, não depois.
+
+```jsonc
+// pacote.json (exemplo fictício: preencha com os sistemas reais de cada tribunal)
+"pedidos": {
+  "pecas": {"capa": {"tipos": ["capa"]},
+            "documento": {"tipos": ["arquivo"], "alvo": "documento"},
+            "copia_integral": {"tipos": ["arquivo"], "item": {"escopo": "integral"}}},
+  "tribunais": {"8.19": [{"sistema": "eproc-tjxx", "desde_ano": 2024},
+                         {"sistema": "pje-tjxx-1g", "ate_ano": 2023},
+                         {"sistema": "pje-tjxx-2g"}]}}
+```
+
+```bash
+# a IA (ou você) pede para a relação inteira, sem repetir o que já está atualizado
+curl -X POST $URL/v1/pedidos:lote -H "$AUTH_IA" -H 'Content-Type: application/json' \
+  -d '{"etiqueta": "cliente-x-2026-12", "peca": "capa", "lote": "cliente-x-2026-12",
+       "se_mais_velho_que_dias": 30, "validade_dias": 15}'
+# o worker logado no PJe pega até 20 (espera até 25 s se a fila estiver vazia)
+curl -X POST $URL/v1/pedidos:reservar -H "$AUTH_ROBO" -H 'Content-Type: application/json' \
+  -d '{"sistema": "pje-tjxx-1g", "worker": "robo-03", "n": 20, "espera": 25}'
+# ... captura e envia pelo POST /v1/brutos; não achou o processo neste sistema:
+curl -X POST $URL/v1/pedidos/42/responder -H "$AUTH_ROBO" -H 'Content-Type: application/json' \
+  -d '{"resultado": "nao_encontrado"}'
+```
+
+A reserva já traz o que a base sabe para ir direto: o id interno e o link do processo naquele
+sistema e, para `documento`, os ids e links do documento-alvo. A reserva vence em 15 minutos
+(volta para a fila e conta tentativa); depois de 3 tentativas, `falhou`.
+
+**Cópia integral e documentos em PDF ficam fora da API.** O robô salva no armazenamento
+(MinIO/S3, pasta compartilhada) e envia só a referência, tipo `arquivo`:
+`{"escopo": "integral" | "documento", "documento"?, "local": "s3://...", "sha256", "paginas"?,
+"texto"?}`. A ficha mostra onde está; o texto extraído (opcional) fica no registro limpo, fora
+da visão consolidada, para não pesar a ficha.
 
 ## Contrato de um script
 
@@ -207,6 +258,13 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
 | `POST /v1/manutencao`, `GET /v1/auditoria` | curador | Retenção e auditoria |
+| `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
+| `POST /v1/pedidos:lote` | ia | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias` |
+| `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
+| `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro` |
+| `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
+| `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
+| `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |
 | `GET /health`, `GET /ready` | — | Saúde |
 
 Enviar do robô (ou use [`examples/cliente_robo.py`](examples/cliente_robo.py), que guarda
@@ -253,6 +311,9 @@ uv run pytest
 ```
 
 ## Próximos passos
+
+- **Mapa real de sistemas** por tribunal no `pacote.json` (`pedidos.tribunais`), e token por
+  robô se for preciso restringir quem atende qual sistema (hoje o worker se declara).
 
 - **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
   amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.

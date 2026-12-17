@@ -18,12 +18,14 @@ from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
+from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
 from .conhecimento import etiquetar, normalizar_etiqueta
 from .db import Database
 from .formatos import Formato, assinatura, detectar, trecho
 from .hashing import hash_bruto
+from .pedidos import atender_repetido
 from .schema import acessos, brutos, conteudos
 
 
@@ -177,9 +179,15 @@ async def _gravar(
 
 
 async def ingerir(
-    db: Database, entradas: list[Entrada], robo: str | None = None
+    db: Database,
+    entradas: list[Entrada],
+    robo: str | None = None,
+    bib: Biblioteca | None = None,
 ) -> list[dict[str, Any]]:
-    """Grava um lote numa transação. Um item inválido não derruba os outros."""
+    """Grava um lote numa transação. Um item inválido não derruba os outros.
+
+    Captura repetida de um item já tratado atende os pedidos em aberto (D-35): sem ``bib``
+    (uso interno), não atende."""
     settings = db.settings
 
     def preparar_todos() -> list[Preparado | str]:
@@ -199,7 +207,18 @@ async def ingerir(
             if isinstance(p, str):
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
             else:
-                resultados.append(await _gravar(conn, p, robo, agora))
+                gravado = await _gravar(conn, p, robo, agora)
+                resultados.append(gravado)
+                if gravado["status"] == "repetido" and bib is not None:
+                    anterior = (
+                        await conn.execute(
+                            select(
+                                brutos.c.entidade, brutos.c.fonte, brutos.c.chave, brutos.c.estado
+                            ).where(brutos.c.id == gravado["id"])
+                        )
+                    ).first()
+                    if anterior is not None and anterior.estado in estados.TRATADOS:
+                        await atender_repetido(conn, bib, anterior, agora)
                 if p.entrada.etiquetas:
                     await etiquetar(conn, [p.chave.entidade], p.entrada.etiquetas, robo or "robo")
     return resultados

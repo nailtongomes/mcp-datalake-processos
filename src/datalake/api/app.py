@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Str
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
-from .. import __version__, analises, conhecimento, consultas, estados
+from .. import __version__, analises, conhecimento, consultas, estados, pedidos
 from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
@@ -28,7 +28,7 @@ from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
-from ..schema import auditoria
+from ..schema import auditoria, etiquetas
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, exigir
 
@@ -182,6 +182,56 @@ class AnotacoesIn(BaseModel):
     itens: list[AnotacaoIn] = Field(min_length=1, max_length=5000)
 
 
+_SISTEMA = r"^[a-z0-9._-]{1,60}$"
+_PECA = r"^[a-z][a-z0-9_]{0,39}$"
+
+
+class PedidoIn(BaseModel):
+    entidade: str = Field(max_length=200, description="número CNJ (com ou sem máscara)")
+    peca: str = Field(pattern=_PECA, description="capa, peticao_inicial, copia_integral...")
+    alvo: str | None = Field(default=None, max_length=160, description="id do documento")
+    sistema: str | None = Field(default=None, pattern=_SISTEMA, description="força o sistema")
+    prioridade: int | None = Field(default=None, ge=0, le=9)
+
+
+class PedidosIn(BaseModel):
+    itens: list[PedidoIn] = Field(default_factory=list, max_length=5000)
+    etiqueta: str | None = Field(
+        default=None, max_length=80, description="pede a peça para todos desta etiqueta"
+    )
+    peca: str | None = Field(default=None, pattern=_PECA, description="peça, com etiqueta")
+    alvo: str | None = Field(default=None, max_length=160)
+    sistema: str | None = Field(default=None, pattern=_SISTEMA)
+    prioridade: int = Field(default=0, ge=0, le=9)
+    lote: str | None = Field(default=None, pattern=pedidos.LOTE.pattern)
+    validade_dias: float | None = Field(default=None, gt=0, le=365)
+    se_mais_velho_que_dias: float | None = Field(
+        default=None, ge=0, le=3650, description="não pede o que a base já tem desde então"
+    )
+
+
+class ReservaIn(BaseModel):
+    sistema: str = Field(pattern=_SISTEMA, description="sistema em que o worker está logado")
+    worker: str = Field(default="robo", pattern=_TEXTO_CURTO)
+    n: int = Field(default=10, ge=1, le=100)
+    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(default_factory=list)
+    tribunais: list[Annotated[str, Field(pattern=r"^\d\.\d{2}$")]] = Field(
+        default_factory=list, description="J.TR que o sistema atende, além do catálogo"
+    )
+    espera: float = Field(default=0, ge=0, le=60, description="segundos de espera longa")
+
+
+class RespostaIn(BaseModel):
+    resultado: Literal["nao_encontrado", "sem_acesso", "inexistente", "erro"]
+    sistema: str | None = Field(default=None, pattern=_SISTEMA)
+    motivo: str | None = Field(default=None, max_length=2000)
+
+
+class CancelamentoIn(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=5000)
+    lote: str | None = Field(default=None, pattern=pedidos.LOTE.pattern)
+
+
 class VisaoIn(BaseModel):
     cliente: str = Field(pattern=_TEXTO_CURTO)
     etiqueta: str = Field(max_length=80)
@@ -258,6 +308,10 @@ def create_app(
     async def _nao_encontrado(_: Request, exc: NaoEncontrado) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
 
+    @app.exception_handler(pedidos.EstadoInvalido)
+    async def _estado(_: Request, exc: pedidos.EstadoInvalido) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     @app.exception_handler(BibliotecaInvalida)
     async def _biblioteca(_: Request, exc: BibliotecaInvalida) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=422)
@@ -297,7 +351,9 @@ def create_app(
     @app.post("/v1/brutos", status_code=202, tags=["robôs"])
     async def enviar(item: BrutoIn, ident: Identidade = robo) -> dict[str, Any]:
         """Envia e esquece. ``status``: novo, repetido, nova_versao (ou invalido)."""
-        [resultado] = await ingerir(servicos.db, [item.entrada()], ident.impressao)
+        [resultado] = await ingerir(
+            servicos.db, [item.entrada()], ident.impressao, servicos.biblioteca
+        )
         if resultado["status"] == "invalido":
             raise ValueError(resultado["erro"])
         servicos.pipeline.acordar.set()
@@ -307,7 +363,9 @@ def create_app(
     async def enviar_lote(lote: LoteIn, ident: Identidade = robo) -> dict[str, Any]:
         if len(lote.itens) > settings.max_lote_itens:
             raise ValueError(f"no máximo {settings.max_lote_itens} itens por lote")
-        resultados = await ingerir(servicos.db, [i.entrada() for i in lote.itens], ident.impressao)
+        resultados = await ingerir(
+            servicos.db, [i.entrada() for i in lote.itens], ident.impressao, servicos.biblioteca
+        )
         servicos.pipeline.acordar.set()
         contagem: dict[str, int] = {}
         for r in resultados:
@@ -489,6 +547,165 @@ def create_app(
                 raise NaoEncontrado(str(exc)) from exc
         await _auditar(servicos, ident, "retirar_anotacao", str(anotacao_id))
         return {"retirada": anotacao_id, "entidade": nome}
+
+    # --- Pedidos aos robôs (D-35) ---------------------------------------------------------
+
+    @app.get("/v1/pedidos/catalogo", tags=["pedidos"])
+    async def catalogo_pedidos(_: Identidade = navegador) -> dict[str, Any]:
+        """Peças que se podem pedir e os sistemas de cada tribunal (do pacote)."""
+        bib = servicos.biblioteca
+        return {
+            "pecas": {
+                n: {"tipos": list(p.tipos), "item": dict(p.item), "alvo": p.alvo}
+                for n, p in sorted(bib.pecas.items())
+            },
+            "tribunais": {
+                t: [{k: v for k, v in vars(r).items() if v not in (None, ())} for r in rotas]
+                for t, rotas in sorted(bib.tribunais.items())
+            },
+        }
+
+    @app.post("/v1/pedidos:lote", tags=["pedidos"])
+    async def pedir(corpo: PedidosIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Até 5 mil pedidos por chamada, ou a mesma peça para todos de uma etiqueta (a relação
+        do cliente, D-29). Pedido igual em aberto não duplica; ``se_mais_velho_que_dias`` não
+        pede o que a base já tem desde então (a maior economia na atualização mensal)."""
+        itens = [
+            pedidos.Novo(
+                normalizar_entidade(i.entidade),
+                i.peca,
+                i.alvo or "",
+                i.sistema,
+                corpo.prioridade if i.prioridade is None else i.prioridade,
+            )
+            for i in corpo.itens
+        ]
+        if corpo.etiqueta:
+            if not corpo.peca:
+                raise ValueError("com etiqueta, diga a peça")
+            rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta)
+            async with servicos.db.leitura() as conn:
+                nomes = (
+                    await conn.execute(
+                        select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == rotulo)
+                    )
+                ).scalars()
+                itens += [
+                    pedidos.Novo(e, corpo.peca, corpo.alvo or "", corpo.sistema, corpo.prioridade)
+                    for e in nomes
+                ]
+        if not itens:
+            raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
+        dia = 86_400
+        async with servicos.db.escrita() as conn:
+            r = await pedidos.criar(
+                conn,
+                servicos.biblioteca,
+                itens,
+                ident.impressao,
+                corpo.lote,
+                corpo.validade_dias * dia if corpo.validade_dias else None,
+                None
+                if corpo.se_mais_velho_que_dias is None
+                else corpo.se_mais_velho_que_dias * dia,
+            )
+        if r["criados"]:
+            servicos.sinal_pedidos.avisar()
+        await _auditar(
+            servicos, ident, "pedir", corpo.lote, {k: v for k, v in r.items() if k != "ids"}
+        )
+        return r
+
+    @app.post("/v1/pedidos:reservar", tags=["pedidos"])
+    async def reservar_pedidos(corpo: ReservaIn, _: Identidade = robo) -> dict[str, Any]:
+        """O worker logado num sistema pega um bloco. Atender = enviar a captura pelo
+        ``POST /v1/brutos`` (o pedido fecha sozinho); não deu = ``/responder``. Com ``espera``,
+        a chamada aguarda até esse tempo por pedido novo em vez de o robô consultar em laço."""
+        prazo = time.monotonic() + min(corpo.espera, settings.pedidos_espera_max_seconds)
+        while True:
+            evento = servicos.sinal_pedidos.atual()
+            async with servicos.db.escrita() as conn:
+                itens = await pedidos.reservar(
+                    conn,
+                    servicos.biblioteca,
+                    corpo.sistema,
+                    corpo.worker,
+                    corpo.n,
+                    settings.pedidos_reserva_seconds,
+                    settings.pedidos_max_tentativas,
+                    corpo.pecas,
+                    corpo.tribunais,
+                )
+            restante = prazo - time.monotonic()
+            if itens or restante <= 0:
+                return {"pedidos": itens, "reserva_seconds": settings.pedidos_reserva_seconds}
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(evento.wait(), restante)
+
+    @app.post("/v1/pedidos/{pedido_id}/responder", tags=["pedidos"])
+    async def responder_pedido(
+        pedido_id: int, corpo: RespostaIn, _: Identidade = robo
+    ) -> dict[str, Any]:
+        """Não deu para atender: ``nao_encontrado`` (passa ao próximo sistema), ``sem_acesso``
+        (segredo, sigilo), ``inexistente`` (a peça não existe) ou ``erro`` (tenta de novo)."""
+        async with servicos.db.escrita() as conn:
+            try:
+                r = await pedidos.responder(
+                    conn,
+                    servicos.biblioteca,
+                    pedido_id,
+                    corpo.resultado,
+                    corpo.sistema,
+                    corpo.motivo,
+                    settings.pedidos_max_tentativas,
+                )
+            except LookupError as exc:
+                raise NaoEncontrado(str(exc)) from exc
+        if r["estado"] == pedidos.ABERTO:
+            servicos.sinal_pedidos.avisar()
+        return r
+
+    @app.post("/v1/pedidos:cancelar", tags=["pedidos"])
+    async def cancelar_pedidos(corpo: CancelamentoIn, ident: Identidade = ia) -> dict[str, int]:
+        async with servicos.db.escrita() as conn:
+            n = await pedidos.cancelar(conn, corpo.ids, corpo.lote)
+        await _auditar(servicos, ident, "cancelar_pedidos", corpo.lote, {"cancelados": n})
+        return {"cancelados": n}
+
+    @app.get("/v1/pedidos/resumo", tags=["pedidos"])
+    async def resumo_pedidos(
+        dias: float = Query(7, gt=0, le=90), _: Identidade = navegador
+    ) -> dict[str, Any]:
+        """Saúde da fila: por estado, filas por sistema e tempo até atender."""
+        async with servicos.db.escrita() as conn:  # varre reservas vencidas antes de contar
+            await pedidos.varrer(conn, time.time(), settings.pedidos_max_tentativas)
+        async with servicos.db.leitura() as conn:
+            return await pedidos.resumo(conn, dias * 86_400)
+
+    @app.get("/v1/pedidos", tags=["pedidos"])
+    async def listar_pedidos(
+        estado: str | None = Query(None, description="um ou mais, separados por vírgula"),
+        sistema: str | None = Query(None, description="'-' para os sem sistema (fila aberta)"),
+        entidade: str | None = None,
+        peca: str | None = None,
+        lote: str | None = None,
+        depois_de: int = Query(0, ge=0),
+        limite: int = Query(100, ge=1, le=1000),
+        _: Identidade = navegador,
+    ) -> dict[str, Any]:
+        if estado and (ruins := set(estado.split(",")) - set(pedidos.ESTADOS)):
+            raise ValueError(f"estado desconhecido: {', '.join(sorted(ruins))}")
+        async with servicos.db.leitura() as conn:
+            return await pedidos.listar(
+                conn,
+                estado,
+                sistema,
+                normalizar_entidade(entidade) if entidade else None,
+                peca,
+                lote,
+                depois_de,
+                limite,
+            )
 
     @app.get("/v1/analises/itens", tags=["análises"], response_model=None)
     async def exportar_itens(

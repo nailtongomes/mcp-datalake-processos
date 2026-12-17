@@ -376,5 +376,49 @@
         ]
       }
     ]
+  },
+  "pedidos": {
+    "pecas": {
+      "capa": {
+        "tipos": [
+          "capa"
+        ]
+      },
+      "movimentos": {
+        "tipos": [
+          "movimentacao"
+        ]
+      },
+      "publicacoes": {
+        "tipos": [
+          "publicacao"
+        ]
+      },
+      "documentos": {
+        "tipos": [
+          "documentos"
+        ]
+      },
+      "peticao_inicial": {
+        "tipos": [
+          "peticao-inicial"
+        ]
+      },
+      "documento": {
+        "tipos": [
+          "arquivo"
+        ],
+        "alvo": "documento"
+      },
+      "copia_integral": {
+        "tipos": [
+          "arquivo"
+        ],
+        "item": {
+          "escopo": "integral"
+        }
+      }
+    },
+    "tribunais": {}
   }
 }

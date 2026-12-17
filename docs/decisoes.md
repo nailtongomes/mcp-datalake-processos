@@ -328,3 +328,40 @@ em uma linha. Parquet na API e exportação assíncrona (job, aviso, download) f
 streaming dá conta de 30 mil processos sem fila nem disco no servidor; se um export passar de
 alguns minutos, a auditoria (que registra cada export) mostra, e aí vale um job.
 
+## Pedidos aos robôs
+
+**D-35. Fila de pedidos no banco, roteada por sistema; a captura atende o pedido.**
+Complementa D-16 (o robô continua enviando e esquecendo) e D-29 (a relação diz o que falta).
+Antes, o que buscar era decidido fora (o n8n iterava a lista); agora o pedido mora na base:
+`(entidade, peça, alvo?)`, com prioridade, lote, validade e solicitante. Sem broker: tabela
+`pedidos` no SQLite, reserva com prazo (o mesmo modelo de `/v1/grupos/{id}/reservar`), espera
+longa no processo (`asyncio.Event`) em vez de consulta em laço.
+- **Peças declaradas no pacote** (`pedidos.pecas`): os `tipos` que atendem, um `item` exigido
+  (cópia integral = arquivo com `escopo: integral`) e um `alvo` (documento pelo id). Peça nova
+  é JSON, não código.
+- **Atendimento pela esteira.** Uma captura publicada (ou sem mudança) fecha os pedidos em
+  aberto do processo cuja peça ela traz; captura repetida idêntica também (ela confirma o que
+  já está publicado por aquela chave). Vale só captura recebida depois do pedido: quem pede
+  quer algo mais novo do que havia. O robô responde apenas quando não deu.
+- **Roteamento**: sistema explícito > endereço conhecido (D-31) > catálogo do pacote por
+  tribunal do CNJ (`desde_ano`, `ate_ano`, `origens`) > fila aberta a quem atende o tribunal.
+  `nao_encontrado` descarta o sistema e passa ao próximo; sem candidatos num tribunal do
+  catálogo, `nao_localizado`. Endereço que chega depois reencaminha os pedidos ainda não
+  reservados do processo. O catálogo do repositório vem vazio: o mapa real é do operador.
+- **Sem duplicar e sem pedir o que já existe**: um pedido em aberto por (entidade, peça, alvo);
+  `se_mais_velho_que_dias` pula o que foi publicado ou atendido desde então.
+- **Falhas**: reserva vencida volta à fila e conta tentativa; `erro` também; 3 tentativas,
+  `falhou`; validade vencida, `expirado`. `sem_acesso` e `inexistente` encerram.
+- Papéis: a IA (ou curador) pede e cancela; o robô reserva, responde e consulta a fila.
+  Métricas em `/v1/pedidos/resumo`: idade do mais antigo por fila, taxa de atendimento,
+  mediana e p95 até atender, por rota (quanto já vai direto ao sistema) e por peça.
+
+**D-36. PDF fica fora da API; a base guarda a referência.**
+Cópia integral e documentos em PDF vão para um armazenamento (MinIO/S3, pasta compartilhada);
+o tipo `arquivo` registra `escopo`, `documento`, `local` (`s3://`, `file://`, `smb://`,
+`http(s)://` sem parâmetro de sessão ou assinatura temporária), `sha256`, páginas e,
+opcionalmente, o texto extraído (até 200 mil caracteres). Listas da visão consolidada podem
+excluir campos pesados (`"sem": ["texto"]` no `x-entidade`): o texto fica no registro limpo e a
+ficha continua leve. Assim o banco não cresce com binário (D-26), o backup continua barato e o
+armazenamento pode mudar sem mexer na API. Servir o PDF (link assinado, proxy) fica para quando
+um consumidor precisar.

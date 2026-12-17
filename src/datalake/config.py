@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     # Reserva de um bloco de pendências para tratamento externo (IA, n8n): D-12.
     reserva_externa_seconds: int = 30 * 60
 
+    # --- Pedidos aos robôs (D-35) -------------------------------------------
+    pedidos_reserva_seconds: int = 15 * 60  # o worker tem esse prazo para capturar ou responder
+    pedidos_max_tentativas: int = 3  # erros e reservas vencidas; depois, "falhou"
+    pedidos_espera_max_seconds: float = 30.0  # espera longa do worker por pedido novo
+
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
     retencao_bruto_seconds: int = 30 * DIA

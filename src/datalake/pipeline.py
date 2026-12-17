@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados
+from . import estados, pedidos
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave
 from .conhecimento import EXTERNO, atualizar_entidade
@@ -288,6 +288,21 @@ async def _publicar(
     )
     if publicados:
         await atualizar_entidade(conn, bruto.entidade, bib)
+        if any(f.tipo == "acesso" for f in r.fragmentos):
+            await pedidos.reavaliar_rotas(conn, bib, bruto.entidade)
+    # A captura atende os pedidos do processo (D-35), mesmo sem mudança: a peça foi buscada.
+    recebido = (
+        await conn.execute(select(brutos.c.ultimo_recebimento).where(brutos.c.id == bruto.id))
+    ).scalar_one()
+    await pedidos.atender(
+        conn,
+        bib,
+        bruto.entidade,
+        recebido,
+        bruto.chave,
+        [(f.tipo, f.dados) for f in r.fragmentos],
+        agora,
+    )
     if bruto.grupo_id is not None:
         await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
     return {"id": bruto.id, "estado": estado, "limpo_id": limpo_id, "fragmentos": resultados}

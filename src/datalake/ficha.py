@@ -226,6 +226,18 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             "",
         ]
 
+    if arquivos := listas.get("arquivos"):
+        # PDF fica fora da API (D-36): aqui só o endereço, o tamanho e o hash para conferir.
+        linhas += ["## Arquivos (fora da API)", "", "| Arquivo | Páginas | Local | sha256 |"]
+        linhas.append("|---|---|---|---|")
+        for a in arquivos:
+            rotulo = "cópia integral" if a.get("escopo") == "integral" else a.get("documento")
+            linhas.append(
+                f"| {_celula(str(rotulo or a.get('id')))} | {a.get('paginas') or ''} | "
+                f"`{_celula(str(a.get('local')))}` | `{str(a.get('sha256'))[:12]}…` |"
+            )
+        linhas.append("")
+
     movimentos = listas.get("movimentos", [])
     if marcos := c.get("marcos"):
         linhas += [f"## Marcos ({len(marcos)} de {len(movimentos)} andamentos)", ""]

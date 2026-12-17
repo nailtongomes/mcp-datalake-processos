@@ -1,0 +1,23 @@
+{
+  "numero_processo": "1000004-49.2025.8.19.0001",
+  "arquivos": [
+    {
+      "id": "doc:d2",
+      "escopo": "documento",
+      "local": "https://arquivos.exemplo.jus.br/autos/d2.pdf?versao=2",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "documento": "d2"
+    },
+    {
+      "id": "integral",
+      "escopo": "integral",
+      "local": "s3://autos/2025/1000004-49.2025.8.19.0001.pdf",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tamanho": 5242880,
+      "paginas": 312,
+      "documentos": 41,
+      "mime": "application/pdf",
+      "texto": "Cópia integral   dos autos (texto sintético)."
+    }
+  ]
+}

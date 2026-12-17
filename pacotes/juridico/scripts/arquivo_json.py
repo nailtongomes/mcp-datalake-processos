@@ -1,0 +1,109 @@
+"""Referência a um PDF guardado fora da API: cópia integral ou um documento (JSON, D-36).
+
+Formas: ``{"escopo": "integral", "local": "s3://autos/1000.pdf", "sha256": "...",
+"paginas": 312, "texto": "..."}``, uma lista delas ou ``{"numero_processo", "arquivos": [...]}``.
+Para um documento: ``{"escopo": "documento", "documento": "<id do documento>", ...}``.
+
+O ``id`` do item é ``integral`` ou ``doc:<documento>``: a cópia integral nova substitui a
+anterior; cada documento tem o seu. ``local`` aceita ``s3://``, ``file://``, ``smb://`` e
+``http(s)://``; em link http(s) os parâmetros de sessão e de assinatura temporária são
+removidos (expiram e são credencial): prefira o caminho no armazenamento. O texto extraído é
+opcional e cortado em 200 mil caracteres.
+"""
+
+import json
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+TIPO = "arquivo"
+VERSAO = 1
+FORMATOS = ("json",)
+
+_ESQUEMAS = ("s3", "file", "smb", "http", "https")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+_SESSAO = re.compile(
+    r"^(jsessionid|sessionid|session|sid|token|access_token|auth|key|apikey|signature|sig"
+    r"|expires|x-amz-.*|x-goog-.*|cid|conversationid)$",
+    re.I,
+)
+
+
+def _itens(d):
+    numero = None
+    if isinstance(d, dict) and isinstance(d.get("arquivos"), list):
+        numero, d = d.get("numero_processo"), d["arquivos"]
+    itens = d if isinstance(d, list) else [d]
+    ok = itens and all(
+        isinstance(i, dict) and i.get("local") and i.get("sha256") and i.get("escopo")
+        for i in itens
+    )
+    return (numero, itens) if ok else (None, None)
+
+
+def reconhece(item):
+    try:
+        return _itens(json.loads(item))[1] is not None
+    except ValueError:
+        return False
+
+
+def _texto(valor):
+    return " ".join(str(valor if valor is not None else "").split())
+
+
+def _local(valor):
+    local = _texto(valor)
+    p = urlsplit(local)
+    if p.scheme.lower() not in _ESQUEMAS:
+        raise ValueError(f"local com esquema não aceito: {p.scheme or local!r}")
+    if p.scheme.lower() not in ("http", "https"):
+        return local[:2000]
+    caminho = re.sub(r";jsessionid=[^/?#]*", "", p.path, flags=re.I)
+    query = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not _SESSAO.match(k)]
+    return urlunsplit((p.scheme.lower(), p.netloc, caminho, urlencode(query), ""))[:2000]
+
+
+def _inteiro(valor):
+    try:
+        n = int(valor)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def extrai(item):
+    numero, itens = _itens(json.loads(item))
+    if itens is None:
+        raise ValueError("esperava escopo, local e sha256")
+    saida = {}
+    for i in itens:
+        escopo = _texto(i["escopo"]).lower()
+        if escopo not in ("integral", "documento"):
+            raise ValueError(f"escopo inválido: {escopo!r} (integral ou documento)")
+        documento = _texto(i.get("documento"))[:120] or None
+        if escopo == "documento" and not documento:
+            raise ValueError("escopo documento precisa do id do documento")
+        sha = _texto(i["sha256"]).lower()
+        if not _SHA.match(sha):
+            raise ValueError("sha256 deve ter 64 caracteres hexadecimais")
+        ident = (
+            "integral"
+            if escopo == "integral"
+            else "doc:" + re.sub(r"[^A-Za-z0-9._:-]", "_", documento)
+        )
+        arquivo = {"id": ident[:160], "escopo": escopo, "local": _local(i["local"]), "sha256": sha}
+        if documento:
+            arquivo["documento"] = documento
+        for campo in ("tamanho", "paginas", "documentos"):
+            if (n := _inteiro(i.get(campo))) is not None:
+                arquivo[campo] = n
+        for campo, limite in (("mime", 100), ("gerado_em", 40)):
+            if valor := _texto(i.get(campo))[:limite]:
+                arquivo[campo] = valor
+        if texto := str(i.get("texto") or "").strip():
+            arquivo["texto"] = texto[:200000]
+        saida[arquivo["id"]] = arquivo
+    resultado = {"arquivos": sorted(saida.values(), key=lambda a: a["id"])}
+    if numero:
+        resultado = {"numero_processo": _texto(numero), **resultado}
+    return resultado

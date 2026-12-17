@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Arquivo guardado fora da API",
+  "description": "Referência a um PDF (cópia integral ou um documento) que o robô salvou num armazenamento (MinIO/S3, pasta compartilhada, servidor de arquivos). A API guarda só o endereço, o hash e, se houver, o texto extraído; nunca o binário (D-36). O texto fica no registro limpo e fora da visão consolidada.",
+  "type": "object",
+  "required": ["arquivos"],
+  "additionalProperties": false,
+  "x-colecao": {"campo": "arquivos", "id": "id", "ordem": "id"},
+  "x-volatil": ["extraido_em"],
+  "x-entidade": {
+    "numero": "numero_processo",
+    "arquivos": {"caminho": "arquivos", "chave": ["id"], "sem": ["texto"]}
+  },
+  "properties": {
+    "numero_processo": {"type": ["string", "null"], "format": "cnj"},
+    "extraido_em": {"type": ["string", "null"]},
+    "arquivos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "escopo", "local", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,160}$"},
+          "escopo": {"enum": ["integral", "documento"]},
+          "documento": {"type": ["string", "null"], "maxLength": 120},
+          "local": {"type": "string", "pattern": "^(s3|file|smb|https?)://", "maxLength": 2000},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "tamanho": {"type": ["integer", "null"], "minimum": 0},
+          "paginas": {"type": ["integer", "null"], "minimum": 0},
+          "mime": {"type": ["string", "null"], "maxLength": 100},
+          "documentos": {"type": ["integer", "null"], "minimum": 0},
+          "gerado_em": {"type": ["string", "null"], "maxLength": 40},
+          "texto": {"type": ["string", "null"], "maxLength": 200000}
+        }
+      }
+    }
+  }
+}
