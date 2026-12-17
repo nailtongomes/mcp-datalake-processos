@@ -137,6 +137,27 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     if partes := listas.get("partes"):
         linhas += ["## Partes", "", *_partes(partes), ""]
 
+    if indicadores := c.get("indicadores"):
+        linhas += [
+            "## Indicadores",
+            "",
+            "Fatos achados nos andamentos e publicações pelas regras do pacote; a evidência é o"
+            " trecho que casou.",
+            "",
+            "| Indicador | Valor | Data | Nomeados | Evidência |",
+            "|---|---|---|---|---|",
+        ]
+        for nome, info in indicadores.items():
+            valor = "sim" if info["valor"] is True else _celula(info["valor"])
+            if info.get("ocorrencias", 1) > 1:
+                valor += f" ({info['ocorrencias']}×)"
+            nomeados = _celula("; ".join(info.get("alvos", [])))
+            rotulo = nome.replace("_", " ").capitalize()
+            evidencia = _celula(info.get("evidencia", ""))
+            data = _data(info.get("data"))[:10]
+            linhas.append(f"| {rotulo} | {valor} | {data} | {nomeados} | {evidencia} |")
+        linhas.append("")
+
     movimentos = listas.get("movimentos", [])
     if marcos := c.get("marcos"):
         linhas += [f"## Marcos ({len(marcos)} de {len(movimentos)} andamentos)", ""]

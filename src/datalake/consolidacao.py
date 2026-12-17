@@ -9,7 +9,11 @@ Função pura (sem banco): recebe a última versão limpa de cada chave da entid
 - ``conflitos``: campos em que as fontes discordam e ninguém resolveu;
 - ``listas``: itens de listas (partes, publicações, movimentos) juntados entre fontes pela
   chave declarada, com ``fontes`` e as ``divergencias`` de cada item;
-- ``marcos``: os itens que importam (sentença, trânsito em julgado...), pelas regras do pacote.
+- ``marcos``: os itens que importam (sentença, trânsito em julgado...), pelas regras do pacote;
+- ``indicadores``: fatos tirados dos textos (revelia decretada, desfecho, citação...), cada um
+  com valor, data e o trecho que serviu de evidência (D-27).
+
+``resumo`` reduz tudo isso ao que uma análise em massa lê (D-28): poucos KB por entidade.
 
 Comparação tolerante: sem acento, sem caixa, sem pontuação; números arredondados em centavos.
 "BANCO FICTICIO S/A" e "Banco Ficticio S.A." concordam; 43442.95 e 43442.950 também.
@@ -22,7 +26,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
-from .biblioteca import Biblioteca, Campo, ler_caminho
+from .biblioteca import Biblioteca, Campo, Indicadores, ler_caminho
 
 _NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
@@ -199,6 +203,91 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
     return saida
 
 
+def _sem_acento(texto: str) -> tuple[str, list[int]]:
+    """Minúsculo e sem acento, mas com a pontuação (``(``, ``-``) que as regras usam; devolve
+    também, para cada caractere, a posição no original (para a evidência sair como veio)."""
+    saida: list[str] = []
+    origem: list[int] = []
+    for i, c in enumerate(texto):
+        base = "".join(
+            x for x in unicodedata.normalize("NFKD", c.casefold()) if not unicodedata.combining(x)
+        )
+        for x in base or " ":
+            saida.append(" " if x.isspace() else x)
+            origem.append(i)
+    return "".join(saida), origem
+
+
+def sem_acento(texto: str) -> str:
+    """Minúsculo e sem acento, pontuação preservada (para regex escritas por pessoas)."""
+    return _sem_acento(texto)[0]
+
+
+_EVIDENCIA = 90  # caracteres de cada lado do trecho que casou
+
+
+def _indicadores(
+    listas: dict[str, list[dict[str, Any]]], cfg: Indicadores | None
+) -> dict[str, dict[str, Any]]:
+    """Aplica as regras de indicadores (D-27). Por item, cada indicador pega a primeira regra
+    que casa; entre itens, vence o mais recente (ou a regra de cima, com ``escolha: ordem``)."""
+    if cfg is None:
+        return {}
+    achados: dict[str, list[dict[str, Any]]] = {}
+    for nome_lista, (campo_texto, campo_data) in cfg.listas.items():
+        for item in listas.get(nome_lista, []):
+            texto = item.get(campo_texto)
+            if not isinstance(texto, str) or not texto:
+                continue
+            forma, origem = _sem_acento(texto)
+            if cfg.ruido is not None and cfg.ruido.search(forma):
+                continue
+            feitos: set[str] = set()
+            for regra in cfg.regras:
+                if regra.indicador in feitos or (regra.em and nome_lista not in regra.em):
+                    continue
+                m = regra.padrao.search(forma)
+                if m is None or (regra.ignorar is not None and regra.ignorar.search(forma)):
+                    continue
+                feitos.add(regra.indicador)
+                ini = origem[max(0, m.start() - _EVIDENCIA)] if origem else 0
+                fim = origem[min(len(origem) - 1, m.end() + _EVIDENCIA)] + 1 if origem else 0
+                evidencia = " ".join(texto[ini:fim].split())
+                achado: dict[str, Any] = {
+                    "valor": regra.valor if regra.valor is not None else True,
+                    "data": _data(item.get(campo_data)),
+                    "evidencia": evidencia,
+                    "lista": nome_lista,
+                    "_ordem": regra.ordem,
+                }
+                if "alvo" in m.re.groupindex and m["alvo"]:
+                    alvo_ini, alvo_fim = origem[m.start("alvo")], origem[m.end("alvo") - 1] + 1
+                    achado["alvo"] = " ".join(texto[alvo_ini:alvo_fim].split()).strip(" -.,;")
+                achados.setdefault(regra.indicador, []).append(achado)
+    saida: dict[str, dict[str, Any]] = {}
+    for nome, lista in sorted(achados.items()):
+        # Mais recente primeiro (empate: regra de cima); com "ordem", a regra de cima manda.
+        lista.sort(key=lambda a: (a["data"] or "", -a["_ordem"]), reverse=True)
+        if cfg.escolha.get(nome) == "ordem":
+            lista.sort(key=lambda a: a["_ordem"])
+        topo = lista[0]
+        datas = sorted(a["data"] for a in lista if a["data"])
+        info: dict[str, Any] = {
+            "valor": topo["valor"],
+            "data": topo["data"],
+            "evidencia": topo["evidencia"],
+            "lista": topo["lista"],
+            "ocorrencias": len(lista),
+        }
+        if datas and datas[0] != topo["data"]:
+            info["primeira"] = datas[0]
+        alvos = sorted({a["alvo"] for a in lista if a.get("alvo")})
+        if alvos:
+            info["alvos"] = alvos[:20]
+        saida[nome] = info
+    return saida
+
+
 def _decidir(
     candidatos: list[_Candidato],
     transicoes: list[dict[str, Any]],
@@ -264,6 +353,7 @@ def consolidar(
     listas, _ = _juntar_listas(ordenados, bib)
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
+    indicadores = _indicadores(listas, bib.indicadores)
 
     # --- Campos simples -------------------------------------------------------------------
     candidatos: dict[str, list[_Candidato]] = {}
@@ -341,7 +431,58 @@ def consolidar(
         "conflitos": conflitos,
         "listas": listas,
         "marcos": marcos,
+        "indicadores": indicadores,
     }
+
+
+def _ultimo(itens: list[dict[str, Any]], campo_texto: str, campo_data: str) -> dict[str, Any]:
+    melhor: dict[str, Any] = {}
+    for item in itens:
+        data = _data(item.get(campo_data))
+        if data and data >= melhor.get("data", ""):
+            texto = " ".join(str(item.get(campo_texto) or "").split())
+            melhor = {"data": data, "texto": texto[:240]}
+    return melhor
+
+
+def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
+    """O que análises em massa leem (D-28): campos simples, partes, indicadores, últimos eventos
+    e contagens. Fica materializado ao lado do consolidado; exportar 30 mil linhas lê só isso."""
+    listas = consolidado.get("listas", {})
+    fontes_texto: dict[str, tuple[str, str]] = {}
+    if bib.marcos is not None:
+        fontes_texto[bib.marcos.lista] = (bib.marcos.texto, bib.marcos.data)
+    if bib.indicadores is not None:
+        fontes_texto.update(bib.indicadores.listas)
+    ultimos = {}
+    for nome, (campo_texto, campo_data) in fontes_texto.items():
+        if u := _ultimo(listas.get(nome, []), campo_texto, campo_data):
+            ultimos[nome] = u
+    marcos = consolidado.get("marcos") or []
+    return {
+        "campos": {
+            nome: info["valor"]
+            for nome, info in consolidado.get("campos", {}).items()
+            if not isinstance(info["valor"], list | dict)
+        },
+        "conflitos": [c["campo"] for c in consolidado.get("conflitos", [])],
+        "partes": [
+            {k: p.get(k) for k in ("polo", "nome", "documento")} for p in listas.get("partes", [])
+        ],
+        "indicadores": consolidado.get("indicadores", {}),
+        "ultimos": ultimos,
+        "ultimo_marco": (
+            {"data": _data(marcos[-1]["data"]), "marco": marcos[-1]["marco"]} if marcos else None
+        ),
+        "contagens": {nome: len(itens) for nome, itens in sorted(listas.items())},
+        "fontes": consolidado.get("fontes", []),
+    }
+
+
+def ultimo_evento(res: dict[str, Any]) -> str | None:
+    """Data do fato mais novo (andamento ou publicação): o filtro ``novidades_desde``."""
+    datas = [u["data"] for u in res.get("ultimos", {}).values() if u.get("data")]
+    return max(datas) if datas else None
 
 
 def texto_busca(consolidado: dict[str, Any]) -> str:

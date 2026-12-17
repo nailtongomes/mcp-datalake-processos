@@ -40,7 +40,20 @@ Extensões de schema (lidas pelo serviço, nunca executadas):
                      "data": "data_hora",
                      "padrao": "evolu[ií]da a classe de (?P<de>.+) para (?P<para>.+)"}],
      "marcos": {"lista": "movimentos", "texto": "descricao", "data": "data_hora",
-                "regras": [{"marco": "sentença", "padrao": "^julgad[oa] procedente"}]}}
+                "regras": [{"marco": "sentença", "padrao": "^julgad[oa] procedente"}]},
+     "indicadores": {"listas": {"movimentos": {"texto": "descricao", "data": "data_hora"}},
+                     "ruido": "\\bintimacao\\b|\\bcertidao\\b",
+                     "escolha": {"desfecho": "ordem"},
+                     "regras": [{"indicador": "revelia_decretada",
+                                 "padrao": "decretad[oa] a revelia", "ignorar": "sob pena de"},
+                                {"indicador": "desfecho", "valor": "improcedente",
+                                 "padrao": "julgad[oa] improcedente", "em": ["movimentos"]},
+                                {"indicador": "prazo_decorrido",
+                                 "padrao": "decorrido prazo de (?P<alvo>.+?) em \\d"}]}}
+
+Indicadores (D-27) são fatos com data e evidência (o trecho que casou), não decisões: "revelia
+decretada em 2025-05-20", "desfecho: improcedente". O grupo ``alvo`` guarda quem o andamento
+nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?".
 
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
@@ -117,6 +130,27 @@ class Marcos:
 
 
 CRITERIOS = ("prioridade", "recente")
+ESCOLHAS = ("recente", "ordem")
+
+
+@dataclass(frozen=True)
+class RegraIndicador:
+    indicador: str
+    valor: str | None  # None: o indicador é só "sim" (True)
+    padrao: re.Pattern[str]
+    ignorar: re.Pattern[str] | None
+    em: tuple[str, ...]  # listas onde a regra procura; vazio: todas
+    ordem: int
+
+
+@dataclass(frozen=True)
+class Indicadores:
+    """Sinais tirados dos textos das listas (andamentos, publicações), com data e evidência."""
+
+    listas: dict[str, tuple[str, str]]  # lista -> (campo do texto, campo da data)
+    regras: tuple[RegraIndicador, ...]
+    ruido: re.Pattern[str] | None = None
+    escolha: dict[str, str] = field(default_factory=dict)  # indicador -> recente | ordem
 
 
 @dataclass(frozen=True)
@@ -183,6 +217,7 @@ class Biblioteca:
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> prioridade | recente
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
+    indicadores: Indicadores | None = None
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
 
     @property
@@ -386,8 +421,63 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
             compiladas.append((nome, _regex(config, onde, r.get("padrao"))))
         bib.marcos = Marcos(regras=tuple(compiladas), **campos)
 
+    if (indicadores := dados.get("indicadores")) is not None:
+        bib.indicadores = _ler_indicadores(config, indicadores)
+
     bib.regras_pacote.append(
-        {k: dados.get(k) for k in ("criterios", "transicoes", "marcos") if k in dados}
+        {
+            k: dados.get(k)
+            for k in ("criterios", "transicoes", "marcos", "indicadores")
+            if k in dados
+        }
+    )
+
+
+_NOME_INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+
+
+def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
+    if not isinstance(dados, dict):
+        raise BibliotecaInvalida(f"{config}: indicadores deve ser um objeto")
+    listas_cfg = dados.get("listas")
+    if not isinstance(listas_cfg, dict) or not listas_cfg:
+        raise BibliotecaInvalida(f"{config}: indicadores.listas: lista -> {{texto, data}}")
+    listas = {}
+    for nome, regra in listas_cfg.items():
+        campos = _textos(config, f"indicadores.listas.{nome}", regra, ("texto", "data"))
+        listas[nome] = (campos["texto"], campos["data"])
+    escolha = dados.get("escolha", {})
+    if not isinstance(escolha, dict) or any(e not in ESCOLHAS for e in escolha.values()):
+        raise BibliotecaInvalida(f"{config}: indicadores.escolha: nome -> recente | ordem")
+    ruido = dados.get("ruido")
+    regras_cfg = dados.get("regras")
+    if not isinstance(regras_cfg, list) or not regras_cfg:
+        raise BibliotecaInvalida(f"{config}: indicadores.regras deve ser uma lista não vazia")
+    regras = []
+    for i, r in enumerate(regras_cfg):
+        onde = f"indicadores.regras[{i}]"
+        nome = _textos(config, onde, r, ("indicador",))["indicador"]
+        if not _NOME_INDICADOR.match(nome):
+            raise BibliotecaInvalida(f"{config}: {onde}: indicador deve ser [a-z0-9_]")
+        valor = r.get("valor")
+        em = r.get("em", [])
+        if valor is not None and not isinstance(valor, str):
+            raise BibliotecaInvalida(f"{config}: {onde}: valor deve ser texto")
+        if not isinstance(em, list) or any(x not in listas for x in em):
+            raise BibliotecaInvalida(f"{config}: {onde}: em deve citar listas de indicadores")
+        padrao = _regex(config, onde, r.get("padrao"))
+        if padrao.groupindex and set(padrao.groupindex) != {"alvo"}:
+            raise BibliotecaInvalida(f"{config}: {onde}: o único grupo com nome aceito é alvo")
+        ignorar = _regex(config, onde, r["ignorar"]) if r.get("ignorar") is not None else None
+        regras.append(RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i))
+    for nome in escolha:
+        if nome not in {r.indicador for r in regras}:
+            raise BibliotecaInvalida(f"{config}: indicadores.escolha: {nome} não tem regra")
+    return Indicadores(
+        listas=listas,
+        regras=tuple(regras),
+        ruido=_regex(config, "indicadores.ruido", ruido) if ruido is not None else None,
+        escolha=dict(escolha),
     )
 
 

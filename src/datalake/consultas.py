@@ -5,15 +5,15 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
+from .analises import Filtro
 from .biblioteca import Biblioteca
 from .conhecimento import consolidar_entidade, escopo_limpos, etiquetas_de
-from .consolidacao import normalizar
 from .pipeline import carregar_corpo
-from .schema import brutos, entidades, etiquetas, grupos, limpos
+from .schema import brutos, entidades, grupos, limpos
 
 _escopo = escopo_limpos
 
@@ -157,38 +157,30 @@ async def listar_entidades(
     conn: AsyncConnection,
     *,
     cliente: str | None,
-    q: str | None = None,
-    etiqueta: str | None = None,
-    sem_etiqueta: bool = False,
-    com_conflito: bool = False,
-    fonte: str | None = None,
+    filtro: Filtro | None = None,
     depois_de: str | None = None,
     limite: int = 50,
 ) -> dict[str, Any]:
-    """Lista paginada (por nome da entidade) para a UI e para montar visões em bloco."""
-    consulta = select(entidades).order_by(entidades.c.entidade).limit(limite + 1)
+    """Lista paginada (por nome da entidade) para a UI e para montar visões em bloco.
+
+    Lê só o ``resumo`` materializado (D-28), não o consolidado inteiro."""
+    consulta = (
+        select(
+            entidades.c.entidade,
+            entidades.c.atualizado_em,
+            entidades.c.fontes,
+            entidades.c.tipos,
+            entidades.c.registros,
+            entidades.c.conflitos,
+            entidades.c.resumo,
+            entidades.c.ultimo_evento,
+        )
+        .order_by(entidades.c.entidade)
+        .limit(limite + 1)
+    )
     if depois_de:
         consulta = consulta.where(entidades.c.entidade > depois_de)
-    if q:
-        termo = f"%{normalizar(q)}%"
-        consulta = consulta.where(
-            or_(entidades.c.entidade.like(f"%{q.strip()}%"), entidades.c.busca.like(termo))
-        )
-    if etiqueta:
-        consulta = consulta.where(
-            entidades.c.entidade.in_(
-                select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == etiqueta)
-            )
-        )
-    if sem_etiqueta:
-        consulta = consulta.where(entidades.c.entidade.not_in(select(etiquetas.c.entidade)))
-    if com_conflito:
-        consulta = consulta.where(entidades.c.conflitos > 0)
-    if fonte:
-        consulta = consulta.where(func.instr(func.json(entidades.c.fontes), f'"{fonte}"') > 0)
-    if cliente is not None:
-        visiveis = select(limpos.c.entidade).where(_escopo(cliente))  # type: ignore[arg-type]
-        consulta = consulta.where(entidades.c.entidade.in_(visiveis))
+    consulta = (filtro or Filtro()).aplicar(consulta, cliente)
     linhas = (await conn.execute(consulta)).all()
     mais = len(linhas) > limite
     linhas = linhas[:limite]
@@ -197,19 +189,22 @@ async def listar_entidades(
     for r in linhas:
         item: dict[str, Any] = {"entidade": r.entidade, "atualizado_em": r.atualizado_em}
         if cliente is None:
-            campos = r.consolidado["campos"]
+            res = r.resumo or {}
+            campos = res.get("campos", {})
             item |= {
                 "fontes": r.fontes,
                 "tipos": r.tipos,
                 "registros": r.registros,
                 "conflitos": r.conflitos,
                 "etiquetas": rotulos.get(r.entidade, []),
+                "ultimo_evento": r.ultimo_evento,
                 "resumo": {
-                    c: campos[c]["valor"]
+                    c: campos[c]
                     for c in ("classe", "orgao_julgador", "tribunal", "valor_causa")
                     if c in campos
                 },
-                "partes": [p.get("nome") for p in r.consolidado["listas"].get("partes", [])][:6],
+                "partes": [p.get("nome") for p in res.get("partes", [])][:6],
+                "indicadores": sorted(res.get("indicadores", {})),
             }
         itens.append(item)
     return {"itens": itens, "proximo": itens[-1]["entidade"] if mais and itens else None}

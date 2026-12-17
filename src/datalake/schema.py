@@ -169,9 +169,16 @@ entidades = Table(
     Column("busca", Text, nullable=False),
     Column("regras_sha", String(16), nullable=False),
     Column("atualizado_em", Float, nullable=False),
+    # D-28: o que a análise em massa lê (KB, não centenas de KB), e quando a entidade mudou
+    Column("resumo", JSON, nullable=True),
+    Column("ultimo_evento", String(19), nullable=True),  # data do andamento/publicação mais novo
+    Column("consolidado_sha", String(16), nullable=True),
+    Column("mudou_em", Float, nullable=True),  # quando o consolidado mudou de conteúdo
 )
 Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
+Index("ix_entidades_ultimo_evento", entidades.c.ultimo_evento)
+Index("ix_entidades_mudou_em", entidades.c.mudou_em)
 
 # Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI
 # ou já no envio do robô.

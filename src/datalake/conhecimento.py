@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import time
 from collections.abc import Iterable
@@ -12,7 +14,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
-from .consolidacao import Registro, comparavel, consolidar, texto_busca
+from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
 from .db import Database
 from .schema import acessos, entidades, etiquetas, limpos, resolucoes, visoes
 
@@ -95,6 +97,19 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
         return
     consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade))
+    res = resumo(consolidado, bib)
+    sha = hashlib.sha256(
+        json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
+    ).hexdigest()[:16]
+    antes = (
+        await conn.execute(
+            select(entidades.c.consolidado_sha, entidades.c.mudou_em).where(
+                entidades.c.entidade == entidade
+            )
+        )
+    ).first()
+    agora = time.time()
+    mudou = antes is None or antes.consolidado_sha != sha or antes.mudou_em is None
     valores = {
         "consolidado": consolidado,
         "fontes": consolidado["fontes"],
@@ -103,7 +118,12 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         "conflitos": len(consolidado["conflitos"]),
         "busca": texto_busca(consolidado),
         "regras_sha": bib.regras_sha,
-        "atualizado_em": time.time(),
+        "atualizado_em": agora,
+        "resumo": res,
+        "ultimo_evento": ultimo_evento(res),
+        "consolidado_sha": sha,
+        # Regra nova que muda o consolidado também conta como mudança: o que se lê mudou.
+        "mudou_em": agora if mudou or antes is None else antes.mudou_em,
     }
     stmt = sqlite_insert(entidades).values(entidade=entidade, **valores)
     await conn.execute(stmt.on_conflict_do_update(index_elements=["entidade"], set_=valores))
@@ -120,7 +140,9 @@ async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
         async with db.escrita() as conn:
             pendentes = (
                 await conn.execute(
-                    select(entidades.c.entidade).where(entidades.c.regras_sha != sha).limit(lote)
+                    select(entidades.c.entidade)
+                    .where(or_(entidades.c.regras_sha != sha, entidades.c.resumo.is_(None)))
+                    .limit(lote)
                 )
             ).scalars()
             nomes = list(pendentes)

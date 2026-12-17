@@ -1,6 +1,13 @@
 {
   "descricao": "Pacote jurídico: capa, movimentação, publicações, documentos e petição inicial de processos.",
-  "prioridade_fontes": ["curador", "jusbr", "tjrn-pje-1g", "pje-1g", "autos", "djen"],
+  "prioridade_fontes": [
+    "curador",
+    "jusbr",
+    "tjrn-pje-1g",
+    "pje-1g",
+    "autos",
+    "djen"
+  ],
   "criterios": {
     "classe": "recente"
   },
@@ -18,22 +25,294 @@
     "texto": "descricao",
     "data": "data_hora",
     "regras": [
-      {"marco": "distribuição", "padrao": "^distribuid[oa]"},
-      {"marco": "trânsito em julgado", "padrao": "transit"},
-      {"marco": "remessa ao 2º grau", "padrao": "instancia superior|grau de recurso"},
-      {"marco": "retorno do 2º grau", "padrao": "^recebidos os autos$|^autos devolvidos|baixa dos autos"},
-      {"marco": "acórdão", "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido"},
-      {"marco": "sentença", "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^sentenca|homologad|resolucao do merito"},
-      {"marco": "extinção", "padrao": "^extint[oa]"},
-      {"marco": "decisão", "padrao": "^(outras )?decis(ao|oes)( proferida)?$|embargos de declaracao (nao )?acolhidos|\\bliminar\\b|tutela"},
-      {"marco": "recurso", "padrao": "apelacao|agravo|recurso especial|recurso extraordinario"},
-      {"marco": "mudança de classe", "padrao": "evoluida a classe"},
-      {"marco": "cumprimento de sentença", "padrao": "cumprimento de sentenca|execucao cumprimento"},
-      {"marco": "audiência", "padrao": "audiencia"},
-      {"marco": "suspensão", "padrao": "suspens"},
-      {"marco": "arquivamento", "padrao": "arquivad|baixa definitiva"},
-      {"marco": "reativação", "padrao": "reativa"},
-      {"marco": "alvará", "padrao": "alvara"}
+      {
+        "marco": "distribuição",
+        "padrao": "^distribuid[oa]"
+      },
+      {
+        "marco": "trânsito em julgado",
+        "padrao": "transit"
+      },
+      {
+        "marco": "remessa ao 2º grau",
+        "padrao": "instancia superior|grau de recurso"
+      },
+      {
+        "marco": "retorno do 2º grau",
+        "padrao": "^recebidos os autos$|^autos devolvidos|baixa dos autos"
+      },
+      {
+        "marco": "acórdão",
+        "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido"
+      },
+      {
+        "marco": "sentença",
+        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^sentenca|homologad|resolucao do merito"
+      },
+      {
+        "marco": "extinção",
+        "padrao": "^extint[oa]"
+      },
+      {
+        "marco": "decisão",
+        "padrao": "^(outras )?decis(ao|oes)( proferida)?$|embargos de declaracao (nao )?acolhidos|\\bliminar\\b|tutela"
+      },
+      {
+        "marco": "recurso",
+        "padrao": "apelacao|agravo|recurso especial|recurso extraordinario"
+      },
+      {
+        "marco": "mudança de classe",
+        "padrao": "evoluida a classe"
+      },
+      {
+        "marco": "cumprimento de sentença",
+        "padrao": "cumprimento de sentenca|execucao cumprimento"
+      },
+      {
+        "marco": "audiência",
+        "padrao": "audiencia"
+      },
+      {
+        "marco": "suspensão",
+        "padrao": "^suspens(?!ao de prazo)|processo suspenso|suspensao do processo|sobrestad"
+      },
+      {
+        "marco": "arquivamento",
+        "padrao": "arquivad|baixa definitiva"
+      },
+      {
+        "marco": "reativação",
+        "padrao": "reativa"
+      },
+      {
+        "marco": "alvará",
+        "padrao": "alvara"
+      }
+    ]
+  },
+  "indicadores": {
+    "listas": {
+      "movimentos": {
+        "texto": "descricao",
+        "data": "data_hora"
+      },
+      "publicacoes": {
+        "texto": "texto",
+        "data": "data_disponibilizacao"
+      }
+    },
+    "ruido": "^(juntado\\(a\\) - )?expedicao de (outros documentos|informacoes|certidao)\\.?$|^disponibilizacao no diario|^publicado .{0,40}diario da justica",
+    "escolha": {
+      "desfecho": "ordem"
+    },
+    "regras": [
+      {
+        "indicador": "citacao",
+        "valor": "frustrada",
+        "padrao": "ausencia de confirmacao de cit|citacao negativ|nao cumprimento de citacao|citacao frustrad",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "citacao",
+        "valor": "registrada",
+        "padrao": "citac(ao|oes)|citad[oa]\\b|\\bcitar\\b|carta precatoria",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "revelia_decretada",
+        "padrao": "decretad[oa] (a )?revelia|decretac?ao (da|de) revelia|decreto a revelia|reconhec\\w* a revelia|aplic\\w* os efeitos da revelia|declar\\w* (a )?revel|parte rev(el|eis)\\b",
+        "ignorar": "sob pena de revelia"
+      },
+      {
+        "indicador": "contestacao",
+        "padrao": "contestac(ao|oes)|peticao de defesa|excecao de pre.?executividade|embargos (a|de) (execucao|monitoria)|reconvencao",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "prazo_decorrido",
+        "padrao": "decorrido prazo de (?P<alvo>.+?) em \\d{2}/\\d{2}/\\d{4}",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "peticao_de",
+        "padrao": "protocolada juntada\\s*-\\s*(?:juntada de [^-(]{0,60}-\\s*)?(?P<alvo>[^(]{4,70}?)\\s*\\(",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "audiencia",
+        "padrao": "audiencia .{0,40}(designad|realizad|redesignad)|audiencia de (conciliacao|instrucao|mediacao)",
+        "ignorar": "cancelad|nao realizad",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "liminar",
+        "valor": "indeferida",
+        "padrao": "nao concedida a (medida liminar|antecipacao de tutela|tutela)|indeferid[oa] (a )?(medida )?(liminar|tutela|pedido (de tutela|liminar))",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "liminar",
+        "valor": "deferida em parte",
+        "padrao": "concedida em parte a (medida liminar|antecipacao|tutela)|deferida em parte a (liminar|tutela)",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "liminar",
+        "valor": "deferida",
+        "padrao": "concedida a (medida liminar|antecipacao de tutela|tutela provisoria)|deferida a (medida )?liminar|deferido o pedido (de tutela|liminar)",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "procedente em parte",
+        "padrao": "procedente em parte|parcialmente procedente|procedencia em parte",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "procedente em parte",
+        "padrao": "julgo parcial\\w* procedente|julgo procedente em parte",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "procedente",
+        "padrao": "julgad[oa] procedente|^procedencia",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "procedente",
+        "padrao": "julgo procedente|condeno (a|o) (re|requerid)",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "acordo",
+        "padrao": "homologad[ao] a transacao|homologacao de (transacao|acordo)|homologad[ao] (o )?acordo",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "acordo",
+        "padrao": "homologo (a )?(transacao|acordo)",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "improcedente",
+        "padrao": "julgad[oa] improcedente|^improcedencia",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "improcedente",
+        "padrao": "julgo improcedente",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "extinto sem mérito",
+        "padrao": "^extint[oa] o processo|^extincao|indeferida a peticao inicial|^homologada a desistencia",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "desfecho",
+        "valor": "extinto sem mérito",
+        "padrao": "julgo extinto o processo|extingo o processo|indefiro a (peticao )?inicial|homologo (a )?desistencia",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "recurso",
+        "padrao": "apelacao|recurso inominado|agravo|recurso especial|embargos de declaracao|remetidos os autos para (a )?(segunda instancia|instancia superior)",
+        "ignorar": "contrarrazoes|tempestividade",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "transito_em_julgado",
+        "padrao": "transitad[oa] em julgado|transito em julgado",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "arquivamento",
+        "valor": "definitivo",
+        "padrao": "arquivado definitivamente|arquivamento definitivo|baixa definitiva",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "arquivamento",
+        "valor": "provisório",
+        "padrao": "arquivado provisoriamente|arquivamento provisorio",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "suspensao",
+        "padrao": "processo suspenso|suspensao do processo|sobrestad",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "conclusos_julgamento",
+        "padrao": "conclusos para (julgamento|sentenca)|conclusao para julgamento",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "cumprimento_sentenca",
+        "padrao": "cumprimento de sentenca|evoluida a classe .{0,40}para .{0,10}cumprimento",
+        "em": [
+          "movimentos"
+        ]
+      }
     ]
   }
 }
