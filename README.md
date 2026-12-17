@@ -40,6 +40,18 @@ Para marcar o processo (cliente, advogado, serviço), mande `"etiquetas":
 montam bases depois (`GET /v1/entidades?etiqueta=cliente_kje;servico_arquivamento;!arquivado`:
 `;` exige todas, `!` exclui). Etiqueta inválida é ignorada, nunca derruba a captura (D-45).
 
+Do n8n (ou `curl`), sem montar JSON: o corpo é a própria página, e o formato vem do
+`Content-Type` (D-46):
+
+```bash
+curl -X POST "https://datalake.seu-dominio/v1/brutos/tjrn-pje-1g/0801234-56.2024.8.20.0001/capa?etiquetas=cliente_kje" \
+  -H "Authorization: Bearer $TOKEN_ROBO" -H 'Content-Type: text/html; charset=windows-1252' \
+  --data-binary @pagina.html
+```
+
+Texto ou HTML grande demais é cortado e marcado (`truncado_de_bytes`), não recusado; JSON
+grande demais volta 422 pedindo para mandar em partes.
+
 O resto (classificar, consolidar a ficha, guardar o que não tem script, refazer depois) é do
 serviço (D-40). [`examples/robo_simples.py`](examples/robo_simples.py) tem a mesma chamada com
 arquivo local para quando a rede cair.
@@ -268,6 +280,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
 | `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
 | `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
+| `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
@@ -298,6 +311,12 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/grupos/{id}/reservar?n=10` | ia | Bloco para tratar fora, com o schema (D-12) |
 | `GET /v1/brutos/{id}?conteudo=true` | ia | O bruto (restrito) |
 | `POST /v1/brutos/{id}/classificacao` | ia | Devolve o dado classificado por fora; validado pelo schema |
+| `GET /v1/pendencias/exportar?tipo=&grupo_id=&motivo=&depois_de=&limite=` | ia | Pendências com o conteúdo em JSONL; a 1ª linha traz os schemas e `proximo_depois_de` (D-48) |
+| `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
+| `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?}`: script novo ou corrigido, avaliado sem mudar nada |
+| `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
+| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. `{"forcar": true}` passa por cima de bloqueio |
+| `POST /mcp` | leitor, ia | Servidor MCP (D-49) |
 | `POST /v1/brutos/{id}/descartar` | curador | Página de erro, captcha: sai das pendências |
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
@@ -323,6 +342,30 @@ curl -X POST localhost:8080/v1/brutos -H "Authorization: Bearer $TOKEN_ROBO" \
   -d '{"chave": "tjrn-pje-1g:0801234-56.2024.8.20.0001:capa", "conteudo": "<html>...</html>",
        "origem": "https://pje.tjrn.jus.br/...", "motor": "tjrn-pje-1g", "clientes": ["escritorio-a"]}'
 ```
+
+**Dado sem script, processado por fora** (D-48): `GET /v1/pendencias/exportar?tipo=capa` →
+você (ou o Claude) processa e escreve o parser → `POST /v1/pendencias/devolver` com os dados e o
+código → a resposta traz a proposta avaliada (`aprovavel`, `bloqueios`, quantas pendências
+resolve, o que o backtest mudou, se reproduz o que você devolveu) → o curador aprova em
+`POST /v1/propostas/{id}/aprovar` e o parser vale na hora, sem deploy. Depois, commite o arquivo
+de `GET /v1/propostas/{id}/codigo` **sem mudar nada** (com fixtures), para a imagem trazer a
+mesma versão.
+
+### O Claude lendo a base (MCP, D-49)
+
+No Claude Code:
+
+```bash
+claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --header "Authorization: Bearer <token leitor ou ia>"
+```
+
+No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
+cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
+`contar_processos`, `colunas_disponiveis`, `reportar_problema`, `situacao_do_servico`. Exemplos
+de pergunta: "quais processos do cliente_kje tiveram publicação desde segunda e o que pedem?",
+"leia a ficha do 0801234-56.2024.8.20.0001 e diga se já houve citação", "quantos processos
+por fase na etiqueta servico_arquivamento?". Token de leitor só alcança os processos liberados
+para aquele cliente.
 
 **Laço com IA via n8n** (D-12): a cada hora, `GET /v1/grupos` → para cada grupo,
 `POST /v1/grupos/{id}/reservar?n=10` → nó de LLM com o `schema` e o `conteudo` →
@@ -411,6 +454,25 @@ uv run datalake classificar amostras/consolidados/ --tipo captura
 A pasta `amostras/` está no `.gitignore`: dado real de processo não entra no repositório. Para
 virar fixture, anonimize (nomes, CPF/CNPJ, OAB, endereços) e salve em `pacotes/.../fixtures/`.
 
+### Quanto aguenta (D-47)
+
+Medido numa base sintética de 300 mil processos (2,8 GB sem os corpos das capturas):
+
+| Operação | Tempo |
+|---|---|
+| Pipeline (receber, classificar, consolidar) | ~9 ms por captura: ~400 mil por hora |
+| Busca por CNJ (inteiro, sem máscara ou começo) | 6 ms |
+| Busca por nome/classe que não existe | 24 ms |
+| Filtro `conflitos`, `novidades_desde`, `alterado_desde` | 5 a 6 ms |
+| Ficha, ficha em Markdown, documentos | 4 a 9 ms |
+| Contagem por tribunal (base inteira) | 1,6 s; com etiqueta, 0,35 s |
+| Tabela JSONL de 43 mil linhas | 3,4 s (streaming) |
+
+O pior caso é uma palavra que casa com a base inteira ("maria" em 300 mil): ~0,9 s. Disco: conte
+~10 KB por processo mais os corpos guardados por 180 dias (D-39). Scripts aprovados pela API
+ficam em `/data/pacote-local` (D-48); o código de cada um também fica na tabela de propostas,
+que entra no backup diário.
+
 ## Desenvolvimento
 
 ```bash
@@ -429,11 +491,10 @@ uv run pytest
 
 - **Cópia do backup para fora da VPS** pronta no compose (rclone para B2/R2) e retenção
   semanal, quando o destino estiver escolhido.
-- **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
-  amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.
-- **MCP (FastMCP)** para agentes: `buscar_processos`, `ficha_processo` (a ficha em Markdown),
-  `conflitos_abertos`, `resolver_conflito`, `tabela` (D-30). A ficha já está no formato que o
-  agente vai ler.
+- **Proposta aprovada que vira PR sozinha** (hoje o commit do arquivo é manual, D-48) e
+  contêiner sem rede para avaliar código de terceiros, se o token `ia` sair da equipe (D-15).
+- **Ferramentas de escrita no MCP** (etiquetar, resolver conflito, anotar) quando o uso de
+  leitura mostrar o que falta (D-49).
 - **Perfis de análise por cliente** (prioridade "revelia: agir / arquivar / perdemos"),
   declarativos sobre os indicadores, se a triagem se repetir entre clientes; hoje ela fica no
   consumidor (D-27).

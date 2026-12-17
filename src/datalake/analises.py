@@ -22,8 +22,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, delete, func, insert, literal, or_, select
+from sqlalchemy import Select, and_, case, delete, func, insert, literal, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from .biblioteca import Biblioteca
 from .chaves import CNJ_FORMATADO, normalizar_entidade
@@ -76,10 +77,7 @@ class Filtro:
     def aplicar(self, consulta: Select[Any], cliente: str | None = None) -> Select[Any]:
         self.validar()
         if self.q:
-            termo = f"%{normalizar(self.q)}%"
-            consulta = consulta.where(
-                or_(entidades.c.entidade.like(f"%{self.q.strip()}%"), entidades.c.busca.like(termo))
-            )
+            consulta = consulta.where(_busca(self.q))
         # "cliente_kje;servico_arquivamento": todas; "!arquivado": sem esta (D-45).
         for termo in separar_etiquetas(self.etiqueta):
             rotulo = termo.lstrip("!").strip().lower()
@@ -90,16 +88,34 @@ class Filtro:
                 consulta = consulta.where(entidades.c.entidade.in_(com))
         if self.sem_etiqueta:
             consulta = consulta.where(entidades.c.entidade.not_in(select(etiquetas.c.entidade)))
+        # Filtros seletivos vão por subconsulta: assim o SQLite usa o índice do filtro e
+        # não varre a base inteira na ordem do CNJ (300 mil processos: 600 ms -> 0 ms).
         if self.conflitos:
-            consulta = consulta.where(entidades.c.conflitos > 0)
+            consulta = consulta.where(
+                entidades.c.entidade.in_(
+                    select(entidades.c.entidade).where(entidades.c.conflitos > 0)
+                )
+            )
         if self.fonte:
             consulta = consulta.where(
                 func.instr(func.json(entidades.c.fontes), f'"{self.fonte}"') > 0
             )
         if self.novidades_desde:
-            consulta = consulta.where(entidades.c.ultimo_evento >= self.novidades_desde[:19])
+            consulta = consulta.where(
+                entidades.c.entidade.in_(
+                    select(entidades.c.entidade).where(
+                        entidades.c.ultimo_evento >= self.novidades_desde[:19]
+                    )
+                )
+            )
         if self.alterado_desde:
-            consulta = consulta.where(entidades.c.mudou_em >= _epoch(self.alterado_desde))
+            consulta = consulta.where(
+                entidades.c.entidade.in_(
+                    select(entidades.c.entidade).where(
+                        entidades.c.mudou_em >= _epoch(self.alterado_desde)
+                    )
+                )
+            )
         for nome in self.tem:
             # tem=anot_<campo>: há anotação externa para o campo (D-32)
             caminho = (
@@ -112,6 +128,56 @@ class Filtro:
             visiveis = select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
             consulta = consulta.where(entidades.c.entidade.in_(visiveis))
         return consulta
+
+
+_MASCARA_CNJ = "NNNNNNN-NN.NNNN.N.NN.NNNN"
+_SO_NUMERO = re.compile(r"[\d.\-/\s]+")
+
+
+def _prefixo_cnj(texto: str) -> str | None:
+    """``0801234-56.2024`` ou ``0801234562024`` -> prefixo com a máscara do CNJ."""
+    digitos = re.sub(r"\D", "", texto)
+    if not _SO_NUMERO.fullmatch(texto) or not 7 <= len(digitos) <= 20:
+        return None
+    saida, i = [], 0
+    for c in _MASCARA_CNJ:
+        if i >= len(digitos):
+            break
+        if c == "N":
+            saida.append(digitos[i])
+            i += 1
+        else:
+            saida.append(c)
+    return "".join(saida)
+
+
+def _busca(q: str) -> ColumnElement[bool]:
+    """CNJ (inteiro ou começo) vai pelo índice da chave; texto, pelo índice FTS5 (D-47).
+
+    Cada palavra é prefixo e todas precisam estar: ``maria sil`` acha "Maria da Silva".
+    Sem palavra aproveitável (só pontuação), cai no LIKE de antes."""
+    texto = q.strip()
+    prefixo = _prefixo_cnj(texto)
+    if prefixo is not None:
+        if len(prefixo) == len(_MASCARA_CNJ):
+            return entidades.c.entidade == prefixo
+        return and_(entidades.c.entidade >= prefixo, entidades.c.entidade < prefixo + "~")
+    palavras = re.findall(r"\w+", normalizar(texto))
+    if not palavras:
+        return or_(
+            entidades.c.entidade.like(f"%{texto}%"),
+            entidades.c.busca.like(f"%{normalizar(texto)}%"),
+        )
+    expressao = " AND ".join(f'"{p}"*' for p in palavras[:12])
+    achados = (
+        text(
+            "SELECT e.entidade FROM entidades_fts f JOIN entidades e ON e.rowid = f.rowid "
+            "WHERE entidades_fts MATCH :fts"
+        )
+        .bindparams(fts=expressao)
+        .columns(entidades.c.entidade)
+    )
+    return or_(entidades.c.entidade.like(f"{texto}%"), entidades.c.entidade.in_(achados))
 
 
 # --- Etiquetas em bloco pelo filtro ------------------------------------------------------------
@@ -477,6 +543,73 @@ def csv_linhas(itens: list[dict[str, Any]], nomes: list[str], separador: str) ->
     for item in itens:
         escritor.writerow([_celula(item.get(n), decimal) for n in nomes])
     return buf.getvalue()
+
+
+def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
+    """A coluna como expressão SQL sobre o ``resumo``, quando ela é um valor guardado direto.
+
+    Colunas derivadas (polos, parte, dias parado, último evento...) devolvem ``None`` e a
+    contagem cai no caminho em Python, linha a linha."""
+    resumo = entidades.c.resumo
+    if nome in colunas.indicadores:
+        if nome in colunas.booleanos:
+            return case(
+                (func.json_extract(resumo, f"$.indicadores.{nome}").is_not(None), 1), else_=0
+            )
+        return func.json_extract(resumo, f"$.indicadores.{nome}.valor")
+    if nome == "ultimo_marco":
+        return func.json_extract(resumo, "$.ultimo_marco.marco")
+    if nome.startswith("qtd_"):
+        return func.coalesce(
+            func.json_extract(resumo, f"$.contagens.{nome.removeprefix('qtd_')}"), 0
+        )
+    if (
+        nome in _FIXAS
+        or nome.startswith(("anot_", "fin_"))
+        or any(nome.endswith(s) for s in _SUFIXOS)
+        or not re.fullmatch(r"[a-z][a-z0-9_]{0,59}", nome)
+    ):
+        return None
+    return func.json_extract(resumo, f"$.campos.{nome}")
+
+
+async def contar_sql(
+    db: Database, filtro: Filtro, colunas: Colunas, por: list[str], cliente: str | None = None
+) -> list[dict[str, Any]] | None:
+    """Mesma saída de ``contar``, agrupada pelo SQLite (sem decodificar 1 resumo por linha).
+
+    ``None``: alguma coluna é derivada, ou há ``parte``; use ``linhas`` + ``contar``."""
+    if colunas.parte is not None:
+        return None
+    exprs = [_expr_contagem(nome, colunas) for nome in por]
+    if any(e is None for e in exprs):
+        return None
+    caminho = "$.campos.valor_causa"
+    numerico = func.json_type(entidades.c.resumo, caminho).in_(("integer", "real"))
+    valor = case((numerico, func.json_extract(entidades.c.resumo, caminho)), else_=None)
+    rotulos = [e.label(f"g{i}") for i, e in enumerate(exprs) if e is not None]
+    consulta = filtro.aplicar(
+        select(*rotulos, func.count().label("n"), func.sum(valor).label("v"), func.count(valor))
+        .select_from(entidades)
+        .group_by(*rotulos),
+        cliente,
+    )
+    async with db.leitura() as conn:
+        linhas_sql = (await conn.execute(consulta)).all()
+    grupos: dict[tuple[str, ...], dict[str, Any]] = {}
+    for linha in linhas_sql:
+        valores = []
+        for nome, v in zip(por, linha[: len(por)], strict=True):
+            if nome in colunas.booleanos:
+                v = bool(v)
+            valores.append(_celula(v, ","))
+        chave = tuple(valores)
+        g = grupos.setdefault(chave, {**dict(zip(por, chave, strict=True)), "entidades": 0})
+        g["entidades"] += linha.n
+        if linha[-1]:
+            g["valor_causa"] = round(g.get("valor_causa", 0.0) + float(linha.v), 2)
+    ordem = sorted(grupos, key=lambda k: (-grupos[k]["entidades"], k))
+    return [grupos[k] for k in ordem]
 
 
 def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, Any]]:

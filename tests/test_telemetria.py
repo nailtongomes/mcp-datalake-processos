@@ -11,6 +11,7 @@ import pytest
 
 from datalake import backup, telemetria
 from datalake.config import Settings
+from datalake.db import head_revision
 
 from .conftest import Cliente, cabecalho, fixture_texto
 
@@ -277,7 +278,7 @@ def test_backup_e_restauracao(cliente: Cliente, settings: Settings) -> None:
     cliente.processar()
     settings.backup_manter = 2
     primeiro = backup.fazer(settings)
-    assert primeiro["brutos"] == 1 and primeiro["revisao"] == "0006"
+    assert primeiro["brutos"] == 1 and primeiro["revisao"] == head_revision(settings)
     cliente.enviar(f"djen:{CNJ}:publicacao", "texto qualquer de publicação")
     time.sleep(1.1)  # nome do arquivo tem segundos
     backup.fazer(settings)

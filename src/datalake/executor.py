@@ -4,9 +4,10 @@ Cada item vai para um processo do pool (``spawn``), que recebe o código dos can
 ``reconhece`` na ordem de preferência e ``extrai`` no escolhido. O processo da API só valida a
 saída. Assim um script lento, que trava ou que estoura memória não derruba a API nem o worker.
 
-Isolamento de verdade (sem rede, sem banco, sistema de arquivos só leitura) para scripts
-propostos por IA vem no PR2, com um contêiner próprio (D-15). Aqui o limite é de tempo e de
-memória por processo.
+Limites do processo filho: tempo, memória, ambiente vazio e um audit hook que recusa rede,
+gravação em arquivo, subprocesso e ``ctypes`` (D-48). Script é função pura de texto para dict
+e não precisa de nada disso. O hook é defesa em profundidade, não um sandbox: o controle
+principal de código proposto é o token ``ia`` e a aprovação do curador.
 """
 
 from __future__ import annotations
@@ -28,6 +29,63 @@ from .biblioteca import Candidato
 _MEMORIA_BYTES = 512 * 1024 * 1024
 _cache: dict[str, ModuleType] = {}
 
+# Eventos de auditoria (PEP 578) que um script nunca precisa disparar.
+_PROIBIDOS = frozenset(
+    {
+        "socket.connect",
+        "socket.bind",
+        "socket.sendto",
+        "socket.sendmsg",
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "subprocess.Popen",
+        "os.system",
+        "os.exec",
+        "os.posix_spawn",
+        "os.spawn",
+        "os.fork",
+        "os.forkpty",
+        "os.kill",
+        "os.killpg",
+        "os.remove",
+        "os.rename",
+        "os.rmdir",
+        "os.mkdir",
+        "os.chmod",
+        "os.chown",
+        "os.link",
+        "os.symlink",
+        "os.truncate",
+        "os.putenv",
+        "shutil.rmtree",
+        "ctypes.dlopen",
+        "ctypes.dlsym",
+        "ctypes.cdata",
+        "sqlite3.connect",
+        "urllib.Request",
+        "webbrowser.open",
+    }
+)
+_IMPORTS_PROIBIDOS = frozenset({"ctypes", "_ctypes", "cffi", "_posixsubprocess", "pty"})
+_ESCRITA = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+
+class ScriptProibido(RuntimeError):
+    pass
+
+
+def _auditar(evento: str, args: tuple[Any, ...]) -> None:
+    if evento in _PROIBIDOS:
+        raise ScriptProibido(f"script não pode usar {evento}")
+    if evento == "import" and args and str(args[0]).split(".")[0] in _IMPORTS_PROIBIDOS:
+        raise ScriptProibido(f"script não pode importar {args[0]}")
+    if evento == "open" and len(args) >= 3:
+        modo, flags = args[1], args[2]
+        if (isinstance(modo, str) and any(c in modo for c in "wax+")) or (
+            isinstance(flags, int) and flags & _ESCRITA
+        ):
+            raise ScriptProibido("script não pode gravar arquivo")
+
 
 def _iniciar_filho() -> None:
     try:
@@ -37,6 +95,7 @@ def _iniciar_filho() -> None:
     except (ImportError, ValueError, OSError):  # pragma: no cover - fora do Linux
         pass
     os.environ.clear()  # o script não vê tokens nem URLs do serviço
+    sys.addaudithook(_auditar)  # depois disto, sem rede, escrita nem subprocesso (D-48)
 
 
 def _modulo(nome: str, sha: str, codigo: str) -> ModuleType:

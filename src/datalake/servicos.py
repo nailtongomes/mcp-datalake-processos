@@ -80,7 +80,7 @@ class Servicos:
         return await self.recarregar_biblioteca()
 
     async def recarregar_biblioteca(self) -> dict[str, Any]:
-        bib = await asyncio.to_thread(carregar, self.settings.pacotes)
+        bib = await asyncio.to_thread(carregar, self.settings.pacotes, self.settings.pacote_local)
         novos = await registrar_scripts(self.db, bib)
         self.biblioteca = bib
         self.pipeline.biblioteca = bib

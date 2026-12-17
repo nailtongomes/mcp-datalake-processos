@@ -313,3 +313,25 @@ sinais = Table(
     Column("resolucao", Text, nullable=True),
 )
 Index("ix_sinais_estado", sinais.c.estado, sinais.c.id)
+
+# Propostas de script (D-48): código enviado por quem processou pendências por fora, avaliado
+# contra fixtures, pendências e capturas guardadas antes de o curador aprovar.
+propostas = Table(
+    "propostas",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nome", String(120), nullable=False),
+    Column("tipo", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("sha", String(64), nullable=False),
+    Column("codigo", Text, nullable=False),
+    Column("grupo_id", Integer, nullable=True),
+    Column("autor", String(40), nullable=False),
+    Column("estado", String(16), nullable=False),  # avaliada, aprovada, recusada
+    Column("avaliacao", JSON, nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("decidido_em", Float, nullable=True),
+    Column("decidido_por", String(40), nullable=True),
+    Column("motivo", Text, nullable=True),
+)
+Index("ix_propostas_estado", propostas.c.estado, propostas.c.id)

@@ -52,6 +52,9 @@ SUSPEITOS = {
     ),
 }
 MAX_AVISOS = 20
+# Campo de texto maior que isso é cortado no dado limpo (D-46): uma petição inteira cabe; um
+# HTML colado por engano num campo não vira ficha de 5 MB para o agente ler.
+MAX_CHARS_CAMPO = 100_000
 
 
 def limpar_texto(texto: str) -> tuple[str, list[str]]:
@@ -88,6 +91,9 @@ def limpar_texto(texto: str) -> tuple[str, list[str]]:
     s = unicodedata.normalize("NFC", s)
     if s != texto and feito:
         s = s.strip()
+    if len(s) > MAX_CHARS_CAMPO:
+        s = f"{s[:MAX_CHARS_CAMPO]} […truncado: {len(s)} caracteres]"
+        feito.append("truncado")
     return s, feito
 
 

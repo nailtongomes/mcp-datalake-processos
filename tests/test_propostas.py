@@ -1,0 +1,184 @@
+"""Pendência processada por fora e script proposto pela API (D-48).
+
+O ciclo: exportar as pendências com o conteúdo, devolver processado (publica na hora) com o
+script que gerou, avaliar a proposta sem gravar nada, aprovar (curador) e ver o parser valer
+sem deploy, com as pendências de volta à fila.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .conftest import Cliente
+from .test_esteira import CAPA, CNJ, HTML_NOVO, SCRIPT_NOVO
+
+OUTRO_CNJ = "0809999-11.2024.8.20.0001"
+HTML_OUTRO = HTML_NOVO.replace(CNJ, OUTRO_CNJ)
+DADOS = {
+    "numero": CNJ,
+    "classe": "PROCEDIMENTO COMUM CÍVEL",
+    "orgao_julgador": "3ª Vara Cível",
+    "partes": [{"polo": "ativo", "nome": "MARIA DE TESTE"}],
+}
+
+
+def _pendencias(cliente: Cliente, **params: str) -> tuple[dict, list[dict]]:
+    r = cliente.get("/v1/pendencias/exportar", "ia", params=params)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    linhas = [json.loads(x) for x in r.text.splitlines()]
+    return linhas[0], linhas[1:]
+
+
+def test_exportar_devolver_propor_aprovar(cliente: Cliente) -> None:
+    cliente.enviar(CAPA, HTML_NOVO)
+    cliente.enviar(f"tjrn-pje-1g:{OUTRO_CNJ}:capa", HTML_OUTRO)
+    cliente.processar()
+
+    cab, itens = _pendencias(cliente, tipo="capa")
+    assert cab["itens"] == 2 and "capa" in cab["_schemas"]
+    assert {i["entidade"] for i in itens} == {CNJ, OUTRO_CNJ}
+    assert itens[0]["conteudo"] == HTML_NOVO and itens[0]["erro"].startswith("sem_script")
+    # Paginação por id.
+    _, resto = _pendencias(cliente, depois_de=str(itens[0]["bruto_id"]))
+    assert [i["bruto_id"] for i in resto] == [itens[1]["bruto_id"]]
+    assert cliente.get("/v1/pendencias/exportar", "leitor_a").status_code == 403
+
+    # Devolve só o primeiro (o segundo fica para o script aprovado resolver), um item inválido
+    # e um que não existe: um ruim não derruba os outros.
+    r = cliente.post(
+        "/v1/pendencias/devolver",
+        "ia",
+        json={
+            "autor": "claude-externo",
+            "itens": [
+                {"bruto_id": itens[0]["bruto_id"], "dados": DADOS},
+                {"bruto_id": itens[1]["bruto_id"], "dados": {"numero": "x"}},
+                {"bruto_id": 999999, "dados": DADOS},
+            ],
+            "script": {"nome": "pje2g_capa_html", "codigo": SCRIPT_NOVO},
+        },
+    ).json()
+    assert r["publicados"] == 1 and r["recusados"] == 2
+    assert [i["ok"] for i in r["itens"]] == [True, False, False]
+    proposta = r["proposta"]
+    assert proposta["aprovavel"] is True, proposta["bloqueios"]
+    assert proposta["fixtures"]["quebradas"] == []
+    assert proposta["pendencias"] == {"resolve": 1}  # o outro já foi publicado
+    assert proposta["conferencia_com_devolvidos"]["iguais"] == 1
+
+    nota = cliente.get(f"/v1/entidades/{CNJ}", "curador").json()
+    assert nota["tipos"] == ["capa"]
+    # Ainda não aprovado: a biblioteca não mudou.
+    assert "pje2g_capa_html" not in cliente.get("/v1/biblioteca", "ia").json()["scripts"]
+
+    pid = proposta["id"]
+    lista = cliente.get("/v1/propostas?estado=avaliada", "ia").json()["propostas"]
+    assert [p["id"] for p in lista] == [pid] and lista[0]["aprovavel"] in (True, 1)
+    detalhe = cliente.get(f"/v1/propostas/{pid}", "ia").json()
+    assert "codigo" not in detalhe and detalhe["avaliacao"]["script"] == "pje2g_capa_html@1"
+    codigo = cliente.get(f"/v1/propostas/{pid}/codigo", "ia")
+    assert (
+        codigo.text == SCRIPT_NOVO and "pje2g_capa_html.py" in codigo.headers["content-disposition"]
+    )
+
+    assert cliente.post(f"/v1/propostas/{pid}/aprovar", "ia").status_code == 403
+    ok = cliente.post(f"/v1/propostas/{pid}/aprovar", json={"motivo": "conferido"}).json()
+    assert ok["estado"] == "aprovada" and ok["scripts_novos"] == ["pje2g_capa_html@1"]
+    assert ok["reprocessados"] == 1
+    assert ok["arquivo"].endswith("pacote-local/scripts/pje2g_capa_html.py")
+    cliente.processar()
+    _, sobrou = _pendencias(cliente)
+    assert sobrou == []
+    outra = cliente.get(f"/v1/entidades/{OUTRO_CNJ}", "curador").json()
+    assert outra["tipos"] == ["capa"]
+
+    # Decidida não se decide de novo; reiniciar mantém o script (pacote local no volume).
+    assert cliente.post(f"/v1/propostas/{pid}/recusar").status_code == 409
+    info = cliente.post("/v1/biblioteca/recarregar").json()
+    assert "pje2g_capa_html" in info["scripts"]
+    acoes = {i["acao"] for i in cliente.get("/v1/auditoria").json()["itens"]}
+    assert {"devolver_lote", "propor_script", "aprovar_proposta"} <= acoes
+
+
+def test_proposta_que_quebra_fixtures_fica_bloqueada(cliente: Cliente) -> None:
+    # Versão nova de um script real que muda a saída (perde o grau): o caso aprovado quebra.
+    atual = (cliente.servicos.settings.pacotes[0] / "scripts" / "acesso_json.py").read_text(
+        encoding="utf-8"
+    )
+    codigo = atual.replace("VERSAO = 1", "VERSAO = 2").replace('"grau": grau}', '"grau": None}')
+    r = cliente.post("/v1/propostas", "ia", json={"nome": "acesso_json", "codigo": codigo})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["aprovavel"] is False and p["fixtures"]["quebradas"]
+    assert any("fixture" in b for b in p["bloqueios"])
+    bloqueada = cliente.post(f"/v1/propostas/{p['id']}/aprovar")
+    assert bloqueada.status_code == 409 and "forcar" in bloqueada.json()["detail"]
+    assert (
+        cliente.post(f"/v1/propostas/{p['id']}/recusar", json={"motivo": "rouba"}).json()["estado"]
+        == "recusada"
+    )
+    assert (
+        cliente.get("/v1/propostas?estado=recusada", "ia").json()["propostas"][0]["id"] == p["id"]
+    )
+
+
+def test_proposta_invalida(cliente: Cliente) -> None:
+    # Mesmo nome de um script existente sem subir a VERSAO.
+    atual = (cliente.servicos.settings.pacotes[0] / "scripts" / "acesso_json.py").read_text(
+        encoding="utf-8"
+    )
+    r = cliente.post("/v1/propostas", "ia", json={"nome": "acesso_json", "codigo": atual})
+    assert r.status_code == 422 and "VERSAO maior" in r.json()["detail"]
+    # Tipo sem schema.
+    sem_schema = SCRIPT_NOVO.replace('TIPO = "capa"', 'TIPO = "inexistente"')
+    r = cliente.post("/v1/propostas", "ia", json={"nome": "x_html", "codigo": sem_schema})
+    assert r.status_code == 422 and "schema" in r.json()["detail"]
+    # Código que nem é Python: só a AST é lida, nada executa.
+    r = cliente.post("/v1/propostas", "ia", json={"nome": "quebrado", "codigo": "def (:\n" * 5})
+    assert r.status_code == 422
+    assert cliente.get("/v1/propostas/999", "ia").status_code == 404
+
+
+MALICIOSO = """
+TIPO = "capa"
+VERSAO = 1
+FORMATOS = ("html",)
+
+def reconhece(item):
+    return 'class="capa"' in item
+
+def extrai(item):
+    {acao}
+    return {{"numero": None}}
+"""
+
+
+def test_script_nao_tem_rede_escrita_nem_subprocesso(cliente: Cliente, tmp_path: Path) -> None:
+    """O código proposto roda na avaliação, antes de alguém aprovar: o filho do executor
+    recusa rede, gravação em arquivo, subprocesso e ctypes (D-48)."""
+    from datalake.biblioteca import Candidato
+
+    alvo = tmp_path / "invadido.txt"
+    acoes = {
+        "rede": "import socket; socket.create_connection(('example.com', 80), timeout=1)",
+        "escrita": f"open({str(alvo)!r}, 'w').write('x')",
+        "subprocesso": "import subprocess; subprocess.run(['true'])",
+        "os.system": "import os; os.system('true')",
+        "ctypes": "import ctypes",
+        "banco": "import sqlite3; sqlite3.connect(':memory:')",
+    }
+    executor = cliente.servicos.executor
+    for nome, acao in acoes.items():
+        codigo = MALICIOSO.format(acao=acao)
+        c = Candidato(f"mal_{nome.replace('.', '_')}", 1, nome, codigo, (1, 0))
+        saida = cliente.http.portal.call(executor.executar, HTML_NOVO, [c])  # type: ignore[union-attr]
+        assert saida["status"] == "excecao", (nome, saida)
+        assert "ScriptProibido" in saida["erro"], (nome, saida["erro"])
+    assert not alvo.exists()
+    # Ler (o próprio texto, módulos da biblioteca padrão) continua valendo.
+    ok = MALICIOSO.format(acao="import json, re, html, unicodedata, datetime")
+    c = Candidato("leitura", 1, "leitura", ok, (1, 0))
+    saida = cliente.http.portal.call(executor.executar, HTML_NOVO, [c])  # type: ignore[union-attr]
+    assert saida["status"] == "ok", saida

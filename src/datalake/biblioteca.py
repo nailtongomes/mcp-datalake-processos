@@ -313,10 +313,14 @@ def _constantes(arvore: ast.Module, caminho: Path) -> dict[str, Any]:
 
 
 def _ler_script(caminho: Path, pacote: str) -> Script:
-    nome = caminho.stem
+    return script_de_codigo(caminho.read_text(encoding="utf-8"), caminho.stem, pacote, caminho)
+
+
+def script_de_codigo(codigo: str, nome: str, pacote: str, caminho: Path | None = None) -> Script:
+    """Lê o contrato do script pela AST, sem executar nada (D-08). Serve à proposta (D-48)."""
+    caminho = caminho or Path(f"<proposta {nome}>")
     if not _NOME_SCRIPT.match(nome):
         raise BibliotecaInvalida(f"{caminho}: nome de script inválido (use [a-z0-9_])")
-    codigo = caminho.read_text(encoding="utf-8")
     try:
         arvore = ast.parse(codigo, filename=str(caminho))
     except SyntaxError as exc:
@@ -638,8 +642,14 @@ def ler_caminho(dados: Any, caminho: str) -> Any:
     return atual
 
 
-def carregar(pastas: Iterable[Path]) -> Biblioteca:
+def carregar(pastas: Iterable[Path], local: Path | None = None) -> Biblioteca:
+    """``local``: o pacote local de correções aprovadas pela API (D-48), por último. Nele um
+    script pode substituir o de mesmo nome do pacote da imagem, se a ``VERSAO`` for maior; se a
+    imagem já trouxe versão igual ou maior (o commit chegou), o local é ignorado."""
     bib = Biblioteca()
+    pastas = list(pastas)
+    if local is not None and local.is_dir():
+        pastas.append(local)
     for pasta in pastas:
         pasta = Path(pasta)
         if not pasta.is_dir():
@@ -657,7 +667,12 @@ def carregar(pastas: Iterable[Path]) -> Biblioteca:
             if caminho.name.startswith("_"):
                 continue
             script = _ler_script(caminho, pasta.name)
-            if script.nome in bib.scripts:
+            existente = bib.scripts.get(script.nome)
+            if existente is not None and pasta == local:
+                if script.versao > existente.versao:
+                    bib.scripts[script.nome] = script
+                continue
+            if existente is not None:
                 raise BibliotecaInvalida(f"script {script.nome} aparece em dois pacotes")
             bib.scripts[script.nome] = script
     for s in bib.scripts.values():

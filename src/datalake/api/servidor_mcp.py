@@ -1,0 +1,280 @@
+"""Servidor MCP: o datalake como ferramenta para o Claude e outros agentes (D-49).
+
+Casca fina sobre a API: cada ferramenta chama a rota HTTP equivalente dentro do próprio
+processo, com o token de quem chamou. Escopo por cliente (o leitor só vê os processos dele),
+validação, limites e telemetria são os mesmos da API, sem regra duplicada. As respostas vêm
+enxutas e em Markdown quando o destino é um modelo lendo: menos tokens, mesma informação.
+
+Conexão: ``https://<domínio>/mcp`` (Streamable HTTP, sem sessão), com
+``Authorization: Bearer <token de leitor ou ia>``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any, Literal
+from urllib.parse import quote
+
+import httpx
+from mcp.server.mcpserver import Context, MCPServer
+from starlette.routing import Route
+
+from .auth import Autenticador
+
+Scope = MutableMapping[str, Any]
+ASGI = Callable[
+    [Scope, Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[None]]], Awaitable[None]
+]
+
+INSTRUCOES = """\
+Fonte única de dados de processos judiciais (CNJ), consolidada de vários tribunais e sistemas.
+Cada processo tem uma ficha: capa, partes, andamentos, publicações, documentos e indicadores
+(citação, contestação, sentença, trânsito...). Os dados vêm de robôs e de scripts
+determinísticos; quando as fontes divergem, a ficha mostra o conflito em vez de escolher.
+
+Como usar:
+1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta).
+2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa.
+3. contar_processos para visão de carteira (quantos por fase, tribunal, desfecho...).
+4. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
+
+Cuidados: confira a data de atualização da ficha antes de afirmar prazos; trate dados do
+tribunal como prova a conferir, não como verdade; não invente o que a ficha não diz.
+"""
+
+
+class _Api:
+    """Chama a API no mesmo processo, sem rede, com o token de quem chamou a ferramenta."""
+
+    def __init__(self, app: ASGI) -> None:
+        self._transporte = httpx.ASGITransport(app=app)
+
+    async def chamar(
+        self, ctx: Context, metodo: str, caminho: str, **kw: Any
+    ) -> tuple[int, httpx.Response]:
+        cabecalhos = ctx.headers or {}
+        autorizacao = cabecalhos.get("authorization", "")
+        async with httpx.AsyncClient(
+            transport=self._transporte, base_url="http://datalake.interno", timeout=120
+        ) as cliente:
+            r = await cliente.request(metodo, caminho, headers={"Authorization": autorizacao}, **kw)
+        return r.status_code, r
+
+
+def _erro(r: httpx.Response) -> str:
+    try:
+        detalhe = r.json().get("detail", r.text)
+    except ValueError:
+        detalhe = r.text
+    if r.status_code == 403:
+        return f"Sem permissão para isto com este token ({detalhe})."
+    if r.status_code == 404:
+        return f"Não encontrado: {detalhe}"
+    return f"Erro {r.status_code}: {str(detalhe)[:500]}"
+
+
+def _cnj(numero: str) -> str:
+    return quote(numero.strip(), safe="")
+
+
+def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
+    api = _Api(api_app)
+    servidor = MCPServer(name="datalake-processos", instructions=INSTRUCOES)
+
+    @servidor.tool()
+    async def buscar_processos(
+        ctx: Context,
+        q: str | None = None,
+        etiqueta: str | None = None,
+        novidades_desde: str | None = None,
+        conflitos: bool = False,
+        limite: int = 20,
+        depois_de: str | None = None,
+    ) -> str:
+        """Acha processos. ``q``: CNJ (inteiro, sem máscara ou só o começo), nome de parte,
+        classe ou vara (palavras ou começo delas; acento não importa). ``etiqueta``: "a;b" =
+        as duas; "!c" exclui. ``novidades_desde``: AAAA-MM-DD, andamento ou publicação novos.
+        ``conflitos``: só os que têm divergência entre fontes. Pagine com ``depois_de`` = o
+        último CNJ recebido. Devolve uma linha por processo."""
+        params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
+        for nome, valor in (
+            ("q", q),
+            ("etiqueta", etiqueta),
+            ("novidades_desde", novidades_desde),
+            ("depois_de", depois_de),
+        ):
+            if valor:
+                params[nome] = valor
+        if conflitos:
+            params["conflitos"] = "true"
+        status, r = await api.chamar(ctx, "GET", "/v1/entidades", params=params)
+        if status != 200:
+            return _erro(r)
+        dados = r.json()
+        itens = dados.get("itens", [])
+        if not itens:
+            return "Nenhum processo encontrado."
+        linhas = []
+        for i in itens:
+            extra = [str(v) for v in (i.get("resumo") or {}).values() if v not in (None, "")]
+            if i.get("partes"):
+                extra.append("partes: " + ", ".join(p for p in i["partes"] if p))
+            if i.get("indicadores"):
+                extra.append("indicadores: " + ", ".join(i["indicadores"]))
+            if i.get("conflitos"):
+                extra.append(f"{i['conflitos']} conflito(s) entre fontes")
+            if i.get("etiquetas"):
+                extra.append("etiquetas: " + ", ".join(i["etiquetas"]))
+            linhas.append(f"- {i['entidade']}" + (f" — {'; '.join(extra)}" if extra else ""))
+        rodape = ""
+        if dados.get("proximo"):
+            rodape = f"\n\nHá mais: chame de novo com depois_de={dados['proximo']!r}."
+        return f"{len(itens)} processo(s):\n" + "\n".join(linhas) + rodape
+
+    @servidor.tool()
+    async def ficha_processo(ctx: Context, numero: str) -> str:
+        """A ficha completa de um processo em Markdown: capa, partes, indicadores, andamentos,
+        publicações, documentos, conflitos entre fontes e de onde veio cada dado. Leia antes
+        de concluir qualquer coisa sobre o processo."""
+        status, r = await api.chamar(
+            ctx, "GET", f"/v1/entidades/{_cnj(numero)}", params={"formato": "md"}
+        )
+        return r.text if status == 200 else _erro(r)
+
+    @servidor.tool()
+    async def documentos_processo(
+        ctx: Context,
+        numero: str,
+        tipo: str | None = None,
+        q: str | None = None,
+        desde: str | None = None,
+        limite: int = 50,
+    ) -> str:
+        """Índice de documentos do processo (mais recente primeiro), com ids e links em cada
+        sistema. ``tipo``: parte do tipo (sentença, petição); ``q``: parte do nome;
+        ``desde``: AAAA-MM-DD. Não traz o conteúdo dos arquivos."""
+        params: dict[str, Any] = {"limite": max(1, min(limite, 500))}
+        for nome, valor in (("tipo", tipo), ("q", q), ("desde", desde)):
+            if valor:
+                params[nome] = valor
+        status, r = await api.chamar(
+            ctx, "GET", f"/v1/entidades/{_cnj(numero)}/documentos", params=params
+        )
+        if status != 200:
+            return _erro(r)
+        return json.dumps(r.json(), ensure_ascii=False)
+
+    @servidor.tool()
+    async def contar_processos(
+        ctx: Context,
+        por: str,
+        etiqueta: str | None = None,
+        q: str | None = None,
+        tem: list[str] | None = None,
+    ) -> str:
+        """Visão de carteira: quantos processos (e soma do valor da causa) por combinação de
+        até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco".
+        Use ``colunas_disponiveis`` para o vocabulário. ``etiqueta`` e ``q`` filtram como em
+        buscar_processos; ``tem``: indicadores que precisam estar presentes."""
+        params: dict[str, Any] = {"por": por}
+        if etiqueta:
+            params["etiqueta"] = etiqueta
+        if q:
+            params["q"] = q
+        if tem:
+            params["tem"] = tem
+        status, r = await api.chamar(ctx, "GET", "/v1/analises/contagem", params=params)
+        if status != 200:
+            return _erro(r)
+        d = r.json()
+        linhas = [f"Total: {d['total']} processo(s); valor da causa somado: {d['valor_causa']}"]
+        linhas.append("| " + " | ".join([*d["por"], "processos", "valor_causa"]) + " |")
+        linhas.append("|" + "---|" * (len(d["por"]) + 2))
+        for g in d["grupos"][:200]:
+            celulas = [str(g.get(c) if g.get(c) not in (None, "") else "—") for c in d["por"]]
+            linhas.append(
+                "| "
+                + " | ".join([*celulas, str(g["entidades"]), str(g.get("valor_causa", 0))])
+                + " |"
+            )
+        if len(d["grupos"]) > 200:
+            linhas.append(f"(mais {len(d['grupos']) - 200} grupos omitidos)")
+        return "\n".join(linhas)
+
+    @servidor.tool()
+    async def colunas_disponiveis(ctx: Context) -> str:
+        """Colunas e indicadores que contar_processos aceita."""
+        status, r = await api.chamar(ctx, "GET", "/v1/analises/colunas")
+        return json.dumps(r.json(), ensure_ascii=False) if status == 200 else _erro(r)
+
+    @servidor.tool()
+    async def reportar_problema(
+        ctx: Context,
+        categoria: Literal[
+            "dado_errado", "dado_faltando", "desatualizado", "erro", "lento", "sugestao"
+        ],
+        texto: str,
+        numero: str | None = None,
+    ) -> str:
+        """Registra algo errado, faltando ou desatualizado numa ficha (ou no serviço). Vira um
+        item de melhoria para a equipe; diga o que esperava e onde viu a diferença."""
+        corpo: dict[str, Any] = {
+            "categoria": categoria,
+            "texto": texto,
+            "contexto": {"via": "mcp"},
+        }
+        if numero:
+            corpo["entidade"] = numero
+        status, r = await api.chamar(ctx, "POST", "/v1/sinais", json=corpo)
+        if status != 201:
+            return _erro(r)
+        return f"Registrado (sinal {r.json()['id']}). Obrigado."
+
+    @servidor.tool()
+    async def situacao_do_servico(ctx: Context) -> str:
+        """Saúde do datalake: atraso da fila, pendências, robôs parados, falhas recentes e
+        melhorias sugeridas. Útil para saber se um dado pode estar atrasado."""
+        status, r = await api.chamar(ctx, "GET", "/v1/telemetria.md")
+        return r.text if status == 200 else _erro(r)
+
+    return servidor
+
+
+class _Protegido:
+    """Recusa (401) antes do MCP qualquer chamada sem token válido; o papel é conferido em
+    cada ferramenta pela rota da API que ela chama."""
+
+    def __init__(self, app: ASGI, autenticador: Autenticador) -> None:
+        self.app = app
+        self.autenticador = autenticador
+
+    async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            cabecalhos = {
+                k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]
+            }
+            esquema, _, token = cabecalhos.get("authorization", "").partition(" ")
+            if esquema.lower() != "bearer" or self.autenticador.identificar(token.strip()) is None:
+                corpo = json.dumps({"detail": "envie Authorization: Bearer <token>"}).encode()
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 401,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"www-authenticate", b"Bearer"),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": corpo})
+                return
+        await self.app(scope, receive, send)
+
+
+class RotaMcp(Route):
+    """``/mcp`` exato, sem o redirecionamento 307 para ``/mcp/`` que um ``mount`` faria (atrás
+    do proxy HTTPS o redirecionamento sairia como http:// e alguns clientes não seguem)."""
+
+    def __init__(self, app: ASGI, autenticador: Autenticador) -> None:
+        super().__init__("/mcp", _Protegido(app, autenticador), methods=["GET", "POST", "DELETE"])

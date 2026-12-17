@@ -99,7 +99,7 @@ limite de memória, tempo por item); um script preso é morto e o pool recriado.
 carregada é guardada no banco (nome, versão, SHA-256 e código) e cada registro limpo diz qual
 script, versão e SHA o gerou. A mesma `VERSAO` com código diferente é recusada: aumente a versão.
 
-**D-15. Isolamento forte para código gerado por IA (próximo PR do ciclo que aprende).**
+**D-15. Isolamento forte para código gerado por IA (próximo PR do ciclo que aprende).** *Substituída por D-48.*
 Script proposto por IA rodará num contêiner próprio, sem rede (`network_mode: none`), sem acesso
 ao banco, sistema de arquivos só leitura, recebendo jobs por uma pasta compartilhada; e só entra
 na biblioteca com aprovação humana do diff contra as amostras novas e as fixtures antigas.
@@ -126,6 +126,7 @@ por 30 minutos), trata como quiser e devolve (`POST /v1/brutos/{id}/classificaca
 passa pelo mesmo schema; publicada, registra o script como `externo:<autor>` e conta como
 intervenção na métrica (D-13). O **script** que resolve o formato entra pela biblioteca, por PR
 revisado com fixtures (D-06, D-07, D-24); o envio de código pela API espera o isolamento de D-15.
+*Atualizado por D-48: o script também pode chegar pela API como proposta, avaliada e aprovada pelo curador.*
 
 ## Conhecimento: várias fontes, uma visão
 
@@ -474,3 +475,62 @@ aplica. Para montar bases e visões, o filtro `etiqueta` aceita várias: `a;b` e
 contagem e no etiquetar por filtro. Na UI o campo é texto com sugestões das etiquetas
 existentes, e aplicar `a;b` aplica as duas. "Qualquer uma" (OU) fica de fora até aparecer o
 caso: hoje se resolve com uma etiqueta-guarda-chuva aplicada pelo filtro.
+
+**D-46. Entrada que não quebra: corpo cru, charset de tribunal, corte em vez de recusa.**
+Captura perdida é pior do que captura imperfeita. `POST /v1/brutos/{fonte}/{entidade}/{tipo}`
+recebe o corpo cru (o nó HTTP do n8n, `curl --data-binary @pagina.html`): o formato vem do
+`Content-Type`, o `charset` declarado é respeitado e, sem ele, tenta UTF-8 e depois
+Windows-1252 (página de tribunal antiga). JSON com `Content-Type` JSON que não abre entra como
+texto: o script dirá se serve. Caractere nulo sai, surrogate solto vira `?`, vazio é recusado.
+Texto/HTML acima de `DATALAKE_MAX_BRUTO_BYTES` (5 MB) é cortado (o começo fica) e marcado
+(`truncado_de_bytes` na resposta e nos metadados); JSON acima disso é recusado com a instrução
+de mandar em partes, porque JSON cortado é JSON inválido. Requisição acima de
+`DATALAKE_MAX_REQUISICAO_BYTES` (64 MB) volta 413 antes de ser lida. Campo de texto do dado
+limpo acima de 100 mil caracteres é cortado com a marca `[…truncado: N caracteres]` e aviso de
+higiene (D-37): ficha gigante não serve a ninguém e pesa em toda leitura.
+
+**D-47. Escala de 100 a 500 mil processos no mesmo SQLite.**
+Medido com 300 mil entidades (2,8 GB sem os corpos): a vazão do pipeline é de ~400 mil capturas
+por hora, muito acima do combinado (2 mil por dia); o gargalo era a leitura. Busca: CNJ inteiro
+ou sem máscara é igualdade (1 s → 6 ms); começo de CNJ é faixa no índice; texto usa um índice
+FTS5 (`entidades_fts`, sem acento, por prefixo de palavra, mantido por gatilhos), e "maria
+souza" exige as duas palavras. Filtros seletivos (conflitos, novidades, alterado desde) viram
+subconsulta no índice próprio (0,6 s → 6 ms). A contagem agrupa no SQL lendo o resumo
+materializado (9 s → 1,6 s), com volta para o cálculo em Python quando a coluna é derivada.
+O índice FTS é só SQLite e fica fora do `compare_metadata`. Banco frio, arquivo de corpos
+separado (D-26) e PostgreSQL continuam para quando o volume real pedir.
+
+**D-48. Proposta de script pela API: avaliada sozinha, aprovada pelo curador, vale sem deploy.**
+Substitui D-15. Dado sem script (ou com script quebrado) é exportado com o conteúdo
+(`GET /v1/pendencias/exportar`, JSONL com o schema de cada tipo), processado fora (IA, n8n,
+você) e devolvido em lote (`POST /v1/pendencias/devolver`): cada item passa pelo schema e
+publica na hora, um ruim não derruba os outros. Com o código do script que gerou os dados (ou
+por `POST /v1/propostas`), nasce uma proposta, avaliada sem gravar nada: as fixtures aprovadas
+(nenhuma pode quebrar), as pendências do tipo (quantas resolve), o backtest contra as capturas
+guardadas (`piorou` trava) e se o script reproduz o que foi devolvido. O curador aprova: o
+arquivo vai para o pacote local no volume (`<data>/pacote-local/scripts`), a biblioteca
+recarrega e as pendências voltam para a fila. O mesmo arquivo (`GET /v1/propostas/{id}/codigo`)
+deve ir para o repositório sem mudança: quando a imagem trouxer versão igual ou maior, o local
+deixa de valer. Mesma `VERSAO` com código diferente quebra a subida (D-08) e o
+`atualizar.sh` volta a imagem anterior. O contêiner separado de D-15 ficou caro para o ganho:
+quem propõe tem token `ia` (equipe e agentes próprios) e nada vale sem o curador. A execução,
+inclusive a da avaliação, é no pool do executor (D-08) com memória, tempo, ambiente vazio e um
+audit hook que recusa rede, gravação em arquivo, subprocesso, `ctypes` e `sqlite3`. O hook é
+defesa em profundidade, não um sandbox. Se o token `ia` for para terceiros, D-15 volta a ser
+necessária.
+
+**D-49. MCP: o datalake como ferramenta do Claude, sobre a própria API.**
+`/mcp` (Streamable HTTP sem sessão, respostas JSON) com `Authorization: Bearer` de leitor ou
+ia. Cada ferramenta chama a rota da API no mesmo processo com o token de quem chamou: escopo
+por cliente, validação, limites e telemetria são os mesmos, sem regra duplicada. Ferramentas:
+`buscar_processos`, `ficha_processo` (a ficha em Markdown), `documentos_processo`,
+`contar_processos` e `colunas_disponiveis` (carteira, papel ia), `reportar_problema` (vira
+sinal, D-42) e `situacao_do_servico` (a telemetria em Markdown). As instruções do servidor
+dizem ao modelo como usar e o que não concluir: conferir a data da ficha, tratar o dado do
+tribunal como prova a conferir, não inventar o que a ficha não diz. Resposta curta em texto
+(uma linha por processo, tabela Markdown) em vez do JSON da API: menos tokens para o mesmo
+dado. Ferramenta de escrita (etiquetar, resolver conflito, anotar) fica de fora até o uso de
+leitura mostrar o que falta: escrever pela API continua possível para quem tem o papel.
+Um processo é um registro só, venha de quantos clientes vier: o leitor vê o processo se
+alguma visão o libera, e não vê etiquetas nem resumo interno.
+

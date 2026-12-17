@@ -1,0 +1,112 @@
+"""O MCP (D-49): as ferramentas são a API com o token de quem chama, mesmo escopo e regras.
+
+Um processo, um registro (ponto 4): o leitor do cliente A acha o processo dele e não vê o do
+cliente B nem as etiquetas internas; a IA vê tudo.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .conftest import Cliente, cabecalho, fixture_texto
+from .test_esteira import CAPA, CNJ, HTML
+
+ACEITA = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+OUTRO = "0807777-22.2024.8.20.0001"
+
+
+def _rpc(cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any]) -> Any:
+    cab = {**ACEITA, **(cabecalho(papel) if papel else {})}
+    corpo = {"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}
+    return cliente.http.post("/mcp", json=corpo, headers=cab)
+
+
+def _ferramenta(cliente: Cliente, papel: str, nome: str, **args: Any) -> str:
+    r = _rpc(cliente, papel, "tools/call", {"name": nome, "arguments": args})
+    assert r.status_code == 200, r.text
+    resultado = r.json()["result"]
+    texto: str = resultado["content"][0]["text"]
+    return texto
+
+
+def _base(cliente: Cliente) -> None:
+    cliente.enviar(CAPA, HTML, clientes=["a"], etiquetas="cliente_a;interno_x")
+    outro = HTML.replace(CNJ, OUTRO)
+    cliente.enviar(f"tjrn-pje-1g:{OUTRO}:capa", outro, clientes=["b"])
+    cliente.processar()
+
+
+def test_sem_token_e_recusado(cliente: Cliente) -> None:
+    assert _rpc(cliente, None, "tools/list", {}).status_code == 401
+    r = cliente.http.post(
+        "/mcp", json={}, headers={**ACEITA, "Authorization": "Bearer errado-0123456789"}
+    )
+    assert r.status_code == 401
+
+
+def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
+    r = _rpc(
+        cliente,
+        "ia",
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "teste", "version": "0"},
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert "ficha_processo" in r.json()["result"]["instructions"]
+    nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
+    assert nomes == {
+        "buscar_processos",
+        "ficha_processo",
+        "documentos_processo",
+        "contar_processos",
+        "colunas_disponiveis",
+        "reportar_problema",
+        "situacao_do_servico",
+    }
+
+
+def test_leitor_ve_so_o_dele(cliente: Cliente) -> None:
+    _base(cliente)
+    a = _ferramenta(cliente, "leitor_a", "buscar_processos", q="0801234")
+    assert CNJ in a and "interno_x" not in a
+    assert "Nenhum" in _ferramenta(cliente, "leitor_a", "buscar_processos", q=OUTRO)
+    assert "Não encontrado" in _ferramenta(cliente, "leitor_a", "ficha_processo", numero=OUTRO)
+    ficha = _ferramenta(cliente, "leitor_a", "ficha_processo", numero=CNJ)
+    assert ficha.startswith("#") and "MARIA DE TESTE" in ficha and "interno_x" not in ficha
+    # Carteira é papel de ia: o leitor recebe a explicação, não um erro de protocolo.
+    assert "Sem permissão" in _ferramenta(cliente, "leitor_a", "contar_processos", por="classe")
+
+    # A IA vê os dois e as etiquetas.
+    tudo = _ferramenta(cliente, "ia", "buscar_processos", q="maria")
+    assert CNJ in tudo and OUTRO in tudo and "interno_x" in tudo
+
+
+def test_carteira_documentos_problema_e_saude(cliente: Cliente) -> None:
+    _base(cliente)
+    cliente.enviar(
+        f"tjrn-pje-1g:{CNJ}:documentos",
+        json.loads(fixture_texto("robo_pje_capa_json/caso_documento_completo.json")),
+    )
+    cliente.processar()
+    tabela = _ferramenta(cliente, "ia", "contar_processos", por="tribunal")
+    assert tabela.startswith("Total: 2 processo(s)") and "| tribunal |" in tabela
+    assert "indicadores" in _ferramenta(cliente, "ia", "colunas_disponiveis")
+    docs = _ferramenta(cliente, "ia", "documentos_processo", numero=CNJ)
+    assert CNJ in docs
+    ok = _ferramenta(
+        cliente,
+        "leitor_a",
+        "reportar_problema",
+        categoria="dado_errado",
+        texto="a vara está errada na capa",
+        numero=CNJ,
+    )
+    assert ok.startswith("Registrado")
+    sinais = cliente.get("/v1/sinais", "ia").json()["sinais"]
+    assert sinais[0]["contexto"] == {"via": "mcp"}
+    assert "#" in _ferramenta(cliente, "ia", "situacao_do_servico")
