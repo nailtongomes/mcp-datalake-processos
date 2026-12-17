@@ -226,3 +226,58 @@ Litestream) separado de `bruto-AAAA-MM.db` (corpos), que se arquiva ou apaga int
 processa-se depois, idempotente pelo hash. PostgreSQL quando houver mais de uma instância
 escrevendo, banco vivo acima de ~20-50 GB ou busca textual séria; o ponto específico de SQLite é
 o upsert em `conhecimento.py`, e o bruto iria para armazenamento de objetos.
+
+## Análises em massa: relações de casos, indicadores e tabela
+
+O uso real recorrente: chega uma relação de 20 a 30 mil processos com perguntas específicas
+(revelia, desfecho, classe, histórico), e no mês seguinte a mesma relação volta pedindo
+atualização. Antes isso era um script por demanda lendo dumps de JSON. Os itens abaixo põem esse
+trabalho dentro da base, sem IA e sem código de pacote rodando na API.
+
+**D-27. Indicadores: fatos com data e evidência, declarados no pacote.**
+`pacote.json` → `indicadores`: as listas onde procurar (`movimentos`, `publicacoes`, com o
+campo de texto e o de data), um `ruido` opcional (itens ignorados), `escolha` por indicador
+(`recente`, o padrão, ou `ordem`) e `regras` em ordem
+(`{"indicador": "desfecho", "valor": "improcedente", "padrao": "julgad[oa] improcedente",
+"em": ["movimentos"], "ignorar": "..."}`). O texto é comparado minúsculo e sem acento, **com**
+a pontuação (regras como `juntada - NOME (` precisam dela). Cada indicador sai com valor (ou
+"sim"), data, ocorrências, primeira data e a **evidência** (o trecho original que casou). O grupo
+`alvo` guarda quem o andamento nomeia ("Decorrido prazo de BANCO X"), para a consulta perguntar
+se foi a parte do cliente. `em` existe porque publicação cita outros processos: no texto do
+DJEN só valem regras em primeira pessoa ("julgo improcedente"). Indicador é **fato, não
+decisão**: prioridade de triagem ("revelia: agir", "arquivar") é regra do cliente e fica no
+consumidor (planilha, n8n, agente). O pacote jurídico traz citação, revelia decretada,
+contestação, prazo decorrido, petição de quem, audiência, liminar, desfecho, recurso, trânsito,
+arquivamento, suspensão, conclusos para julgamento e cumprimento de sentença, tirados dos scripts
+de análise já usados em produção.
+
+**D-28. Resumo materializado: análise em massa lê KB, não MB.**
+O consolidado de um processo real tem 250-350 KB (centenas de andamentos e documentos). Ao
+consolidar, a entidade ganha também `resumo` (campos simples, partes, indicadores, último
+andamento e publicação, último marco, contagens: 2-3 KB), `ultimo_evento` (data do fato mais
+novo, indexada) e `mudou_em` (quando o conteúdo do consolidado mudou, pelo hash; regra nova que
+muda a leitura também conta). Lista, tabela, contagem e etiquetagem por filtro leem só isso.
+Migração 0003; entidades antigas ganham o resumo na reconsolidação ao subir a biblioteca.
+
+**D-29. Relação de casos é uma etiqueta; o que falta consultar sai da base.**
+`POST /v1/listas` recebe a relação (lista ou texto colado, CNJ com ou sem máscara, qualquer
+separador), etiqueta **todos**, inclusive os que ainda não têm dados (quando o robô trouxer, já
+caem na relação), e devolve quantos estão atuais, desatualizados (nenhuma captura nos últimos
+`dias`) e sem dados. `GET /v1/listas/{etiqueta}/consultar` devolve, um por linha, só o que o
+robô precisa buscar: na atualização mensal, consulta-se o que envelheceu, não os 30 mil.
+Etiqueta em bloco também pelo filtro inteiro (`POST /v1/etiquetas:filtro`, uma instrução SQL,
+sem listar entidade por entidade) e remoção da etiqueta da base toda (`DELETE
+/v1/etiquetas/{e}`), que recusa, sem `forcar`, etiqueta que abre visão de cliente.
+
+**D-30. Tabela de análise: uma linha por processo, colunas pedidas, cliente na consulta.**
+`GET /v1/analises/tabela` (papel ia) aplica o mesmo filtro da lista (`etiqueta`, `q`,
+`conflitos`, `fonte`, `novidades_desde`, `alterado_desde`, `tem=<indicador>`) e devolve CSV
+(`;` e vírgula decimal, com BOM: abre direto no Excel em português), JSONL ou JSON, em
+streaming e em lotes de 1.000. `campos` escolhe as colunas (`GET /v1/analises/colunas` lista o
+vocabulário: campos da visão, polos, últimos eventos, dias parado, `qtd_<lista>` e, por
+indicador, valor, `_data`, `_evidencia`, `_ocorrencias`, `_alvos`). `parte` (regex do nome do
+cliente) cria `parte_polo` e `<indicador>_parte`; assim a mesma base atende clientes diferentes
+sem regra fixa. `GET /v1/analises/contagem?por=` agrupa até 3 colunas com a soma do valor da
+causa. Leitor de cliente não usa estas rotas: o resumo junta todas as fontes, e o escopo do
+leitor (D-11) é por chave.
+

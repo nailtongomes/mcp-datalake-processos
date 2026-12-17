@@ -12,7 +12,12 @@ Formas reconhecidas (todas viram fragmentos, D-18):
   "documentos", "peticao_inicial", "publicacoes", "coletado_em"}`` -> capa (datada pela
   coleta), movimentação e índice de documentos (``jusbr``), petição (``autos``), publicações;
 - (v2) item cru do DJEN (resposta da API de comunicações: um item, uma lista ou ``{"items"}``)
-  -> publicações (``djen``) com advogados, OAB, destinatários e link.
+  -> publicações (``djen``) com advogados, OAB, destinatários e link;
+- (v3) resposta crua da API do PDPJ/JusBR: ``[{"numeroProcesso", "siglaTribunal",
+  "tramitacaoAtual", "tramitacoes"}]`` -> capa (da tramitação atual, datada pelo andamento mais
+  recente, porque a resposta não diz quando foi consultada), movimentação de todas as
+  tramitações (com o ``grau`` de cada uma; processo migrado de sistema traz duas) e índice de
+  documentos (``jusbr``).
 
 Publicação vinda de caminhos diferentes (resumo do n8n ou item cru do DJEN) recebe o mesmo
 ``id`` (hash do texto sem HTML), para virar um item só na coleção.
@@ -20,7 +25,8 @@ Publicação vinda de caminhos diferentes (resumo do n8n ou item cru do DJEN) re
 Sujeira conhecida e tratada: campos vazios (``""``), comarca ``JurisdicaoLocal#0001``,
 documento ``"CPF 00000000191"``, publicações repetidas, andamentos repetidos no mesmo segundo,
 petição truncada pelo pipeline (``[TRUNCADO PELO PIPELINE...]``), petição sem texto
-(``texto: null``: não vira registro vazio; o índice de documentos mostra que ela existe).
+(``texto: null``: não vira registro vazio; o índice de documentos mostra que ela existe),
+texto UTF-8 gravado como GBK por algum dump (``"C铆vel"`` volta a ser ``"Cível"``).
 """
 
 import hashlib
@@ -28,7 +34,7 @@ import json
 import re
 
 TIPO = "captura"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -52,6 +58,19 @@ _CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+
 _OAB = re.compile(r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(\d[\d.]{2,9}\d)")
 _TRUNCADO = "[TRUNCADO PELO PIPELINE"
 _TAGS = re.compile(r"<[^>]+>")
+
+
+def _eh_pdpj(x):
+    return (
+        isinstance(x, dict)
+        and "numeroProcesso" in x
+        and (isinstance(x.get("tramitacaoAtual"), dict) or isinstance(x.get("tramitacoes"), list))
+    )
+
+
+def _itens_pdpj(d):
+    itens = d if isinstance(d, list) else [d]
+    return itens if itens and all(_eh_pdpj(x) for x in itens) else None
 
 
 def _eh_djen(x):
@@ -78,6 +97,8 @@ def _forma(d):
     processo = d.get("processo") if isinstance(d, dict) else None
     if isinstance(processo, dict) and processo.get("numero_cnj"):
         return "jusbr_v2"
+    if _itens_pdpj(d):
+        return "pdpj"
     if _itens_djen(d):
         return "djen"
     if isinstance(d, dict) and "numero_processo" in d and any(k in d for k in _SECOES):
@@ -98,8 +119,18 @@ def reconhece(item):
         return False
 
 
+def _sem_mojibake(texto):
+    """UTF-8 lido como GBK por algum dump ("C铆vel"): desfaz quando a volta é exata."""
+    if not any("\u3000" <= c <= "\u9fff" for c in texto):
+        return texto
+    try:
+        return texto.encode("gbk").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return texto
+
+
 def _texto(valor):
-    return " ".join(str(valor or "").split())
+    return " ".join(_sem_mojibake(str(valor or "")).split())
 
 
 def _sem_html(valor):
@@ -186,23 +217,26 @@ def _capa(dp):
     return capa
 
 
-def _movimentos(numero, movimentos):
+def _movimentos(numero, movimentos, grau=None, segundos=False):
     vistos = {}
     saida = []
     for m in movimentos or []:
         data_hora = _texto(m.get("dataHora") or m.get("data_hora"))
+        if segundos:
+            data_hora = data_hora[:19]
         descricao = _texto(m.get("descricao"))
         if not data_hora or not descricao:
             continue
         base = (data_hora, descricao.casefold())
         vistos[base] = vistos.get(base, 0) + 1
-        saida.append(
-            {
-                "id": _hash("m", *base, str(vistos[base])),
-                "data_hora": data_hora,
-                "descricao": descricao,
-            }
-        )
+        mov = {
+            "id": _hash("m", *base, str(vistos[base])),
+            "data_hora": data_hora,
+            "descricao": descricao,
+        }
+        if grau:
+            mov["grau"] = grau
+        saida.append(mov)
     saida.sort(key=lambda x: (x["data_hora"], x["id"]))
     return {"numero_processo": numero, "movimentos": saida} if saida else None
 
@@ -354,6 +388,118 @@ def _jusbr_v2(d):
     return fragmentos
 
 
+def _nome(x):
+    return _texto(x.get("nome") or x.get("descricao")) if isinstance(x, dict) else _texto(x)
+
+
+def _ultimo(lista):
+    return lista[-1] if isinstance(lista, list) and lista else {}
+
+
+def _parte_pdpj(p):
+    docs = [d for d in p.get("documentosPrincipais") or [] if isinstance(d, dict)]
+    doc = next((d for d in docs if str(d.get("tipo") or "").upper() in ("CPF", "CNPJ")), {})
+    advogados = [
+        {"nome": r.get("nome"), "oab": r.get("oab") if isinstance(r.get("oab"), str) else None}
+        for r in p.get("representantes") or []
+        if isinstance(r, dict) and str(r.get("tipoRepresentacao") or "ADVOGADO") == "ADVOGADO"
+    ]
+    return {
+        "polo": p.get("polo"),
+        "nome": p.get("nome"),
+        "documento": doc.get("numero"),
+        "documento_tipo": doc.get("tipo"),
+        "advogados": advogados,
+    }
+
+
+def _documentos_pdpj(docs):
+    saida = []
+    for d in docs or []:
+        if not isinstance(d, dict):
+            continue
+        arquivo = d.get("arquivo") if isinstance(d.get("arquivo"), dict) else {}
+        sigilo = d.get("nivelSigilo")
+        saida.append(
+            {
+                "id": d.get("idOrigem") or d.get("idCodex"),
+                "sequencia": d.get("sequencia"),
+                "nome": d.get("nome"),
+                "tipo": _nome(d.get("tipo")),
+                "data_juntada": d.get("dataHoraJuntada"),
+                "sigilo": sigilo if isinstance(sigilo, str) else None,
+                "mime": arquivo.get("tipo"),
+                "tamanho_bytes": arquivo.get("tamanho"),
+                "tamanho_texto": arquivo.get("tamanhoTexto"),
+            }
+        )
+    return saida
+
+
+def _pdpj(itens):
+    numeros = {_texto(i.get("numeroProcesso")) for i in itens} - {""}
+    if len(numeros) != 1:
+        raise ValueError(f"esperava um processo na resposta do PDPJ, vieram {len(numeros)}")
+    numero = numeros.pop()
+    if re.fullmatch(r"\d{20}", numero):
+        numero = re.sub(r"(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})", r"\1-\2.\3.\4.\5.\6", numero)
+    tramitacoes = []
+    for i in itens:
+        if isinstance(i.get("tramitacaoAtual"), dict):
+            tramitacoes.append(i["tramitacaoAtual"])
+        tramitacoes += [t for t in i.get("tramitacoes") or [] if isinstance(t, dict)]
+    atual = tramitacoes[0] if tramitacoes else {}
+
+    # Movimentos de todas as tramitações; o mesmo andamento (mesmo segundo e texto) repetido
+    # em duas tramitações conta uma vez só, pelo maior número de ocorrências numa delas.
+    movimentos, maximo = {}, {}
+    for t in tramitacoes:
+        grau = _texto((t.get("grau") or {}).get("sigla")) or None
+        bloco = _movimentos(numero, t.get("movimentos"), grau, segundos=True)
+        contagem = {}
+        for m in bloco["movimentos"] if bloco else []:
+            base = (m["data_hora"], m["descricao"].casefold())
+            contagem[base] = contagem.get(base, 0) + 1
+            if contagem[base] > maximo.get(base, 0):
+                maximo[base] = contagem[base]
+                movimentos[m["id"]] = m
+    lista = sorted(movimentos.values(), key=lambda x: (x["data_hora"], x["id"]))
+
+    fragmentos = []
+    classe = _nome(_ultimo(atual.get("classe")))
+    distribuicao = _ultimo(atual.get("distribuicao") or atual.get("distribuicoes"))
+    local = distribuicao.get("orgaoJulgadorLocal") or {}
+    orgao = _nome(local) or _nome(_ultimo(distribuicao.get("orgaoJulgador")))
+    comarca = _nome(local.get("jurisdicaoLocal") or {}) or _texto(
+        (_ultimo(distribuicao.get("orgaoJulgador")).get("jurisdicao") or {}).get("descricao")
+    )
+    partes = next((t["partes"] for t in tramitacoes if t.get("partes")), [])
+    if classe and orgao and partes:
+        dp = {
+            "numero_processo": numero,
+            "tribunal": itens[0].get("siglaTribunal") or (atual.get("tribunal") or {}).get("sigla"),
+            "classe": classe,
+            "assuntos": [_nome(a) for a in atual.get("assunto") or []],
+            "orgao_julgador": orgao,
+            "comarca": comarca or None,
+            "grau": (atual.get("grau") or {}).get("sigla"),
+            "data_ajuizamento": atual.get("dataHoraAjuizamento"),
+            "valor_acao": atual.get("valorAcao"),
+            "partes": [_parte_pdpj(p) for p in partes if isinstance(p, dict)],
+            # A resposta não diz quando foi consultada: o andamento mais recente é a melhor data
+            # da "foto" que existe nela (D-22).
+            "consultado_em": lista[-1]["data_hora"] if lista else None,
+        }
+        fragmentos += _fragmento("jusbr", "capa", _capa(dp))
+    if lista:
+        fragmentos += _fragmento(
+            "jusbr", "movimentacao", {"numero_processo": numero, "movimentos": lista}
+        )
+    documentos = [d for t in tramitacoes for d in _documentos_pdpj(t.get("documentos"))]
+    fragmentos += _fragmento("jusbr", "documentos", _documentos(numero, documentos))
+    return fragmentos
+
+
 def _fragmento(fonte, tipo, dados):
     return [{"fonte": fonte, "tipo": tipo, "dados": dados}] if dados else []
 
@@ -364,6 +510,8 @@ def extrai(item):
     fragmentos = []
     if forma == "jusbr_v2":
         fragmentos += _jusbr_v2(d)
+    elif forma == "pdpj":
+        fragmentos += _pdpj(_itens_pdpj(d))
     elif forma == "djen":
         itens = _itens_djen(d)
         numeros = {_texto(i.get("numeroprocessocommascara")) for i in itens} - {""}

@@ -1,0 +1,199 @@
+[
+ {
+  "nivelSigilo": 0,
+  "siglaTribunal": "TJXX",
+  "numeroProcesso": "1000004-49.2025.8.19.0001",
+  "tramitacaoAtual": {
+   "idOrigem": "1",
+   "dataHoraAjuizamento": "2025-02-03T10:00:00",
+   "instancia": "PRIMEIRO_GRAU",
+   "grau": {
+    "sigla": "G1",
+    "nome": "1° Grau",
+    "numero": 1
+   },
+   "valorAcao": 15000.5,
+   "classe": [
+    {
+     "codigo": 7,
+     "descricao": "Procedimento Comum C铆vel"
+    }
+   ],
+   "distribuicao": [
+    {
+     "dataHora": "2025-02-03T10:00:00",
+     "orgaoJulgador": [
+      {
+       "id": 1,
+       "nome": "CAPITAL 1 VARA CIVEL",
+       "jurisdicao": {
+        "id": 1,
+        "descricao": "CAPITAL"
+       }
+      }
+     ],
+     "orgaoJulgadorLocal": {
+      "id": 2,
+      "nome": "Juízo da 1ª Vara Cível da Comarca Exemplo",
+      "jurisdicaoLocal": {
+       "id": 3,
+       "nome": "Comarca Exemplo"
+      }
+     }
+    }
+   ],
+   "assunto": [
+    {
+     "codigo": 9607,
+     "descricao": "Contratos Bancários"
+    }
+   ],
+   "partes": [
+    {
+     "polo": "ATIVO",
+     "nome": "FULANO DE TAL",
+     "documentosPrincipais": [
+      {
+       "numero": "00000000191",
+       "tipo": "CPF"
+      }
+     ],
+     "representantes": [
+      {
+       "tipoRepresentacao": "ADVOGADO",
+       "nome": "BELTRANO ADVOGADO",
+       "cadastroReceitaFederal": [
+        {
+         "numero": 1,
+         "tipo": "CPF"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "polo": "PASSIVO",
+     "nome": "BANCO EXEMPLO S.A.",
+     "documentosPrincipais": [
+      {
+       "numero": "00000000000191",
+       "tipo": "CNPJ"
+      }
+     ],
+     "representantes": []
+    },
+    {
+     "polo": "PASSIVO",
+     "nome": "FINANCEIRA FICTICIA S A",
+     "documentosPrincipais": [
+      {
+       "numero": "00000000000272",
+       "tipo": "CNPJ"
+      }
+     ],
+     "representantes": [
+      {
+       "tipoRepresentacao": "ADVOGADO",
+       "nome": "CICLANO ADVOGADO"
+      }
+     ]
+    }
+   ],
+   "movimentos": [
+    {
+     "dataHora": "2025-06-10T09:00:00",
+     "descricao": "Conclusos para decisão/despacho"
+    },
+    {
+     "dataHora": "2025-05-20T23:59:59",
+     "descricao": "Decorrido prazo - Decorrido prazo de BANCO EXEMPLO S.A. em 19/05/2025 23:59."
+    },
+    {
+     "dataHora": "2025-04-02T11:00:00",
+     "descricao": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de contestação - FINANCEIRA FICTICIA S A (XX0000 - CICLANO ADVOGADO)"
+    },
+    {
+     "dataHora": "2025-03-10T08:00:00",
+     "descricao": "Juntado(a) - Expedição de Outros documentos."
+    },
+    {
+     "dataHora": "2025-03-10T08:00:00",
+     "descricao": "Juntado(a) - Expedição de Outros documentos."
+    },
+    {
+     "dataHora": "2025-03-01T12:00:00.123",
+     "descricao": "Migrada a tramitação do processo do sistema eletrônico originário para o outro sistema eletrônico"
+    }
+   ],
+   "documentos": [
+    {
+     "sequencia": 2,
+     "dataHoraJuntada": "2025-04-02T11:00:00",
+     "idCodex": 11,
+     "idOrigem": "d2",
+     "nome": "contestacao.pdf",
+     "nivelSigilo": "PUBLICO",
+     "tipo": {
+      "codigo": 1,
+      "nome": "CONTESTAÇÃO"
+     },
+     "arquivo": {
+      "tipo": "application/pdf",
+      "quantidadePaginas": 3,
+      "tamanho": 1000,
+      "tamanhoTexto": 800
+     }
+    }
+   ],
+   "tribunal": {
+    "sigla": "TJXX"
+   },
+   "ativo": true
+  },
+  "tramitacoes": [
+   {
+    "idOrigem": "9",
+    "dataHoraAjuizamento": "2025-02-03T10:00:00.000",
+    "instancia": "PRIMEIRO_GRAU",
+    "grau": {
+     "sigla": "G1"
+    },
+    "classe": [
+     {
+      "descricao": "Procedimento Comum Cível"
+     }
+    ],
+    "movimentos": [
+     {
+      "dataHora": "2025-03-01T12:00:00.123",
+      "descricao": "Migrada a tramitação do processo do sistema eletrônico originário para o outro sistema eletrônico"
+     },
+     {
+      "dataHora": "2025-02-20T10:00:00.500",
+      "descricao": "Expedida/certificada a citação eletrônica"
+     },
+     {
+      "dataHora": "2025-02-03T10:00:00.000",
+      "descricao": "Distribuído por sorteio"
+     }
+    ],
+    "documentos": [
+     {
+      "sequencia": 1,
+      "dataHoraJuntada": "2025-02-03T10:00:00",
+      "idOrigem": "d1",
+      "nome": "inicial.pdf",
+      "tipo": {
+       "nome": "PETIÇÃO INICIAL"
+      },
+      "arquivo": {
+       "tipo": "application/pdf",
+       "tamanho": 5000,
+       "tamanhoTexto": 0
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

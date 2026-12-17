@@ -1,0 +1,476 @@
+"""Análises em massa sobre a base consolidada (D-28, D-29, D-30).
+
+Tudo aqui lê o ``resumo`` materializado de cada entidade (poucos KB), nunca o consolidado
+inteiro: exportar ou contar 30 mil processos é ler 30 mil linhas pequenas.
+
+- ``Filtro``: o mesmo recorte serve para listar, etiquetar em bloco, exportar e contar;
+- ``Colunas``: o vocabulário da tabela (campos, partes, últimos eventos, indicadores) e as
+  colunas que dependem de "quem é o meu cliente" (``parte``), calculadas na hora da consulta;
+- listas de casos: etiquetar uma relação de CNJs e saber o que falta consultar.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+import time
+from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import Select, delete, func, insert, literal, or_, select
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from .biblioteca import Biblioteca
+from .chaves import CNJ_FORMATADO, normalizar_entidade
+from .conhecimento import escopo_limpos, etiquetas_de, normalizar_etiqueta
+from .consolidacao import normalizar, sem_acento
+from .db import Database
+from .schema import brutos, entidades, etiquetas, limpos, visoes
+
+_INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+_CNJ_SOLTO = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
+LOTE = 1000  # linhas por leitura ao exportar: memória constante, conexão curta
+_PARAMETROS = 900  # itens por IN (...): abaixo do limite de variáveis do SQLite
+
+
+# --- Filtro ---------------------------------------------------------------------------------
+
+
+def _epoch(valor: str) -> float:
+    """``AAAA-MM-DD`` ou ISO completo -> segundos (fuso local do servidor)."""
+    return datetime.fromisoformat(valor).timestamp()
+
+
+@dataclass
+class Filtro:
+    """Recorte da base. Vazio: tudo."""
+
+    q: str | None = None
+    etiqueta: str | None = None
+    sem_etiqueta: bool = False
+    conflitos: bool = False
+    fonte: str | None = None
+    novidades_desde: str | None = None  # andamento/publicação com data >= (AAAA-MM-DD)
+    alterado_desde: str | None = None  # consolidado mudou de conteúdo a partir de
+    tem: list[str] = field(default_factory=list)  # indicadores presentes
+
+    def validar(self) -> None:
+        for nome in self.tem:
+            if not _INDICADOR.match(nome):
+                raise ValueError(f"indicador inválido: {nome!r}")
+        for rotulo, valor in (
+            ("novidades_desde", self.novidades_desde),
+            ("alterado_desde", self.alterado_desde),
+        ):
+            if valor:
+                try:
+                    datetime.fromisoformat(valor)
+                except ValueError as exc:
+                    raise ValueError(f"{rotulo}: use AAAA-MM-DD") from exc
+
+    def aplicar(self, consulta: Select[Any], cliente: str | None = None) -> Select[Any]:
+        self.validar()
+        if self.q:
+            termo = f"%{normalizar(self.q)}%"
+            consulta = consulta.where(
+                or_(entidades.c.entidade.like(f"%{self.q.strip()}%"), entidades.c.busca.like(termo))
+            )
+        if self.etiqueta:
+            consulta = consulta.where(
+                entidades.c.entidade.in_(
+                    select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == self.etiqueta)
+                )
+            )
+        if self.sem_etiqueta:
+            consulta = consulta.where(entidades.c.entidade.not_in(select(etiquetas.c.entidade)))
+        if self.conflitos:
+            consulta = consulta.where(entidades.c.conflitos > 0)
+        if self.fonte:
+            consulta = consulta.where(
+                func.instr(func.json(entidades.c.fontes), f'"{self.fonte}"') > 0
+            )
+        if self.novidades_desde:
+            consulta = consulta.where(entidades.c.ultimo_evento >= self.novidades_desde[:19])
+        if self.alterado_desde:
+            consulta = consulta.where(entidades.c.mudou_em >= _epoch(self.alterado_desde))
+        for nome in self.tem:
+            consulta = consulta.where(
+                func.json_extract(entidades.c.resumo, f"$.indicadores.{nome}").is_not(None)
+            )
+        if cliente is not None:
+            visiveis = select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
+            consulta = consulta.where(entidades.c.entidade.in_(visiveis))
+        return consulta
+
+
+# --- Etiquetas em bloco pelo filtro ------------------------------------------------------------
+
+
+async def etiquetar_filtro(
+    conn: AsyncConnection,
+    filtro: Filtro,
+    rotulos_brutos: Iterable[str],
+    autor: str,
+    remover: bool = False,
+) -> int:
+    """Etiqueta (ou desetiqueta) tudo o que o filtro alcança, numa instrução só por etiqueta."""
+    rotulos = sorted({normalizar_etiqueta(e) for e in rotulos_brutos})
+    alvo = filtro.aplicar(select(entidades.c.entidade))
+    total = 0
+    for rotulo in rotulos:
+        if remover:
+            res = await conn.execute(
+                delete(etiquetas).where(
+                    etiquetas.c.etiqueta == rotulo, etiquetas.c.entidade.in_(alvo)
+                )
+            )
+        else:
+            origem = filtro.aplicar(
+                select(  # type: ignore[arg-type]
+                    entidades.c.entidade,
+                    literal(rotulo),
+                    literal(autor),
+                    literal(time.time()),
+                )
+            )
+            res = await conn.execute(
+                insert(etiquetas)
+                .prefix_with("OR IGNORE")
+                .from_select(["entidade", "etiqueta", "autor", "criado_em"], origem)
+            )
+        total += res.rowcount or 0
+    return total
+
+
+async def apagar_etiqueta(conn: AsyncConnection, rotulo_bruto: str, forcar: bool) -> dict[str, Any]:
+    """Tira a etiqueta de toda a base. Etiqueta que abre visão de cliente só sai com ``forcar``:
+    sem ela, o cliente deixa de ver aquelas entidades (D-21)."""
+    rotulo = normalizar_etiqueta(rotulo_bruto)
+    clientes = sorted(
+        (await conn.execute(select(visoes.c.cliente).where(visoes.c.etiqueta == rotulo)))
+        .scalars()
+        .all()
+    )
+    if clientes and not forcar:
+        raise ValueError(
+            f"a etiqueta {rotulo} abre a visão de {', '.join(clientes)}; "
+            "use forcar=true para remover assim mesmo"
+        )
+    res = await conn.execute(delete(etiquetas).where(etiquetas.c.etiqueta == rotulo))
+    return {"etiqueta": rotulo, "removidas": res.rowcount or 0, "visoes_afetadas": clientes}
+
+
+# --- Listas de casos -------------------------------------------------------------------------
+
+
+def ler_lista(entidades_in: Iterable[str], texto: str | None) -> tuple[list[str], list[str]]:
+    """CNJs de uma relação (lista ou texto colado de planilha) -> (únicos válidos, inválidos).
+
+    No texto vale qualquer separador; cada CNJ, com ou sem máscara, é achado pelo formato.
+    Na lista, item que não for CNJ entra como veio (entidade livre, D-01) se tiver forma de
+    entidade; senão, é inválido."""
+    vistos: dict[str, None] = {}
+    invalidos: list[str] = []
+    for bruto in entidades_in:
+        nome = normalizar_entidade(bruto)
+        if CNJ_FORMATADO.match(nome) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/@-]{0,199}", nome):
+            vistos.setdefault(nome, None)
+        else:
+            invalidos.append(bruto)
+    if texto:
+        for achado in _CNJ_SOLTO.findall(texto):
+            vistos.setdefault(normalizar_entidade(achado), None)
+    return list(vistos), invalidos
+
+
+def _pedacos(itens: list[str], n: int = _PARAMETROS) -> Iterable[list[str]]:
+    for i in range(0, len(itens), n):
+        yield itens[i : i + n]
+
+
+async def situacao(
+    conn: AsyncConnection, nomes: list[str], dias: int, agora: float | None = None
+) -> dict[str, str]:
+    """Para cada entidade: ``atual``, ``desatualizado`` (nenhuma captura nos últimos ``dias``)
+    ou ``sem_dados`` (nada consolidado ainda)."""
+    limite = (agora or time.time()) - dias * 86400
+    saida = dict.fromkeys(nomes, "sem_dados")
+    for parte in _pedacos(nomes):
+        com_dados = set(
+            (
+                await conn.execute(
+                    select(entidades.c.entidade).where(entidades.c.entidade.in_(parte))
+                )
+            ).scalars()
+        )
+        capturas = dict(
+            (
+                await conn.execute(
+                    select(brutos.c.entidade, func.max(brutos.c.ultimo_recebimento))
+                    .where(brutos.c.entidade.in_(parte))
+                    .group_by(brutos.c.entidade)
+                )
+            ).all()
+        )
+        for nome in parte:
+            if nome in com_dados:
+                ultima = capturas.get(nome)
+                recente = ultima is not None and ultima >= limite
+                saida[nome] = "atual" if recente else "desatualizado"
+    return saida
+
+
+async def entidades_da_etiqueta(conn: AsyncConnection, rotulo: str) -> list[str]:
+    return list(
+        (
+            await conn.execute(
+                select(etiquetas.c.entidade)
+                .where(etiquetas.c.etiqueta == normalizar_etiqueta(rotulo))
+                .order_by(etiquetas.c.entidade)
+            )
+        ).scalars()
+    )
+
+
+# --- Colunas da tabela -----------------------------------------------------------------------
+
+_FIXAS = (
+    "entidade",
+    "polo_ativo",
+    "polo_passivo",
+    "qtd_reus",
+    "ultimo_evento",
+    "dias_parado",
+    "ultimo_andamento",
+    "ultimo_andamento_data",
+    "ultima_publicacao_data",
+    "ultimo_marco",
+    "ultimo_marco_data",
+    "conflitos",
+    "fontes",
+    "etiquetas",
+)
+_SUFIXOS = ("_data", "_evidencia", "_ocorrencias", "_alvos", "_parte")
+_CAMPOS_PADRAO = (
+    "classe",
+    "tribunal",
+    "orgao_julgador",
+    "valor_causa",
+    "data_distribuicao",
+)
+
+
+class Colunas:
+    """Monta cada linha da tabela a partir do ``resumo``.
+
+    ``parte`` diz quem é o cliente: regex sem acento contra o nome sem acento e sem pontuação
+    (``banco x|empresa y``). Dela saem ``parte_polo`` e ``<indicador>_parte`` ("o prazo
+    que correu foi o da minha parte?").
+    """
+
+    def __init__(
+        self,
+        bib: Biblioteca,
+        campos: list[str] | None,
+        parte: str | None,
+        evidencias: bool = False,
+        hoje: date | None = None,
+    ) -> None:
+        regras = bib.indicadores.regras if bib.indicadores else ()
+        self.indicadores = list(dict.fromkeys(r.indicador for r in regras))
+        self.booleanos = {
+            nome
+            for nome in self.indicadores
+            if all(r.valor is None for r in regras if r.indicador == nome)
+        }
+        self.com_alvo = {r.indicador for r in regras if "alvo" in r.padrao.groupindex}
+        self.parte = None
+        if parte:
+            try:
+                self.parte = re.compile(sem_acento(parte), re.IGNORECASE)
+            except re.error as exc:
+                raise ValueError(f"parte: regex inválida: {exc}") from exc
+        self.hoje = hoje or date.today()
+        self.nomes = campos or self._padrao(evidencias)
+        for nome in self.nomes:
+            if not self._conhecida(nome):
+                raise ValueError(f"coluna desconhecida: {nome}")
+        if any(n == "parte_polo" or n.endswith("_parte") for n in self.nomes) and not self.parte:
+            raise ValueError("colunas de parte exigem o parâmetro parte")
+
+    def _padrao(self, evidencias: bool) -> list[str]:
+        nomes = ["entidade", *_CAMPOS_PADRAO, "polo_ativo", "polo_passivo"]
+        if self.parte:
+            nomes.append("parte_polo")
+        nomes += ["ultimo_evento", "dias_parado", "ultimo_marco"]
+        for ind in self.indicadores:
+            nomes += [ind, f"{ind}_data"]
+            if self.parte and ind in self.com_alvo:
+                nomes.append(f"{ind}_parte")
+            if evidencias:
+                nomes.append(f"{ind}_evidencia")
+        return [*nomes, "conflitos", "etiquetas"]
+
+    def _conhecida(self, nome: str) -> bool:
+        if nome in _FIXAS or nome == "parte_polo" or nome in self.indicadores:
+            return True
+        if nome.startswith("qtd_"):
+            return True
+        for sufixo in _SUFIXOS:
+            if nome.endswith(sufixo) and nome[: -len(sufixo)] in self.indicadores:
+                return sufixo != "_parte" or nome[: -len(sufixo)] in self.com_alvo
+        return bool(re.fullmatch(r"[a-z][a-z0-9_]{0,59}", nome))  # campo da visão consolidada
+
+    def _casa(self, nome: Any) -> bool:
+        return bool(self.parte and nome and self.parte.search(normalizar(str(nome))))
+
+    def linha(self, entidade: str, res: dict[str, Any], rotulos: list[str]) -> dict[str, Any]:
+        campos = res.get("campos", {})
+        partes = res.get("partes", [])
+        inds = res.get("indicadores", {})
+        ultimos = res.get("ultimos", {})
+        marco = res.get("ultimo_marco") or {}
+        evento = max((u.get("data") or "" for u in ultimos.values()), default="") or None
+        saida: dict[str, Any] = {}
+        for nome in self.nomes:
+            if nome == "entidade":
+                v: Any = entidade
+            elif nome in ("polo_ativo", "polo_passivo"):
+                polo = nome.removeprefix("polo_")
+                v = "; ".join(p["nome"] for p in partes if p.get("polo") == polo and p.get("nome"))
+            elif nome == "qtd_reus":
+                v = sum(1 for p in partes if p.get("polo") == "passivo")
+            elif nome == "parte_polo":
+                v = "; ".join(sorted({p["polo"] for p in partes if self._casa(p.get("nome"))}))
+            elif nome == "ultimo_evento":
+                v = evento[:10] if evento else None
+            elif nome == "dias_parado":
+                v = (self.hoje - date.fromisoformat(evento[:10])).days if evento else None
+            elif nome == "ultimo_andamento":
+                v = (ultimos.get("movimentos") or {}).get("texto")
+            elif nome == "ultimo_andamento_data":
+                v = ((ultimos.get("movimentos") or {}).get("data") or "")[:10] or None
+            elif nome == "ultima_publicacao_data":
+                v = ((ultimos.get("publicacoes") or {}).get("data") or "")[:10] or None
+            elif nome == "ultimo_marco":
+                v = marco.get("marco")
+            elif nome == "ultimo_marco_data":
+                v = (marco.get("data") or "")[:10] or None
+            elif nome == "conflitos":
+                v = "; ".join(res.get("conflitos", []))
+            elif nome == "fontes":
+                v = "; ".join(res.get("fontes", []))
+            elif nome == "etiquetas":
+                v = "; ".join(rotulos)
+            elif nome in self.indicadores:
+                info = inds.get(nome)
+                booleano = nome in self.booleanos
+                v = (info is not None) if booleano else (info["valor"] if info else None)
+            elif nome.startswith("qtd_"):
+                v = res.get("contagens", {}).get(nome.removeprefix("qtd_"), 0)
+            else:
+                v = self._sufixo(nome, inds)
+                if v is _NADA:
+                    v = campos.get(nome)
+            saida[nome] = v
+        return saida
+
+    def _sufixo(self, nome: str, inds: dict[str, Any]) -> Any:
+        for sufixo in _SUFIXOS:
+            base = nome[: -len(sufixo)]
+            if not nome.endswith(sufixo) or base not in self.indicadores:
+                continue
+            info = inds.get(base)
+            if sufixo == "_parte":
+                return info is not None and any(self._casa(a) for a in info.get("alvos", []))
+            if info is None:
+                return 0 if sufixo == "_ocorrencias" else None
+            if sufixo == "_data":
+                return (info.get("data") or "")[:10] or None
+            if sufixo == "_alvos":
+                return "; ".join(info.get("alvos", []))
+            return info.get(sufixo[1:])
+        return _NADA
+
+
+_NADA = object()
+
+
+async def linhas(
+    db: Database,
+    filtro: Filtro,
+    colunas: Colunas,
+    cliente: str | None = None,
+    limite: int | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Linhas da tabela em lotes, cada lote na sua conexão curta (paginação por entidade)."""
+    depois = ""
+    entregues = 0
+    while True:
+        tamanho = LOTE if limite is None else min(LOTE, limite - entregues)
+        if tamanho <= 0:
+            return
+        consulta = filtro.aplicar(
+            select(entidades.c.entidade, entidades.c.resumo)
+            .where(entidades.c.entidade > depois)
+            .order_by(entidades.c.entidade)
+            .limit(tamanho),
+            cliente,
+        )
+        async with db.leitura() as conn:
+            lote = (await conn.execute(consulta)).all()
+            rotulos = await etiquetas_de(conn, [r.entidade for r in lote]) if lote else {}
+        for r in lote:
+            yield colunas.linha(r.entidade, r.resumo or {}, rotulos.get(r.entidade, []))
+        entregues += len(lote)
+        if len(lote) < tamanho:
+            return
+        depois = lote[-1].entidade
+
+
+# --- Formatos de saída -----------------------------------------------------------------------
+
+
+def _celula(valor: Any, decimal: str) -> str:
+    if valor is None:
+        return ""
+    if valor is True:
+        return "sim"
+    if valor is False:
+        return "nao"
+    if isinstance(valor, float):
+        texto = f"{valor:.2f}" if valor != int(valor) else str(int(valor))
+        return texto.replace(".", decimal)
+    return str(valor)
+
+
+def csv_cabecalho(nomes: list[str], separador: str) -> str:
+    buf = io.StringIO()
+    csv.writer(buf, delimiter=separador, lineterminator="\r\n").writerow(nomes)
+    return "\ufeff" + buf.getvalue()  # BOM: o Excel abre em UTF-8 sem perguntar
+
+
+def csv_linhas(itens: list[dict[str, Any]], nomes: list[str], separador: str) -> str:
+    decimal = "," if separador == ";" else "."
+    buf = io.StringIO()
+    escritor = csv.writer(buf, delimiter=separador, lineterminator="\r\n")
+    for item in itens:
+        escritor.writerow([_celula(item.get(n), decimal) for n in nomes])
+    return buf.getvalue()
+
+
+def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, Any]]:
+    """Contagem agrupada (e soma do valor da causa), maior grupo primeiro."""
+    grupos: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for item in itens:
+        chave = tuple(_celula(item.get(p), ",") for p in por)
+        g = grupos.setdefault(chave, {**dict(zip(por, chave, strict=True)), "entidades": 0})
+        g["entidades"] += 1
+        valor = item.get("valor_causa")
+        if isinstance(valor, int | float):
+            g["valor_causa"] = round(g.get("valor_causa", 0.0) + float(valor), 2)
+    ordem = sorted(grupos, key=lambda k: (-grupos[k]["entidades"], k))
+    return [grupos[k] for k in ordem]

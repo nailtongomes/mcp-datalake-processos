@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -13,11 +14,12 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
-from .. import __version__, conhecimento, consultas, estados
+from .. import __version__, analises, conhecimento, consultas, estados
+from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
 from ..config import Settings
@@ -74,6 +76,89 @@ class EtiquetagemIn(BaseModel):
     etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
     remover: bool = False
+
+
+class FiltroIn(BaseModel):
+    """Recorte da base (o mesmo de ``GET /v1/entidades``)."""
+
+    q: str | None = Field(default=None, max_length=200)
+    etiqueta: str | None = Field(default=None, max_length=80)
+    sem_etiqueta: bool = False
+    conflitos: bool = False
+    fonte: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    novidades_desde: str | None = Field(default=None, max_length=25)
+    alterado_desde: str | None = Field(default=None, max_length=25)
+    tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
+
+    def filtro(self) -> Filtro:
+        return Filtro(**self.model_dump())
+
+
+class EtiquetagemFiltroIn(BaseModel):
+    filtro: FiltroIn
+    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
+    remover: bool = False
+
+
+class ListaIn(BaseModel):
+    etiqueta: str = Field(max_length=80, description="nome da relação (ex.: cliente-x-2026-12)")
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=100_000
+    )
+    texto: str | None = Field(
+        default=None,
+        max_length=5_000_000,
+        description="CNJs colados de planilha, qualquer separador",
+    )
+    dias: int = Field(default=30, ge=0, le=3650, description="captura mais velha que isso: refazer")
+
+
+def _filtro_query(
+    q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
+    etiqueta: str | None = Query(None, max_length=80),
+    sem_etiqueta: bool = False,
+    conflitos: bool = Query(False, description="só entidades com conflito aberto"),
+    fonte: str | None = Query(None, max_length=80),
+    novidades_desde: str | None = Query(
+        None, max_length=25, description="andamento ou publicação a partir de (AAAA-MM-DD)"
+    ),
+    alterado_desde: str | None = Query(
+        None, max_length=25, description="consolidado mudou a partir de (AAAA-MM-DD)"
+    ),
+    tem: list[str] = Query([], max_length=10, description="indicadores presentes (todos)"),
+) -> Filtro:
+    return Filtro(
+        q=q,
+        etiqueta=etiqueta,
+        sem_etiqueta=sem_etiqueta,
+        conflitos=conflitos,
+        fonte=fonte,
+        novidades_desde=novidades_desde,
+        alterado_desde=alterado_desde,
+        tem=tem,
+    )
+
+
+FiltroQuery = Annotated[Filtro, Depends(_filtro_query)]
+
+
+def _lista_param(valor: str | None) -> list[str] | None:
+    itens = [x.strip() for x in (valor or "").split(",") if x.strip()]
+    return itens or None
+
+
+def _sem_vazios(filtro: Filtro) -> dict[str, Any]:
+    return {k: v for k, v in vars(filtro).items() if v not in (None, False, [], "")}
+
+
+def _numero(valor: Any) -> bool:
+    return isinstance(valor, int | float) and not isinstance(valor, bool)
+
+
+def _serializar(itens: list[dict[str, Any]], nomes: list[str], formato: str, sep: str) -> bytes:
+    if formato == "csv":
+        return analises.csv_linhas(itens, nomes, sep).encode()
+    return "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in itens).encode()
 
 
 class VisaoIn(BaseModel):
@@ -232,11 +317,7 @@ def create_app(
 
     @app.get("/v1/entidades", tags=["consumo"])
     async def listar_entidades(
-        q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
-        etiqueta: str | None = None,
-        sem_etiqueta: bool = False,
-        conflitos: bool = Query(False, description="só entidades com conflito aberto"),
-        fonte: str | None = None,
+        filtro: FiltroQuery,
         depois_de: str | None = None,
         limite: int = Query(50, ge=1, le=500),
         ident: Identidade = leitor,
@@ -244,15 +325,7 @@ def create_app(
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
         async with servicos.db.leitura() as conn:
             return await consultas.listar_entidades(
-                conn,
-                cliente=ident.escopo,
-                q=q,
-                etiqueta=etiqueta,
-                sem_etiqueta=sem_etiqueta,
-                com_conflito=conflitos,
-                fonte=fonte,
-                depois_de=depois_de,
-                limite=limite,
+                conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
             )
 
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
@@ -295,6 +368,186 @@ def create_app(
             {"entidades": len(alvo), "alteradas": n},
         )
         return {"alteradas": n}
+
+    @app.post("/v1/etiquetas:filtro", tags=["organização"])
+    async def etiquetar_filtro(
+        corpo: EtiquetagemFiltroIn, ident: Identidade = ia
+    ) -> dict[str, int]:
+        """Etiqueta (ou remove) tudo o que o filtro alcança, sem listar uma a uma (D-29)."""
+        async with servicos.db.escrita() as conn:
+            n = await analises.etiquetar_filtro(
+                conn, corpo.filtro.filtro(), corpo.etiquetas, ident.impressao, corpo.remover
+            )
+        await _auditar(
+            servicos,
+            ident,
+            "desetiquetar_filtro" if corpo.remover else "etiquetar_filtro",
+            ",".join(corpo.etiquetas),
+            {"filtro": corpo.filtro.model_dump(exclude_defaults=True), "alteradas": n},
+        )
+        return {"alteradas": n}
+
+    @app.delete("/v1/etiquetas/{etiqueta}", tags=["organização"])
+    async def apagar_etiqueta(
+        etiqueta: str, forcar: bool = False, ident: Identidade = ia
+    ) -> dict[str, Any]:
+        """Tira a etiqueta de toda a base (fim da campanha). Se ela abre visão de cliente,
+        só com ``forcar=true``."""
+        async with servicos.db.escrita() as conn:
+            r = await analises.apagar_etiqueta(conn, etiqueta, forcar)
+        await _auditar(servicos, ident, "apagar_etiqueta", r["etiqueta"], r)
+        return r
+
+    # --- Listas de casos e análises em massa (D-29, D-30) --------------------------------
+
+    @app.post("/v1/listas", tags=["análises"])
+    async def lista(corpo: ListaIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Recebe uma relação de casos (20, 30 mil CNJs), etiqueta todos e diz o que já está
+        na base, o que está velho e o que nunca chegou. Os sem dados também ficam etiquetados:
+        quando o robô trouxer, já caem na relação."""
+        nomes, invalidos = analises.ler_lista(corpo.entidades, corpo.texto)
+        if not nomes:
+            raise ValueError("nenhum CNJ ou entidade válida na relação")
+        rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta)
+        async with servicos.db.escrita() as conn:
+            novas = 0
+            for parte in analises._pedacos(nomes, 5000):
+                novas += await conhecimento.etiquetar(conn, parte, [rotulo], ident.impressao)
+            estado = await analises.situacao(conn, nomes, corpo.dias)
+        contagem = {s: 0 for s in ("atual", "desatualizado", "sem_dados")}
+        amostras: dict[str, list[str]] = {s: [] for s in contagem}
+        for nome, s in estado.items():
+            contagem[s] += 1
+            if len(amostras[s]) < 10:
+                amostras[s].append(nome)
+        resposta = {
+            "etiqueta": rotulo,
+            "recebidos": len(nomes) + len(invalidos),
+            "unicos": len(nomes),
+            "invalidos": len(invalidos),
+            "invalidos_amostra": invalidos[:10],
+            "etiquetas_novas": novas,
+            "dias": corpo.dias,
+            **contagem,
+            "a_consultar": contagem["desatualizado"] + contagem["sem_dados"],
+            "amostras": amostras,
+        }
+        await _auditar(
+            servicos,
+            ident,
+            "lista",
+            rotulo,
+            {k: resposta[k] for k in ("unicos", "invalidos", "a_consultar")},
+        )
+        return resposta
+
+    @app.get("/v1/listas/{etiqueta}/consultar", tags=["análises"], response_model=None)
+    async def a_consultar(
+        etiqueta: str,
+        dias: int = Query(30, ge=0, le=3650),
+        formato: Literal["txt", "json"] = "txt",
+        _: Identidade = ia,
+    ) -> PlainTextResponse | dict[str, Any]:
+        """O que o robô precisa buscar: entidades da etiqueta sem dados ou com captura mais
+        velha que ``dias``. Em txt, um CNJ por linha (para o n8n iterar)."""
+        async with servicos.db.leitura() as conn:
+            nomes = await analises.entidades_da_etiqueta(conn, etiqueta)
+            estado = await analises.situacao(conn, nomes, dias)
+        faltam = [n for n in nomes if estado[n] != "atual"]
+        if formato == "json":
+            return {
+                "etiqueta": etiqueta,
+                "total": len(nomes),
+                "a_consultar": len(faltam),
+                "entidades": [{"entidade": n, "situacao": estado[n]} for n in faltam],
+            }
+        return PlainTextResponse("".join(f"{n}\n" for n in faltam))
+
+    @app.get("/v1/analises/colunas", tags=["análises"])
+    async def colunas(_: Identidade = ia) -> dict[str, Any]:
+        """O vocabulário da tabela: colunas fixas, indicadores do pacote e sufixos."""
+        c = Colunas(servicos.biblioteca, None, "x")
+        return {
+            "padrao": c.nomes,
+            "fixas": [*analises._FIXAS, "parte_polo", "qtd_<lista>"],
+            "campos": "qualquer campo da visão consolidada (classe, valor_causa, comarca...)",
+            "indicadores": c.indicadores,
+            "indicadores_sim_nao": sorted(c.booleanos),
+            "indicadores_com_parte": sorted(c.com_alvo),
+            "sufixos": list(analises._SUFIXOS),
+        }
+
+    @app.get("/v1/analises/tabela", tags=["análises"], response_model=None)
+    async def tabela(
+        filtro: FiltroQuery,
+        campos: str | None = Query(
+            None, max_length=2000, description="colunas separadas por vírgula (vazio: padrão)"
+        ),
+        parte: str | None = Query(
+            None, max_length=200, description="regex do nome do cliente: banco x|empresa y"
+        ),
+        evidencias: bool = Query(False, description="inclui o trecho de cada indicador"),
+        formato: Literal["csv", "jsonl", "json"] = "csv",
+        separador: Literal[";", ",", "tab"] = ";",
+        limite: int | None = Query(None, ge=1, le=1_000_000),
+        ident: Identidade = ia,
+    ) -> StreamingResponse | dict[str, Any]:
+        """Uma linha por entidade, para planilha ou n8n. CSV com ``;`` e vírgula decimal abre
+        direto no Excel em português. Em streaming: 30 mil linhas sem segurar memória."""
+        filtro.validar()
+        cols = Colunas(servicos.biblioteca, _lista_param(campos), parte, evidencias)
+        fluxo = analises.linhas(servicos.db, filtro, cols, limite=limite)
+        await _auditar(
+            servicos, ident, "tabela", formato, {"filtro": _sem_vazios(filtro), "parte": parte}
+        )
+        if formato == "json":
+            itens = [x async for x in fluxo]
+            return {"colunas": cols.nomes, "total": len(itens), "itens": itens}
+        sep = "\t" if separador == "tab" else separador
+
+        async def corpo() -> AsyncIterator[bytes]:
+            if formato == "csv":
+                yield analises.csv_cabecalho(cols.nomes, sep).encode()
+            bloco: list[dict[str, Any]] = []
+            async for item in fluxo:
+                bloco.append(item)
+                if len(bloco) >= analises.LOTE:
+                    yield _serializar(bloco, cols.nomes, formato, sep)
+                    bloco = []
+            if bloco:
+                yield _serializar(bloco, cols.nomes, formato, sep)
+
+        nome = f"analise-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}"
+        tipo = "text/csv; charset=utf-8" if formato == "csv" else "application/x-ndjson"
+        extensao = "csv" if formato == "csv" else "jsonl"
+        return StreamingResponse(
+            corpo(),
+            media_type=tipo,
+            headers={"Content-Disposition": f'attachment; filename="{nome}.{extensao}"'},
+        )
+
+    @app.get("/v1/analises/contagem", tags=["análises"])
+    async def contagem(
+        filtro: FiltroQuery,
+        por: str = Query(..., max_length=300, description="até 3 colunas: desfecho,tribunal"),
+        parte: str | None = Query(None, max_length=200),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """Quantos processos (e quanto em valor da causa) por combinação de colunas."""
+        filtro.validar()
+        grupos = _lista_param(por) or []
+        if not 1 <= len(grupos) <= 3:
+            raise ValueError("por: de 1 a 3 colunas")
+        cols = Colunas(servicos.biblioteca, list(dict.fromkeys([*grupos, "valor_causa"])), parte)
+        itens = [x async for x in analises.linhas(servicos.db, filtro, cols)]
+        return {
+            "por": grupos,
+            "total": len(itens),
+            "valor_causa": round(
+                sum(float(x["valor_causa"]) for x in itens if _numero(x.get("valor_causa"))), 2
+            ),
+            "grupos": analises.contar(itens, grupos),
+        }
 
     @app.get("/v1/etiquetas", tags=["organização"])
     async def listar_etiquetas(_: Identidade = ia) -> dict[str, Any]:

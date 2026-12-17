@@ -64,7 +64,21 @@ publicações, a capa de outro tribunal, um documento. O serviço:
 8. entrega a **ficha objetiva** em Markdown (`GET /v1/entidades/{cnj}?formato=md`): dados com a
    origem de cada valor, conflitos destacados, partes e advogados, marcos, publicações recentes,
    documentos principais (sem as duplicatas) e o que ainda está pendente. É o formato para
-   agentes de IA (o MCP vai servir isto) e para notas de Obsidian.
+   agentes de IA (o MCP vai servir isto) e para notas de Obsidian;
+9. tira **indicadores** dos textos (citação, revelia decretada, contestação, prazo decorrido e
+   de quem, liminar, desfecho, recurso, trânsito...), cada um com data e o trecho que serviu de
+   evidência, por regras em `pacote.json` (D-27). São fatos; a decisão ("agir", "arquivar")
+   fica com quem consome;
+10. atende **relações de casos em massa**: cola-se a relação de 30 mil CNJs, todos recebem a
+   etiqueta, e a base diz quais estão atuais, desatualizados ou nunca capturados; o robô busca
+   só o que falta. A tabela de análise sai em CSV para o Excel, com as colunas pedidas e "quem
+   é o cliente" informado na consulta (D-28 a D-30).
+
+Formatos já reconhecidos pelo script de captura: o consolidado do n8n, o processo solto, a
+captura JusBR por processo, o item cru do DJEN e a **resposta crua da API do PDPJ** (`[{"numeroProcesso",
+"tramitacaoAtual", "tramitacoes"}]`, inclusive processo migrado de sistema, com andamentos das
+duas tramitações sem duplicar o que se repete). Texto gravado com acento quebrado por algum
+dump ("C铆vel") é corrigido.
 
 O que chega sem script não se perde: fica **pendente**, agrupado com os outros do mesmo formato
 (D-09). A IA pega o grupo (`POST /v1/grupos/{id}/reservar`), escreve e testa um script nas
@@ -87,6 +101,26 @@ filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco para e
 painel do processo: visão consolidada com quem confirma, o que foi substituído e botões para
 decidir conflitos; partes com advogados; marcos; publicações; índice de documentos; todos os
 andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
+
+Para análises em massa, a mesma tela: filtro por indicador ("prazo decorrido") e por novidade
+("com andamento desde"); etiquetar ou remover **nas selecionadas ou em tudo o que o filtro
+mostra**; apagar uma etiqueta da base inteira no fim da campanha; **colar uma relação de casos**
+(etiqueta todos e mostra atuais, desatualizados, nunca capturados e a lista para o robô); e
+**baixar o CSV** do filtro, informando o cliente (regex do nome) para as colunas de parte.
+
+Exemplos de uso das rotas de análise:
+
+```bash
+# 1. a relação do cliente vira etiqueta; resposta diz quanto falta consultar
+curl -X POST $URL/v1/listas -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"etiqueta": "cliente-x-2026-12", "texto": "1000004-49.2025.8.19.0001\n...", "dias": 30}'
+# 2. o n8n itera só o que está velho ou nunca veio
+curl "$URL/v1/listas/cliente-x-2026-12/consultar?dias=30" -H "$AUTH"
+# 3. planilha de revelia: quem é o cliente vai na consulta
+curl "$URL/v1/analises/tabela?etiqueta=cliente-x-2026-12&parte=banco%20x|empresa%20y" -H "$AUTH" -o analise.csv
+# 4. quantos processos (e quanto em causa) por desfecho e tribunal
+curl "$URL/v1/analises/contagem?etiqueta=cliente-x-2026-12&por=desfecho,tribunal" -H "$AUTH"
+```
 
 ## Contrato de um script
 
@@ -126,10 +160,17 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos` | robo | Envia um item: `chave`, `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas`, `metadados`, `capturado_em`. `202` |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
+| `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
+| `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (recusa se abre visão de cliente, sem `forcar`) |
 | `GET /v1/etiquetas` | ia | Etiquetas, quantas entidades e quais clientes as veem |
+| `POST /v1/listas` | ia | Relação de casos: `{"etiqueta", "entidades": [...] ou "texto", "dias": 30}`; etiqueta todos e diz atuais, desatualizados e sem dados |
+| `GET /v1/listas/{etiqueta}/consultar?dias=30&formato=txt` | ia | O que o robô precisa buscar, um CNJ por linha |
+| `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |
+| `GET /v1/analises/contagem?<filtro>&por=desfecho,tribunal&parte=` | ia | Contagem e soma do valor da causa por grupo |
+| `GET /v1/analises/colunas` | ia | Vocabulário de colunas e indicadores do pacote |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
@@ -195,7 +236,11 @@ uv run pytest
 - **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
   amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.
 - **MCP (FastMCP)** para agentes: `buscar_processos`, `ficha_processo` (a ficha em Markdown),
-  `conflitos_abertos`, `resolver_conflito`. A ficha já está no formato que o agente vai ler.
+  `conflitos_abertos`, `resolver_conflito`, `tabela` (D-30). A ficha já está no formato que o
+  agente vai ler.
+- **Perfis de análise por cliente** (prioridade "revelia: agir / arquivar / perdemos"),
+  declarativos sobre os indicadores, se a triagem se repetir entre clientes; hoje ela fica no
+  consumidor (D-27).
 - **Documentos além da petição inicial** (sentença, decisão, contestação) e análises de IA
   como fontes (`llm-xyz:<cnj>:analise-...`) entrando na mesma visão.
 - Bruto em arquivos SQLite mensais, separados do banco vivo (D-26), quando o volume real pedir;
