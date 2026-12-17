@@ -347,7 +347,9 @@ longa no processo (`asyncio.Event`) em vez de consulta em laço.
   tribunal do CNJ (`desde_ano`, `ate_ano`, `origens`) > fila aberta a quem atende o tribunal.
   `nao_encontrado` descarta o sistema e passa ao próximo; sem candidatos num tribunal do
   catálogo, `nao_localizado`. Endereço que chega depois reencaminha os pedidos ainda não
-  reservados do processo. O catálogo do repositório vem vazio: o mapa real é do operador.
+  reservados do processo. O catálogo vem do mapa do operador (sistemas e "sinônimos" J.TR ->
+  sistemas), convertido por `datalake catalogo` (fora da API, que não busca nada na rede),
+  com os códigos em minúsculas iguais aos do robô; regras à mão por sistema são mantidas.
 - **Sem duplicar e sem pedir o que já existe**: um pedido em aberto por (entidade, peça, alvo);
   `se_mais_velho_que_dias` pula o que foi publicado ou atendido desde então.
 - **Falhas**: reserva vencida volta à fila e conta tentativa; `erro` também; 3 tentativas,

@@ -1,0 +1,99 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "1000010-10.2026.8.10.0001",
+        "tribunal": "TJXX",
+        "classe": "PROCEDIMENTO COMUM CÍVEL",
+        "classe_codigo": "7",
+        "assuntos": [
+          "Empréstimo consignado",
+          "Tarifas"
+        ],
+        "orgao_julgador": "Núcleo de Justiça 4.0 - Exemplo",
+        "comarca": "Fórum Exemplo",
+        "grau": "G1",
+        "data_distribuicao": "2026-12-12",
+        "data_autuacao": "2026-12-11",
+        "valor_causa": 10000.0,
+        "competencia": "Justiça 4.0 especializada em Empréstimo Consignado",
+        "cargo_judicial": "Juiz do 5º Cargo",
+        "segredo_justica": false,
+        "justica_gratuita": true,
+        "tutela_liminar": false,
+        "prioridades": [
+          "Idoso(a)"
+        ],
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "FULANA DE TAL",
+            "papel": "AUTOR",
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": [
+              {
+                "nome": "BELTRANO ADVOGADO",
+                "oab": "XX0001"
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "BANCO EXEMPLO S.A.",
+            "papel": "REU",
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "CICLANO ADVOGADO",
+                "oab": "YY00002"
+              },
+              {
+                "nome": "Procuradoria do Banco Exemplo",
+                "oab": null
+              }
+            ]
+          }
+        ],
+        "consultado_em": "2026-12-17T02:21:53"
+      }
+    },
+    {
+      "tipo": "acesso",
+      "dados": {
+        "numero_processo": "1000010-10.2026.8.10.0001",
+        "acessos": [
+          {
+            "id": "tjxx-1g-pje@g1",
+            "sistema": "tjxx-1g-pje",
+            "grau": "G1",
+            "id_interno": "1234567",
+            "url": "https://pje.exemplo.jus.br/pje/Processo/ConsultaProcesso/Detalhe/listProcessoCompletoAdvogado.seam?idProcesso=1234567"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "1000010-10.2026.8.10.0001",
+        "movimentos": [
+          {
+            "id": "mb06c5b28b8aefadb",
+            "data_hora": "2026-12-12T09:30:00",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G1"
+          },
+          {
+            "id": "maa1fd2815393d1b8",
+            "data_hora": "2026-12-13T10:00:00",
+            "descricao": "Expedição de citação",
+            "grau": "G1"
+          }
+        ]
+      }
+    }
+  ]
+}

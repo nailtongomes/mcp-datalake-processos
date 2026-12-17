@@ -1,0 +1,69 @@
+{
+  "_id": "000000000000000000000001",
+  "chave_busca": "1000010-10.2026.8.10.0001_tjxx-1g-pje",
+  "cliente_id": "cliente_exemplo",
+  "stage": "bruto",
+  "custom_id": "1000010-10.2026.8.10.0001_TJXX-1G-PJE",
+  "dados": {
+    "numero_processo": "1000010-10.2026.8.10.0001",
+    "tribunal": "TJXX-1G-PJE",
+    "link_processo": "https://pje.exemplo.jus.br/pje/Processo/ConsultaProcesso/Detalhe/listProcessoCompletoAdvogado.seam;jsessionid=ABC?idProcesso=1234567&token=xyz",
+    "data_extracao_dados": "17/12/2026 02:21:12",
+    "detalhes_capa_processual": "<dl> <dt>Classe judicial</dt> <dd>PROCEDIMENTO COMUM CÍVEL (7)</dd> <dt>Assunto</dt> <dd> <ul> <li>Empréstimo consignado (11806)</li> <li>Tarifas (11807)</li> </ul> </dd> <dt>Jurisdição</dt> <dd>Fórum Exemplo</dd> <dt>Autuação</dt> <dd>11 dez 2026</dd> <dt>Última distribuição</dt> <dd>12 dez 2026</dd> <dt>Valor da causa</dt> <dd>R$ 10.000,00</dd> <dt>Segredo de justiça?</dt> <dd>NÃO</dd> <dt>Justiça gratuita?</dt> <dd>SIM</dd> <dt>Tutela/liminar?</dt> <dd>NÃO</dd> <dt>Prioridade?</dt> <dd>Idoso(a)</dd> </dl> <div> <dl> <dt>Órgão julgador</dt> <dd>Núcleo de Justiça 4.0 - Exemplo</dd> </dl> </div> <div> <dl> <dt>Cargo judicial</dt> <dd>Juiz do 5º Cargo</dd> </dl> </div> <div> <dl> <dt>Competência</dt> <dd>Justiça 4.0 especializada em Empréstimo Consignado</dd> </dl> </div>",
+    "partes_principais": "FULANA DE TAL X BANCO EXEMPLO S.A.",
+    "data_ultimo_documento_visivel": null,
+    "titlo_ultimo_documento_visivel": "",
+    "ultimo_movimento_processo": "",
+    "linha_tempo_otimizada": [
+      {"data": "13/12/2026 10:00:00", "descricao": "Expedição de citação"}
+    ],
+    "texto_ultimo_documento_visivel": "",
+    "qtde_certidao_transito_julgado": 0,
+    "qtde_sentenca": 0,
+    "qtde_acordao": 0,
+    "advogados_polo_ativo": ["BELTRANO ADVOGADO - OAB XX0001 - CPF: 000.000.002-72 (ADVOGADO)"],
+    "advogados_polo_passivo": ["Procuradoria do Banco Exemplo", "CICLANO ADVOGADO - OAB YY00002 - CPF: 000.000.003-53 (ADVOGADO)"],
+    "polo_ativo": "<table> <thead> <tr> <th>  Polo ativo </th> </tr> </thead> <tbody> <tr> <td> FULANA DE TAL - CPF: 000.000.001-91 (AUTOR)      BELTRANO ADVOGADO - OAB XX0001 - CPF: 000.000.002-72 (ADVOGADO)     </td> </tr> </tbody> </table>",
+    "polo_passivo": "<table> <thead> <tr> <th>  Polo passivo </th> </tr> </thead> <tbody> <tr> <td> BANCO EXEMPLO S.A. - CNPJ: 00.000.000/0001-91 (REU)      CICLANO ADVOGADO - OAB YY00002 - CPF: 000.000.003-53 (ADVOGADO)         Procuradoria do Banco Exemplo    </td> </tr> </tbody> </table>",
+    "dados_formatados": {
+      "case_number": "1000010-10.2026.8.10.0001",
+      "system_code": "TJXX-1G-PJE",
+      "court_level": 1,
+      "court_local": "Núcleo de Justiça 4.0 - Exemplo",
+      "people_names": {
+        "polo_ativo": [{"nome": "FULANA DE TAL", "documento": "000.000.001-91"}],
+        "polo_passivo": [{"nome": "BANCO EXEMPLO S.A.", "documento": "00.000.000/0001-91"}]
+      },
+      "cover_details": {
+        "classe_judicial": "PROCEDIMENTO COMUM CÍVEL (7)",
+        "assunto": ["Empréstimo consignado (11806)", "Tarifas (11807)"],
+        "jurisdicao": "Fórum Exemplo",
+        "data_distribuicao": "12/12/2026",
+        "valor_causa": 10000,
+        "prioridade": ["Idoso(a)"],
+        "orgao_julgador": "Núcleo de Justiça 4.0 - Exemplo",
+        "cargo_judicial": "Juiz do 5º Cargo",
+        "competencia": "Justiça 4.0 especializada em Empréstimo Consignado",
+        "docs_ini": []
+      },
+      "advogados": {
+        "polo_ativo": [{"nome": "BELTRANO ADVOGADO", "oab": "XX0001", "cpf": "000.000.002-72", "parte": "FULANA DE TAL", "polo": "A"}],
+        "polo_passivo": [
+          {"nome": "Procuradoria do Banco Exemplo", "oab": "", "cpf": "", "parte": "BANCO EXEMPLO S.A.", "polo": "P"},
+          {"nome": "CICLANO ADVOGADO", "oab": "YY00002", "cpf": "000.000.003-53", "parte": "BANCO EXEMPLO S.A.", "polo": "P"}
+        ]
+      },
+      "updates_history": [
+        {"data": "12/12/2026 09:30:00", "descricao": "Distribuído por sorteio"},
+        {"data": "13/12/2026 10:00:00", "descricao": "Expedição de citação"}
+      ],
+      "last_update_date": "13/12/2026 10:00:00",
+      "last_update_desc": "Expedição de citação",
+      "url_to_access": "https://pje.exemplo.jus.br/pje/Processo/ConsultaProcesso/Detalhe/listProcessoCompletoAdvogado.seam?idProcesso=1234567",
+      "needs_enrichment": false,
+      "last_checked_at": "17/12/2026 02:21:53",
+      "distribution_date": "12/12/2026"
+    }
+  },
+  "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+}

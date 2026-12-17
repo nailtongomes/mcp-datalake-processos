@@ -64,12 +64,14 @@ Pedidos (D-35): o que se pode pedir a um robô e em que sistemas procurar cada t
                 "documento": {"tipos": ["arquivo"], "alvo": "documento"},
                 "copia_integral": {"tipos": ["arquivo"], "item": {"escopo": "integral"}}},
       "tribunais": {"8.19": [{"sistema": "eproc-tjxx", "desde_ano": 2024},
-                             {"sistema": "pje-tjxx-1g", "ate_ano": 2023, "origens": ["0001"]}]}}
+                             {"sistema": "pje-tjxx-1g", "ate_ano": 2023, "origens": ["0001"]}]},
+      "sistemas": {"pje-tjxx-1g": {"login": "https://pje.exemplo.jus.br/login.seam"}}}
 
 Uma peça é atendida quando chega captura de um dos ``tipos`` (com um item que tenha os valores
 de ``item`` e, se a peça tem ``alvo``, o campo ``alvo`` igual ao alvo do pedido). Os sistemas
 de um tribunal (``J.TR`` do número CNJ) são candidatos na ordem declarada; ``desde_ano``,
-``ate_ano`` (ano do número) e ``origens`` (``OOOO``) restringem.
+``ate_ano`` (ano do número) e ``origens`` (``OOOO``) restringem. ``sistemas`` guarda o link de
+login de cada um (gerado por ``datalake catalogo`` a partir do mapa do operador).
 
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
@@ -262,6 +264,7 @@ class Biblioteca:
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
     pecas: dict[str, Peca] = field(default_factory=dict)
     tribunais: dict[str, list[RotaSistema]] = field(default_factory=dict)  # "J.TR" -> sistemas
+    sistemas: dict[str, dict[str, str]] = field(default_factory=dict)  # sistema -> {login}
 
     @property
     def regras_sha(self) -> str:
@@ -492,8 +495,22 @@ _CAMPO = re.compile(r"^[a-z_][a-z0-9_]{0,59}$")
 
 def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
     """Catálogo de peças e mapa tribunal -> sistemas (D-35). Os tipos são conferidos no fim."""
-    if not isinstance(dados, dict) or not set(dados) <= {"pecas", "tribunais"}:
-        raise BibliotecaInvalida(f"{config}: pedidos: {{pecas?, tribunais?}}")
+    if not isinstance(dados, dict) or not set(dados) <= {"pecas", "tribunais", "sistemas"}:
+        raise BibliotecaInvalida(f"{config}: pedidos: {{pecas?, tribunais?, sistemas?}}")
+    sistemas = dados.get("sistemas", {})
+    if not isinstance(sistemas, dict):
+        raise BibliotecaInvalida(f"{config}: pedidos.sistemas: sistema -> {{login}}")
+    for nome, info in sistemas.items():
+        if (
+            not NOME_SISTEMA.match(nome)
+            or not isinstance(info, dict)
+            or not set(info) <= {"login"}
+            or not re.match(r"^https?://", str(info.get("login") or ""))
+        ):
+            raise BibliotecaInvalida(
+                f"{config}: pedidos.sistemas.{nome}: {{login: https://...}} e nome [a-z0-9._-]"
+            )
+        bib.sistemas[nome] = {"login": info["login"]}
     pecas = dados.get("pecas", {})
     if not isinstance(pecas, dict):
         raise BibliotecaInvalida(f"{config}: pedidos.pecas: nome -> {{tipos, item?, alvo?}}")

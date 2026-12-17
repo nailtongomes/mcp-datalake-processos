@@ -171,6 +171,20 @@ def _classificar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _catalogo(args: argparse.Namespace) -> int:
+    """Regrava ``pedidos.tribunais`` e ``pedidos.sistemas`` do pacote a partir do mapa."""
+    from .catalogo import atualizar_pacote
+
+    try:
+        n = atualizar_pacote(Path(args.pacote), args.sistemas, args.sinonimos)
+        carregar([Path(args.pacote)])  # o pacote continua válido?
+    except (OSError, ValueError) as exc:
+        print(f"catálogo não atualizado: {exc}", file=sys.stderr)
+        return 1
+    print(f"{n['tribunais']} tribunais e {n['sistemas']} sistemas em {args.pacote}/pacote.json")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
@@ -188,6 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--pacotes", nargs="*", default=[])
     c.add_argument("-v", "--verbose", action="store_true")
     c.set_defaults(func=_classificar)
+    k = sub.add_parser("catalogo", help="atualiza o catálogo de sistemas por tribunal (D-35)")
+    k.add_argument("--sistemas", required=True, help="arquivo ou URL: sistema -> link de login")
+    k.add_argument("--sinonimos", required=True, help="arquivo ou URL: J.TR -> sistemas")
+    k.add_argument("--pacote", default="pacotes/juridico")
+    k.set_defaults(func=_catalogo)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

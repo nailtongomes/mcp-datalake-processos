@@ -563,6 +563,7 @@ def create_app(
                 t: [{k: v for k, v in vars(r).items() if v not in (None, ())} for r in rotas]
                 for t, rotas in sorted(bib.tribunais.items())
             },
+            "sistemas": dict(sorted(bib.sistemas.items())),
         }
 
     @app.post("/v1/pedidos:lote", tags=["pedidos"])
