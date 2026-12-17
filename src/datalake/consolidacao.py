@@ -137,6 +137,8 @@ def _juntar_listas(
                     continue
                 k = _chave_item(item, regra.chave)
                 atual = indice.get(k) if k else None
+                if regra.sem:
+                    item = {c: v for c, v in item.items() if c not in regra.sem}
                 if atual is None:
                     novo = {**item, "fontes": [r.fonte], "_k": k}
                     destino.append(novo)

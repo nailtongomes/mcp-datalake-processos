@@ -1,0 +1,13 @@
+{
+  "numero_processo": "1000004-49.2025.8.19.0001",
+  "arquivos": [
+    {"escopo": "INTEGRAL", "local": "s3://autos/2025/1000004-49.2025.8.19.0001.pdf",
+     "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "paginas": "312", "tamanho": 5242880, "documentos": 41, "mime": "application/pdf",
+     "texto": "  Cópia integral   dos autos (texto sintético).  "},
+    {"escopo": "documento", "documento": "d2",
+     "local": "https://arquivos.exemplo.jus.br/autos/d2.pdf?X-Amz-Signature=abc&X-Amz-Expires=300&versao=2",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "paginas": -1}
+  ]
+}

@@ -14,6 +14,7 @@ from .config import Settings
 from .conhecimento import reconsolidar
 from .db import Database, migrate
 from .executor import Executor
+from .pedidos import Sinal
 from .pipeline import Pipeline
 from .schema import auditoria, scripts
 
@@ -71,6 +72,7 @@ class Servicos:
         self.biblioteca = Biblioteca()
         self.executor = Executor(settings.executor_processos, settings.script_timeout_seconds)
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
+        self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
 
     async def iniciar(self) -> dict[str, Any]:
         if self.settings.auto_migrate:

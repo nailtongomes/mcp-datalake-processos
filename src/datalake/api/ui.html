@@ -60,6 +60,8 @@
   <div class="etapa" id="eLimpos"><div class="titulo">3 · Limpos (24h)</div><div class="numero">–</div><div class="sub">versões publicadas</div></div>
   <div class="seta">→</div>
   <div class="etapa ativa" id="eBase" data-painel="base"><div class="titulo">4 · Base consolidada</div><div class="numero">–</div><div class="sub">processos</div></div>
+  <div class="seta">·</div>
+  <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
 </div>
 <main>
   <section id="esquerda">
@@ -133,6 +135,13 @@ async function iniciar() {
     etapa("eBase", r.entidades, r.entidades_com_conflito ? `processos · ${r.entidades_com_conflito} com conflito` : "processos · nenhum conflito", r.entidades_com_conflito > 0);
   } catch (e) { $("resumo").textContent = "resumo indisponível para este token"; }
   try {
+    const p = await api("/v1/pedidos/resumo");
+    const abertos = p.por_estado.aberto + p.por_estado.reservado;
+    const velho = Math.max(0, ...p.filas.map((f) => f.mais_antigo_seconds));
+    const at = p.atendidos;
+    etapa("ePedidos", abertos, abertos ? `em aberto · mais antigo ${duracao(velho)}` : (at.total ? `${at.total} atendidos em ${p.janela_dias} dias` : "fila vazia"), velho > 86400);
+  } catch (e) { /* papel sem acesso à fila */ }
+  try {
     const { indicadores } = await api("/v1/analises/colunas");
     const atualTem = $("tem").value;
     $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
@@ -144,6 +153,31 @@ async function iniciar() {
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
   if (painel === "base") buscar(true); else pendencias();
+}
+
+function duracao(s) {
+  if (s == null) return "–";
+  if (s < 90) return `${Math.round(s)} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  if (s < 172800) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86400)} dias`;
+}
+
+async function verPedidos() {
+  atual = null; erro();
+  try {
+    const p = await api("/v1/pedidos/resumo"); const at = p.atendidos;
+    const filas = p.filas.map((f) => `<tr><td>${esc(f.sistema)}${f.tribunal ? ` <span class="chip">${esc(f.tribunal)}</span>` : ""}</td><td>${f.aberto}</td><td>${f.reservado}</td><td>${duracao(f.mais_antigo_seconds)}</td></tr>`).join("");
+    const estados = Object.entries(p.por_estado).filter(([, n]) => n).map(([e, n]) => `<div>${esc(e.replaceAll("_", " "))}<b>${n}</b></div>`).join("");
+    const pecas = Object.entries(at.por_peca).map(([k, v]) => `<li>${esc(k)}: ${v.total} · mediana ${duracao(v.mediana_seconds)}</li>`).join("");
+    $("detalhe").innerHTML = `<h2 style="margin:0 0 4px">Pedidos aos robôs</h2>
+      <p class="apagado">O worker logado num sistema reserva os pedidos dele; a captura que chega fecha o pedido sozinha.</p>
+      <div class="cartao"><h3>Por estado</h3><div class="numeros">${estados || "<div>nenhum pedido<b>0</b></div>"}</div></div>
+      <div class="cartao"><h3>Filas em aberto por sistema</h3>${filas ? `<table><thead><tr><th>Sistema</th><th>Abertos</th><th>Reservados</th><th>Mais antigo</th></tr></thead><tbody>${filas}</tbody></table>` : '<p class="apagado">nada em aberto</p>'}</div>
+      <div class="cartao"><h3>Atendidos (${p.janela_dias} dias)</h3>
+        <p>${at.total} atendidos${at.taxa != null ? ` · ${Math.round(at.taxa * 100)}% dos encerrados` : ""} · mediana ${duracao(at.mediana_seconds)} · p95 ${duracao(at.p95_seconds)}</p>
+        <p class="apagado">por rota: ${Object.entries(at.por_rota).map(([k, v]) => `${esc(k)} ${v}`).join(" · ") || "–"}</p><ul>${pecas}</ul></div>`;
+  } catch (e) { erro(e); }
 }
 
 function trocar(nome) {
@@ -290,7 +324,9 @@ async function enviarRelacao() {
         <div>inválidos<b>${r.invalidos}</b></div></div>
       <p>${r.a_consultar} para o robô consultar.
         <button class="mini" data-baixar-consultar="${esc(r.etiqueta)}" data-dias="${r.dias}">baixar lista (txt)</button>
-        <button class="mini" data-abrir-etiqueta="${esc(r.etiqueta)}">ver na base</button></p>
+        <button class="mini" data-abrir-etiqueta="${esc(r.etiqueta)}">ver na base</button>
+        <button class="mini" data-pedir-etiqueta="${esc(r.etiqueta)}" data-dias="${r.dias}" title="cria pedidos de capa e andamentos para os robôs, sem repetir o que a base já tem desde então">pedir aos robôs</button></p>
+      <div id="relPedidos"></div>
       <p class="apagado">Para o n8n: <code>GET /v1/listas/${esc(r.etiqueta)}/consultar?dias=${r.dias}</code> devolve um CNJ por linha.</p>`;
   } catch (e) { erro(e); }
 }
@@ -383,6 +419,16 @@ $("detalhe").addEventListener("click", async (ev) => {
     try { await baixar(`/v1/listas/${encodeURIComponent(b.dataset.baixarConsultar)}/consultar?dias=${b.dataset.dias}`, `consultar-${b.dataset.baixarConsultar}.txt`); } catch (e) { erro(e); }
     return;
   }
+  if (b.dataset.pedirEtiqueta) {
+    try {
+      const corpo = (peca) => JSON.stringify({etiqueta: b.dataset.pedirEtiqueta, peca, lote: b.dataset.pedirEtiqueta, se_mais_velho_que_dias: Number(b.dataset.dias)});
+      const capa = await api("/v1/pedidos:lote", {method: "POST", body: corpo("capa")});
+      const movs = await api("/v1/pedidos:lote", {method: "POST", body: corpo("movimentos")});
+      $("relPedidos").innerHTML = `<p>Pedidos criados: capa ${capa.criados}, andamentos ${movs.criados}
+        (já em aberto: ${capa.ja_abertos + movs.ja_abertos}; já atualizados: ${capa.recentes + movs.recentes}).</p>`;
+    } catch (e) { erro(e); }
+    return;
+  }
   if (b.dataset.abrirEtiqueta) { await iniciar(); $("etiqueta").value = b.dataset.abrirEtiqueta; trocar("base"); return; }
   if (!atual) return;
   ev.preventDefault();
@@ -416,6 +462,7 @@ $("lista").addEventListener("click", (ev) => {
 $("todos").addEventListener("change", (ev) => {
   document.querySelectorAll("input.sel").forEach((cb) => { cb.checked = ev.target.checked; cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); }); contar();
 });
+$("ePedidos").addEventListener("click", verPedidos);
 document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
 $("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
 $("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); };

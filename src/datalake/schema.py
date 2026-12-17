@@ -256,3 +256,37 @@ enderecos = Table(
     Column("entidade", String(200), nullable=False),
 )
 Index("ix_enderecos_entidade", enderecos.c.entidade)
+
+# Fila de pedidos aos robôs (D-35): "processo X, capa". O worker logado num sistema reserva os
+# pedidos daquele sistema; a captura que chega pela esteira atende o pedido sozinha.
+pedidos = Table(
+    "pedidos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entidade", String(200), nullable=False),
+    Column("peca", String(40), nullable=False),
+    Column("alvo", String(160), nullable=False, server_default=""),  # documento:<id>
+    Column("tribunal", String(8), nullable=False, server_default=""),  # J.TR do número CNJ
+    Column("sistema", String(60), nullable=True),  # destino atual; NULL: qualquer do tribunal
+    Column("candidatos", JSON, nullable=False),  # sistemas ainda a tentar, em ordem
+    Column("descartados", JSON, nullable=False),  # sistemas que responderam "não está aqui"
+    Column("rota", String(16), nullable=False),  # pedido, endereco, catalogo, aberta
+    Column("estado", String(16), nullable=False),
+    Column("prioridade", Integer, nullable=False, server_default="0"),
+    Column("lote", String(80), nullable=True),
+    Column("solicitante", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("validade_ate", Float, nullable=True),
+    Column("tentativas", Integer, nullable=False, server_default="0"),
+    Column("reservado_por", String(80), nullable=True),
+    Column("reservado_sistema", String(60), nullable=True),
+    Column("reservado_ate", Float, nullable=True),
+    Column("resposta", String(20), nullable=True),  # última resposta do robô
+    Column("motivo", Text, nullable=True),
+    Column("atendido_em", Float, nullable=True),
+    Column("atendido_por", String(300), nullable=True),  # chave da captura que atendeu
+    Column("atualizado_em", Float, nullable=False),
+)
+Index("ix_pedidos_fila", pedidos.c.estado, pedidos.c.sistema, pedidos.c.prioridade)
+Index("ix_pedidos_entidade", pedidos.c.entidade, pedidos.c.peca, pedidos.c.estado)
+Index("ix_pedidos_lote", pedidos.c.lote)

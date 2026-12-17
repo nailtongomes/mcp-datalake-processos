@@ -30,7 +30,8 @@ Extensões de schema (lidas pelo serviço, nunca executadas):
                    (``{"caminho": "classe", "data": "consultado_em"}``), o item mais recente de
                    uma lista (``{"lista": "publicacoes", "caminho": "classe",
                    "data": "data_disponibilizacao"}``) ou uma lista juntada entre fontes
-                   (``{"caminho": "partes", "chave": ["documento", "nome"]}``)
+                   (``{"caminho": "partes", "chave": ["documento", "nome"]}``); ``"sem":
+                   ["texto"]`` tira campos pesados dos itens da visão (ficam só no limpo)
 
 ``pacote.json`` (opcional) na raiz do pacote; tudo declarativo, nada executável (D-22, D-23)::
 
@@ -55,6 +56,20 @@ Indicadores (D-27) são fatos com data e evidência (o trecho que casou), não d
 decretada em 2025-05-20", "desfecho: improcedente". O grupo ``alvo`` guarda quem o andamento
 nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?"; o
 grupo ``valor`` captura uma quantia (``R$ 1.234,56``), que vira ``montante`` (D-33).
+
+Pedidos (D-35): o que se pode pedir a um robô e em que sistemas procurar cada tribunal::
+
+    "pedidos": {
+      "pecas": {"capa": {"tipos": ["capa"]},
+                "documento": {"tipos": ["arquivo"], "alvo": "documento"},
+                "copia_integral": {"tipos": ["arquivo"], "item": {"escopo": "integral"}}},
+      "tribunais": {"8.19": [{"sistema": "eproc-tjxx", "desde_ano": 2024},
+                             {"sistema": "pje-tjxx-1g", "ate_ano": 2023, "origens": ["0001"]}]}}
+
+Uma peça é atendida quando chega captura de um dos ``tipos`` (com um item que tenha os valores
+de ``item`` e, se a peça tem ``alvo``, o campo ``alvo`` igual ao alvo do pedido). Os sistemas
+de um tribunal (``J.TR`` do número CNJ) são candidatos na ordem declarada; ``desde_ano``,
+``ate_ano`` (ano do número) e ``origens`` (``OOOO``) restringem.
 
 O processo da API nunca executa o código de um script: lê as constantes pela AST. A execução
 acontece só nos processos do executor (``executor.py``).
@@ -160,6 +175,31 @@ class Lista:
 
     caminho: str
     chave: tuple[str, ...]
+    sem: tuple[str, ...] = ()  # campos que não entram na visão (texto extraído, por exemplo)
+
+
+@dataclass(frozen=True)
+class Peca:
+    """O que se pode pedir a um robô e como saber que chegou (D-35)."""
+
+    tipos: tuple[str, ...]
+    item: tuple[tuple[str, str], ...] = ()
+    alvo: str | None = None
+
+
+@dataclass(frozen=True)
+class RotaSistema:
+    sistema: str
+    desde_ano: int | None = None
+    ate_ano: int | None = None
+    origens: tuple[str, ...] = ()
+
+    def serve(self, ano: int, origem: str) -> bool:
+        return (
+            (self.desde_ano is None or ano >= self.desde_ano)
+            and (self.ate_ano is None or ano <= self.ate_ano)
+            and (not self.origens or origem in self.origens)
+        )
 
 
 @dataclass(frozen=True)
@@ -220,6 +260,8 @@ class Biblioteca:
     marcos: Marcos | None = None
     indicadores: Indicadores | None = None
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
+    pecas: dict[str, Peca] = field(default_factory=dict)
+    tribunais: dict[str, list[RotaSistema]] = field(default_factory=dict)  # "J.TR" -> sistemas
 
     @property
     def regras_sha(self) -> str:
@@ -344,12 +386,17 @@ def _ler_schema(caminho: Path) -> Schema:
             and isinstance(regra.get("chave"), list)
             and regra["chave"]
             and all(isinstance(c, str) for c in regra["chave"])
+            and set(regra) <= {"caminho", "chave", "sem"}
+            and isinstance(regra.get("sem", []), list)
+            and all(isinstance(c, str) for c in regra.get("sem", []))
         ):
-            listas[nome] = Lista(regra["caminho"], tuple(regra["chave"]))
+            listas[nome] = Lista(
+                regra["caminho"], tuple(regra["chave"]), tuple(regra.get("sem", []))
+            )
         else:
             raise BibliotecaInvalida(
                 f"{caminho}: x-entidade.{nome} deve ser um caminho, {{caminho, data?, lista?}}"
-                " (lista exige data) ou {caminho, chave: [...]}"
+                " (lista exige data) ou {caminho, chave: [...], sem?: [...]}"
             )
     return Schema(
         tipo=m["tipo"],
@@ -425,6 +472,9 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if (indicadores := dados.get("indicadores")) is not None:
         bib.indicadores = _ler_indicadores(config, indicadores)
 
+    if (pedidos := dados.get("pedidos")) is not None:
+        _ler_pedidos(bib, config, pedidos)
+
     bib.regras_pacote.append(
         {
             k: dados.get(k)
@@ -432,6 +482,77 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
             if k in dados
         }
     )
+
+
+NOME_PECA = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+NOME_SISTEMA = re.compile(r"^[a-z0-9._-]{1,60}$")
+_TRIBUNAL = re.compile(r"^\d\.\d{2}$")
+_CAMPO = re.compile(r"^[a-z_][a-z0-9_]{0,59}$")
+
+
+def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
+    """Catálogo de peças e mapa tribunal -> sistemas (D-35). Os tipos são conferidos no fim."""
+    if not isinstance(dados, dict) or not set(dados) <= {"pecas", "tribunais"}:
+        raise BibliotecaInvalida(f"{config}: pedidos: {{pecas?, tribunais?}}")
+    pecas = dados.get("pecas", {})
+    if not isinstance(pecas, dict):
+        raise BibliotecaInvalida(f"{config}: pedidos.pecas: nome -> {{tipos, item?, alvo?}}")
+    for nome, regra in pecas.items():
+        onde = f"{config}: pedidos.pecas.{nome}"
+        if not NOME_PECA.match(nome):
+            raise BibliotecaInvalida(f"{onde}: nome inválido (use [a-z0-9_])")
+        if nome in bib.pecas:
+            raise BibliotecaInvalida(f"{onde}: peça declarada em dois pacotes")
+        tipos = regra.get("tipos") if isinstance(regra, dict) else None
+        item = regra.get("item", {}) if isinstance(regra, dict) else None
+        alvo = regra.get("alvo") if isinstance(regra, dict) else None
+        if (
+            not isinstance(regra, dict)
+            or not set(regra) <= {"tipos", "item", "alvo"}
+            or not isinstance(tipos, list)
+            or not tipos
+            or not all(isinstance(t, str) for t in tipos)
+            or not isinstance(item, dict)
+            or not all(_CAMPO.match(str(k)) and isinstance(v, str) for k, v in item.items())
+            or (alvo is not None and not (isinstance(alvo, str) and _CAMPO.match(alvo)))
+        ):
+            raise BibliotecaInvalida(
+                f"{onde}: {{tipos: [...], item?: {{campo: valor}}, alvo?: campo}}"
+            )
+        bib.pecas[nome] = Peca(tuple(tipos), tuple(sorted(item.items())), alvo)
+    tribunais = dados.get("tribunais", {})
+    if not isinstance(tribunais, dict):
+        raise BibliotecaInvalida(f"{config}: pedidos.tribunais: J.TR -> [{{sistema, ...}}]")
+    for tribunal, rotas in tribunais.items():
+        onde = f"{config}: pedidos.tribunais.{tribunal}"
+        if not _TRIBUNAL.match(tribunal) or not isinstance(rotas, list) or not rotas:
+            raise BibliotecaInvalida(f"{onde}: chave J.TR (ex.: 8.19) e lista não vazia")
+        destino = bib.tribunais.setdefault(tribunal, [])
+        for i, r in enumerate(rotas):
+            ok = (
+                isinstance(r, dict)
+                and set(r) <= {"sistema", "desde_ano", "ate_ano", "origens"}
+                and isinstance(r.get("sistema"), str)
+                and NOME_SISTEMA.match(r["sistema"])
+                and all(
+                    r.get(k) is None or (isinstance(r[k], int) and not isinstance(r[k], bool))
+                    for k in ("desde_ano", "ate_ano")
+                )
+                and isinstance(r.get("origens", []), list)
+                and all(
+                    isinstance(o, str) and re.fullmatch(r"\d{4}", o) for o in r.get("origens", [])
+                )
+            )
+            if not ok:
+                raise BibliotecaInvalida(
+                    f"{onde}[{i}]: {{sistema: [a-z0-9._-], desde_ano?, ate_ano?, origens?: "
+                    '["OOOO"]}}'
+                )
+            destino.append(
+                RotaSistema(
+                    r["sistema"], r.get("desde_ano"), r.get("ate_ano"), tuple(r.get("origens", []))
+                )
+            )
 
 
 _NOME_INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
@@ -517,6 +638,9 @@ def carregar(pastas: Iterable[Path]) -> Biblioteca:
     for s in bib.scripts.values():
         if s.tipo not in bib.schemas:
             raise BibliotecaInvalida(f"script {s.nome}: tipo {s.tipo!r} não tem schema")
+    for nome, peca in bib.pecas.items():
+        if faltam := [t for t in peca.tipos if t not in bib.schemas]:
+            raise BibliotecaInvalida(f"pedidos.pecas.{nome}: tipo sem schema: {', '.join(faltam)}")
     return bib
 
 
