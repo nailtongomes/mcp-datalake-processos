@@ -74,6 +74,15 @@ publicações, a capa de outro tribunal, um documento. O serviço:
    só o que falta. A tabela de análise sai em CSV para o Excel, com as colunas pedidas e "quem
    é o cliente" informado na consulta (D-28 a D-30).
 
+11. ajuda o **robô a navegar**: ids e links estáveis de cada documento, o endereço do processo
+   em cada sistema (enviado pelo robô depois do login) e a busca inversa do id interno para o
+   CNJ (D-31);
+12. recebe de volta o que se **descobriu por fora** (IA local, planilha do cliente): anotações
+   em lote, com fonte, evidência e histórico, separadas dos fatos (D-32);
+13. junta o **financeiro**: valor da causa, quantias de condenação, acordo, execução, bloqueio,
+   depósito e alvará achadas nos textos, e anotações financeiras, cada uma com a origem, para
+   quem calcula risco (D-33).
+
 Formatos já reconhecidos pelo script de captura: o consolidado do n8n, o processo solto, a
 captura JusBR por processo, o item cru do DJEN e a **resposta crua da API do PDPJ** (`[{"numeroProcesso",
 "tramitacaoAtual", "tramitacoes"}]`, inclusive processo migrado de sistema, com andamentos das
@@ -120,6 +129,12 @@ curl "$URL/v1/listas/cliente-x-2026-12/consultar?dias=30" -H "$AUTH"
 curl "$URL/v1/analises/tabela?etiqueta=cliente-x-2026-12&parte=banco%20x|empresa%20y" -H "$AUTH" -o analise.csv
 # 4. quantos processos (e quanto em causa) por desfecho e tribunal
 curl "$URL/v1/analises/contagem?etiqueta=cliente-x-2026-12&por=desfecho,tribunal" -H "$AUTH"
+# 5. analisar fora: andamentos em formato longo -> DuckDB -> anotações de volta
+curl "$URL/v1/analises/itens?lista=movimentos&etiqueta=cliente-x-2026-12" -H "$AUTH" -o movs.jsonl.gz
+duckdb -c "COPY (SELECT * FROM read_json_auto('movs.jsonl.gz')) TO 'movs.parquet'"
+curl -X POST $URL/v1/anotacoes:lote -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"itens": [{"entidade": "1000004-49.2025.8.19.0001", "campo": "valor_condenacao_estimado",
+       "valor": 12000, "fonte": "ia-local", "categoria": "financeiro", "confianca": "media"}]}'
 ```
 
 ## Contrato de um script
@@ -171,6 +186,12 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |
 | `GET /v1/analises/contagem?<filtro>&por=desfecho,tribunal&parte=` | ia | Contagem e soma do valor da causa por grupo |
 | `GET /v1/analises/colunas` | ia | Vocabulário de colunas e indicadores do pacote |
+| `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, ia | Documentos com ids e links, e onde o processo está em cada sistema |
+| `GET /v1/localizar?sistema=&id_interno=` | robo, ia | Do id interno de um sistema para o CNJ |
+| `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?}` |
+| `GET /v1/entidades/{entidade}/anotacoes?historico=` | ia | Anotações atuais (ou todas) |
+| `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
+| `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |

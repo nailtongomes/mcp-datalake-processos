@@ -341,10 +341,19 @@ function desenhar(nota) {
       <div>${i.valor === true ? "sim" : esc(fmt(i.valor))} <span class="apagado">· ${esc(quando(i.data).slice(0, 10))}${i.ocorrencias > 1 ? ` · ${i.ocorrencias}× desde ${esc(quando(i.primeira).slice(0, 10))}` : ""} · ${esc(i.lista)}</span>
       ${(i.alvos || []).length ? `<div class="apagado">nomeados: ${esc(i.alvos.join("; "))}</div>` : ""}
       <div class="alt apagado">“${esc(i.evidencia)}”</div></div></div>`).join("");
+  const brl = (v) => Number(v).toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
+  const fin = (c.financeiro || []).map((f) => `<div class="campo"><div><b>${esc(f.item.replaceAll("_", " "))}</b></div>
+      <div>${esc(brl(f.valor))} <span class="apagado">· ${esc(f.origem)}${f.fonte ? " (" + esc(f.fonte) + ")" : ""}${f.data ? " · " + esc(quando(f.data).slice(0, 10)) : ""}${f.confianca ? " · confiança " + esc(f.confianca) : ""}</span>
+      ${f.evidencia ? `<div class="alt apagado">“${esc(f.evidencia)}”</div>` : ""}</div></div>`).join("");
+  const anots = Object.entries(c.anotacoes || {}).flatMap(([campo, itens]) => itens.map((a) => `<div class="campo"><div><b>${esc(campo)}</b></div>
+      <div>${esc(fmt(a.valor))} <span class="apagado">· ${esc(a.fonte)}${a.gerado_em ? " · " + esc(a.gerado_em.slice(0, 10)) : ""}${a.documento ? " · doc " + esc(a.documento) : ""}${a.categoria ? ` <span class="chip">${esc(a.categoria)}</span>` : ""}</span>
+      ${a.evidencia ? `<div class="alt apagado">“${esc(a.evidencia)}”</div>` : ""}</div></div>`)).join("");
+  const acessos = (listas.acessos || []).map((a) => `<div class="campo"><div><b>${esc(a.sistema)}</b>${a.grau ? " · " + esc(a.grau) : ""}</div>
+      <div>${a.id_interno ? "id " + esc(a.id_interno) : ""} ${a.url && /^https?:\/\//i.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.url)}</a>` : esc(a.url || "")}</div></div>`).join("");
   const marcos = (c.marcos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data).slice(0, 10))}</div><div><span class="chip">${esc(m.marco)}</span> ${esc(m.descricao)}</div></div>`).join("");
   const movs = (listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data_hora))}</div><div>${m.marco ? `<span class="chip">${esc(m.marco)}</span> ` : ""}${esc(m.descricao)}</div></div>`).join("");
   const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
-  const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${d.tem_texto === false ? " · sem texto (OCR)" : ""}</span></div></div>`).join("");
+  const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${d.tem_texto === false ? " · sem texto (OCR)" : ""}${d.ids ? " · ids " + esc(Object.entries(d.ids).map(([k, v]) => k + " " + v).join(", ")) : ""}</span></div></div>`).join("");
   const regs = nota.registros.map((r) => `<details data-chave="${esc(r.chave)}"><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span>
       ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
   const pend = nota.pendentes && Object.keys(nota.pendentes).length ? Object.entries(nota.pendentes).map(([k, n]) => `${esc(k)} (${n})`).join(", ") : "";
@@ -355,6 +364,9 @@ function desenhar(nota) {
       <br><button class="mini" data-ficha="1">ficha em Markdown</button></p>
     <div id="ficha"></div>
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
+    ${fin ? `<div class="cartao"><h3>Financeiro (cada valor com a origem)</h3>${fin}</div>` : ""}
+    ${anots ? `<div class="cartao"><h3>Anotações de fora</h3>${anots}</div>` : ""}
+    ${acessos ? `<div class="cartao"><h3>Onde acessar</h3>${acessos}</div>` : ""}
     ${partes ? `<div class="cartao"><h3>Partes</h3>${partes}</div>` : ""}
     ${inds ? `<div class="cartao"><h3>Indicadores (fato, data e evidência)</h3>${inds}</div>` : ""}
     ${marcos ? `<div class="cartao"><h3>Marcos (${c.marcos.length} de ${(listas.movimentos || []).length} andamentos)</h3>${marcos}</div>` : ""}

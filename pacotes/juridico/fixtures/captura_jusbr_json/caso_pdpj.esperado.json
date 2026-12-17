@@ -126,7 +126,10 @@
             "sigilo": null,
             "mime": "application/pdf",
             "tamanho_bytes": 5000,
-            "tem_texto": false
+            "tem_texto": false,
+            "ids": {
+              "origem": "d1"
+            }
           },
           {
             "id": "d2",
@@ -137,7 +140,15 @@
             "sigilo": "PUBLICO",
             "mime": "application/pdf",
             "tamanho_bytes": 1000,
-            "tem_texto": true
+            "tem_texto": true,
+            "ids": {
+              "origem": "d2",
+              "codex": "11"
+            },
+            "links": {
+              "binario": "/processos/1000004-49.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
+              "texto": "https://sistema.exemplo.jus.br/documento/texto?idDocumento=2"
+            }
           }
         ]
       }

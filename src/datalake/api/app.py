@@ -161,6 +161,27 @@ def _serializar(itens: list[dict[str, Any]], nomes: list[str], formato: str, sep
     return "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in itens).encode()
 
 
+class AnotacaoIn(BaseModel):
+    entidade: str = Field(max_length=200)
+    campo: str = Field(pattern=r"^[a-z][a-z0-9_]{0,79}$", description="ex.: valor_condenacao")
+    valor: Any = Field(description="texto, número, booleano, lista ou objeto (até 10 KB)")
+    fonte: str = Field(pattern=r"^[a-z0-9][a-z0-9._:-]{0,79}$", description="ex.: ia-local")
+    documento: str | None = Field(default=None, max_length=100, description="id do documento")
+    categoria: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    evidencia: str | None = Field(default=None, max_length=4000)
+    confianca: str | None = Field(default=None, max_length=20)
+    gerado_em: str | None = Field(default=None, max_length=25)
+
+    def registro(self) -> dict[str, Any]:
+        if self.valor is None or len(json.dumps(self.valor, ensure_ascii=False)) > 10_000:
+            raise ValueError(f"{self.entidade}#{self.campo}: valor vazio ou maior que 10 KB")
+        return {**self.model_dump(), "entidade": normalizar_entidade(self.entidade)}
+
+
+class AnotacoesIn(BaseModel):
+    itens: list[AnotacaoIn] = Field(min_length=1, max_length=5000)
+
+
 class VisaoIn(BaseModel):
     cliente: str = Field(pattern=_TEXTO_CURTO)
     etiqueta: str = Field(max_length=80)
@@ -246,6 +267,7 @@ def create_app(
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
     robo = Depends(exigir("robo"))
+    navegador = Depends(exigir("robo", "ia"))  # o robô consulta onde ir (D-31)
     leitor = Depends(exigir("leitor", "ia"))
     ia = Depends(exigir("ia"))
     curador = Depends(exigir())
@@ -328,6 +350,53 @@ def create_app(
                 conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
             )
 
+    @app.get("/v1/entidades/{entidade}/documentos", tags=["navegação"])
+    async def documentos(
+        entidade: str,
+        tipo: str | None = Query(None, max_length=100, description="parte do tipo: sentença"),
+        q: str | None = Query(None, max_length=200, description="parte do nome ou do tipo"),
+        id: str | None = Query(None, max_length=200, description="id em qualquer sistema"),
+        desde: str | None = Query(None, max_length=25, description="juntada a partir de"),
+        ate: str | None = Query(None, max_length=25, description="juntada até (inclusive)"),
+        limite: int = Query(200, ge=1, le=5000),
+        _: Identidade = navegador,
+    ) -> dict[str, Any]:
+        """Índice de documentos enxuto para o robô: ids em cada sistema, links estáveis e onde o
+        processo está em cada sistema. Mais recente primeiro."""
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.leitura() as conn:
+            c = await consultas.consolidado(conn, nome)
+        if c is None:
+            raise NaoEncontrado("nada consolidado para esta entidade")
+        return consultas.filtrar_documentos(
+            nome, c, tipo=tipo, q=q, ident=id, desde=desde, ate=ate, limite=limite
+        )
+
+    @app.get("/v1/localizar", tags=["navegação"])
+    async def localizar(
+        sistema: str = Query(..., max_length=60),
+        id_interno: str = Query(..., max_length=200),
+        _: Identidade = navegador,
+    ) -> dict[str, Any]:
+        """Do id interno de um sistema (a tela não mostra o CNJ) para a entidade."""
+        async with servicos.db.leitura() as conn:
+            nome = await conhecimento.localizar(conn, sistema, id_interno)
+            c = await consultas.consolidado(conn, nome) if nome else None
+        if nome is None:
+            raise NaoEncontrado("nenhum processo com este id neste sistema")
+        return {"entidade": nome, "acessos": (c or {}).get("listas", {}).get("acessos", [])}
+
+    @app.get("/v1/entidades/{entidade}/anotacoes", tags=["anotações"])
+    async def anotacoes_da_entidade(
+        entidade: str,
+        historico: bool = Query(False, description="inclui as substituídas"),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.leitura() as conn:
+            itens = await conhecimento.historico_anotacoes(conn, nome, historico)
+        return {"entidade": nome, "anotacoes": itens}
+
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
@@ -344,7 +413,7 @@ def create_app(
                 cliente=ident.escopo,
                 bib=servicos.biblioteca,
             )
-        if not nota["registros"] and not nota.get("pendentes"):
+        if not nota["registros"] and not nota.get("pendentes") and not nota.get("consolidado"):
             raise NaoEncontrado("nada publicado para esta entidade")
         if formato == "md":
             return PlainTextResponse(ficha_markdown(nota), media_type="text/markdown")
@@ -397,6 +466,69 @@ def create_app(
             r = await analises.apagar_etiqueta(conn, etiqueta, forcar)
         await _auditar(servicos, ident, "apagar_etiqueta", r["etiqueta"], r)
         return r
+
+    # --- Anotações: o que se descobriu por fora volta para a ficha (D-32) -----------------
+
+    @app.post("/v1/anotacoes:lote", tags=["anotações"])
+    async def anotar(corpo: AnotacoesIn, ident: Identidade = ia) -> dict[str, int]:
+        """Até 5 mil anotações por chamada (resultado de IA local, planilha do cliente, leitura
+        humana). Ficam separadas dos fatos: não sobrescrevem campo de script; a mesma
+        (entidade, campo, fonte, documento) com valor novo aposenta a anterior."""
+        registros = [a.registro() for a in corpo.itens]
+        async with servicos.db.escrita() as conn:
+            r = await conhecimento.anotar(conn, servicos.biblioteca, registros, ident.impressao)
+        await _auditar(servicos, ident, "anotar", None, r)
+        return r
+
+    @app.delete("/v1/anotacoes/{anotacao_id}", tags=["anotações"])
+    async def retirar(anotacao_id: int, ident: Identidade = ia) -> dict[str, Any]:
+        async with servicos.db.escrita() as conn:
+            try:
+                nome = await conhecimento.retirar_anotacao(conn, servicos.biblioteca, anotacao_id)
+            except LookupError as exc:
+                raise NaoEncontrado(str(exc)) from exc
+        await _auditar(servicos, ident, "retirar_anotacao", str(anotacao_id))
+        return {"retirada": anotacao_id, "entidade": nome}
+
+    @app.get("/v1/analises/itens", tags=["análises"], response_model=None)
+    async def exportar_itens(
+        filtro: FiltroQuery,
+        lista: str = Query(..., description=", ".join(analises.LISTAS_ITENS)),
+        depois_de: str | None = Query(None, description="retomar após esta entidade"),
+        limite_entidades: int | None = Query(None, ge=1, le=1_000_000),
+        gzip: bool = Query(True, description="jsonl.gz (padrão) ou jsonl"),
+        ident: Identidade = ia,
+    ) -> StreamingResponse:
+        """Formato longo: uma linha JSON por item (andamento, documento, publicação, anotação,
+        valor financeiro...), com a entidade. Para baixar, analisar fora (DuckDB, Polars, IA
+        local) e devolver o que se descobriu em ``/v1/anotacoes:lote``. Em streaming, em lotes
+        de 100 entidades; retome com ``depois_de`` = última entidade recebida."""
+        filtro.validar()
+        if lista not in analises.LISTAS_ITENS:
+            raise ValueError(f"lista: use {', '.join(analises.LISTAS_ITENS)}")
+        fluxo = analises.itens(servicos.db, filtro, lista, depois_de, limite_entidades)
+        await _auditar(servicos, ident, "itens", lista, {"filtro": _sem_vazios(filtro)})
+
+        async def corpo() -> AsyncIterator[bytes]:
+            z = analises.Gzip() if gzip else None
+            bloco: list[str] = []
+            async for item in fluxo:
+                bloco.append(json.dumps(item, ensure_ascii=False))
+                if len(bloco) >= 2000:
+                    dados = ("\n".join(bloco) + "\n").encode()
+                    yield z.parte(dados) if z else dados
+                    bloco = []
+            dados = ("\n".join(bloco) + "\n").encode() if bloco else b""
+            yield (z.parte(dados) + z.fim()) if z else dados
+
+        nome = f"{lista}-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.jsonl"
+        return StreamingResponse(
+            corpo(),
+            media_type="application/gzip" if gzip else "application/x-ndjson",
+            headers={
+                "Content-Disposition": f'attachment; filename="{nome}{".gz" if gzip else ""}"'
+            },
+        )
 
     # --- Listas de casos e análises em massa (D-29, D-30) --------------------------------
 
@@ -475,6 +607,8 @@ def create_app(
             "indicadores_sim_nao": sorted(c.booleanos),
             "indicadores_com_parte": sorted(c.com_alvo),
             "sufixos": list(analises._SUFIXOS),
+            "anotacoes": "anot_<campo>: o valor anotado por fora mais recente (D-32)",
+            "financeiro": "fin_<item>: valor_causa, valor_condenacao... ou campo anotado (D-33)",
         }
 
     @app.get("/v1/analises/tabela", tags=["análises"], response_model=None)

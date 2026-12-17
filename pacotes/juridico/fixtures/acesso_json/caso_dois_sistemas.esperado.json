@@ -1,0 +1,21 @@
+{
+  "numero_processo": "1000004-49.2025.8.19.0001",
+  "acessos": [
+    {
+      "id": "pje-tjxx-1g@g1",
+      "sistema": "pje-tjxx-1g",
+      "grau": "G1",
+      "id_interno": "4455667",
+      "url": "https://pje.exemplo.jus.br/pje/Processo/ConsultaProcesso/Detalhe/listProcessoCompletoAdvogado.seam?id=4455667&ca=abc123",
+      "extras": {
+        "id_orgao": "9"
+      }
+    },
+    {
+      "id": "portal-tjxx",
+      "sistema": "portal-tjxx",
+      "grau": null,
+      "url": "https://portal.exemplo.jus.br/processo/10000044920258190001"
+    }
+  ]
+}
