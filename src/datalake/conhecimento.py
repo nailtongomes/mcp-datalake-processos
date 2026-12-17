@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import time
+import unicodedata
 from collections.abc import Iterable
 from typing import Any
 
@@ -28,14 +29,44 @@ from .schema import (
 )
 
 EXTERNO = "externo:"  # prefixo do "script" de quem publicou por fora (D-12, D-24)
-ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,79}$")
+ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,79}$")
+MAX_ETIQUETAS_CAPTURA = 20
+_SEPARADORES = re.compile(r"[;,\n]")
 
 
 def normalizar_etiqueta(texto: str) -> str:
     etiqueta = texto.strip().lower()
     if not ETIQUETA.match(etiqueta):
-        raise ValueError(f"etiqueta inválida: {texto!r} (use [a-z0-9._:-], até 80 caracteres)")
+        raise ValueError(f"etiqueta inválida: {texto!r} (use [a-z0-9_.:-], até 80 caracteres)")
     return etiqueta
+
+
+def separar_etiquetas(valor: str | list[str] | None) -> list[str]:
+    """``"novo_processo;cliente_kje"`` ou lista (com ou sem ``;`` dentro) vira lista simples."""
+    if not valor:
+        return []
+    itens = [valor] if isinstance(valor, str) else valor
+    return [parte.strip() for item in itens for parte in _SEPARADORES.split(item) if parte.strip()]
+
+
+def etiquetas_da_captura(valor: str | list[str] | None) -> tuple[list[str], list[str]]:
+    """Tolerante, para o robô (D-45): acento sai, espaço vira hífen, repetida conta uma vez.
+
+    O que ainda for inválido é ignorado e devolvido à parte; a captura nunca se perde por causa
+    de uma etiqueta.
+    """
+    validas: list[str] = []
+    ignoradas: list[str] = []
+    for texto in separar_etiquetas(valor):
+        sem_acento = "".join(
+            c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)
+        )
+        etiqueta = re.sub(r"\s+", "-", sem_acento.strip().lower())
+        if not ETIQUETA.match(etiqueta) or len(validas) >= MAX_ETIQUETAS_CAPTURA:
+            ignoradas.append(texto[:80])
+        elif etiqueta not in validas:
+            validas.append(etiqueta)
+    return validas, ignoradas
 
 
 def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:

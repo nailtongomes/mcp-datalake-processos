@@ -1,0 +1,647 @@
+"""Telemetria pública e melhorias sugeridas (D-41).
+
+Um retrato do serviço que qualquer agente (seu ou de fora) pode ler para achar falhas e propor
+melhorias, sem token. Só vai para cá o que é **agregado**: contagens, tempos, nomes de fonte,
+tipo, motor e script, motivos de pendência. Nunca conteúdo, CNJ, nome de parte, mensagem de
+erro de script (pode citar dado) ou texto de sinal. O detalhe fica nas rotas com token (``ia``).
+
+``melhorias()`` transforma o retrato numa lista priorizada do que fazer, cada item com a
+evidência e a rota onde agir. É uma função pura sobre o retrato: fácil de testar e de evoluir.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Integer, case, cast, func, select
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from . import __version__, backup, estados, pedidos
+from .biblioteca import Biblioteca
+from .config import Settings
+from .schema import auditoria, brutos, entidades, grupos, limpos, sinais
+
+DIA = 86_400
+HORA = 3_600
+GRAVIDADES = ("alta", "media", "baixa")
+_DIGITOS = re.compile(r"\d")
+# Rotas que os robôs usam: recusa nelas é captura perdida.
+ROTAS_ROBO = ("/v1/brutos", "/v1/brutos:lote", "/v1/pedidos:reservar")
+_ROTAS_503 = ("/ready", "/v1/telemetria")
+MOTIVOS_SCRIPT = ("excecao", "timeout", "schema_invalido", "ambiguo", "entidade_divergente")
+MOTIVOS_FORMATO = ("sem_script", "sem_schema")
+
+
+def mascarar(texto: str, limite: int = 120) -> str:
+    """Mensagem de erro segura para publicar: sem dígitos (CNJ, CPF, OAB) e curta."""
+    return _DIGITOS.sub("9", texto)[:limite]
+
+
+@dataclass
+class _Rota:
+    n: int = 0
+    soma_ms: float = 0.0
+    max_ms: float = 0.0
+    status: Counter[str] = field(default_factory=Counter)
+
+
+class Medidor:
+    """Contadores HTTP em memória desde a subida do processo (zeram no restart)."""
+
+    def __init__(self) -> None:
+        self.iniciado_em = time.time()
+        self.rotas: dict[str, _Rota] = defaultdict(_Rota)
+        self.recusas: Counter[tuple[str, str]] = Counter()
+
+    def registrar(self, metodo: str, rota: str, status: int, ms: float) -> None:
+        r = self.rotas[f"{metodo} {rota}"]
+        r.n += 1
+        r.soma_ms += ms
+        r.max_ms = max(r.max_ms, ms)
+        r.status[f"{status // 100}xx"] += 1
+
+    def recusa(self, rota: str, motivo: str) -> None:
+        chave = (rota, mascarar(motivo))
+        if chave in self.recusas or len(self.recusas) < 500:  # teto contra lixo variado
+            self.recusas[chave] += 1
+
+    def retrato(self) -> dict[str, Any]:
+        rotas = [
+            {
+                "rota": nome,
+                "n": r.n,
+                "media_ms": round(r.soma_ms / r.n, 1) if r.n else 0,
+                "max_ms": round(r.max_ms, 1),
+                **dict(r.status),
+            }
+            for nome, r in sorted(self.rotas.items(), key=lambda kv: -kv[1].n)
+        ]
+        recusas = [
+            {"rota": rota, "motivo": motivo, "n": n}
+            for (rota, motivo), n in self.recusas.most_common(30)
+        ]
+        return {
+            "desde": _iso(self.iniciado_em),
+            "rotas": rotas[:40],
+            "recusas": recusas,
+        }
+
+
+def _iso(ts: float | None) -> str | None:
+    if ts is None:
+        return None
+    return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds")
+
+
+def _percentil(valores: list[float], p: float) -> float | None:
+    if not valores:
+        return None
+    ordenados = sorted(valores)
+    i = min(len(ordenados) - 1, round(p * (len(ordenados) - 1)))
+    return round(ordenados[i], 1)
+
+
+async def coletar(
+    conn: AsyncConnection,
+    settings: Settings,
+    biblioteca: Biblioteca,
+    medidor: Medidor | None = None,
+    agora: float | None = None,
+) -> dict[str, Any]:
+    agora = time.time() if agora is None else agora
+    desde = agora - DIA
+    semana = agora - 8 * DIA  # 7 dias completos antes das últimas 24 h
+
+    # Volume das últimas 24 h por motor, fonte, tipo e estado.
+    por_motor: dict[str, Counter[str]] = defaultdict(Counter)
+    por_fonte_tipo: Counter[tuple[str, str]] = Counter()
+    estados_24h: Counter[str] = Counter()
+    linhas = await conn.execute(
+        select(brutos.c.motor, brutos.c.fonte, brutos.c.tipo, brutos.c.estado, func.count())
+        .where(brutos.c.recebido_em >= desde)
+        .group_by(brutos.c.motor, brutos.c.fonte, brutos.c.tipo, brutos.c.estado)
+    )
+    for motor, fonte, tipo, estado, n in linhas.all():
+        por_motor[motor or fonte][estado] += n
+        por_fonte_tipo[(fonte, tipo)] += n
+        estados_24h[estado] += n
+
+    # Base: média diária por motor nos 7 dias anteriores.
+    base = {
+        (motor or fonte): n / 7
+        for motor, fonte, n in (
+            await conn.execute(
+                select(brutos.c.motor, brutos.c.fonte, func.count())
+                .where(brutos.c.recebido_em >= semana, brutos.c.recebido_em < desde)
+                .group_by(brutos.c.motor, brutos.c.fonte)
+            )
+        ).all()
+    }
+    motores = []
+    for nome in sorted(set(por_motor) | set(base)):
+        c = por_motor.get(nome, Counter())
+        processados = sum(
+            n for e, n in c.items() if e not in (estados.RECEBIDO, estados.CLASSIFICANDO)
+        )
+        motores.append(
+            {
+                "motor": nome,
+                "recebidos_24h": sum(c.values()),
+                "media_diaria_7d": round(base.get(nome, 0.0), 1),
+                "limpos": c[estados.LIMPO],
+                "sem_mudanca": c[estados.SEM_MUDANCA],
+                "pendentes": sum(c[e] for e in estados.PENDENTES),
+                "descartados": c[estados.DESCARTADO],
+                "processados": processados,
+            }
+        )
+
+    por_hora = [0] * 24
+    hora_col = cast((brutos.c.recebido_em - desde) / HORA, Integer).label("hora")
+    for hora, n in (
+        await conn.execute(
+            select(hora_col, func.count()).where(brutos.c.recebido_em >= desde).group_by(hora_col)
+        )
+    ).all():
+        if hora is not None and 0 <= int(hora) < 24:
+            por_hora[int(hora)] += n
+
+    # Esteira: fila e latência (do recebimento ao fim da classificação).
+    fila, mais_antigo = (
+        await conn.execute(
+            select(func.count(), func.min(brutos.c.recebido_em)).where(
+                brutos.c.estado.in_((estados.RECEBIDO, estados.CLASSIFICANDO))
+            )
+        )
+    ).one()
+    tempos = [
+        float(t)
+        for t in (
+            await conn.execute(
+                select(brutos.c.processado_em - brutos.c.recebido_em)
+                .where(brutos.c.processado_em >= desde)
+                .order_by(brutos.c.processado_em.desc())
+                .limit(5000)
+            )
+        ).scalars()
+        if t is not None
+    ]
+    processados_24h = sum(
+        n for e, n in estados_24h.items() if e not in (estados.RECEBIDO, estados.CLASSIFICANDO)
+    )
+    automaticos = int(
+        (
+            await conn.execute(
+                select(func.count()).where(
+                    brutos.c.recebido_em >= desde, brutos.c.primeira_passagem == 1
+                )
+            )
+        ).scalar_one()
+    )
+
+    # Pendências: grupos abertos com o número de itens parados. Sem mensagem de erro.
+    itens_por_grupo = dict(
+        (
+            await conn.execute(
+                select(brutos.c.grupo_id, func.count())
+                .where(brutos.c.estado.in_(estados.PENDENTES), brutos.c.grupo_id.is_not(None))
+                .group_by(brutos.c.grupo_id)
+            )
+        ).all()
+    )
+    abertos = []
+    for g in (
+        await conn.execute(select(grupos).where(grupos.c.estado == estados.GRUPO_ABERTO))
+    ).all():
+        abertos.append(
+            {
+                "grupo": g.id,
+                "tipo": g.tipo,
+                "fonte": g.fonte,
+                "motor": g.motor,
+                "formato": g.formato,
+                "assinatura": g.assinatura[:12],
+                "motivo": g.motivo,
+                "itens": itens_por_grupo.get(g.id, 0),
+                "reaberturas": g.reaberturas,
+                "primeiro_visto": _iso(g.primeiro_visto),
+                "ultimo_visto": _iso(g.ultimo_visto),
+            }
+        )
+    abertos.sort(key=lambda g: (-g["itens"], g["grupo"]))
+    por_motivo: Counter[str] = Counter()
+    for item in abertos:
+        por_motivo[item["motivo"]] += item["itens"]
+
+    # Scripts: como cada versão se saiu nas últimas 24 h.
+    scripts_24h = [
+        {"script": f"{nome}@{versao}", "estado": estado, "n": n}
+        for nome, versao, estado, n in (
+            await conn.execute(
+                select(brutos.c.script, brutos.c.script_versao, brutos.c.estado, func.count())
+                .where(brutos.c.processado_em >= desde, brutos.c.script.is_not(None))
+                .group_by(brutos.c.script, brutos.c.script_versao, brutos.c.estado)
+            )
+        ).all()
+    ]
+
+    acoes_24h = dict(
+        (
+            await conn.execute(
+                select(auditoria.c.acao, func.count())
+                .where(auditoria.c.quando >= desde)
+                .group_by(auditoria.c.acao)
+            )
+        ).all()
+    )
+    publicados = dict(
+        (
+            await conn.execute(
+                select(limpos.c.tipo, func.count())
+                .where(limpos.c.publicado_em >= desde)
+                .group_by(limpos.c.tipo)
+            )
+        ).all()
+    )
+    total_entidades, com_conflito, atualizadas = (
+        await conn.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(case((entidades.c.conflitos > 0, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((entidades.c.atualizado_em >= desde, 1), else_=0)), 0),
+            ).select_from(entidades)
+        )
+    ).one()
+    sinais_abertos = {
+        categoria: n
+        for categoria, n in (
+            await conn.execute(
+                select(sinais.c.categoria, func.count())
+                .where(sinais.c.estado == "aberto")
+                .group_by(sinais.c.categoria)
+            )
+        ).all()
+    }
+    fila_pedidos = await pedidos.resumo(conn, DIA)
+
+    return {
+        "servico": {
+            "versao": __version__,
+            "agora": _iso(agora),
+            "scripts": sorted(f"{s.nome}@{s.versao}" for s in biblioteca.scripts.values()),
+            "schemas": len(biblioteca.schemas),
+            "robos_dias_uteis": settings.robos_dias_uteis,
+        },
+        "volume_24h": {
+            "recebidos": sum(estados_24h.values()),
+            "por_estado": dict(estados_24h),
+            "por_hora": por_hora,
+            "por_fonte_tipo": [
+                {"fonte": f, "tipo": t, "n": n} for (f, t), n in por_fonte_tipo.most_common(50)
+            ],
+            "publicados_por_tipo": publicados,
+        },
+        "motores": motores,
+        "esteira": {
+            "na_fila": fila,
+            "mais_antigo_seconds": round(agora - mais_antigo) if mais_antigo else 0,
+            "latencia_p50_seconds": _percentil(tempos, 0.5),
+            "latencia_p95_seconds": _percentil(tempos, 0.95),
+            "sem_intervencao_pct": (
+                round(100 * automaticos / processados_24h, 1) if processados_24h else None
+            ),
+        },
+        "pendencias": {
+            "grupos_abertos": len(abertos),
+            "itens_por_motivo": dict(por_motivo),
+            "grupos": abertos[:30],
+        },
+        "scripts_24h": scripts_24h,
+        "acoes_24h": acoes_24h,
+        "fichas": {
+            "total": total_entidades,
+            "com_conflito": int(com_conflito),
+            "atualizadas_24h": int(atualizadas),
+        },
+        "pedidos": {
+            "por_estado": fila_pedidos.get("por_estado", {}),
+            "filas": fila_pedidos.get("filas", [])[:20],
+        },
+        "sinais_abertos": sinais_abertos,
+        "infra": _infra(settings),
+        "http": medidor.retrato() if medidor else None,
+    }
+
+
+def _infra(settings: Settings) -> dict[str, Any]:
+    banco = settings.arquivo_banco
+    tamanho = None
+    if banco is not None and banco.exists():
+        tamanho = sum(
+            p.stat().st_size for p in (banco, banco.with_name(banco.name + "-wal")) if p.exists()
+        )
+    disco: dict[str, Any] = {}
+    try:
+        uso = shutil.disk_usage(settings.data_dir)
+        disco = {"livre_pct": round(100 * uso.free / uso.total, 1), "livre_bytes": uso.free}
+    except OSError:
+        pass
+    return {
+        "banco_bytes": tamanho,
+        "disco": disco,
+        "backup": {"ativo": settings.backup_diario, "ultimo": backup.ultimo(settings)},
+    }
+
+
+# --- Melhorias ------------------------------------------------------------------------------
+
+
+def _m(
+    codigo: str, gravidade: str, titulo: str, acao: str, evidencia: dict[str, Any], rota: str | None
+) -> dict[str, Any]:
+    return {
+        "codigo": codigo,
+        "gravidade": gravidade,
+        "titulo": titulo,
+        "acao": acao,
+        "evidencia": evidencia,
+        "onde": rota,
+    }
+
+
+def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, Any]]:
+    """O que fazer, do mais grave para o menos, a partir do retrato de ``coletar``."""
+    agora = time.time() if agora is None else agora
+    saida: list[dict[str, Any]] = []
+    esteira = t["esteira"]
+
+    if esteira["na_fila"] and esteira["mais_antigo_seconds"] > 600:
+        saida.append(
+            _m(
+                "worker_atrasado",
+                "alta",
+                "A fila de classificação está parada ou lenta",
+                "Ver logs do contêiner; script lento demais ou executor travado. "
+                "DATALAKE_EXECUTOR_PROCESSOS e DATALAKE_SCRIPT_TIMEOUT_SECONDS.",
+                {
+                    "na_fila": esteira["na_fila"],
+                    "mais_antigo_seconds": esteira["mais_antigo_seconds"],
+                },
+                "/v1/resumo",
+            )
+        )
+
+    for g in t["pendencias"]["grupos"]:
+        ev = {k: g[k] for k in ("grupo", "tipo", "fonte", "motor", "formato", "motivo", "itens")}
+        if g["motivo"] in MOTIVOS_FORMATO:
+            saida.append(
+                _m(
+                    "formato_sem_script",
+                    "alta" if g["itens"] >= 50 else "media",
+                    f"Formato novo de {g['tipo']} vindo de {g['fonte']} sem script",
+                    "Reservar amostras do grupo, escrever script + fixture, validar com "
+                    "`datalake biblioteca` e `datalake backtest`; ou classificar por fora.",
+                    ev,
+                    f"/v1/grupos/{g['grupo']}/reservar",
+                )
+            )
+        elif g["motivo"] in MOTIVOS_SCRIPT:
+            saida.append(
+                _m(
+                    "script_falhando",
+                    "alta" if g["itens"] >= 10 else "media",
+                    f"Script de {g['tipo']} falha ({g['motivo']}) em capturas de {g['fonte']}",
+                    "O tribunal provavelmente mudou a página: ver o erro do grupo, corrigir o "
+                    "script, aumentar VERSAO e rodar `datalake backtest` antes de publicar.",
+                    ev,
+                    f"/v1/grupos/{g['grupo']}/reservar",
+                )
+            )
+        elif g["motivo"] == "implausivel":
+            saida.append(
+                _m(
+                    "quarentena",
+                    "media",
+                    f"Capturas de {g['fonte']} com dados implausíveis ({g['tipo']})",
+                    "Robô pegando a tela errada (login, erro, outro processo) ou regra "
+                    "x-plausivel apertada demais. Comparar amostras com o schema.",
+                    ev,
+                    f"/v1/grupos/{g['grupo']}/reservar",
+                )
+            )
+
+    fim_de_semana = datetime.fromtimestamp(agora, UTC).weekday() >= 5
+    for m in t["motores"]:
+        media = m["media_diaria_7d"]
+        if media >= 5 and m["recebidos_24h"] == 0:
+            if t["servico"]["robos_dias_uteis"] and fim_de_semana:
+                continue
+            saida.append(
+                _m(
+                    "robo_parado",
+                    "alta",
+                    f"O robô {m['motor']} não enviou nada nas últimas 24 h",
+                    "Conferir se o robô está rodando, se o login/certificado expirou ou se o "
+                    "tribunal está fora do ar.",
+                    {"motor": m["motor"], "media_diaria_7d": media},
+                    None,
+                )
+            )
+        elif media >= 20 and m["recebidos_24h"] < 0.3 * media:
+            saida.append(
+                _m(
+                    "queda_de_volume",
+                    "media",
+                    f"O robô {m['motor']} enviou bem menos que o normal",
+                    "Ver erros do robô; pode ser bloqueio do tribunal ou captcha.",
+                    {
+                        "motor": m["motor"],
+                        "recebidos_24h": m["recebidos_24h"],
+                        "media_diaria_7d": media,
+                    },
+                    None,
+                )
+            )
+        if m["processados"] >= 50 and m["sem_mudanca"] / m["processados"] > 0.8:
+            saida.append(
+                _m(
+                    "captura_sem_novidade",
+                    "baixa",
+                    f"{m['motor']}: mais de 80% das capturas não trouxeram nada novo",
+                    "Capturar com menos frequência ou só sob pedido (/v1/pedidos) economiza "
+                    "robô e tribunal.",
+                    {
+                        "motor": m["motor"],
+                        "processados": m["processados"],
+                        "sem_mudanca": m["sem_mudanca"],
+                    },
+                    "/v1/pedidos/resumo",
+                )
+            )
+
+    http = t.get("http")
+    if http:
+        for r in http["recusas"]:
+            if r["rota"] in ROTAS_ROBO and r["n"] >= 5:
+                saida.append(
+                    _m(
+                        "robo_enviando_invalido",
+                        "media" if r["motivo"].startswith("etiqueta") else "alta",
+                        f"Envios recusados em {r['rota']}: {r['motivo']}",
+                        "O robô está montando o envio errado; corrigir no robô (recusa: a "
+                        "captura não entra; etiqueta ignorada: entra sem a etiqueta).",
+                        r,
+                        r["rota"],
+                    )
+                )
+        for r in http["rotas"]:
+            # 503 de propósito: /ready fora do ar e ?falhar=true do monitor.
+            if r.get("5xx") and not r["rota"].endswith(_ROTAS_503):
+                saida.append(
+                    _m(
+                        "erro_interno",
+                        "alta",
+                        f"Erros 5xx em {r['rota']}",
+                        "Ver logs do contêiner (traceback).",
+                        {"rota": r["rota"], "5xx": r["5xx"], "n": r["n"]},
+                        None,
+                    )
+                )
+            elif r["n"] >= 20 and r["media_ms"] > 1000:
+                saida.append(
+                    _m(
+                        "rota_lenta",
+                        "media",
+                        f"{r['rota']} está lenta (média {r['media_ms']:.0f} ms)",
+                        "Ver índice faltando ou consulta grande demais; limitar o recorte.",
+                        {"rota": r["rota"], "n": r["n"], "media_ms": r["media_ms"]},
+                        None,
+                    )
+                )
+
+    processados = sum(m["processados"] for m in t["motores"])
+    higiene = t["acoes_24h"].get("higiene", 0)
+    if processados >= 50 and higiene / processados > 0.2:
+        saida.append(
+            _m(
+                "texto_sujo",
+                "baixa",
+                "Muitas capturas chegam com HTML/JS ou instruções suspeitas no texto",
+                "Ver auditoria 'higiene'; se o robô manda a página inteira, mandar só o trecho "
+                "útil.",
+                {"higiene_24h": higiene, "processados_24h": processados},
+                "/v1/auditoria",
+            )
+        )
+
+    if t["fichas"]["com_conflito"]:
+        saida.append(
+            _m(
+                "conflitos",
+                "baixa",
+                "Fichas com fontes que discordam",
+                "Resolver (POST /v1/entidades/{e}/resolucoes) ou criar regra de normalização.",
+                {"com_conflito": t["fichas"]["com_conflito"]},
+                "/v1/entidades?conflitos=true",
+            )
+        )
+
+    for categoria, n in sorted(t["sinais_abertos"].items()):
+        saida.append(
+            _m(
+                f"sinal_{categoria}",
+                "media" if categoria in ("dado_errado", "erro") else "baixa",
+                f"{n} sinal(is) aberto(s) de {categoria.replace('_', ' ')}",
+                "Ler os sinais, corrigir e resolver com POST /v1/sinais/{id}/resolver.",
+                {"categoria": categoria, "abertos": n},
+                "/v1/sinais",
+            )
+        )
+
+    infra = t["infra"]
+    ultimo = infra["backup"]["ultimo"]
+    if infra["backup"]["ativo"] and (ultimo is None or ultimo["idade_seconds"] > 26 * HORA):
+        saida.append(
+            _m(
+                "backup_atrasado",
+                "alta",
+                "Sem backup nas últimas 26 h",
+                "Rodar `datalake backup` e ver o log da manutenção diária.",
+                {"ultimo": ultimo},
+                None,
+            )
+        )
+    livre = infra["disco"].get("livre_pct")
+    if livre is not None and livre < 15:
+        saida.append(
+            _m(
+                "disco",
+                "alta" if livre < 5 else "media",
+                f"Disco com {livre}% livre",
+                "Reduzir DATALAKE_RETENCAO_BRUTO_SECONDS, BACKUP_MANTER ou aumentar o disco.",
+                {"livre_pct": livre},
+                None,
+            )
+        )
+
+    ordem = {g: i for i, g in enumerate(GRAVIDADES)}
+    saida.sort(key=lambda m: ordem[m["gravidade"]])
+    return saida
+
+
+def estado_geral(lista: list[dict[str, Any]]) -> str:
+    gravidades = {m["gravidade"] for m in lista}
+    if "alta" in gravidades:
+        return "critico"
+    if "media" in gravidades:
+        return "atencao"
+    return "ok"
+
+
+def markdown(t: dict[str, Any]) -> str:
+    """O retrato em texto curto, para um agente ler de uma vez."""
+    s, v, e = t["servico"], t["volume_24h"], t["esteira"]
+    linhas = [
+        f"# Telemetria do datalake ({s['agora']})",
+        "",
+        "> Agregados públicos: sem conteúdo de processo. Detalhes nas rotas com token ia.",
+        "",
+        f"**Estado: {t['estado']}** · versão {s['versao']} · {len(s['scripts'])} scripts",
+        "",
+        "## Últimas 24 h",
+        f"- Recebidos: {v['recebidos']} · por estado: {v['por_estado']}",
+        f"- Fila: {e['na_fila']} (mais antigo {e['mais_antigo_seconds']} s) · latência p50 "
+        f"{e['latencia_p50_seconds']} s, p95 {e['latencia_p95_seconds']} s · sem intervenção "
+        f"{e['sem_intervencao_pct']}%",
+        f"- Fichas: {t['fichas']['total']} ({t['fichas']['atualizadas_24h']} atualizadas, "
+        f"{t['fichas']['com_conflito']} com conflito)",
+        f"- Pendências: {t['pendencias']['grupos_abertos']} grupos · "
+        f"{t['pendencias']['itens_por_motivo']}",
+        "",
+        "## Melhorias sugeridas",
+    ]
+    if not t["melhorias"]:
+        linhas.append("Nada a fazer agora.")
+    for m in t["melhorias"]:
+        onde = f" — `{m['onde']}`" if m["onde"] else ""
+        linhas.append(f"- **[{m['gravidade']}] {m['titulo']}**{onde}")
+        linhas.append(f"  - Ação: {m['acao']}")
+        linhas.append(f"  - Evidência: `{m['evidencia']}`")
+    linhas += [
+        "",
+        "## Robôs (motor)",
+        "| motor | 24 h | média 7 d | limpos | sem mudança | pendentes |",
+        "|---|---|---|---|---|---|",
+    ]
+    for m in t["motores"]:
+        linhas.append(
+            f"| {m['motor']} | {m['recebidos_24h']} | {m['media_diaria_7d']} | {m['limpos']} | "
+            f"{m['sem_mudanca']} | {m['pendentes']} |"
+        )
+    return "\n".join(linhas) + "\n"

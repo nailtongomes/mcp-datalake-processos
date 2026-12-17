@@ -168,7 +168,7 @@ cliente recebe a visão calculada na hora só com o que lhe foi liberado (sem va
 não pode ler), e não vê etiquetas nem pendências.
 
 **D-21. Etiquetas e visões de cliente.**
-Etiqueta é por entidade, livre (`[a-z0-9._:-]`), aplicada em bloco (`POST /v1/etiquetas`, UI) ou
+Etiqueta é por entidade, livre (`[a-z0-9_.:-]`; o `_` entrou com D-45), aplicada em bloco (`POST /v1/etiquetas`, UI) ou
 no envio do robô (`etiquetas` no bruto). Uma **visão** liga um cliente a uma etiqueta: ele lê
 toda entidade com ela, inclusive as que forem etiquetadas depois, somando ao acesso por chave
 (D-11). Tirar a etiqueta tira o acesso. A UI (`/ui`) é uma página estática que só chama a API
@@ -409,3 +409,68 @@ O backtest (`datalake backtest`, fora da API) roda um script candidato e a vers�
 (retrato da tabela `scripts`, D-08) sobre as capturas guardadas mais recentes do tipo, sem
 gravar: `igual`, `mudou`, `corrigiu`, `novo`, `piorou`, `continua_falhando`. Sai com 1 se algo
 piorou: é a trava antes de aumentar `VERSAO`. Também é a base do ciclo que aprende (D-15).
+
+## Teste em produção: entrada simples, telemetria e operação
+
+**D-40. O robô só faz um POST.**
+Para o robô, o datalake é um destino: `requests.post("/v1/brutos", json={...})` com o token e
+pronto. Além da `chave` (D-01), o envio aceita `fonte`, `entidade` e `tipo` separados, que o
+serviço junta na chave (o robô não precisa saber montar `fonte:entidade:tipo`; CNJ sem máscara
+é normalizado). Mandar os dois, ou só parte, é recusado. Não há SDK obrigatório:
+`examples/robo_simples.py` tem a função inteira, com arquivo local para quando a rede cair.
+Tudo depois do POST (classificar, consolidar, refazer, avisar que falta script) é do serviço.
+
+**D-41. Telemetria pública, só com agregados, e melhorias calculadas.**
+O serviço quer ser fonte segura para LLMs jurídicas, e quem melhora o serviço também são
+agentes (da equipe ou de fora). `GET /v1/telemetria` (JSON) e `/v1/telemetria.md` (texto para
+agente) são públicos e com CORS aberto para o painel do GitHub Pages ler: volume por hora, por
+motor e por fonte/tipo, fila e latência da esteira, grupos de pendência (sem a mensagem de erro),
+saída de cada versão de script, ações da auditoria, fichas com conflito, fila de pedidos,
+disco, idade do backup e contadores HTTP desde a subida (com as recusas da entrada, mensagem
+sem dígitos). Nunca conteúdo, CNJ, nome de parte ou texto de sinal: o detalhe exige token `ia`.
+`DATALAKE_TELEMETRIA_PUBLICA=false` fecha tudo. Sobre o retrato, regras simples e testáveis
+geram a lista de **melhorias** (`codigo`, `gravidade`, ação, evidência e a rota onde agir):
+formato sem script, script falhando, quarentena, robô parado ou com queda de volume, captura
+que nunca traz novidade, robô enviando inválido, 5xx, rota lenta, texto sujo, conflitos, sinais
+abertos, backup atrasado e disco. O estado geral (`ok`, `atencao`, `critico`) sai da pior
+melhoria; `?falhar=true` devolve 503 no crítico para um monitor externo (Uptime Kuma, n8n)
+alertar sem código nosso. Cache de 30 s: a rota pública não vira carga no banco. Os contadores
+HTTP ficam em memória (zeram no restart): é o bastante para ver o robô errando hoje, sem tabela
+nova escrita a cada requisição.
+
+**D-42. Sinais: o canal de volta de quem consome.**
+Quem lê a ficha (agente via API/MCP, pessoa, robô) registra o que achou errado ou faltando:
+`POST /v1/sinais` com `categoria` (`dado_errado`, `dado_faltando`, `desatualizado`, `erro`,
+`lento`, `sugestao`), texto, entidade/chave e um contexto pequeno. Fica numa tabela própria;
+a telemetria pública mostra só a contagem por categoria, e o sinal aberto vira melhoria. A
+curadoria (`ia`) lê em `GET /v1/sinais` e resolve com a explicação do que foi feito.
+
+**D-43. Backup local diário, com restauração testada.**
+A manutenção diária faz `VACUUM INTO` (cópia consistente com o serviço no ar, já compactada) em
+`<data>/backups`, confere com `quick_check` e guarda as últimas N (padrão 3: com 180 dias de
+corpo, cada cópia tem alguns GB). `datalake backup` faz o mesmo à mão; `datalake restaurar`,
+com o serviço parado, confere a cópia, guarda o banco atual como `.antes` e apaga `-wal`/`-shm`.
+O teste do CI faz backup, muda o banco, restaura e confere. A cópia para fora da VPS é do host
+(rclone no cron), porque a API não acessa a rede; 24 h de perda máxima foi o combinado.
+
+**D-44. Imagem no GHCR depois do CI verde; a VPS se atualiza sozinha, com volta automática.**
+Cada push na `main` com CI verde publica `ghcr.io/<repo>:latest` e `:sha-<commit>` (tags `v*`
+publicam a versão). Na VPS, `deploy/atualizar.sh` no cron compara a imagem em uso com a do
+GHCR; mudou: backup, troca, espera `/ready` por até 3 minutos. Não ficou pronta: volta a imagem
+anterior e o banco do backup (a migration nova pode ter mudado o esquema) e marca a imagem como
+recusada até sair outra. Preferido a Watchtower: sem contêiner com acesso ao socket do Docker e
+com backup e volta, que ele não faz. O site do Pages (documentação, OpenAPI e um painel que lê a
+telemetria pública do serviço) é republicado a cada push na `main`.
+
+**D-45. Etiquetas na captura como texto, tolerantes; bases por várias etiquetas.**
+O robô é quem sabe por que capturou (cliente, advogado, serviço contratado). `etiquetas` no
+envio aceita lista ou texto `"novo_processo;cliente_kje;adv_fulano;servico_arquivamento"` (`;`,
+`,` ou quebra de linha). Na captura a etiqueta é tolerante: minúscula, sem acento, espaço vira
+hífen, `_` passa a valer em toda etiqueta; o que ainda for inválido é ignorado e devolvido em
+`etiquetas_ignoradas` (e contado nas recusas da telemetria), sem perder a captura: etiqueta
+errada não pode custar o dado. A etiqueta marca o processo, não a captura, e soma às que a UI
+aplica. Para montar bases e visões, o filtro `etiqueta` aceita várias: `a;b` exige todas e
+`!c` exclui (`cliente_kje;servico_arquivamento;!arquivado`), na listagem, na tabela, na
+contagem e no etiquetar por filtro. Na UI o campo é texto com sugestões das etiquetas
+existentes, e aplicar `a;b` aplica as duas. "Qualquer uma" (OU) fica de fora até aparecer o
+caso: hoje se resolve com uma etiqueta-guarda-chuva aplicada pelo filtro.

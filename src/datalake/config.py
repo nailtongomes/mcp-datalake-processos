@@ -65,6 +65,20 @@ class Settings(BaseSettings):
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
     manutencao_intervalo_seconds: int = DIA
 
+    # --- Backup local (D-43) ------------------------------------------------
+    # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N.
+    # Fora da VPS é com rclone/cron no host: a API não acessa a rede.
+    backup_diario: bool = True
+    backup_manter: int = 3
+
+    # --- Telemetria (D-41) ---------------------------------------------------
+    # Pública: só agregados (contagens, tempos, nomes de fonte/tipo/script), nunca conteúdo,
+    # CNJ, nome de parte ou texto de sinal. False: exige token ia.
+    telemetria_publica: bool = True
+    telemetria_cache_seconds: float = 30.0
+    # Robôs só em dias úteis: "robô parado" não acusa no sábado e no domingo.
+    robos_dias_uteis: bool = False
+
     # --- HTTP ------------------------------------------------------------
     host: str = "0.0.0.0"  # noqa: S104 - serviço em contêiner
     port: int = 8080
@@ -94,6 +108,20 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def backup_dir(self) -> Path:
+        return self.data_dir / "backups"
+
+    @property
+    def arquivo_banco(self) -> Path | None:
+        """Caminho do arquivo SQLite (``None`` fora do SQLite ou em memória)."""
+        from sqlalchemy.engine import make_url
+
+        if not self.is_sqlite:
+            return None
+        banco = make_url(self.database_url).database
+        return Path(banco) if banco and banco != ":memory:" else None
 
 
 @lru_cache

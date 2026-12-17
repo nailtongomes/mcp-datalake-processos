@@ -1,5 +1,5 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
-``catalogo``, ``reanalisar`` e ``backtest``."""
+``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``restaurar`` e ``openapi``."""
 
 from __future__ import annotations
 
@@ -280,6 +280,36 @@ def _backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _backup(args: argparse.Namespace) -> int:
+    from .backup import fazer
+
+    resultado = fazer(get_settings(), args.motivo)
+    print(json.dumps(resultado, ensure_ascii=False), file=sys.stderr)
+    print(resultado["arquivo"])  # stdout: só o caminho, para scripts (deploy/atualizar.sh)
+    return 0
+
+
+def _restaurar(args: argparse.Namespace) -> int:
+    from .backup import BackupInvalido, restaurar
+
+    try:
+        resultado = restaurar(get_settings(), Path(args.arquivo))
+    except BackupInvalido as exc:
+        print(f"backup inválido: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(resultado, ensure_ascii=False))
+    return 0
+
+
+def _openapi(_: argparse.Namespace) -> int:
+    from .api.app import create_app
+    from .config import Settings
+
+    app = create_app(Settings(tokens=[], worker_enabled=False), tarefas=False)
+    print(json.dumps(app.openapi(), ensure_ascii=False, indent=1))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
@@ -315,6 +345,13 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--amostra", type=int, default=200, help="capturas mais recentes do tipo")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=_backtest)
+    bk = sub.add_parser("backup", help="cópia consistente do banco em <data>/backups (D-43)")
+    bk.add_argument("--motivo", default="manual", choices=["manual", "diario", "atualizacao"])
+    bk.set_defaults(func=_backup)
+    rs = sub.add_parser("restaurar", help="põe um backup no lugar do banco (serviço parado)")
+    rs.add_argument("arquivo")
+    rs.set_defaults(func=_restaurar)
+    sub.add_parser("openapi", help="imprime o OpenAPI (site)").set_defaults(func=_openapi)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

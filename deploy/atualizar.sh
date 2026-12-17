@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Atualização automática da VPS (D-44). Rode no cron a cada 5 minutos:
+#   */5 * * * * /opt/datalake/deploy/atualizar.sh >> /var/log/datalake-atualizar.log 2>&1
+#
+# Se o GHCR tem imagem nova: backup consistente -> troca a imagem -> espera /ready.
+# Se a versão nova não fica pronta em 3 minutos: volta a imagem anterior e o banco do backup
+# (a migration nova pode ter mudado o esquema). Só faz algo quando a imagem muda.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+exec 9>/tmp/datalake-atualizar.lock
+flock -n 9 || exit 0
+
+COMPOSE=(docker compose -f compose.producao.yaml)
+SERVICO=datalake
+IMAGEM="ghcr.io/nailtongomes/mcp-datalake-processos:${DATALAKE_TAG:-latest}"
+URL_READY="http://127.0.0.1:8080/ready"
+log() { echo "$(date -u +%FT%TZ) $*"; }
+
+esperar_pronto() {
+  for _ in $(seq 1 36); do
+    if curl -fsS -m 4 "$URL_READY" >/dev/null 2>&1; then return 0; fi
+    sleep 5
+  done
+  return 1
+}
+
+container=$("${COMPOSE[@]}" ps -q "$SERVICO" || true)
+if [ -z "$container" ]; then
+  log "serviço não está rodando; subindo"
+  "${COMPOSE[@]}" up -d
+  exit 0
+fi
+atual=$(docker inspect -f '{{.Image}}' "$container")
+
+"${COMPOSE[@]}" pull -q "$SERVICO"
+nova=$(docker image inspect -f '{{.Id}}' "$IMAGEM")
+if [ "$atual" = "$nova" ]; then
+  exit 0
+fi
+RECUSADA=.imagem-recusada
+if [ -f "$RECUSADA" ] && [ "$(cat "$RECUSADA")" = "$nova" ]; then
+  docker tag "$atual" "$IMAGEM"  # mantém a versão boa até sair outra imagem
+  exit 0
+fi
+
+log "imagem nova: ${nova:7:12} (atual ${atual:7:12}); backup antes de trocar"
+arquivo=$("${COMPOSE[@]}" exec -T "$SERVICO" datalake backup --motivo atualizacao | tail -n 1)
+log "backup: $arquivo"
+docker tag "$atual" datalake:anterior
+
+"${COMPOSE[@]}" up -d "$SERVICO"
+if esperar_pronto; then
+  log "versão nova pronta"
+  docker image prune -f >/dev/null
+  exit 0
+fi
+
+log "versão nova não ficou pronta: voltando imagem e banco"
+"${COMPOSE[@]}" logs --tail 80 "$SERVICO" || true
+echo "$nova" > "$RECUSADA"
+docker tag datalake:anterior "$IMAGEM"
+"${COMPOSE[@]}" stop "$SERVICO"
+"${COMPOSE[@]}" run --rm --no-deps "$SERVICO" restaurar "$arquivo"
+"${COMPOSE[@]}" up -d "$SERVICO"
+if esperar_pronto; then
+  log "voltou para a versão anterior; esta imagem fica recusada até sair outra"
+else
+  log "ATENÇÃO: nem a versão anterior ficou pronta; intervenção manual"
+  exit 1
+fi

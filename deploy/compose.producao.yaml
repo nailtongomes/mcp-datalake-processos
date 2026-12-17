@@ -1,0 +1,36 @@
+# Produção na VPS com a imagem publicada no GHCR (D-44). Na pasta deploy/:
+#   cp .env.example .env   (preencha tokens e DATALAKE_DOMINIO)
+#   docker compose -f compose.producao.yaml --profile https up -d
+# Atualização automática: deploy/atualizar.sh no cron (ver README, "Produção").
+name: datalake
+
+services:
+  datalake:
+    image: ghcr.io/nailtongomes/mcp-datalake-processos:${DATALAKE_TAG:-latest}
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - datalake-data:/data
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+  # HTTPS automático (Let's Encrypt) para os robôs, o MCP e o painel do Pages lerem a
+  # telemetria. Opcional: --profile https. Precisa do DNS do domínio apontando para a VPS.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    command: caddy reverse-proxy --from ${DATALAKE_DOMINIO:?defina DATALAKE_DOMINIO no .env} --to datalake:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    restart: unless-stopped
+    depends_on: [datalake]
+
+volumes:
+  datalake-data:
+  caddy-data:

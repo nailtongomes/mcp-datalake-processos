@@ -72,6 +72,9 @@ Index("ix_brutos_estado", brutos.c.estado, brutos.c.id)
 Index("ix_brutos_entidade", brutos.c.entidade)
 Index("ix_brutos_grupo", brutos.c.grupo_id, brutos.c.estado)
 Index("ix_brutos_hash", brutos.c.hash_bruto)
+# Janelas da telemetria (últimas 24 h, 7 dias): D-41.
+Index("ix_brutos_recebido", brutos.c.recebido_em)
+Index("ix_brutos_processado", brutos.c.processado_em)
 
 # Versões limpas publicadas. Uma linha nova só quando o hash do conteúdo limpo muda (D-04).
 limpos = Table(
@@ -290,3 +293,23 @@ pedidos = Table(
 Index("ix_pedidos_fila", pedidos.c.estado, pedidos.c.sistema, pedidos.c.prioridade)
 Index("ix_pedidos_entidade", pedidos.c.entidade, pedidos.c.peca, pedidos.c.estado)
 Index("ix_pedidos_lote", pedidos.c.lote)
+
+# Sinais de melhoria (D-42): quem consome (agente, pessoa, robô) diz o que está errado ou falta.
+# O texto pode citar dados do processo; por isso só as contagens vão para a telemetria pública.
+sinais = Table(
+    "sinais",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("categoria", String(20), nullable=False),
+    Column("texto", Text, nullable=False),
+    Column("entidade", String(200), nullable=True),
+    Column("chave", String(300), nullable=True),
+    Column("contexto", JSON, nullable=True),
+    Column("autor", String(40), nullable=False),  # impressão do token
+    Column("papel", String(16), nullable=False),
+    Column("estado", String(16), nullable=False),  # aberto, resolvido
+    Column("criado_em", Float, nullable=False),
+    Column("resolvido_em", Float, nullable=True),
+    Column("resolucao", Text, nullable=True),
+)
+Index("ix_sinais_estado", sinais.c.estado, sinais.c.id)

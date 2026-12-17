@@ -21,7 +21,7 @@ from . import estados
 from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
-from .conhecimento import etiquetar, normalizar_etiqueta
+from .conhecimento import etiquetar, etiquetas_da_captura
 from .db import Database
 from .formatos import Formato, assinatura, detectar, trecho
 from .hashing import hash_bruto
@@ -41,7 +41,7 @@ class Entrada:
     motor: str | None = None
     formato: Formato | None = None
     clientes: list[str] = field(default_factory=list)
-    etiquetas: list[str] = field(default_factory=list)
+    etiquetas: str | list[str] = field(default_factory=list)
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
 
@@ -55,12 +55,14 @@ class Preparado:
     hash: str
     assinatura: str
     trecho: str
+    etiquetas_ignoradas: list[str] = field(default_factory=list)
 
 
 def preparar(entrada: Entrada, settings: Settings) -> Preparado:
     """Parte de CPU (hash, parse do HTML): roda fora do loop e fora do lock de escrita."""
     chave = parse_chave(entrada.chave)
-    entrada.etiquetas = [normalizar_etiqueta(e) for e in entrada.etiquetas]
+    validas, ignoradas = etiquetas_da_captura(entrada.etiquetas)
+    entrada.etiquetas = validas
     if isinstance(entrada.conteudo, str):
         texto = entrada.conteudo
     else:
@@ -81,6 +83,7 @@ def preparar(entrada: Entrada, settings: Settings) -> Preparado:
         hash=hash_bruto(corpo),
         assinatura=assinatura(texto, formato),
         trecho=trecho(texto, formato, settings.trecho_chars),
+        etiquetas_ignoradas=ignoradas,
     )
 
 
@@ -208,6 +211,8 @@ async def ingerir(
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
             else:
                 gravado = await _gravar(conn, p, robo, agora)
+                if p.etiquetas_ignoradas:
+                    gravado["etiquetas_ignoradas"] = p.etiquetas_ignoradas
                 resultados.append(gravado)
                 if gravado["status"] == "repetido" and bib is not None:
                     anterior = (
@@ -220,5 +225,6 @@ async def ingerir(
                     if anterior is not None and anterior.estado in estados.TRATADOS:
                         await atender_repetido(conn, bib, anterior, agora)
                 if p.entrada.etiquetas:
-                    await etiquetar(conn, [p.chave.entidade], p.entrada.etiquetas, robo or "robo")
+                    etiquetas = list(p.entrada.etiquetas)
+                    await etiquetar(conn, [p.chave.entidade], etiquetas, robo or "robo")
     return resultados

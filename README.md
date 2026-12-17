@@ -19,7 +19,30 @@ O dia a dia é uma chamada (`GET /v1/resumo`):
 
 > 412 tratados (97% sem intervenção), 1 formato pendente com 17 itens parados (1 novo)
 
-As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.md).
+As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.md). Site com
+painel ao vivo, documentação e API: <https://nailtongomes.github.io/mcp-datalake-processos/>.
+
+### Para o robô, é um POST
+
+```python
+import requests
+
+requests.post(
+    "https://datalake.seu-dominio/v1/brutos",
+    headers={"Authorization": "Bearer <token do robô>"},
+    json={"fonte": "tjrn-pje-1g", "entidade": cnj, "tipo": "capa", "conteudo": html, "origem": url},
+    timeout=30,
+)
+```
+
+Para marcar o processo (cliente, advogado, serviço), mande `"etiquetas":
+"novo_processo;cliente_kje;adv_fulano;servico_arquivamento"`: elas somam às aplicadas na UI e
+montam bases depois (`GET /v1/entidades?etiqueta=cliente_kje;servico_arquivamento;!arquivado`:
+`;` exige todas, `!` exclui). Etiqueta inválida é ignorada, nunca derruba a captura (D-45).
+
+O resto (classificar, consolidar a ficha, guardar o que não tem script, refazer depois) é do
+serviço (D-40). [`examples/robo_simples.py`](examples/robo_simples.py) tem a mesma chamada com
+arquivo local para quando a rede cair.
 
 ## Conceitos
 
@@ -240,7 +263,11 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 
 | Método e rota | Papel | Para quê |
 |---|---|---|
-| `POST /v1/brutos` | robo | Envia um item: `chave`, `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas`, `metadados`, `capturado_em`. `202` |
+| `GET /v1/telemetria` | **público** | Retrato agregado + melhorias priorizadas; `?falhar=true`: 503 no crítico (D-41) |
+| `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
+| `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
+| `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
+| `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
@@ -346,6 +373,34 @@ DATALAKE_TOKENS="robo:troque-isto-robo-123456,curador:troque-isto-curador-1234" 
 
 Com Docker: `cp deploy/.env.example .env`, preencha os tokens e `docker compose up -d --build`.
 
+## Produção (VPS com Docker)
+
+A imagem é publicada em `ghcr.io/nailtongomes/mcp-datalake-processos` a cada push na `main`
+com CI verde (`:latest` e `:sha-<commit>`). Na VPS (D-44):
+
+```bash
+git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
+cd /opt/datalake/deploy && cp .env.example .env    # tokens, DATALAKE_DOMINIO
+docker compose -f compose.producao.yaml --profile https up -d   # API + HTTPS (Caddy)
+( crontab -l; echo "*/5 * * * * /opt/datalake/deploy/atualizar.sh >> /var/log/datalake-atualizar.log 2>&1" ) | crontab -
+```
+
+`atualizar.sh` só age quando sai imagem nova: backup, troca, espera `/ready`; se não subir,
+volta imagem e banco sozinho. Backup local diário em `/data/backups` (D-43); para mandar para
+fora da VPS, um `rclone copy` no cron do host sobre o volume (`docker volume inspect
+datalake_datalake-data`). Restaurar à mão:
+
+```bash
+docker compose -f compose.producao.yaml stop datalake
+docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/<arquivo>.db
+docker compose -f compose.producao.yaml up -d datalake
+```
+
+Alertas: aponte um monitor (Uptime Kuma, n8n) para `https://<domínio>/v1/telemetria?falhar=true`
+(503 = crítico). O painel do site lê a mesma rota: defina a variável do repositório
+`DATALAKE_URL_PUBLICA` (Settings → Secrets and variables → Actions → Variables). Agentes que
+vão propor melhorias começam por [`docs/melhoria.md`](docs/melhoria.md).
+
 Medir a taxa de acerto da biblioteca sobre amostras, sem banco:
 
 ```bash
@@ -372,10 +427,8 @@ uv run pytest
   e eproc no TJRJ, eSAJ e eproc no TJSP): `desde_ano`/`origens` encurtam as tentativas. Token
   por robô se for preciso restringir quem atende qual sistema (hoje o worker se declara).
 
-- **Operação (PR 9).** Backup diário consistente (`VACUUM INTO`, 7 diários e 4 semanais, cópia
-  para fora da VPS com rclone) com restauração testada no CI; painel de saúde com limites
-  (fila parada, pendências e quarentena por motor nas últimas 24 h contra a média de 7 dias,
-  pedidos vencendo, idade do último backup) para um n8n ou cron alertar.
+- **Cópia do backup para fora da VPS** pronta no compose (rclone para B2/R2) e retenção
+  semanal, quando o destino estiver escolhido.
 - **O ciclo que aprende (D-15).** Propostas de script (IA ou humano) rodando isoladas contra as
   amostras do grupo e as fixtures antigas, diff para aprovação, aprovação que vira commit.
 - **MCP (FastMCP)** para agentes: `buscar_processos`, `ficha_processo` (a ficha em Markdown),
