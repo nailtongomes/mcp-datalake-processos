@@ -37,3 +37,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t datalake:ci .
+      # A imagem sobe sem as dependências de desenvolvimento: um import que só existe no dev
+      # quebraria a produção com o CI verde. Sobe, espera /ready e confere o MCP.
+      - name: sobe a imagem e espera /ready
+        run: |
+          docker run -d --name datalake-ci -p 8080:8080 \
+            -e DATALAKE_TOKENS=ia:token-de-teste-0123456789abcdef datalake:ci
+          for i in $(seq 1 30); do
+            curl -fsS localhost:8080/ready && break
+            sleep 2
+          done
+          curl -fsS localhost:8080/ready
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/mcp)" = 401
+          curl -fsS -X POST localhost:8080/mcp \
+            -H 'Authorization: Bearer token-de-teste-0123456789abcdef' \
+            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q buscar_processos
+      - name: log do contêiner
+        if: failure()
+        run: docker logs datalake-ci || true
