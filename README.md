@@ -26,6 +26,24 @@ também em `GET /v1/receitas` e na ferramenta MCP `receitas` (D-62).
 As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.md). Site com
 painel ao vivo, documentação e API: <https://nailtongomes.github.io/mcp-datalake-processos/>.
 
+### Como está o painel (`/ui`)
+
+Capturas geradas automaticamente com dados sintéticos a cada mudança do painel na `main`
+(workflow `telas`, [`docs/telas/gerar.py`](docs/telas/gerar.py), D-79). O histórico das
+imagens mostra o que mudou de uma versão para outra.
+
+| Curador | |
+|---|---|
+| Processos e ficha consolidada ![](docs/telas/01-processos.png) | Clientes: quem lê quais etiquetas ![](docs/telas/02-clientes.png) |
+| Carteiras: "ver como cliente" ![](docs/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](docs/telas/04-propostas.png) |
+| Saúde: melhorias, configuração e consumo ![](docs/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](docs/telas/06-consulta-sql.png) |
+| Eventos (o que mudou) ![](docs/telas/07-eventos.png) | |
+
+| Cliente (token `leitor@a`) | |
+|---|---|
+| Carteira por etiqueta ![](docs/telas/08-cliente-carteira.png) | Novidades de uma etiqueta ![](docs/telas/09-cliente-novidades.png) |
+| Processos da carteira ![](docs/telas/10-cliente-processos.png) | |
+
 ### Para o robô, é um POST
 
 ```python
@@ -326,6 +344,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
 | `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
+| `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
@@ -342,6 +361,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
 | `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
 | `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. `{"forcar": true}` passa por cima de bloqueio, nunca do de segurança |
+| `GET /v1/consultas/lentas` · `GET /v1/configuracao` | curador | Consultas SQL mais lentas (p95, estouradas) e configuração arriscada com a versão no ar (D-77) |
 | `GET /v1/consultas/esquema` · `POST /v1/consultas:sql` | tokens em `DATALAKE_CONSULTA_SQL` (curador sempre) | `{"sql": "SELECT ...", "limite"?, "formato"?: "csv"}`: SELECT livre sobre as visões `processos`, `partes`, `etiquetas`, `eventos`, `itens`; leitor só a carteira (D-75) |
 | `POST /mcp` | leitor, ia | Servidor MCP (D-49) |
 | `POST /v1/brutos/{id}/descartar` | curador | Página de erro, captcha: sai das pendências |
@@ -494,8 +514,9 @@ docker compose -f compose.producao.yaml --profile https up -d   # API + HTTPS (C
 ( crontab -l; echo "*/5 * * * * /opt/datalake/deploy/atualizar.sh >> /var/log/datalake-atualizar.log 2>&1" ) | crontab -
 ```
 
-`atualizar.sh` só age quando sai imagem nova: backup, troca, espera `/ready`; se não subir,
-volta imagem e banco sozinho. Backup local diário em `/data/backups` (D-43); para mandar para
+`atualizar.sh` só age quando sai imagem nova: backup, troca, espera `/ready` e roda o
+`datalake smoke` (painel, SQL, MCP e receitas, sem gravar nada); se não subir ou o smoke
+falhar, volta imagem e banco sozinho (D-77). Backup local diário em `/data/backups` (D-43); para mandar para
 fora da VPS, um `rclone copy` no cron do host sobre o volume (`docker volume inspect
 datalake_datalake-data`). Restaurar à mão:
 
@@ -505,8 +526,20 @@ docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backup
 docker compose -f compose.producao.yaml up -d datalake
 ```
 
+**Checklist de Go Live (D-77):**
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake verificar-config   # erro = não suba
+docker compose -f compose.producao.yaml exec datalake datalake smoke          # depois de subir
+curl -s https://<domínio>/health                                               # versão e commit no ar
+```
+
+Token com menos de 24 caracteres ou com cara de placeholder (`TROQUE`) impede a subida. O teto
+por token é 600 requisições/minuto por padrão (`DATALAKE_LIMITE_POR_MINUTO`; o curador passa).
+Consulta SQL: uma por token de cada vez e `DATALAKE_CONSULTA_SQL_POR_DIA` (1000) por dia.
+
 Alertas: aponte um monitor (Uptime Kuma, n8n) para `https://<domínio>/v1/telemetria?falhar=true`
-(503 = crítico). O painel do site lê a mesma rota: defina a variável do repositório
+(503 = crítico); exemplos prontos em [`examples/monitor/`](examples/monitor/README.md). O painel do site lê a mesma rota: defina a variável do repositório
 `DATALAKE_URL_PUBLICA` (Settings → Secrets and variables → Actions → Variables). Agentes que
 vão propor melhorias começam por [`docs/melhoria.md`](docs/melhoria.md).
 

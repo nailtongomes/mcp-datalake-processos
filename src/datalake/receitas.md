@@ -356,6 +356,21 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
 - Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
 
+## `carteira` — Software ou pessoa do cliente: o que eu enxergo
+
+Token `leitor@cliente` (D-78). A carteira são os processos com as etiquetas que o curador
+liberou para você; etiqueta compartilhada é vista igual por todos que a têm.
+
+```bash
+curl -s "$URL/v1/carteira" -H "$AUTH"      # etiquetas, processos de cada uma, SQL liberado?
+curl -s "$URL/v1/entidades?etiqueta=cliente_acme&limite=100" -H "$AUTH"
+curl -s "$URL/v1/eventos?etiqueta=cliente_acme&desde=0" -H "$AUTH"   # guarde "proximo"
+```
+
+- No navegador: `$URL/ui` com o mesmo token mostra a carteira, os processos, as novidades e,
+  se liberado, a consulta SQL. O token fica só naquela aba.
+- Filtro de etiqueta aceita só as da sua carteira; outra dá 422.
+
 ## `sql` — Pergunta que os filtros não cobrem: SELECT direto
 
 Só para tokens em `DATALAKE_CONSULTA_SQL` (o curador sempre). Leitor vê só a carteira (D-75).

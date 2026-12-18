@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>datalake · esteira</title>
+<title>datalake · painel</title>
 <style>
   :root { --borda:#d9dce1; --suave:#f5f6f8; --texto:#1d2330; --apagado:#6b7280; --alerta:#b45309; --alerta-bg:#fef3c7; --ok:#047857; --ok-bg:#d1fae5; --acao:#1d4ed8; --acao-bg:#eef2ff; }
   * { box-sizing: border-box; }
@@ -33,6 +33,14 @@
   pre.codigo { white-space:pre; overflow:auto; max-height:480px; font-size:12px; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; }
   table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
+  /* Modo cliente (token leitor@cliente, D-78): só a carteira, os processos, os eventos e o SQL. */
+  body.cliente .so-admin { display:none !important; }
+  body.cliente main { height:calc(100vh - 51px - 39px); }
+  .papel { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--acao-bg); color:var(--acao); }
+  .cartoes { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
+  .cartoes .grupo { margin:0; cursor:pointer; } .cartoes .grupo:hover { border-color:var(--acao); }
+  .cartoes b.n { display:block; font-size:24px; } .aviso { padding:6px 10px; border-radius:6px; margin:4px 0; }
+  .aviso.erro { background:#fee2e2; color:#991b1b; } .aviso.alerta { background:var(--alerta-bg); color:var(--alerta); } .aviso.info { background:var(--suave); color:var(--apagado); }
   section { overflow:auto; padding:12px 16px; } section + section { border-left:1px solid var(--borda); background:var(--suave); }
   .filtros, .bloco { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
   .bloco { padding:8px; background:var(--suave); border-radius:8px; }
@@ -58,11 +66,14 @@
 <body>
 <header>
   <h1>datalake</h1>
-  <span class="resumo" id="resumo">informe o token (ia ou curador)</span>
-  <input id="token" type="password" placeholder="token" size="22">
+  <span class="papel" id="papel" hidden></span>
+  <span class="resumo" id="resumo">informe o token (curador, ia ou leitor@cliente)</span>
+  <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
+  <input id="token" type="password" placeholder="token" size="22" autocomplete="off">
   <button id="entrar">Entrar</button>
+  <button id="sair" hidden title="apaga o token desta aba">Sair</button>
 </header>
-<div class="esteira">
+<div class="esteira so-admin">
   <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
   <div class="seta">→</div>
   <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">2 · Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
@@ -74,16 +85,17 @@
   <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
 </div>
 <nav class="abas" id="abas">
-  <button data-aba="base" class="ativa">Base</button>
-  <button data-aba="pendencias">Pendências</button>
-  <button data-aba="saude">Saúde <span class="cont" id="cSaude">–</span></button>
-  <button data-aba="propostas">Propostas <span class="cont" id="cPropostas">–</span></button>
-  <button data-aba="sinais">Sinais <span class="cont" id="cSinais">–</span></button>
+  <button data-aba="carteira">Carteiras</button>
+  <button data-aba="base" class="ativa">Processos</button>
+  <button data-aba="pendencias" class="so-admin">Pendências</button>
+  <button data-aba="saude" class="so-admin">Saúde <span class="cont" id="cSaude">–</span></button>
+  <button data-aba="propostas" class="so-admin">Propostas <span class="cont" id="cPropostas">–</span></button>
+  <button data-aba="sinais" class="so-admin">Sinais <span class="cont" id="cSinais">–</span></button>
   <button data-aba="eventos">Eventos</button>
-  <button data-aba="sql">Consulta SQL</button>
-  <button data-aba="visoes">Visões</button>
-  <button data-aba="manutencao">Manutenção</button>
-  <button data-aba="auditoria">Auditoria</button>
+  <button data-aba="sql" id="abaSql">Consulta SQL</button>
+  <button data-aba="visoes" class="so-admin">Clientes</button>
+  <button data-aba="manutencao" class="so-admin">Manutenção</button>
+  <button data-aba="auditoria" class="so-admin">Auditoria</button>
 </nav>
 <main>
   <section id="esquerda">
@@ -92,12 +104,12 @@
         <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
         <input id="etiqueta" list="etiquetasConhecidas" size="28" placeholder="etiquetas: a;b (todas), !c (sem)" title="uma ou várias: cliente_x;servico_y; !arquivado exclui"><datalist id="etiquetasConhecidas"></datalist>
         <label><input type="checkbox" id="conflitos"> com conflito</label>
-        <label><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
+        <label class="so-admin"><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
         <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
         <label class="apagado">novidade desde <input type="date" id="novidades"></label>
         <button id="buscar">Buscar</button>
       </div>
-      <div class="bloco">
+      <div class="bloco so-admin">
         <label><input type="checkbox" id="todos"> página</label>
         <span id="selecionadas" class="apagado">0 selecionadas</span>
         <select id="alcance" title="o que recebe a etiqueta">
@@ -110,7 +122,7 @@
         <button id="apagarEtiqueta" title="tira a etiqueta de todos os processos da base">Apagar etiqueta da base</button>
       </div>
       <div class="bloco">
-        <button id="relacao">Colar relação de casos</button>
+        <button id="relacao" class="so-admin">Colar relação de casos</button>
         <input id="parte" placeholder="cliente (regex): banco x|empresa y" size="26" title="quem é o cliente: preenche parte_polo e <indicador>_parte na tabela">
         <label><input type="checkbox" id="evidencias"> com evidências</label>
         <button id="csv">Baixar CSV do filtro</button>
@@ -135,7 +147,11 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":
 const fmt = (v) => typeof v === "number" ? v.toLocaleString("pt-BR", {maximumFractionDigits: 2}) : (typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
 const quando = (v) => String(v || "").replace("T", " ").slice(0, 16) || "sem data";
 const idade = (s) => s == null ? "" : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} dias`;
-let token = localStorage.getItem("datalake-token") || "";
+// Token só nesta aba (D-77): fechar a aba ou "Sair" apaga. O localStorage antigo é limpo.
+localStorage.removeItem("datalake-token");
+let token = sessionStorage.getItem("datalake-token") || "";
+let eu = null; // GET /v1/quem-sou
+let comoCliente = null; // curador/ia: "ver como" este cliente na aba Carteiras
 let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "base";
 
 async function api(caminho, opcoes = {}, texto = false) {
@@ -150,6 +166,12 @@ function etapa(id, numero, sub, atencao) {
 
 async function iniciar() {
   erro();
+  try { eu = await api("/v1/quem-sou"); } catch (e) { $("resumo").textContent = "token não aceito"; erro(e); return; }
+  $("papel").hidden = false; $("papel").textContent = eu.cliente ? `leitor@${eu.cliente}` : eu.papel;
+  $("sair").hidden = false; $("token").hidden = true; $("entrar").hidden = true;
+  document.body.classList.toggle("cliente", eu.papel === "leitor");
+  if (eu.papel === "leitor") return iniciarCliente();
+  contadores();
   try {
     const r = await api("/v1/resumo"); $("resumo").textContent = r.texto;
     etapa("eEntrada", r.recebidos, r.na_fila ? `${r.na_fila} na fila agora` : "fila vazia");
@@ -175,7 +197,7 @@ async function iniciar() {
     $("etiquetasConhecidas").innerHTML = etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
-  if (painel === "base") buscar(true); else pendencias();
+  trocar(painel);
 }
 
 function duracao(s) {
@@ -208,6 +230,7 @@ function trocar(nome) {
   $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias"; $("painelOp").hidden = !(nome in OPERACAO);
   $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === nome));
+  if (nome === "base" || nome === "pendencias") $("detalhe").innerHTML = `<p class="apagado">Escolha um processo para ver a ficha consolidada${nome === "pendencias" ? ", ou um grupo pendente para ver a amostra" : ""}.</p>`;
   if (nome === "base") buscar(true); else if (nome === "pendencias") pendencias();
   else { $("detalhe").innerHTML = ""; OPERACAO[nome]().catch(erro); }
 }
@@ -280,7 +303,7 @@ function filtroParams() {
 function linha(e) {
   const resumo = e.resumo || {};
   return `<tr class="linha" data-e="${esc(e.entidade)}">
-    <td><input type="checkbox" class="sel" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
+    <td><input type="checkbox" class="sel so-admin" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
     <td><b>${esc(e.entidade)}</b>${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
       <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}</div></td>
     <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
@@ -392,9 +415,9 @@ function desenhar(nota) {
     <div class="campo"><div><b>${esc(nome)}</b>${info.conflito ? ' <span class="chip conflito">conflito</span>' : ""}</div>
       <div>${esc(fmt(info.valor))} <span class="apagado">— ${esc(info.fonte)}</span> <span class="apagado">${observacao(info)}</span>
       ${info.alternativas.map((a) => `<div class="alt apagado">${a.substituido_em ? `substituído em ${esc(quando(a.substituido_em))}:` : (info.conflito ? "outra fonte diz" : "antes:")} <b>${esc(fmt(a.valor))}</b> (${esc(a.fontes.join(", "))}${a.data ? " · " + esc(quando(a.data)) : ""})
-        <button class="mini" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(a.valor))}">usar este</button></div>`).join("")}
-      ${info.conflito && !info.resolvido_por ? `<div class="alt"><button class="mini" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(info.valor))}">confirmar ${esc(fmt(info.valor))}</button></div>` : ""}
-      ${info.resolvido_por ? `<div class="alt"><button class="mini" data-desfazer="${esc(nome)}">desfazer resolução</button></div>` : ""}
+        <button class="mini so-admin" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(a.valor))}">usar este</button></div>`).join("")}
+      ${info.conflito && !info.resolvido_por ? `<div class="alt"><button class="mini so-admin" data-campo="${esc(nome)}" data-valor="${esc(JSON.stringify(info.valor))}">confirmar ${esc(fmt(info.valor))}</button></div>` : ""}
+      ${info.resolvido_por ? `<div class="alt"><button class="mini so-admin" data-desfazer="${esc(nome)}">desfazer resolução</button></div>` : ""}
       </div></div>`).join("");
   const partes = (listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
       ${(p.advogados || []).length ? `<div class="apagado">adv.: ${esc(p.advogados.map((a) => a.nome + (a.oab ? " (" + a.oab + ")" : "")).join(", "))}</div>` : ""}
@@ -491,7 +514,9 @@ $("todos").addEventListener("change", (ev) => {
 $("ePedidos").addEventListener("click", verPedidos);
 document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
 $("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
-$("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); contadores(); };
+$("entrar").onclick = () => { token = $("token").value.trim(); sessionStorage.setItem("datalake-token", token); iniciar(); };
+$("token").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("entrar").click(); });
+$("sair").onclick = () => { sessionStorage.removeItem("datalake-token"); token = ""; location.reload(); };
 $("buscar").onclick = () => buscar(true);
 $("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
 $("etiqueta").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
@@ -534,8 +559,21 @@ const OPERACAO = {
       if (ev.target.dataset.op) trocar(ev.target.dataset.op);
     };
     const { melhorias, ...retrato } = t;
-    let consumo = ""; try { consumo = `<div class="cartao"><h3>consumo por token</h3>${json(await api("/v1/telemetria/consumo"))}</div>`; } catch (e) { /* só ia/curador */ }
-    det(`<div class="cartao"><h3>retrato</h3>${json(retrato)}</div>${consumo}`);
+    let consumo = "";
+    try {
+      const c = await api("/v1/telemetria/consumo");
+      consumo = `<div class="cartao"><h3>consumo por token desde ${esc(quando(c.desde))} · teto ${c.limite_por_minuto || "desligado"}/min</h3>
+        <table><thead><tr><th>Quem</th><th>Token</th><th>Requisições</th><th>Pico/min</th><th>Barrados</th><th>IPs</th></tr></thead><tbody>${c.tokens.map((t) =>
+          `<tr><td>${esc(t.quem)}</td><td class="apagado">${esc(t.token)}</td><td>${t.n}</td><td>${t.pico_minuto}</td><td>${t.barrados ? `<span class="chip conflito">${t.barrados}</span>` : 0}</td><td class="apagado">${Object.keys(t.ips).map(esc).join(", ")}</td></tr>`).join("")}</tbody></table>
+        ${Object.keys(c.falhas_autenticacao).length ? `<p class="apagado">tokens inválidos por IP: ${Object.entries(c.falhas_autenticacao).map(([ip, n]) => `${esc(ip)} ${n}`).join(" · ")}</p>` : ""}</div>`;
+    } catch (e) { /* só ia/curador */ }
+    let config = "";
+    try {
+      const c = await api("/v1/configuracao");
+      config = `<div class="cartao"><h3>configuração · ${esc(c.versao)} · ${esc(c.imagem)} · ${esc(c.commit)}</h3>${c.avisos.map((a) =>
+        `<div class="aviso ${esc(a.nivel)}"><b>${esc(a.codigo)}</b> ${esc(a.mensagem)}</div>`).join("") || `<p class="apagado">nada a apontar</p>`}</div>`;
+    } catch (e) { /* só curador */ }
+    det(`${config}<div class="cartao"><h3>retrato</h3><details><summary>ver JSON</summary>${json(retrato)}</details></div>${consumo}`);
   },
 
   async propostas() {
@@ -593,7 +631,12 @@ const OPERACAO = {
       <div class="filtros" style="margin-top:6px"><button class="primario" id="sqlRodar">Executar (Ctrl+Enter)</button><button id="sqlCsv">Baixar CSV</button><span class="apagado" id="sqlInfo"></span></div>
       <div style="overflow:auto"><table class="resultado"><thead id="sqlCab"></thead><tbody id="sqlLinhas"></tbody></table></div>`);
     det(`<div class="cartao"><h3>visões</h3>${Object.entries(e.visoes).map(([nome, v]) => `<details><summary><b>${esc(nome)}</b> <span class="apagado">${esc(v.descricao)}</span></summary><table>${Object.entries(v.colunas).map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td class="apagado">${esc(d)}</td></tr>`).join("")}</table></details>`).join("")}</div>
-      <div class="cartao"><h3>funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div>`);
+      <div class="cartao"><h3>funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div><div id="sqlLentas"></div>`);
+    api("/v1/consultas/lentas").then((l) => {
+      $("sqlLentas").innerHTML = `<div class="cartao"><h3>mais lentas (7 dias) · p95 ${l.p95_ms ?? "–"} ms · ${l.estouradas} estouraram o tempo</h3>${l.itens.map((i) =>
+        `<div class="campo"><span>${i.ms} ms · ${esc(i.quem)}</span><code class="apagado" title="clique para usar" data-sql="${esc(i.sql)}" style="cursor:pointer">${esc(i.sql.slice(0, 160))}</code></div>`).join("") || `<p class="apagado">nenhuma consulta ainda</p>`}</div>`;
+      $("sqlLentas").onclick = (ev) => { const c = ev.target.closest("[data-sql]"); if (c) $("sqlTexto").value = c.dataset.sql; };
+    }).catch(() => { /* só curador */ });
     $("sqlExemplo").onchange = (ev) => { if (ev.target.value !== "") $("sqlTexto").value = e.exemplos[+ev.target.value]; };
     const rodar = async () => {
       const sql = $("sqlTexto").value.trim(); if (!sql) return; localStorage.setItem("datalake-sql", sql); erro(); $("sqlInfo").textContent = "executando…";
@@ -617,14 +660,65 @@ const OPERACAO = {
   },
 
   async visoes() {
+    // Clientes (D-78): quem lê o quê. Cada cliente = um token leitor@cliente; a carteira dele são
+    // os processos com as etiquetas da visão. A mesma etiqueta pode ser de vários clientes.
     const { visoes } = await api("/v1/visoes");
-    op(`<p class="apagado">Um token <code>leitor@cliente</code> enxerga os processos com as etiquetas da visão dele (D-53, D-71). Desativar tira o acesso na hora.</p>
-      <div class="bloco"><input id="vCliente" placeholder="cliente (ex.: acme)" size="16"><input id="vEtiqueta" placeholder="etiqueta (ex.: cliente_acme)" size="22"><button class="primario" id="vAdicionar">Dar acesso</button></div>
-      <table><thead><tr><th>Cliente</th><th>Etiqueta</th><th></th></tr></thead><tbody>${visoes.map((v) => `<tr><td>${esc(v.cliente)}</td><td><span class="chip">${esc(v.etiqueta)}</span></td>
-        <td><button class="mini" data-cliente="${esc(v.cliente)}" data-etiqueta="${esc(v.etiqueta)}">desativar</button></td></tr>`).join("") || `<tr><td colspan="3" class="apagado">Nenhuma visão.</td></tr>`}</tbody></table>`);
+    const clientes = [...new Set(visoes.map((v) => v.cliente))];
+    const carteiras = await Promise.all(clientes.map((c) => api("/v1/carteira?cliente=" + encodeURIComponent(c)).catch(() => null)));
+    op(`<p class="apagado">Cada cliente usa um token <code>leitor@cliente</code> e enxerga os processos com as etiquetas da visão dele.
+        Uma etiqueta pode ser compartilhada por vários clientes (os dados são públicos; o mesmo processo pode interessar a mais de um, D-71).</p>
+      <div class="bloco"><input id="vCliente" placeholder="cliente (ex.: acme)" size="16" list="vClientes"><datalist id="vClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
+        <input id="vEtiqueta" placeholder="etiqueta (ex.: cliente_acme)" size="22" list="etiquetasConhecidas"><button class="primario" id="vAdicionar">Dar acesso</button></div>
+      <table><thead><tr><th>Cliente</th><th>Processos</th><th>Etiquetas da visão</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
+        const k = carteiras[i] || {etiquetas: [], processos: "?"};
+        return `<tr><td><b>${esc(c)}</b></td><td>${k.processos}</td><td>${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
+            <a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(e.etiqueta)}" title="tirar esta etiqueta da visão">×</a></span>`).join("")}</td>
+          <td>${k.consulta_sql ? "sim" : "não"}</td><td><button class="mini" data-ver-como="${esc(c)}">ver como cliente</button></td></tr>`;
+      }).join("") || `<tr><td colspan="5" class="apagado">Nenhum cliente ainda: dê acesso acima.</td></tr>`}</tbody></table>`);
+    det(`<div class="cartao"><h3>como funciona</h3>
+      <p>1. Crie o token do cliente em <code>DATALAKE_TOKENS</code> ou no arquivo de tokens: <code>leitor@acme:&lt;token aleatório&gt;</code> (24+ caracteres; o arquivo é relido sem reiniciar).</p>
+      <p>2. Dê acesso às etiquetas aqui. A carteira do cliente é a soma dos processos com essas etiquetas.</p>
+      <p>3. Etiqueta com <b>⇄</b> está na visão de mais de um cliente: todos veem os mesmos dados (D-71). O cliente sabe que é compartilhada, não com quem.</p>
+      <p>4. Consulta SQL do cliente: inclua <code>leitor@acme</code> em <code>DATALAKE_CONSULTA_SQL</code>; ele só enxerga a carteira dele.</p>
+      <p>5. "ver como cliente" mostra exatamente o que o token dele enxerga, sem precisar do token.</p></div>`);
     const definir = async (cliente, etiqueta, ativa) => { try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
     $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
-    $("painelOp").onclick = (ev) => { const b = ev.target.dataset.cliente != null ? ev.target : null; if (b && confirm(`Tirar de ${b.dataset.cliente} a etiqueta ${b.dataset.etiqueta}?`)) definir(b.dataset.cliente, b.dataset.etiqueta, false); };
+    $("painelOp").onclick = (ev) => {
+      const t = ev.target.closest("[data-tirar]");
+      if (t) { ev.preventDefault(); if (confirm(`Tirar de ${t.dataset.tirar} a etiqueta ${t.dataset.etiqueta}?`)) definir(t.dataset.tirar, t.dataset.etiqueta, false); return; }
+      const v = ev.target.closest("[data-ver-como]"); if (v) { comoCliente = v.dataset.verComo; trocar("carteira"); }
+    };
+  },
+
+  async carteira() {
+    // Leitor: a própria carteira. Curador e ia: "ver como" qualquer cliente das visões.
+    let alvo = eu && eu.cliente;
+    let seletor = "";
+    if (!alvo) {
+      const clientes = [...new Set((await api("/v1/visoes").catch(() => ({visoes: []}))).visoes.map((v) => v.cliente))];
+      if (!clientes.length) { op(`<p class="apagado">Nenhum cliente com visão ainda. Dê acesso na aba Clientes.</p>`); return; }
+      alvo = comoCliente && clientes.includes(comoCliente) ? comoCliente : clientes[0];
+      seletor = `<div class="filtros"><b>Ver como</b> <select id="kCliente">${clientes.map((c) => `<option ${c === alvo ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+        <span class="apagado">é exatamente o que o token leitor@${esc(alvo)} enxerga</span></div>`;
+    }
+    const k = await api("/v1/carteira" + (eu && eu.cliente ? "" : "?cliente=" + encodeURIComponent(alvo)));
+    const compartilhada = (e) => Array.isArray(e.compartilhada) ? (e.compartilhada.length ? `compartilhada com ${esc(e.compartilhada.join(", "))}` : "só deste cliente") : (e.compartilhada ? "compartilhada com outros clientes" : "");
+    op(`${seletor}<div class="numeros"><div><b>${k.processos}</b>processos na carteira</div><div><b>${k.etiquetas.length}</b>etiquetas</div><div><b>${k.consulta_sql ? "sim" : "não"}</b>consulta SQL</div></div>
+      <div class="cartoes">${k.etiquetas.map((e) => `<div class="grupo" data-etiqueta="${esc(e.etiqueta)}"><span class="chip">${esc(e.etiqueta)}</span><b class="n">${e.processos}</b>
+        <span class="apagado">${compartilhada(e)}</span><div style="margin-top:6px"><button class="mini" data-ir="${esc(e.etiqueta)}">ver processos</button> <button class="mini" data-novidades="${esc(e.etiqueta)}">novidades</button></div></div>`).join("") || `<p class="apagado">Nenhuma etiqueta na visão.</p>`}</div>`);
+    if ($("kCliente")) $("kCliente").onchange = (ev) => { comoCliente = ev.target.value; OPERACAO.carteira().catch(erro); };
+    $("painelOp").onclick = async (ev) => {
+      const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); return; }
+      const nov = ev.target.closest("[data-novidades]");
+      if (nov) {
+        try {
+          const r = await api("/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", etiqueta: nov.dataset.novidades}));
+          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades)}</h3>${r.itens.map((e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(e.tipo)}</span> <a href="#" data-abrir="${esc(e.entidade || "")}">${esc(e.entidade || e.pessoa || "")}</a></span></div>`).join("") || `<p class="apagado">nada novo</p>`}</div>`);
+          $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
+        } catch (e) { erro(e); }
+      }
+    };
+    if (!$("detalhe").innerHTML.trim()) det(`<p class="apagado">Escolha uma etiqueta para ver os processos ou as novidades.</p>`);
   },
 
   async manutencao() {
@@ -674,8 +768,24 @@ async function verProposta(id) {
   $("pRecusar").onclick = () => decidir(`/v1/propostas/${id}/recusar`, {}, `Recusar ${p.nome}@${p.versao}?`);
 }
 
+async function iniciarCliente() {
+  // Token leitor@cliente (D-78): sem esteira nem curadoria; carteira, processos, eventos e SQL.
+  try {
+    const k = await api("/v1/carteira");
+    $("resumo").textContent = `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
+    $("etiquetasConhecidas").innerHTML = k.etiquetas.map((e) => `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.processos})</option>`).join("");
+    $("abaSql").hidden = !k.consulta_sql;
+    document.querySelector('#abas button[data-aba="carteira"]').textContent = "Carteira";
+  } catch (e) { erro(e); }
+  try {
+    const { indicadores } = await api("/v1/analises/colunas");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+  } catch (e) { /* sem análises */ }
+  trocar("carteira");
+}
+
 $("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
-if (token) { $("token").value = token; iniciar(); contadores(); }
+if (token) iniciar();
 </script>
 </body>
 </html>

@@ -6,6 +6,8 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, ValidationError, model_validator
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import (
@@ -64,6 +66,29 @@ log = logging.getLogger(__name__)
 
 _TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
 _UI = Path(__file__).with_name("ui.html")
+
+
+def _versao() -> dict[str, str]:
+    """Versão do pacote e, na imagem do GHCR, a tag e o commit do build (Dockerfile)."""
+    commit = os.environ.get("DATALAKE_IMAGEM_COMMIT", "") or "local"
+    return {
+        "versao": __version__,
+        "imagem": os.environ.get("DATALAKE_IMAGEM_VERSAO", "") or "local",
+        "commit": commit[:12],
+    }
+
+
+def _versao_texto() -> str:
+    v = _versao()
+    return f"v{v['versao']} · {v['imagem']} · {v['commit']}"
+
+
+_CABECALHOS_SEGURANCA = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
 
 
 class BrutoIn(BaseModel):
@@ -669,6 +694,10 @@ def create_app(
                 status_code=413,
             )
         resposta = await call_next(request)
+        # Cabeçalhos de segurança em tudo (D-77). A CSP fica só no /ui (com nonce): o /docs
+        # do FastAPI carrega o Swagger de CDN.
+        for nome, valor in _CABECALHOS_SEGURANCA.items():
+            resposta.headers.setdefault(nome, valor)
         rota = request.scope.get("route")
         caminho = getattr(rota, "path", None) or "(sem rota)"
         medidor.registrar(
@@ -715,7 +744,8 @@ def create_app(
 
     @app.get("/health", tags=["saúde"])
     async def health() -> dict[str, str]:
-        return {"status": "ok"}
+        """Vivo, com a versão e o commit da imagem (D-77): diz o que estava no ar."""
+        return {"status": "ok", **_versao()}
 
     @app.get("/ready", tags=["saúde"])
     async def ready() -> JSONResponse:
@@ -1068,6 +1098,10 @@ def create_app(
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
         async with servicos.db.leitura() as conn:
+            if etiqueta and ident.escopo is not None:  # D-78: só etiqueta da carteira
+                proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
+                if conhecimento.normalizar_etiqueta(etiqueta) not in proprias:
+                    raise ValueError("leitor filtra só pelas etiquetas da carteira")
             return await eventos.listar(
                 conn,
                 cliente=ident.escopo,
@@ -1103,6 +1137,58 @@ def create_app(
         for i in itens:
             contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
         return {"contagem": contagem, "itens": itens}
+
+    @app.get("/v1/configuracao", tags=["saúde"])
+    async def ver_configuracao(_: Identidade = curador) -> dict[str, Any]:
+        """Versão no ar e a configuração arriscada (D-77), o mesmo de
+        ``datalake verificar-config``. Nunca mostra token."""
+        from ..verificacao import como_dict, verificar_config
+
+        return {**_versao(), "avisos": como_dict(verificar_config(settings))}
+
+    @app.get("/v1/consultas/lentas", tags=["consulta SQL"])
+    async def consultas_lentas(
+        dias: int = Query(7, ge=1, le=90),
+        limite: int = Query(20, ge=1, le=100),
+        _: Identidade = curador,
+    ) -> dict[str, Any]:
+        """As consultas SQL mais lentas (da auditoria): onde vale um índice ou uma coluna nova
+        na visão (D-77). Também as recusadas por tempo."""
+        desde = time.time() - dias * 86_400
+        async with servicos.db.leitura() as conn:
+            linhas = (
+                await conn.execute(
+                    select(auditoria.c.quando, auditoria.c.quem, auditoria.c.detalhes)
+                    .where(auditoria.c.acao == "consulta_sql", auditoria.c.quando >= desde)
+                    .order_by(auditoria.c.id.desc())
+                    .limit(5000)
+                )
+            ).all()
+        itens = []
+        for quando, quem, d in linhas:
+            d = d or {}
+            estourou = "passou de" in str(d.get("erro", ""))
+            if "ms" not in d and not estourou:
+                continue
+            ms = d.get("ms") or int(settings.consulta_sql_segundos * 1000)
+            itens.append(
+                {
+                    "quando": quando,
+                    "quem": quem,
+                    "ms": ms,
+                    "linhas": d.get("linhas"),
+                    "estourou": estourou,
+                    "sql": d.get("sql", ""),
+                }
+            )
+        itens.sort(key=lambda i: i["ms"], reverse=True)
+        ms = sorted(i["ms"] for i in itens)
+        return {
+            "total": len(itens),
+            "p95_ms": ms[int(len(ms) * 0.95)] if ms else None,
+            "estouradas": sum(i["estourou"] for i in itens),
+            "itens": itens[:limite],
+        }
 
     @app.get("/v1/consultas/esquema", tags=["consulta SQL"])
     async def consulta_esquema(ident: Identidade = todos) -> dict[str, Any]:
@@ -1145,7 +1231,14 @@ def create_app(
                 rotulos = sorted(await conhecimento.etiquetas_do_cliente(conn, ident.escopo))
             escopo = consulta_sql.Escopo(carteira, rotulos)
         try:
-            r = await servicos.consulta_sql.executar(corpo.sql, escopo, corpo.limite)
+            r = await servicos.consulta_sql.executar(
+                corpo.sql,
+                escopo,
+                corpo.limite,
+                None if ident.papel == "curador" else ident.impressao,
+            )
+        except consulta_sql.CotaEsgotada as exc:
+            raise HTTPException(429, str(exc), headers={"Retry-After": "5"}) from exc
         except consulta_sql.ConsultaInvalida as exc:
             await _auditar(
                 servicos,
@@ -1185,6 +1278,18 @@ def create_app(
     ) -> dict[str, Any]:
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
         async with servicos.db.leitura() as conn:
+            if ident.escopo is not None and (filtro.etiqueta or filtro.sem_etiqueta):
+                # Leitor filtra só pelas etiquetas das visões dele (D-78): filtrar por outra
+                # revelaria rótulo interno nos processos da carteira.
+                proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
+                pedidas = {
+                    t.lstrip("!").strip().lower()
+                    for t in conhecimento.separar_etiquetas(filtro.etiqueta)
+                }
+                if filtro.sem_etiqueta or not pedidas <= proprias:
+                    raise ValueError(
+                        "leitor filtra só pelas etiquetas da carteira (GET /v1/carteira)"
+                    )
             return await consultas.listar_entidades(
                 conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
             )
@@ -2025,6 +2130,56 @@ def create_app(
         async with servicos.db.leitura() as conn:
             return {"etiquetas": await conhecimento.contar_etiquetas(conn)}
 
+    @app.get("/v1/carteira", tags=["organização"])
+    async def ver_carteira(
+        cliente: str | None = Query(None, pattern=_TEXTO_CURTO, description="ia e curador"),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """A carteira de um cliente por etiqueta (D-78): o que o token ``leitor@cliente``
+        enxerga. Leitor vê a própria; ia e curador passam ``?cliente=`` ("ver como")."""
+        alvo = ident.escopo if ident.escopo is not None else cliente
+        if not alvo:
+            raise ValueError("informe ?cliente= (a carteira de qual cliente)")
+        admin = ident.escopo is None
+        async with servicos.db.leitura() as conn:
+            proprias = sorted(await conhecimento.etiquetas_do_cliente(conn, alvo))
+            carteira = set(
+                (await conn.execute(conhecimento.entidades_do_cliente(alvo))).scalars()
+            ) | set((await conn.execute(conhecimento.entidades_da_visao(alvo))).scalars())
+            contagem = dict(
+                (
+                    await conn.execute(
+                        select(etiquetas.c.etiqueta, func.count())
+                        .where(etiquetas.c.etiqueta.in_(proprias))
+                        .group_by(etiquetas.c.etiqueta)
+                    )
+                ).all()
+            )
+            donos: dict[str, list[str]] = {}
+            for c, e in (
+                await conn.execute(
+                    select(visoes.c.cliente, visoes.c.etiqueta).where(
+                        visoes.c.etiqueta.in_(proprias)
+                    )
+                )
+            ).all():
+                donos.setdefault(e, []).append(c)
+        itens = []
+        for e in proprias:
+            item: dict[str, Any] = {"etiqueta": e, "processos": contagem.get(e, 0)}
+            outros = sorted(c for c in donos.get(e, []) if c != alvo)
+            # Leitor sabe que a visão é compartilhada, não com quem (D-71, D-78).
+            item["compartilhada"] = outros if admin else bool(outros)
+            itens.append(item)
+        return {
+            "cliente": alvo,
+            "processos": len(carteira),
+            "etiquetas": itens,
+            "consulta_sql": consulta_sql.permitido(
+                f"leitor@{alvo}", "leitor", settings.consulta_sql
+            ),
+        }
+
     @app.get("/v1/visoes", tags=["organização"])
     async def listar_visoes(_: Identidade = curador) -> dict[str, Any]:
         """Quem lê o quê: cada cliente (token ``leitor@cliente``) e as etiquetas da visão dele."""
@@ -2125,8 +2280,20 @@ def create_app(
 
     @app.get("/ui", include_in_schema=False)
     async def ui() -> HTMLResponse:
-        """Tela única para curadoria: o token fica no navegador, a página só chama a API."""
-        return HTMLResponse(_UI.read_text(encoding="utf-8"))
+        """Tela única para curadoria e para a carteira do cliente: o token fica só na aba do
+        navegador (sessionStorage), a página só chama a própria API. A CSP com nonce barra
+        script injetado por dado de tribunal exibido na tela (D-77)."""
+        nonce = secrets.token_urlsafe(16)
+        html = _UI.read_text(encoding="utf-8").replace("<script>", f'<script nonce="{nonce}">')
+        html = html.replace("__VERSAO__", _versao_texto())
+        csp = (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'"
+        )
+        return HTMLResponse(
+            html, headers={"Content-Security-Policy": csp, "Cache-Control": "no-store"}
+        )
 
     @app.get("/v1/chaves/{chave}/versoes", tags=["consumo"])
     async def chave_versoes(chave: str, ident: Identidade = leitor) -> dict[str, Any]:

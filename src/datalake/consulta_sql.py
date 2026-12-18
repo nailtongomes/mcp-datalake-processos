@@ -333,22 +333,54 @@ def _executar(
         conn.close()
 
 
+class CotaEsgotada(Exception):
+    """Uma consulta por token de cada vez e um teto por dia (D-77): vira 429."""
+
+
 class ConsultaSql:
-    def __init__(self, arquivo: Path | None, limite_linhas: int, segundos: float) -> None:
+    def __init__(
+        self, arquivo: Path | None, limite_linhas: int, segundos: float, por_dia: int = 0
+    ) -> None:
         self.arquivo = arquivo
         self.limite_linhas = limite_linhas
         self.segundos = segundos
+        self.por_dia = por_dia  # 0 = sem teto diário
         self._vagas = asyncio.Semaphore(CONCORRENCIA)
+        self._rodando: set[str] = set()
+        self._dia = ""
+        self._contagem: dict[str, int] = {}
 
-    async def executar(self, sql: str, escopo: Escopo, limite: int | None) -> dict[str, Any]:
+    def _reservar(self, quem: str | None) -> None:
+        if quem is None:  # curador: sem cota
+            return
+        if quem in self._rodando:
+            raise CotaEsgotada("já há uma consulta deste token em andamento; espere ela terminar")
+        hoje = time.strftime("%Y-%m-%d", time.gmtime())
+        if hoje != self._dia:
+            self._dia, self._contagem = hoje, {}
+        if self.por_dia and self._contagem.get(quem, 0) >= self.por_dia:
+            raise CotaEsgotada(f"teto de {self.por_dia} consultas por dia para este token")
+        self._contagem[quem] = self._contagem.get(quem, 0) + 1
+        self._rodando.add(quem)
+
+    async def executar(
+        self, sql: str, escopo: Escopo, limite: int | None, quem: str | None = None
+    ) -> dict[str, Any]:
+        """``quem``: impressão do token, para a cota; ``None`` (curador) não tem cota."""
         if self.arquivo is None:
             raise ConsultaInvalida("consulta SQL só existe com o banco SQLite em arquivo")
         texto = sql.strip().rstrip(";").strip()
         if not texto:
             raise ConsultaInvalida("SQL vazio")
         n = min(limite or self.limite_linhas, self.limite_linhas)
-        async with self._vagas:
-            return await asyncio.to_thread(_executar, self.arquivo, texto, escopo, n, self.segundos)
+        self._reservar(quem)
+        try:
+            async with self._vagas:
+                return await asyncio.to_thread(
+                    _executar, self.arquivo, texto, escopo, n, self.segundos
+                )
+        finally:
+            self._rodando.discard(quem or "")
 
 
 def esquema() -> dict[str, Any]:

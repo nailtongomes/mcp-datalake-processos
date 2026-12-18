@@ -1,0 +1,239 @@
+"""Gera as capturas de tela do painel que aparecem no README (D-79).
+
+Sobe o serviço num diretório temporário com tokens e dados **sintéticos** (nada real),
+semeia uma base pequena, abre o painel no Chromium (Playwright) como curador e como cliente
+(``leitor@a``) e grava os PNG nesta pasta. O workflow ``telas`` roda isto a cada mudança do
+painel na main e commita as imagens, para o README mostrar sempre o painel atual.
+
+Uso: ``uv run --with playwright python docs/telas/gerar.py`` (com o Chromium do Playwright).
+"""
+
+# ruff: noqa: S310, S607 - script local: só localhost e o comando `datalake`
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+RAIZ = Path(__file__).resolve().parents[2]
+PASTA = Path(__file__).resolve().parent
+sys.path.insert(0, str(RAIZ))
+
+from tests.conftest import fixture_texto  # noqa: E402
+from tests.test_esteira import CNJ, HTML_NOVO, SCRIPT_NOVO, _cnj  # noqa: E402
+
+# Tokens só deste processo efêmero: nunca valem em lugar nenhum.
+TOKENS = {
+    "robo": "robo-telas-0123456789abcdefXY",
+    "ia": "ia-telas-0123456789abcdefghij",
+    "curador": "curador-telas-0123456789abcd",
+    "leitor@a": "leitor-a-telas-0123456789abc",
+    "leitor@b": "leitor-b-telas-0123456789abc",
+}
+
+
+def _porta_livre() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        porta: int = s.getsockname()[1]
+        return porta
+
+
+class Api:
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def __call__(self, metodo: str, caminho: str, papel: str, corpo: Any = None) -> Any:
+        dados = json.dumps(corpo).encode() if corpo is not None else None
+        req = urllib.request.Request(
+            self.url + caminho,
+            method=metodo,
+            data=dados,
+            headers={
+                "Authorization": f"Bearer {TOKENS[papel]}",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"{metodo} {caminho}: {exc.code} {exc.read()[:200]!r}") from exc
+
+
+def semear(api: Api) -> None:
+    """Processos fictícios com etiquetas de dois clientes, uma compartilhada e uma interna."""
+    html = fixture_texto("pje_capa_html/caso_basico.html")
+    etiquetas = [
+        "cliente_a;servico_cobranca",
+        "cliente_a",
+        "cliente_a;compartilhada",
+        "compartilhada",
+        "cliente_b",
+        "interno_revisar",
+    ]
+    for i, rotulo in enumerate(etiquetas):
+        cnj = _cnj(f"08{i:05d}", "2024.8.20.0001")
+        corpo = {"chave": f"tjrn-pje-1g:{cnj}:capa", "conteudo": html.replace(CNJ, cnj)}
+        api("POST", "/v1/brutos", "robo", {**corpo, "etiquetas": rotulo})
+    outro = "0809999-69.2024.8.20.0001"
+    api(
+        "POST",
+        "/v1/brutos",
+        "robo",
+        {"chave": f"tjrn-pje-2g:{outro}:capa", "conteudo": HTML_NOVO.replace(CNJ, outro)},
+    )
+    for _ in range(60):  # o worker classifica em segundo plano
+        if api("GET", "/v1/resumo", "curador")["na_fila"] == 0:
+            break
+        time.sleep(0.5)
+    exemplo = [{"entrada": HTML_NOVO}]
+    api(
+        "POST",
+        "/v1/propostas",
+        "ia",
+        {"nome": "capa_2g_html", "codigo": SCRIPT_NOVO, "exemplos": exemplo},
+    )
+    rascunho = SCRIPT_NOVO.replace("def extrai(item):\n", "def extrai(item):\n    open('x', 'w')\n")
+    api(
+        "POST",
+        "/v1/propostas",
+        "ia",
+        {"nome": "capa_2g_rascunho", "codigo": rascunho, "exemplos": exemplo},
+    )
+    cnj = _cnj("0800001", "2024.8.20.0001")
+    api(
+        "POST",
+        "/v1/sinais",
+        "ia",
+        {"categoria": "dado_errado", "texto": "classe sem o código", "entidade": cnj},
+    )
+    for cliente, etiqueta in [
+        ("a", "cliente_a"),
+        ("a", "compartilhada"),
+        ("b", "cliente_b"),
+        ("b", "compartilhada"),
+    ]:
+        api(
+            "PUT",
+            "/v1/visoes",
+            "curador",
+            {"cliente": cliente, "etiqueta": etiqueta, "ativa": True},
+        )
+    api(
+        "POST",
+        "/v1/consultas:sql",
+        "curador",
+        {"sql": "SELECT classe, count(*) FROM processos GROUP BY 1"},
+    )
+
+
+def capturar(url: str) -> list[str]:
+    from playwright.sync_api import sync_playwright
+
+    feitas: list[str] = []
+    with sync_playwright() as p:
+        # CHROMIUM_EXECUTAVEL: Chromium já instalado (ex.: /opt/pw-browsers/chromium); no CI,
+        # o do ``playwright install``.
+        executavel = os.environ.get("CHROMIUM_EXECUTAVEL") or None
+        navegador = p.chromium.launch(executable_path=executavel)
+        pagina = navegador.new_page(viewport={"width": 1440, "height": 900})
+        erros: list[str] = []
+        pagina.on("pageerror", lambda e: erros.append(str(e)))
+        pagina.on("dialog", lambda d: d.accept())
+
+        def entrar(papel: str) -> None:
+            pagina.goto(url + "/ui")
+            pagina.evaluate("sessionStorage.clear()")
+            pagina.goto(url + "/ui")
+            pagina.fill("#token", TOKENS[papel])
+            pagina.click("#entrar")
+            pagina.wait_for_timeout(1200)
+
+        def foto(nome: str) -> None:
+            pagina.wait_for_timeout(700)
+            pagina.screenshot(path=str(PASTA / f"{nome}.png"))
+            feitas.append(nome)
+
+        def aba(nome: str) -> None:
+            pagina.click(f'#abas button[data-aba="{nome}"]')
+            pagina.wait_for_timeout(700)
+
+        entrar("curador")
+        aba("base")
+        pagina.click("#lista tr.linha >> nth=0")
+        foto("01-processos")
+        aba("visoes")
+        foto("02-clientes")
+        aba("carteira")
+        foto("03-carteira-ver-como")
+        aba("propostas")
+        pagina.click('[data-proposta="2"]')
+        foto("04-propostas")
+        aba("saude")
+        foto("05-saude")
+        aba("sql")
+        pagina.fill(
+            "#sqlTexto", "SELECT justica_tr, classe, count(*) n FROM processos GROUP BY 1, 2"
+        )
+        pagina.click("#sqlRodar")
+        foto("06-consulta-sql")
+        aba("eventos")
+        pagina.click("#evLista tr.linha >> nth=0")
+        foto("07-eventos")
+        entrar("leitor@a")
+        foto("08-cliente-carteira")
+        pagina.click("[data-novidades] >> nth=0")
+        foto("09-cliente-novidades")
+        aba("base")
+        foto("10-cliente-processos")
+        navegador.close()
+        if erros:
+            raise RuntimeError(f"erros de JavaScript no painel: {erros}")
+    return feitas
+
+
+def main() -> int:
+    porta = _porta_livre()
+    with tempfile.TemporaryDirectory() as dados:
+        env = {
+            **os.environ,
+            "DATALAKE_DATA_DIR": dados,
+            "DATALAKE_DATABASE_URL": f"sqlite+aiosqlite:///{dados}/datalake.db",
+            "DATALAKE_TOKENS": ",".join(f"{k}:{v}" for k, v in TOKENS.items()),
+            "DATALAKE_PORT": str(porta),
+            "DATALAKE_CONSULTA_SQL": "leitor@a",
+            "DATALAKE_PACOTES": str(RAIZ / "pacotes" / "juridico"),
+        }
+        subprocess.run(["datalake", "migrate"], env=env, check=True, capture_output=True)
+        servidor = subprocess.Popen(
+            ["datalake", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        url = f"http://127.0.0.1:{porta}"
+        try:
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(url + "/ready", timeout=2)
+                    break
+                except (urllib.error.URLError, ConnectionError):
+                    time.sleep(0.5)
+            semear(Api(url))
+            feitas = capturar(url)
+        finally:
+            servidor.terminate()
+            servidor.wait(10)
+    print("\n".join(f"docs/telas/{n}.png" for n in feitas))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

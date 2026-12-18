@@ -13,9 +13,11 @@ RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.13.18-slim-trixie
 ARG VERSION=dev
+ARG COMMIT=desconhecido
 LABEL org.opencontainers.image.title="datalake" \
       org.opencontainers.image.description="Esteira de limpeza de dados brutos com scripts versionados" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}"
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
@@ -25,6 +27,8 @@ COPY --from=build /app/.venv /app/.venv
 # (compose.yaml) e chame POST /v1/biblioteca/recarregar (D-07).
 COPY pacotes /app/pacotes
 ENV MALLOC_ARENA_MAX=2 \
+    DATALAKE_IMAGEM_VERSAO=${VERSION} \
+    DATALAKE_IMAGEM_COMMIT=${COMMIT} \
     PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     DATALAKE_DATA_DIR=/data \

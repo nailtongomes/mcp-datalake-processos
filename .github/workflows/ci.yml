@@ -46,7 +46,8 @@ jobs:
       - name: sobe a imagem e espera /ready
         run: |
           docker run -d --name datalake-ci -p 8080:8080 \
-            -e DATALAKE_TOKENS=ia:token-de-teste-0123456789abcdef datalake:ci
+            -e DATALAKE_TOKENS=ia:token-de-teste-0123456789abcdef,curador:curador-de-teste-0123456789abcd \
+            datalake:ci
           for i in $(seq 1 30); do
             curl -fsS localhost:8080/ready && break
             sleep 2
@@ -57,6 +58,8 @@ jobs:
             -H 'Authorization: Bearer token-de-teste-0123456789abcdef' \
             -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q buscar_processos
+          # O mesmo smoke que o atualizar.sh roda na VPS (D-77), dentro do contêiner.
+          docker exec datalake-ci datalake smoke
       - name: log do contêiner
         if: failure()
         run: docker logs datalake-ci || true
