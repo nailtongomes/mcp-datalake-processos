@@ -189,9 +189,10 @@ def test_etiquetas_em_bloco_e_visao_de_cliente(cliente: Cliente) -> None:
     assert r.status_code == 200, r.text
     vistas = cliente.get("/v1/entidades", "leitor_b").json()["itens"]
     assert [e["entidade"] for e in vistas] == [CNJ, CNJ_SOLTO]
-    assert "etiquetas" not in vistas[0]  # etiqueta é organização interna
+    # Leitor vê a ficha inteira (D-64); das etiquetas, só as das visões dele.
+    assert vistas[0]["etiquetas"] == ["cliente-b"]  # campanha-x é organização interna
     nota = _nota(cliente, CNJ, "leitor_b")
-    assert "etiquetas" not in nota and "pendentes" not in nota
+    assert nota["etiquetas"] == ["cliente-b"] and "pendentes" not in nota
     assert nota["consolidado"]["campos"]["valor_causa"]["valor"] == 12345.67
 
     # Remover em bloco tira o acesso que vinha da etiqueta.

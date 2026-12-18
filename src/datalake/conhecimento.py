@@ -91,6 +91,27 @@ def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:
     )
 
 
+def entidades_do_cliente(cliente: str) -> Select[Any]:
+    """Processos que o leitor enxerga: alguma chave liberada a ele (D-11) ou numa visão sua.
+    Enxergando, vê a ficha inteira, com todas as fontes e anotações (D-64)."""
+    return select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
+
+
+async def visivel(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
+    consulta = entidades_do_cliente(cliente).where(limpos.c.entidade == entidade).limit(1)
+    if (await conn.execute(consulta)).first() is not None:
+        return True
+    # Processo só com anotação ou descoberta, sem limpo de chave liberada: pela visão.
+    pela_visao = entidades_da_visao(cliente).where(etiquetas.c.entidade == entidade).limit(1)
+    return (await conn.execute(pela_visao)).first() is not None
+
+
+async def etiquetas_do_cliente(conn: AsyncConnection, cliente: str) -> set[str]:
+    """Etiquetas que o leitor pode ver: as das visões dele (as outras dizem de outro cliente)."""
+    linhas = await conn.execute(select(visoes.c.etiqueta).where(visoes.c.cliente == cliente))
+    return {r.etiqueta for r in linhas}
+
+
 async def registros_atuais(
     conn: AsyncConnection, entidade: str, cliente: str | None = None
 ) -> list[Registro]:

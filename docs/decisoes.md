@@ -112,6 +112,7 @@ liberado para o cliente), `ia` (lê tudo, vê pendências e brutos, reserva bloc
 classificação, não administra) e `curador` (tudo, inclusive descartar, reprocessar, recarregar a
 biblioteca e ler a auditoria). O bruto só é visível para `ia` e `curador`. Na auditoria, quem
 agiu é a impressão digital do token (`token:` + 10 hex do SHA-256), nunca o token.
+*Atualizado por D-64 e D-65: o leitor vê a ficha inteira da carteira; a ia também envia dado cru e publica dado classificado.*
 
 **D-11. Acesso por cliente, acumulado por chave.**
 O robô informa `clientes` no envio; a lista de quem pode ler uma chave só cresce (um robô que
@@ -309,6 +310,7 @@ grava. `DELETE /v1/anotacoes/{id}` retira. Processo sem nenhuma captura pode ser
 ficha começa por fora. Na tabela, `anot_<campo>`; no filtro, `tem=anot_<campo>`. O leitor de
 cliente não vê anotações (o escopo dele é por chave, D-11). Anotação que se repete e acerta é
 candidata a virar regra de indicador ou script.
+*Atualizado por D-64: o leitor vê as anotações dos processos da carteira dele.*
 
 **D-33. Financeiro: todo valor em dinheiro num lugar, com a origem, sem somar.**
 Regra de indicador pode capturar uma quantia (grupo `valor`, formato brasileiro) que vira
@@ -533,6 +535,7 @@ dado. Ferramenta de escrita (etiquetar, resolver conflito, anotar) fica de fora 
 leitura mostrar o que falta: escrever pela API continua possível para quem tem o papel.
 Um processo é um registro só, venha de quantos clientes vier: o leitor vê o processo se
 alguma visão o libera, e não vê etiquetas nem resumo interno.
+*Atualizado por D-64: o leitor vê o resumo e as etiquetas das visões dele.*
 
 
 ## Endurecimento depois do teste autônomo
@@ -571,6 +574,7 @@ Documentos são consolidados na hora só com o que foi liberado (fora da carteir
 não existisse). A contagem do leitor considera só processos inteiros da carteira e só agrupa
 por campo, indicador, marco ou `qtd_*`; agrupar por parte fica para ia e curador (é por onde
 um CPF revelaria processo de outro cliente).
+*Atualizado por D-64: documentos e ficha do leitor saem do consolidado inteiro, não só do que foi liberado por chave.*
 
 **D-54. Ficha com teto de tamanho e trecho suspeito marcado.**
 Um andamento de 70 mil caracteres gerava ficha de 73 mil (18 mil tokens no MCP). Cada texto da
@@ -625,3 +629,83 @@ OAB saem sem rota nova. LGPD: o leitor só vê vínculos de processos liberados 
 CPF com token de cliente não revela processo de outro cliente nem que ele existe (404). No MCP,
 `processos_da_pessoa` e `buscar_pessoa`. A telemetria pública só conta (pessoas por CPF, CNPJ,
 OAB); nenhum nome ou documento sai dela.
+
+## Casos de uso comuns: contato, perfil, IA e receitas
+
+**D-58. Contato da pessoa: por chave forte, com a fonte, leitura auditada.**
+Acordo e cobrança precisam de telefone, e-mail ou endereço, que não vêm da capa: vêm da
+petição inicial lida por fora, da planilha do cliente, de consulta cadastral. Entram por
+`POST /v1/contatos:lote` (robo, ia; até 5 mil), presos a `cpf:`, `cnpj:` ou `oab:` com chave
+válida (D-57), nunca a um nome. Tabela própria, como as anotações (D-32): não é fato do
+processo. O mesmo contato (telefone por dígitos, e-mail em minúsculas) da mesma fonte atualiza;
+de fontes diferentes fica a lista de quem confirma. A ia lê todos; o leitor, os de quem aparece
+num processo da carteira dele (D-64) (`GET /v1/pessoas/{chave}/contatos` e no perfil). Cada
+leitura vai para a auditoria (`acao=ler_contatos`) com a `finalidade` informada. `DELETE
+/v1/contatos/{id}` corrige; `DELETE /v1/pessoas/{chave}/contatos` (curador) atende o pedido de
+eliminação do titular (LGPD, art. 18) apagando de verdade. A telemetria pública só conta.
+
+**D-59. Perfil da pessoa: números da base para acordo e para análise de litigância.**
+`GET /v1/pessoas/{chave}/perfil` junta o que estava espalhado: processos por polo, tribunal,
+classe, desfecho e último marco (do resumo, D-28), por ano de distribuição e mês nos últimos 12
+meses, valor da causa somado (sem correção, D-33), contrapartes (polo oposto) e advogados do
+lado da pessoa; para OAB, clientes representados e partes contrárias. `sinais` são frases com
+fatos medidos (pico mensal, classe dominante, advogado recorrente, clientes distintos, fichas
+mínimas): material para análise humana de litigância predatória, nunca rótulo ou conclusão, e
+sempre com o aviso de que contam só o que está na base. Leitor: só a carteira (404 fora), com os
+contatos de quem está nela (D-64). No MCP, `perfil_pessoa`.
+
+**D-60. Fichas em lote para IA e para trabalhar fora; a devolução diz se a ficha mudou.**
+`GET /v1/analises/fichas?<filtro>` (ia; leitor, só a carteira, D-64) entrega o processo inteiro, um por vez, em streaming:
+`jsonl` (consolidado, fontes, etiquetas e `versao` = quando o consolidado mudou) para
+trabalhar fora, ou `md` (as fichas objetivas, padrão 50 e até 500 por chamada, retomável com
+`depois_de`) para colar num modelo. Complementa a tabela (uma linha por processo, D-29) e os
+itens em formato longo (D-34). A volta continua sendo anotação (D-32): com `versao_base`, a
+resposta de `POST /v1/anotacoes:lote` lista em `desatualizadas` os processos cuja ficha mudou
+depois do export; a anotação é gravada mesmo assim (quem decide refazer é quem analisou).
+Corrigir fato continua sendo resolução de conflito (D-21) ou captura nova.
+
+**D-61. Arquivo v2: link sem hash, documento pelo nome e dados completos.**
+Altera D-36 em um ponto: `sha256` passa a ser opcional, porque quem baixou um documento ou
+montou um pacote nem sempre calculou o hash (com hash, a ficha mostra para conferir). `url`
+vale como `local`. Documento sem id conhecido vem com `nome` (id `doc:<nome normalizado>`). O
+escopo novo `dados` é o pacote com tudo o que se coletou do processo (JSON, ZIP, pasta), id
+`dados` ou `dados:<nome>`. Continua sem binário na API e sem parâmetro de sessão no link.
+
+**D-62. Receitas: uma página por tarefa, servida pela API e pelo MCP.**
+Cinco softwares e os agentes da equipe vão consumir a base; cada um descobrindo rotas pelo
+`/docs` repete erro. `src/datalake/receitas.md` tem uma receita por tarefa comum (ligar um
+software, enviar dados, lote por CNJ, descoberta, pessoa, contatos, advogado, IA, exportar,
+devolver, links, pedidos, novidades, problema, saúde), com o pedido pronto. Sai em
+`GET /v1/receitas` (Markdown ou índice em JSON) e `GET /v1/receitas/{caso}`, para qualquer
+token, e na ferramenta MCP `receitas`. Vai na imagem com o código; receita nova é uma seção
+`## \`caso\` — Título` e um teste que a confere.
+
+**D-63. Uma migração só antes da produção.**
+As migrações 0001 a 0010 nasceram uma por PR, num banco que ainda não foi para produção. Viraram
+uma `0001_esquema_inicial` (tabelas, índices e o índice de texto FTS5 de D-47), gerada do
+metadata e conferida por `test_schema_matches_migrations`. Banco de teste ou de homologação
+anterior é recriado do zero (apague o arquivo; a subida migra). Daqui em diante, toda mudança
+de esquema volta a ser migração nova; juntar de novo só se outra vez não houver produção.
+
+**D-64. Leitor vê a ficha inteira dos processos da carteira, e os contatos de quem está nela.**
+Substitui o recorte por chave dentro do processo (D-11, D-53) e o "leitor não vê anotações"
+(D-32). Os softwares de cliente precisam do mesmo dado que a equipe: o leitor continua vendo só
+os processos da carteira (alguma chave liberada a ele ou uma visão sua; fora disso, 404 como se
+não existisse), mas, dentro dela, vê o consolidado inteiro (todas as fontes, anotações,
+financeiro, documentos), o resumo na lista e as exportações (`/v1/analises/tabela`, `itens` e
+`fichas`), filtradas pela carteira. Das etiquetas, só as das visões dele: as outras falam de
+outros clientes e da organização interna. Contatos (D-58): o leitor lê os de quem aparece num
+processo das visões dele; leitura auditada como a da ia. Contagem por parte e a fila de
+homônimos continuam da ia (D-53, D-57). Pendências e brutos continuam da ia.
+
+**D-65. Serviço de IA externo publica dado classificado e envia cru.**
+O serviço de IA de fora usa o token `ia`: lê tudo, anota, exporta e agora também publica.
+`POST /v1/classificados:lote` (até 500) recebe `{fonte, entidade, tipo, dados, ...}` com `dados`
+já no formato do schema do tipo. Cada item passa pelo schema, pela higiene, pela plausibilidade
+e pelo dígito do CNJ, como a devolução externa de D-12, e entra na consolidação na hora com a
+fonte informada (a prioridade das fontes, D-22, decide contra os tribunais); o bruto guarda o
+`dados` para a trilha e o script fica `externo:<autor>`. Item que não passa volta em
+`recusados` e não grava nada: quem classificou corrige e reenvia (dado de IA ruim não vira
+pendência para a equipe tratar). Reenvio igual é `repetido`. A ia também pode mandar dado cru
+pelas rotas do robô (`/v1/brutos`), que segue a esteira de sempre.
+

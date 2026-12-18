@@ -133,8 +133,12 @@ async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agor
         await conn.execute(insert(acessos), novos)
 
 
-async def _gravar(
-    conn: AsyncConnection, p: Preparado, robo: str | None, agora: float
+async def gravar(
+    conn: AsyncConnection,
+    p: Preparado,
+    robo: str | None,
+    agora: float,
+    estado: str = estados.RECEBIDO,
 ) -> dict[str, Any]:
     chave = p.chave.texto
     ultimo = (
@@ -182,7 +186,7 @@ async def _gravar(
             trecho=p.trecho,
             tamanho=len(p.corpo),
             metadados=e.metadados,
-            estado=estados.RECEBIDO,
+            estado=estado,
             capturado_em=e.capturado_em.timestamp() if e.capturado_em else None,
             recebido_em=agora,
             ultimo_recebimento=agora,
@@ -225,7 +229,7 @@ async def ingerir(
             if isinstance(p, str):
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
             else:
-                gravado = await _gravar(conn, p, robo, agora)
+                gravado = await gravar(conn, p, robo, agora)
                 if p.etiquetas_ignoradas:
                     gravado["etiquetas_ignoradas"] = p.etiquetas_ignoradas
                 if p.truncado_de:

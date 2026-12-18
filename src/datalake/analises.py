@@ -38,6 +38,7 @@ from .conhecimento import (
     entidades_da_visao,
     escopo_limpos,
     etiquetas_de,
+    etiquetas_do_cliente,
     normalizar_etiqueta,
     separar_etiquetas,
 )
@@ -533,6 +534,19 @@ class Colunas:
 _NADA = object()
 
 
+async def _rotulos(
+    conn: AsyncConnection, nomes: list[str], cliente: str | None
+) -> dict[str, list[str]]:
+    """Etiquetas das entidades; para o leitor, só as das visões dele (D-64)."""
+    if not nomes:
+        return {}
+    rotulos = await etiquetas_de(conn, nomes)
+    if cliente is not None:
+        proprias = await etiquetas_do_cliente(conn, cliente)
+        rotulos = {e: [x for x in v if x in proprias] for e, v in rotulos.items()}
+    return rotulos
+
+
 async def linhas(
     db: Database,
     filtro: Filtro,
@@ -556,7 +570,7 @@ async def linhas(
         )
         async with db.leitura() as conn:
             lote = (await conn.execute(consulta)).all()
-            rotulos = await etiquetas_de(conn, [r.entidade for r in lote]) if lote else {}
+            rotulos = await _rotulos(conn, [r.entidade for r in lote], cliente)
         for r in lote:
             yield colunas.linha(r.entidade, r.resumo or {}, rotulos.get(r.entidade, []))
         entregues += len(lote)
@@ -719,6 +733,7 @@ async def itens(
     lista: str,
     depois_de: str | None = None,
     limite_entidades: int | None = None,
+    cliente: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Uma linha por item (andamento, documento, publicação...) com a entidade na frente: o
     formato que DuckDB/Polars leem direto. Retomável: ``depois_de`` = última entidade lida."""
@@ -736,13 +751,62 @@ async def itens(
             select(entidades.c.entidade, entidades.c.consolidado)
             .where(entidades.c.entidade > depois)
             .order_by(entidades.c.entidade)
-            .limit(tamanho)
+            .limit(tamanho),
+            cliente,
         )
         async with db.leitura() as conn:
             lote = (await conn.execute(consulta)).all()
         for r in lote:
             for item in _itens_de(r.consolidado or {}, lista):
                 yield {"entidade": r.entidade, **item}
+        entregues += len(lote)
+        if len(lote) < tamanho:
+            return
+        depois = lote[-1].entidade
+
+
+async def fichas(
+    db: Database,
+    filtro: Filtro,
+    depois_de: str | None = None,
+    limite_entidades: int | None = None,
+    cliente: str | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Um processo por vez, com o consolidado inteiro e as etiquetas (D-60): o pacote para
+    entregar a uma IA ou trabalhar fora. ``versao`` (quando o consolidado mudou) volta com o
+    que for devolvido, para saber se a análise foi feita sobre o dado atual."""
+    depois = depois_de or ""
+    entregues = 0
+    while True:
+        tamanho = LOTE_ITENS
+        if limite_entidades is not None:
+            tamanho = min(tamanho, limite_entidades - entregues)
+        if tamanho <= 0:
+            return
+        consulta = filtro.aplicar(
+            select(
+                entidades.c.entidade,
+                entidades.c.consolidado,
+                entidades.c.fontes,
+                entidades.c.mudou_em,
+                entidades.c.atualizado_em,
+            )
+            .where(entidades.c.entidade > depois)
+            .order_by(entidades.c.entidade)
+            .limit(tamanho),
+            cliente,
+        )
+        async with db.leitura() as conn:
+            lote = (await conn.execute(consulta)).all()
+            rotulos = await _rotulos(conn, [r.entidade for r in lote], cliente)
+        for r in lote:
+            yield {
+                "entidade": r.entidade,
+                "versao": r.mudou_em or r.atualizado_em,
+                "fontes": r.fontes,
+                "etiquetas": rotulos.get(r.entidade, []),
+                "consolidado": r.consolidado,
+            }
         entregues += len(lote)
         if len(lote) < tamanho:
             return

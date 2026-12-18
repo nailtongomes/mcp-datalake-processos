@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, backup, estados, pedidos, pessoas
+from . import __version__, backup, contatos, estados, pedidos, pessoas
 from .biblioteca import Biblioteca
 from .config import Settings
 from .schema import auditoria, brutos, entidades, grupos, limpos, sinais
@@ -490,7 +490,7 @@ async def _descoberta(conn: AsyncConnection, agora: float) -> dict[str, Any]:
         "enriquecidas": int(enriquecidas),
         "enriquecidas_em_7d_pct": round(100 * int(no_prazo) / int(maduras), 1) if maduras else None,
         "horas_ate_enriquecer_mediana": mediana,
-        "pessoas": await pessoas.contagem(conn),
+        "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
     }
 
 
@@ -502,7 +502,7 @@ def _linha_descoberta(d: dict[str, Any]) -> str:
         f"{d.get('enriquecidas', 0)} enriquecidas"
         + (f" ({pct}% em até 7 dias)" if pct is not None else "")
         + f" · pessoas: {p.get('pessoas_cpf', 0)} CPF, {p.get('pessoas_cnpj', 0)} CNPJ, "
-        f"{p.get('advogados_oab', 0)} OAB"
+        f"{p.get('advogados_oab', 0)} OAB, {p.get('pessoas_com_contato', 0)} com contato"
     )
 
 

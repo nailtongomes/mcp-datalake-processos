@@ -11,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import estados
 from .analises import Filtro
 from .biblioteca import Biblioteca
-from .conhecimento import consolidar_entidade, escopo_limpos, etiquetas_de
+from .conhecimento import (
+    consolidar_entidade,
+    escopo_limpos,
+    etiquetas_de,
+    etiquetas_do_cliente,
+    visivel,
+)
 from .consolidacao import normalizar
 from .pipeline import carregar_corpo
 from .schema import brutos, entidades, grupos, limpos
@@ -104,7 +110,21 @@ async def nota_entidade(
     conn: AsyncConnection, entidade: str, *, cliente: str | None, bib: Biblioteca
 ) -> dict[str, Any]:
     """Tudo o que se sabe de uma entidade: a visão consolidada (D-20) e, embaixo, a última versão
-    limpa de cada chave, com a referência ao bruto de onde saiu."""
+    limpa de cada chave, com a referência ao bruto de onde saiu.
+
+    Leitor (D-64): se enxerga o processo, vê a ficha inteira (todas as fontes, anotações); das
+    etiquetas, só as das visões dele. Se não enxerga, a nota volta vazia (404 na rota)."""
+    leitor = cliente
+    if leitor is not None:
+        if not await visivel(conn, entidade, leitor):
+            return {
+                "entidade": entidade,
+                "fontes": [],
+                "tipos": [],
+                "consolidado": None,
+                "registros": [],
+            }
+        cliente = None
     ultimas = (
         select(limpos.c.chave, func.max(limpos.c.versao).label("versao"))
         .where(limpos.c.entidade == entidade)
@@ -150,6 +170,10 @@ async def nota_entidade(
             )
         ).all()
         nota["pendentes"] = {chave: n for chave, n in pendentes}
+    if leitor is not None:
+        proprias = await etiquetas_do_cliente(conn, leitor)
+        nota["etiquetas"] = [e for e in nota.get("etiquetas", []) if e in proprias]
+        nota.pop("pendentes", None)
     return nota
 
 
@@ -184,28 +208,31 @@ async def listar_entidades(
     linhas = (await conn.execute(consulta)).all()
     mais = len(linhas) > limite
     linhas = linhas[:limite]
-    rotulos = await etiquetas_de(conn, [r.entidade for r in linhas]) if cliente is None else {}
+    rotulos = await etiquetas_de(conn, [r.entidade for r in linhas])
+    if cliente is not None:
+        proprias = await etiquetas_do_cliente(conn, cliente)
+        rotulos = {e: [x for x in v if x in proprias] for e, v in rotulos.items()}
     itens = []
     for r in linhas:
         item: dict[str, Any] = {"entidade": r.entidade, "atualizado_em": r.atualizado_em}
-        if cliente is None:
-            res = r.resumo or {}
-            campos = res.get("campos", {})
-            item |= {
-                "fontes": r.fontes,
-                "tipos": r.tipos,
-                "registros": r.registros,
-                "conflitos": r.conflitos,
-                "etiquetas": rotulos.get(r.entidade, []),
-                "ultimo_evento": r.ultimo_evento,
-                "resumo": {
-                    c: campos[c]
-                    for c in ("classe", "orgao_julgador", "tribunal", "valor_causa")
-                    if c in campos
-                },
-                "partes": [p.get("nome") for p in res.get("partes", [])][:6],
-                "indicadores": sorted(res.get("indicadores", {})),
-            }
+        # Leitor vê o mesmo resumo (D-64), com as etiquetas dele.
+        res = r.resumo or {}
+        campos = res.get("campos", {})
+        item |= {
+            "fontes": r.fontes,
+            "tipos": r.tipos,
+            "registros": r.registros,
+            "conflitos": r.conflitos,
+            "etiquetas": rotulos.get(r.entidade, []),
+            "ultimo_evento": r.ultimo_evento,
+            "resumo": {
+                c: campos[c]
+                for c in ("classe", "orgao_julgador", "tribunal", "valor_causa")
+                if c in campos
+            },
+            "partes": [p.get("nome") for p in res.get("partes", [])][:6],
+            "indicadores": sorted(res.get("indicadores", {})),
+        }
         itens.append(item)
     return {"itens": itens, "proximo": itens[-1]["entidade"] if mais and itens else None}
 

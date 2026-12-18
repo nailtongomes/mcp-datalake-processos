@@ -28,11 +28,13 @@ from .. import (
     backup,
     conhecimento,
     consultas,
+    contatos,
     estados,
     pedidos,
     pessoas,
     propostas,
     reanalise,
+    receitas,
     sinais,
     telemetria,
 )
@@ -51,7 +53,7 @@ from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
-from ..schema import auditoria, etiquetas
+from ..schema import auditoria, entidades, etiquetas
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, exigir
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -104,6 +106,53 @@ class BrutoIn(BaseModel):
 
 class LoteIn(BaseModel):
     itens: list[BrutoIn] = Field(min_length=1)
+
+
+class ClassificadoIn(BaseModel):
+    """Dado já no formato do schema do tipo, classificado por um serviço externo (D-65)."""
+
+    chave: str | None = Field(default=None, max_length=300, description="fonte:entidade:tipo")
+    fonte: str | None = Field(default=None, max_length=80, description="quem trouxe o dado")
+    entidade: str | None = Field(default=None, max_length=200, description="o CNJ")
+    tipo: str | None = Field(default=None, max_length=80, description="capa, movimentacao...")
+    dados: dict[str, Any] = Field(description="no formato de GET /v1/tipos/{tipo}/schema")
+    origem: str | None = Field(default=None, max_length=2000)
+    clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
+        default_factory=list, max_length=200
+    )
+    etiquetas: str | list[Annotated[str, Field(max_length=2000)]] = Field(
+        default_factory=list, max_length=2000
+    )
+    capturado_em: datetime | None = None
+    autor: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,39}$")
+
+    @model_validator(mode="after")
+    def _montar_chave(self) -> ClassificadoIn:
+        partes = (self.fonte, self.entidade, self.tipo)
+        if self.chave is None:
+            if not all(partes):
+                raise ValueError("envie chave (fonte:entidade:tipo) ou fonte, entidade e tipo")
+            self.chave = ":".join(p.strip() for p in partes if p)
+        elif any(partes):
+            raise ValueError("envie chave ou fonte/entidade/tipo, não os dois")
+        return self
+
+    def entrada(self) -> Entrada:
+        assert self.chave is not None
+        return Entrada(
+            chave=self.chave,
+            conteudo=self.dados,
+            origem=self.origem,
+            motor=self.autor,
+            formato="json",
+            clientes=self.clientes,
+            etiquetas=self.etiquetas,
+            capturado_em=self.capturado_em,
+        )
+
+
+class ClassificadosIn(BaseModel):
+    itens: list[ClassificadoIn] = Field(min_length=1, max_length=500)
 
 
 class DescobertasIn(BaseModel):
@@ -283,15 +332,36 @@ class AnotacaoIn(BaseModel):
     evidencia: str | None = Field(default=None, max_length=4000)
     confianca: str | None = Field(default=None, max_length=20)
     gerado_em: str | None = Field(default=None, max_length=25)
+    versao_base: float | None = Field(
+        default=None,
+        description="a `versao` da ficha exportada em /v1/analises/fichas sobre a qual a "
+        "análise foi feita: a resposta avisa se a ficha mudou desde então",
+    )
 
     def registro(self) -> dict[str, Any]:
         if self.valor is None or len(json.dumps(self.valor, ensure_ascii=False)) > 10_000:
             raise ValueError(f"{self.entidade}#{self.campo}: valor vazio ou maior que 10 KB")
-        return {**self.model_dump(), "entidade": normalizar_entidade(self.entidade)}
+        dados = self.model_dump(exclude={"versao_base"})
+        return {**dados, "entidade": normalizar_entidade(self.entidade)}
 
 
 class AnotacoesIn(BaseModel):
     itens: list[AnotacaoIn] = Field(min_length=1, max_length=5000)
+
+
+class ContatoIn(BaseModel):
+    pessoa: str = Field(max_length=40, description="CPF, CNPJ ou OAB (RN12345), com ou sem prefixo")
+    tipo: Literal["telefone", "email", "endereco", "outro"]
+    valor: str = Field(min_length=3, max_length=500)
+    fonte: str = Field(pattern=r"^[a-z0-9][a-z0-9._:-]{0,79}$", description="ex.: peticao-inicial")
+    entidade: str | None = Field(default=None, max_length=200, description="processo de origem")
+    evidencia: str | None = Field(default=None, max_length=2000)
+    confianca: str | None = Field(default=None, max_length=20)
+    coletado_em: str | None = Field(default=None, max_length=25)
+
+
+class ContatosIn(BaseModel):
+    itens: list[ContatoIn] = Field(min_length=1, max_length=5000)
 
 
 _SISTEMA = r"^[a-z0-9._-]{1,60}$"
@@ -576,6 +646,28 @@ def create_app(
     ) -> dict[str, Any]:
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
+    # --- Receitas (D-62) ------------------------------------------------------------------
+
+    todos = Depends(exigir("robo", "leitor", "ia"))
+
+    @app.get("/v1/receitas", tags=["saúde"], response_model=None)
+    async def ver_receitas(
+        formato: Literal["md", "json"] = "md", _: Identidade = todos
+    ) -> PlainTextResponse | dict[str, Any]:
+        """Como fazer cada tarefa comum (enviar dados, cadastrar lote, descoberta, pessoa,
+        advogado, IA, exportar e devolver, links...), com o pedido pronto para copiar."""
+        if formato == "json":
+            return {"receitas": receitas.indice()}
+        return PlainTextResponse(receitas.texto(), media_type="text/markdown")
+
+    @app.get("/v1/receitas/{caso}", tags=["saúde"], response_model=None)
+    async def ver_receita(caso: str, _: Identidade = todos) -> PlainTextResponse:
+        """Uma receita só (o ``caso`` vem do índice de ``/v1/receitas?formato=json``)."""
+        trecho = receitas.receita(caso)
+        if trecho is None:
+            raise NaoEncontrado(f"receita {caso!r}: veja /v1/receitas?formato=json")
+        return PlainTextResponse(trecho, media_type="text/markdown")
+
     # --- Telemetria e sinais (D-41, D-42) ---------------------------------------------------
 
     async def _publico_ou_ia(request: Request) -> None:
@@ -672,7 +764,7 @@ def create_app(
     # --- Robôs ----------------------------------------------------------------------------
 
     @app.post("/v1/brutos", status_code=202, tags=["robôs"])
-    async def enviar(item: BrutoIn, ident: Identidade = robo) -> dict[str, Any]:
+    async def enviar(item: BrutoIn, ident: Identidade = navegador) -> dict[str, Any]:
         """Envia e esquece. ``status``: novo, repetido, nova_versao (ou invalido)."""
         return await _ingerir_um(item, ident)
 
@@ -686,7 +778,7 @@ def create_app(
         motor: str | None = Query(None, pattern=_TEXTO_CURTO),
         etiquetas: str | None = Query(None, max_length=2000, description='"a;b;c"'),
         clientes: str | None = Query(None, max_length=2000, description='"a,b"'),
-        ident: Identidade = robo,
+        ident: Identidade = navegador,
     ) -> dict[str, Any]:
         """O corpo é a própria captura (HTML, texto, Markdown, JSON), sem envelope (D-46).
 
@@ -738,7 +830,7 @@ def create_app(
         return resultado
 
     @app.post("/v1/brutos:lote", tags=["robôs"])
-    async def enviar_lote(lote: LoteIn, ident: Identidade = robo) -> dict[str, Any]:
+    async def enviar_lote(lote: LoteIn, ident: Identidade = navegador) -> dict[str, Any]:
         if len(lote.itens) > settings.max_lote_itens:
             raise ValueError(f"no máximo {settings.max_lote_itens} itens por lote")
         resultados = await ingerir(
@@ -753,6 +845,32 @@ def create_app(
             elif r.get("etiquetas_ignoradas"):
                 medidor.recusa("/v1/brutos:lote", "etiqueta inválida ignorada (a captura entrou)")
         return {"resultados": resultados, "contagem": contagem}
+
+    @app.post("/v1/classificados:lote", tags=["robôs"])
+    async def publicar_classificados(
+        corpo: ClassificadosIn, ident: Identidade = ia
+    ) -> dict[str, Any]:
+        """Serviço de IA externo publica o que já classificou (D-65): até 500 itens
+        ``{fonte, entidade, tipo, dados, origem?, clientes?, etiquetas?, capturado_em?, autor?}``
+        com ``dados`` no formato do schema do tipo (``GET /v1/tipos/{tipo}/schema``).
+
+        Passa pelo schema, pela higiene e pela validação do CNJ e entra na consolidação na hora,
+        como a fonte informada, sem script (fica registrado ``externo:<autor>``). O que não
+        passa volta em ``recusados`` e nada é gravado. Para dado cru, use ``/v1/brutos``."""
+        padrao = ident.impressao.replace("token:", "token-")
+        por_autor: dict[str, list[tuple[Entrada, dict[str, Any]]]] = {}
+        for c in corpo.itens:
+            por_autor.setdefault(c.autor or padrao, []).append((c.entrada(), c.dados))
+        saida: list[dict[str, Any]] = []
+        for quem, lote in por_autor.items():
+            saida += await servicos.pipeline.publicar_classificados(lote, quem)
+        contagem: dict[str, int] = {}
+        for r in saida:
+            rotulo = r.get("estado") or r["status"]
+            contagem[rotulo] = contagem.get(rotulo, 0) + 1
+        recusados = [r for r in saida if r["status"] == "recusado"]
+        await _auditar(servicos, ident, "classificados", None, {"contagem": contagem})
+        return {"contagem": contagem, "itens": saida[:500], "recusados": recusados[:100]}
 
     @app.post("/v1/descobertas:lote", tags=["robôs"])
     async def descobertas(
@@ -899,6 +1017,103 @@ def create_app(
                 conn, _chave(chave), ident.escopo, polo, papel, depois_de, limite
             )
 
+    @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
+    async def perfil_da_pessoa(
+        chave: str,
+        contatos_: bool = Query(
+            True, alias="contatos", description="ia: inclui telefone, e-mail e endereço"
+        ),
+        finalidade: str | None = Query(
+            None, max_length=120, description="para a auditoria: acordo, cobrança, litigância"
+        ),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Tudo o que a base sabe de uma pessoa ou advogado, em números (D-59): polos,
+        tribunais, classes, desfechos, distribuição por ano e nos últimos 12 meses,
+        contrapartes e advogados (ou clientes, para OAB), sinais para análise de litigância e,
+        os contatos com a origem (D-58). Leitor: só a carteira dele, e contatos de quem está
+        nela (D-64)."""
+        alvo = _chave(chave)
+        async with servicos.db.leitura() as conn:
+            achado = await pessoas.perfil(conn, alvo, ident.escopo, time.time())
+            if achado is None:
+                lista = await contatos.da_pessoa(conn, alvo) if ident.escopo is None else []
+                if not lista:
+                    raise NaoEncontrado("nenhum processo nem contato com esta pessoa")
+                achado = {"chave": alvo, "processos": 0, "sinais": []}
+            elif contatos_:
+                lista = await contatos.da_pessoa(conn, alvo)
+            else:
+                lista = []
+        if contatos_:
+            achado["contatos"] = lista
+            await _auditar(
+                servicos,
+                ident,
+                "ler_contatos",
+                alvo,
+                {"contatos": len(lista), "finalidade": finalidade},
+            )
+        return achado
+
+    @app.get("/v1/pessoas/{chave}/contatos", tags=["pessoas"])
+    async def contatos_da_pessoa(
+        chave: str,
+        finalidade: str | None = Query(None, max_length=120),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Telefone, e-mail e endereço da pessoa, cada um com as fontes que o confirmam (D-58).
+        Cada leitura fica na auditoria, com a finalidade informada. Leitor: só de quem aparece
+        num processo da carteira dele (fora dela, 404, D-64)."""
+        alvo = _chave(chave)
+        async with servicos.db.leitura() as conn:
+            if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
+                raise NaoEncontrado("nenhum processo com esta pessoa")
+            lista = await contatos.da_pessoa(conn, alvo)
+        await _auditar(
+            servicos,
+            ident,
+            "ler_contatos",
+            alvo,
+            {"contatos": len(lista), "finalidade": finalidade},
+        )
+        return {"chave": alvo, "contatos": lista}
+
+    @app.post("/v1/contatos:lote", tags=["pessoas"])
+    async def gravar_contatos(corpo: ContatosIn, ident: Identidade = navegador) -> dict[str, Any]:
+        """Até 5 mil contatos ``{pessoa, tipo, valor, fonte, entidade?, evidencia?,
+        confianca?, coletado_em?}``. Presos ao CPF, CNPJ ou OAB, nunca a um nome. O mesmo
+        contato da mesma fonte atualiza; inválido volta em ``recusados`` (D-58)."""
+        async with servicos.db.escrita() as conn:
+            r = await contatos.gravar(conn, [c.model_dump() for c in corpo.itens], ident.impressao)
+        await _auditar(
+            servicos,
+            ident,
+            "gravar_contatos",
+            None,
+            {k: r[k] for k in ("recebidos", "novos", "atualizados", "total_recusados")},
+        )
+        return r
+
+    @app.delete("/v1/contatos/{contato_id}", tags=["pessoas"])
+    async def apagar_contato(contato_id: int, ident: Identidade = ia) -> dict[str, Any]:
+        """Apaga um contato errado (de verdade, não só esconde)."""
+        async with servicos.db.escrita() as conn:
+            n = await contatos.apagar(conn, contato_id, None)
+        if not n:
+            raise NaoEncontrado("contato não existe")
+        await _auditar(servicos, ident, "apagar_contato", str(contato_id))
+        return {"apagados": n}
+
+    @app.delete("/v1/pessoas/{chave}/contatos", tags=["pessoas"])
+    async def eliminar_contatos(chave: str, ident: Identidade = curador) -> dict[str, Any]:
+        """Pedido de eliminação do titular (LGPD, art. 18): apaga todos os contatos dele."""
+        alvo = _chave(chave)
+        async with servicos.db.escrita() as conn:
+            n = await contatos.apagar(conn, None, alvo)
+        await _auditar(servicos, ident, "eliminar_contatos", alvo, {"apagados": n})
+        return {"chave": alvo, "apagados": n}
+
     @app.get("/v1/entidades/{entidade}/documentos", tags=["navegação"])
     async def documentos(
         entidade: str,
@@ -914,15 +1129,11 @@ def create_app(
         processo está em cada sistema. Mais recente primeiro."""
         nome = normalizar_entidade(entidade)
         async with servicos.db.leitura() as conn:
-            if ident.escopo is None:
+            # Leitor: o processo inteiro, se ele o enxerga (D-64).
+            if ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo):
                 c = await consultas.consolidado(conn, nome)
             else:
-                # Leitor: só o que foi liberado a ele, consolidado na hora (D-53).
-                c = await conhecimento.consolidar_entidade(
-                    conn, nome, servicos.biblioteca, ident.escopo
-                )
-                if not c.get("fontes"):
-                    c = None
+                c = None
         if c is None:
             raise NaoEncontrado("nada consolidado para esta entidade")
         return consultas.filtrar_documentos(
@@ -1027,14 +1238,38 @@ def create_app(
     # --- Anotações: o que se descobriu por fora volta para a ficha (D-32) -----------------
 
     @app.post("/v1/anotacoes:lote", tags=["anotações"])
-    async def anotar(corpo: AnotacoesIn, ident: Identidade = ia) -> dict[str, int]:
+    async def anotar(corpo: AnotacoesIn, ident: Identidade = ia) -> dict[str, Any]:
         """Até 5 mil anotações por chamada (resultado de IA local, planilha do cliente, leitura
         humana). Ficam separadas dos fatos: não sobrescrevem campo de script; a mesma
-        (entidade, campo, fonte, documento) com valor novo aposenta a anterior."""
+        (entidade, campo, fonte, documento) com valor novo aposenta a anterior.
+
+        Com ``versao_base`` (a ``versao`` da ficha exportada), a resposta lista em
+        ``desatualizadas`` os processos cuja ficha mudou depois da exportação: a anotação é
+        gravada assim mesmo, mas vale refazer a análise deles (D-60)."""
         registros = [a.registro() for a in corpo.itens]
+        bases: dict[str, float] = {}
+        for a, reg in zip(corpo.itens, registros, strict=True):
+            if a.versao_base is not None:
+                bases[reg["entidade"]] = min(a.versao_base, bases.get(reg["entidade"], 1e18))
         async with servicos.db.escrita() as conn:
-            r = await conhecimento.anotar(conn, servicos.biblioteca, registros, ident.impressao)
+            desatualizadas: list[str] = []
+            for pedaco in [list(bases)[i : i + 500] for i in range(0, len(bases), 500)]:
+                linhas = await conn.execute(
+                    select(
+                        entidades.c.entidade, entidades.c.mudou_em, entidades.c.atualizado_em
+                    ).where(entidades.c.entidade.in_(pedaco))
+                )
+                desatualizadas += [
+                    x.entidade
+                    for x in linhas
+                    if (x.mudou_em or x.atualizado_em) > bases[x.entidade] + 1e-3
+                ]
+            r: dict[str, Any] = dict(
+                await conhecimento.anotar(conn, servicos.biblioteca, registros, ident.impressao)
+            )
         await _auditar(servicos, ident, "anotar", None, r)
+        if bases:
+            r["desatualizadas"] = sorted(desatualizadas)[:500]
         return r
 
     @app.delete("/v1/anotacoes/{anotacao_id}", tags=["anotações"])
@@ -1228,7 +1463,7 @@ def create_app(
         depois_de: str | None = Query(None, description="retomar após esta entidade"),
         limite_entidades: int | None = Query(None, ge=1, le=1_000_000),
         gzip: bool = Query(True, description="jsonl.gz (padrão) ou jsonl"),
-        ident: Identidade = ia,
+        ident: Identidade = leitor,
     ) -> StreamingResponse:
         """Formato longo: uma linha JSON por item (andamento, documento, publicação, anotação,
         valor financeiro...), com a entidade. Para baixar, analisar fora (DuckDB, Polars, IA
@@ -1237,7 +1472,9 @@ def create_app(
         filtro.validar()
         if lista not in analises.LISTAS_ITENS:
             raise ValueError(f"lista: use {', '.join(analises.LISTAS_ITENS)}")
-        fluxo = analises.itens(servicos.db, filtro, lista, depois_de, limite_entidades)
+        fluxo = analises.itens(
+            servicos.db, filtro, lista, depois_de, limite_entidades, ident.escopo
+        )
         await _auditar(servicos, ident, "itens", lista, {"filtro": _sem_vazios(filtro)})
 
         async def corpo() -> AsyncIterator[bytes]:
@@ -1256,6 +1493,64 @@ def create_app(
         return StreamingResponse(
             corpo(),
             media_type="application/gzip" if gzip else "application/x-ndjson",
+            headers={
+                "Content-Disposition": f'attachment; filename="{nome}{".gz" if gzip else ""}"'
+            },
+        )
+
+    @app.get("/v1/analises/fichas", tags=["análises"], response_model=None)
+    async def exportar_fichas(
+        filtro: FiltroQuery,
+        formato: Literal["jsonl", "md"] = Query(
+            "jsonl", description="jsonl: consolidado inteiro por linha; md: fichas para IA"
+        ),
+        depois_de: str | None = Query(None, description="retomar após esta entidade"),
+        limite_entidades: int | None = Query(
+            None, ge=1, le=1_000_000, description="md: padrão 50, até 500"
+        ),
+        gzip: bool = Query(False, description="comprimir (vale a pena acima de mil processos)"),
+        ident: Identidade = leitor,
+    ) -> StreamingResponse:
+        """O processo inteiro, um por vez, do que o filtro alcança (D-60).
+
+        - ``jsonl``: uma linha por processo com ``versao``, fontes, etiquetas e o consolidado
+          (campos, listas, conflitos, marcos, indicadores, anotações). Para trabalhar fora; o
+          que se descobrir volta em ``/v1/anotacoes:lote`` com ``versao_base``.
+        - ``md``: as fichas objetivas em sequência, prontas para colar num modelo (cada uma
+          até 30 mil caracteres, D-54). Use filtro estreito: 50 fichas já são muitos tokens."""
+        filtro.validar()
+        if formato == "md":
+            if limite_entidades is not None and limite_entidades > 500:
+                raise ValueError("md: até 500 fichas por chamada (retome com depois_de)")
+            limite_entidades = limite_entidades or 50
+        fluxo = analises.fichas(servicos.db, filtro, depois_de, limite_entidades, ident.escopo)
+        await _auditar(servicos, ident, "fichas", formato, {"filtro": _sem_vazios(filtro)})
+
+        def linha(item: dict[str, Any]) -> str:
+            if formato == "jsonl":
+                return json.dumps(item, ensure_ascii=False) + "\n"
+            nota = {k: item[k] for k in ("entidade", "fontes", "etiquetas", "consolidado")}
+            return ficha_markdown(nota) + f"\n<!-- versao {item['versao']} -->\n\n---\n\n"
+
+        async def corpo() -> AsyncIterator[bytes]:
+            z = analises.Gzip() if gzip else None
+            ultimo = None
+            async for item in fluxo:
+                ultimo = item["entidade"]
+                dados = linha(item).encode()
+                yield z.parte(dados) if z else dados
+            if formato == "md":
+                fim = f"<!-- fim; para continuar: depois_de={ultimo or ''} -->\n".encode()
+                yield z.parte(fim) if z else fim
+            if z:
+                yield z.fim()
+
+        extensao = "jsonl" if formato == "jsonl" else "md"
+        nome = f"fichas-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.{extensao}"
+        tipo_midia = "application/x-ndjson" if formato == "jsonl" else "text/markdown"
+        return StreamingResponse(
+            corpo(),
+            media_type="application/gzip" if gzip else tipo_midia,
             headers={
                 "Content-Disposition": f'attachment; filename="{nome}{".gz" if gzip else ""}"'
             },
@@ -1355,13 +1650,13 @@ def create_app(
         formato: Literal["csv", "jsonl", "json"] = "csv",
         separador: Literal[";", ",", "tab"] = ";",
         limite: int | None = Query(None, ge=1, le=1_000_000),
-        ident: Identidade = ia,
+        ident: Identidade = leitor,
     ) -> StreamingResponse | dict[str, Any]:
         """Uma linha por entidade, para planilha ou n8n. CSV com ``;`` e vírgula decimal abre
         direto no Excel em português. Em streaming: 30 mil linhas sem segurar memória."""
         filtro.validar()
         cols = Colunas(servicos.biblioteca, _lista_param(campos), parte, evidencias)
-        fluxo = analises.linhas(servicos.db, filtro, cols, limite=limite)
+        fluxo = analises.linhas(servicos.db, filtro, cols, ident.escopo, limite=limite)
         await _auditar(
             servicos, ident, "tabela", formato, {"filtro": _sem_vazios(filtro), "parte": parte}
         )

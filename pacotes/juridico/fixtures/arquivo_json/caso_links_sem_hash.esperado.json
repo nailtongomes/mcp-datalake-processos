@@ -1,0 +1,27 @@
+{
+  "numero_processo": "1000004-41.2025.8.19.0001",
+  "arquivos": [
+    {
+      "id": "dados",
+      "escopo": "dados",
+      "local": "s3://dados/1000004-41.2025.8.19.0001/completo.zip",
+      "documentos": 41,
+      "mime": "application/zip",
+      "gerado_em": "2026-12-01T10:00:00"
+    },
+    {
+      "id": "dados:andamentos_tj",
+      "escopo": "dados",
+      "local": "https://exemplo.com.br/export/andamentos.json",
+      "nome": "Andamentos TJ"
+    },
+    {
+      "id": "doc:sentenca_12_03_2026",
+      "escopo": "documento",
+      "local": "https://drive.exemplo.com.br/arquivos/sentenca.pdf?id=77",
+      "nome": "Sentença 12/03/2026",
+      "paginas": 8,
+      "mime": "application/pdf"
+    }
+  ]
+}

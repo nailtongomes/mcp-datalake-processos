@@ -262,10 +262,16 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
         linhas += ["## Arquivos (fora da API)", "", "| Arquivo | Páginas | Local | sha256 |"]
         linhas.append("|---|---|---|---|")
         for a in arquivos:
-            rotulo = "cópia integral" if a.get("escopo") == "integral" else a.get("documento")
+            if a.get("escopo") == "integral":
+                rotulo = "cópia integral"
+            elif a.get("escopo") == "dados":
+                rotulo = f"dados completos{': ' + a['nome'] if a.get('nome') else ''}"
+            else:
+                rotulo = a.get("nome") or a.get("documento")
+            sha = f"`{a['sha256'][:12]}…`" if a.get("sha256") else "—"
             linhas.append(
                 f"| {_celula(str(rotulo or a.get('id')))} | {a.get('paginas') or ''} | "
-                f"`{_celula(str(a.get('local')))}` | `{str(a.get('sha256'))[:12]}…` |"
+                f"`{_celula(str(a.get('local')))}` | {sha} |"
             )
         linhas.append("")
 
