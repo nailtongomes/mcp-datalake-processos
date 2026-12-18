@@ -96,9 +96,13 @@ def test_contatos_presos_ao_documento_com_fonte_e_auditoria(cliente: Cliente) ->
         ).status_code
         == 403
     )
-    assert cliente.get(f"/v1/pessoas/{CPF}/contatos", "leitor_a").status_code == 403
+    # Leitor lê contato de quem está na carteira dele (D-64); fora dela, 404.
+    do_leitor = cliente.get(f"/v1/pessoas/{CPF}/contatos", "leitor_a").json()
+    assert do_leitor["contatos"][0]["tipo"] == "telefone"
     perfil_leitor = cliente.get(f"/v1/pessoas/{CPF}/perfil", "leitor_a").json()
-    assert "contatos" not in perfil_leitor
+    assert perfil_leitor["contatos"][0]["tipo"] == "telefone"
+    assert cliente.get("/v1/pessoas/39053344705/contatos", "leitor_a").status_code == 404
+    assert cliente.get(f"/v1/pessoas/cnpj:{CNPJ}/contatos", "leitor_b").status_code == 200
 
     # Corrigir um, e o pedido de eliminação do titular apaga tudo.
     um = tel["fontes"][0]["id"]
@@ -164,7 +168,7 @@ def test_perfil_da_pessoa_e_do_advogado_para_acordo_e_litigancia(cliente: Client
     assert texto.startswith(f"# cpf:{CPF} — JOÃO DA SILVA SAURO")
     assert "## Contrapartes" in texto and "joao@exemplo.com" in texto
     texto_leitor = _ferramenta(cliente, "leitor_a", "perfil_pessoa", documento_ou_oab=CPF)
-    assert "## Contatos" not in texto_leitor
+    assert "joao@exemplo.com" in texto_leitor  # contato de quem está na carteira (D-64)
 
 
 def test_fichas_em_lote_para_ia_e_devolucao_com_versao(cliente: Cliente) -> None:
@@ -186,7 +190,12 @@ def test_fichas_em_lote_para_ia_e_devolucao_com_versao(cliente: Cliente) -> None
     assert (
         cliente.get("/v1/analises/fichas?formato=md&limite_entidades=501", "ia").status_code == 422
     )
-    assert cliente.get("/v1/analises/fichas", "leitor_a").status_code == 403
+    # Leitor exporta a carteira dele, inteira, com as etiquetas dele só (D-64).
+    _visoes(cliente)
+    do_leitor = cliente.get("/v1/analises/fichas", "leitor_a")
+    linhas_leitor = [json.loads(x) for x in do_leitor.text.splitlines() if x]
+    assert [x["entidade"] for x in linhas_leitor] == [A]
+    assert linhas_leitor[0]["etiquetas"] == ["cliente_a"]
 
     def anotar(base: float) -> dict[str, Any]:
         r = cliente.post(
@@ -253,6 +262,7 @@ def test_receitas_na_api_e_no_mcp(cliente: Cliente) -> None:
         "links",
         "contatos",
         "onboarding",
+        "publicar",
     } <= casos
     texto = cliente.get("/v1/receitas", "leitor_a").text
     assert texto.startswith("# Receitas do datalake")
@@ -263,3 +273,97 @@ def test_receitas_na_api_e_no_mcp(cliente: Cliente) -> None:
 
     assert "- devolver:" in _ferramenta(cliente, "leitor_a", "receitas")
     assert "/v1/anotacoes:lote" in _ferramenta(cliente, "ia", "receitas", caso="devolver")
+
+
+def test_leitor_ve_a_ficha_inteira_da_carteira(cliente: Cliente) -> None:
+    """D-64: dentro da carteira, o leitor vê todas as fontes, anotações e documentos."""
+    # A captura vem liberada só para o cliente a por chave; a publicação do DJEN não.
+    cliente.enviar(f"jusbr:{A}:captura", _capa(A), clientes=["a"])
+    cliente.enviar(f"jusbr:{B}:captura", _capa(B))
+    cliente.processar()
+    cliente.post(
+        "/v1/anotacoes:lote",
+        "ia",
+        json={"itens": [{"entidade": A, "campo": "risco", "valor": "baixo", "fonte": "ia-x"}]},
+    )
+    nota = cliente.get(f"/v1/entidades/{A}", "leitor_a").json()
+    assert nota["consolidado"]["anotacoes"]["risco"][0]["valor"] == "baixo"
+    assert cliente.get(f"/v1/entidades/{B}", "leitor_a").status_code == 404
+    md = cliente.get(f"/v1/entidades/{A}?formato=md", "leitor_a").text
+    assert "risco" in md
+    itens = cliente.get("/v1/analises/itens?lista=partes&gzip=false", "leitor_a").text
+    assert A in itens and B not in itens
+    tabela = cliente.get("/v1/analises/tabela?formato=jsonl", "leitor_a").text
+    assert A in tabela and B not in tabela
+    lista = cliente.get("/v1/entidades", "leitor_a").json()["itens"]
+    assert [e["entidade"] for e in lista] == [A] and lista[0]["resumo"]["tribunal"] == "TJRN"
+
+
+def test_ia_externa_publica_dado_classificado(cliente: Cliente) -> None:
+    """D-65: serviço de IA externo manda o dado já no schema e ele entra na consolidação."""
+    capa = {
+        "numero": A,
+        "classe": "Procedimento Comum Cível",
+        "orgao_julgador": "1ª Vara Cível de Natal",
+        "partes": [
+            {"polo": "ativo", "nome": "JOÃO DA SILVA SAURO", "documento": CPF},
+            {"polo": "passivo", "nome": "EMPRESA FICTÍCIA DE TESTE LTDA", "documento": CNPJ},
+        ],
+        "valor_causa": 5000,
+    }
+    r = cliente.post(
+        "/v1/classificados:lote",
+        "ia",
+        json={
+            "itens": [
+                {
+                    "fonte": "ia-externa",
+                    "entidade": A,
+                    "tipo": "capa",
+                    "dados": capa,
+                    "etiquetas": "revisao_ia",
+                    "autor": "servico-ia",
+                },
+                # sem campo obrigatório: recusado, nada gravado
+                {"fonte": "ia-externa", "entidade": B, "tipo": "capa", "dados": {"numero": B}},
+                # dígito do CNJ errado
+                {
+                    "fonte": "ia-externa",
+                    "entidade": "0801111-00.2024.8.20.0001",
+                    "tipo": "capa",
+                    "dados": {**capa, "numero": "0801111-00.2024.8.20.0001"},
+                },
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert corpo["contagem"] == {"limpo": 1, "recusado": 2}
+    assert "capa.v" in corpo["recusados"][0]["erro"]
+
+    # Já está na ficha, sem esperar o worker, como a fonte informada.
+    nota = cliente.get(f"/v1/entidades/{A}", "ia").json()
+    assert nota["consolidado"]["campos"]["valor_causa"]["valor"] == 5000
+    assert "ia-externa" in nota["fontes"]
+    assert nota["etiquetas"] == ["revisao_ia"]
+    registro = next(x for x in nota["registros"] if x["fonte"] == "ia-externa")
+    assert registro["script"]["nome"] == "externo:servico-ia"
+    assert cliente.get(f"/v1/entidades/{B}", "ia").status_code == 404
+    assert cliente.processar() == 0  # nada ficou na fila
+
+    # Reenviar igual não duplica; robô e leitor não publicam classificado.
+    de_novo = cliente.post(
+        "/v1/classificados:lote",
+        "ia",
+        json={"itens": [{"chave": f"ia-externa:{A}:capa", "dados": capa, "autor": "servico-ia"}]},
+    )
+    assert de_novo.json()["contagem"] == {"repetido": 1}
+    corpo_robo = {"itens": [{"chave": f"x:{A}:capa", "dados": capa}]}
+    assert cliente.post("/v1/classificados:lote", "robo", json=corpo_robo).status_code == 403
+    assert cliente.post("/v1/classificados:lote", "leitor_a", json=corpo_robo).status_code == 403
+
+    # O mesmo serviço também envia cru, pela esteira de sempre.
+    r = cliente.post("/v1/brutos", "ia", json={"chave": f"jusbr:{B}:captura", "conteudo": _capa(B)})
+    assert r.status_code == 202, r.text
+    cliente.processar()
+    assert cliente.get(f"/v1/entidades/{B}", "ia").status_code == 200

@@ -40,7 +40,7 @@ Como usar:
 4. processos_da_pessoa com CPF, CNPJ ou OAB: em que processos a pessoa ou o advogado aparece;
    buscar_pessoa pelo nome quando não houver documento (nome igual pode ser homônimo).
 5. perfil_pessoa para o retrato de um CPF, CNPJ ou OAB: polos, tribunais, classes, ritmo de
-   distribuição, contrapartes, sinais para análise de litigância e (token ia) contatos.
+   distribuição, contrapartes, sinais para análise de litigância e contatos.
 6. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
 7. receitas mostra como fazer cada tarefa pela API (enviar, cadastrar lote, exportar, devolver).
 
@@ -210,8 +210,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         """Retrato de uma pessoa (CPF ou CNPJ) ou advogado (OAB com UF): quantos processos, em
         que polo, tribunais, classes, desfechos, distribuição por ano e nos últimos 12 meses,
         contrapartes e advogados (ou clientes da OAB), sinais medidos para análise de
-        litigância e, com token ia, contatos com a fonte. Informe a finalidade (acordo,
-        cobrança, litigância): fica na auditoria. Sinais são fatos, não conclusão."""
+        litigância e contatos com a fonte (token de cliente: só de quem está na carteira).
+        Informe a finalidade (acordo, cobrança, litigância): fica na auditoria. Sinais são
+        fatos, não conclusão."""
         chave = quote(documento_ou_oab.strip().replace("/", "-"), safe=":")
         params = {"finalidade": finalidade} if finalidade else {}
         status, r = await api.chamar(ctx, "GET", f"/v1/pessoas/{chave}/perfil", params=params)
@@ -266,8 +267,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     @servidor.tool()
     async def receitas(ctx: Context, caso: str | None = None) -> str:
         """Como fazer cada tarefa comum pela API, com o pedido pronto: sem ``caso``, o índice;
-        com ``caso`` (enviar, lote-cnj, descoberta, pessoa, contatos, advogado, ia, exportar,
-        devolver, links, pedidos, novidades, problema, onboarding, saude), a receita."""
+        com ``caso`` (enviar, lote-cnj, descoberta, pessoa, contatos, advogado, ia, publicar,
+        exportar, devolver, links, pedidos, novidades, problema, onboarding, saude), a receita."""
         if not caso:
             status, r = await api.chamar(ctx, "GET", "/v1/receitas", params={"formato": "json"})
             if status != 200:

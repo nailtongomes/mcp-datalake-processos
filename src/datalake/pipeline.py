@@ -16,12 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
-from .conhecimento import EXTERNO, atualizar_entidade
+from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
 from .consolidacao import identidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
-from .ingestao import descomprimir
+from .ingestao import Entrada, Preparado, descomprimir, gravar, preparar
 from .schema import acessos, auditoria, brutos, conteudos, grupos, limpos
 
 log = logging.getLogger(__name__)
@@ -648,6 +648,72 @@ class Pipeline:
                     f"não passou no schema {bruto.tipo}.v{schema.versao}: {r.motivo}: {r.erro}"
                 )
             return await _publicar(conn, bruto, r, self.biblioteca, time.time(), automatico=False)
+
+    async def publicar_classificados(
+        self, itens: list[tuple[Entrada, dict[str, Any]]], autor: str
+    ) -> list[dict[str, Any]]:
+        """Dado já classificado por um serviço de IA externo (D-65): ``(entrada, dados)``.
+
+        Cada item passa pelo schema do tipo, pela higiene e pela validação do CNJ, como uma
+        devolução externa (D-12); o que passa vira um bruto (o ``dados`` como JSON, para a
+        trilha) já publicado, sem passar por script. O que não passa volta recusado e não
+        grava nada: quem classificou corrige e reenvia."""
+        settings = self.db.settings
+
+        def preparar_todos() -> list[Preparado | str]:
+            saida: list[Preparado | str] = []
+            for entrada, _ in itens:
+                try:
+                    saida.append(preparar(entrada, settings))
+                except ValueError as exc:
+                    saida.append(str(exc))
+            return saida
+
+        preparados = await asyncio.to_thread(preparar_todos)
+        resultados: list[dict[str, Any]] = []
+        script = f"{EXTERNO}{autor}"
+        async with self.db.escrita() as conn:
+            agora = time.time()
+            for (entrada, dados), p in zip(itens, preparados, strict=True):
+                if isinstance(p, str):
+                    resultados.append({"chave": entrada.chave, "status": "recusado", "erro": p})
+                    continue
+                tipo = p.chave.tipo
+                schema = self.biblioteca.schemas.get(tipo)
+                if schema is None:
+                    resultados.append(
+                        {
+                            "chave": p.chave.texto,
+                            "status": "recusado",
+                            "erro": f"tipo {tipo!r} sem schema",
+                        }
+                    )
+                    continue
+                saida = {"status": "ok", "script": script, "versao": 0, "sha": None, "dados": dados}
+                r = validar(self.biblioteca.schemas, tipo, saida, p.chave.entidade)
+                if r.motivo is not None:
+                    resultados.append(
+                        {
+                            "chave": p.chave.texto,
+                            "status": "recusado",
+                            "erro": f"{tipo}.v{schema.versao}: {r.motivo}: {r.erro}",
+                        }
+                    )
+                    continue
+                gravado = await gravar(conn, p, autor, agora, estados.CLASSIFICANDO)
+                if gravado["status"] == "repetido":
+                    resultados.append(gravado)
+                    continue
+                bruto = (
+                    await conn.execute(select(*_COLUNAS_BRUTO).where(brutos.c.id == gravado["id"]))
+                ).one()
+                publicado = await _publicar(
+                    conn, bruto, r, self.biblioteca, agora, automatico=False
+                )
+                resultados.append({**gravado, "estado": publicado.get("estado")})
+                if p.entrada.etiquetas:
+                    await etiquetar(conn, [p.chave.entidade], list(p.entrada.etiquetas), autor)
+        return resultados
 
     async def descartar(self, bruto_id: int, motivo: str) -> None:
         agora = time.time()

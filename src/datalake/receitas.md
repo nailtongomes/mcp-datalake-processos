@@ -11,8 +11,9 @@ URL=https://datalake.n3wizards.com
 AUTH="Authorization: Bearer $TOKEN"
 ```
 
-Papéis do token (D-10): `robo` envia e consulta onde ir; `leitor` lê só a carteira do cliente
-dele; `ia` lê a base toda, organiza, anota e exporta; o curador administra. Na dúvida,
+Papéis do token (D-10): `robo` envia e consulta onde ir; `leitor` lê a ficha inteira (e os
+contatos) dos processos da carteira do cliente dele (D-64); `ia` lê a base toda, organiza, anota,
+exporta, envia cru e publica dado classificado (D-65); o curador administra. Na dúvida,
 `GET /v1/quem-sou` diz o papel e o cliente do token.
 
 Regras que valem sempre:
@@ -26,8 +27,9 @@ Regras que valem sempre:
 
 ## `onboarding` — Ligar um software ou agente novo
 
-1. Escolha o papel: robô de captura → `robo`; software de cliente que só lê a carteira →
-   `leitor` com cliente; agente interno que analisa a base → `ia`.
+1. Escolha o papel: robô de captura → `robo`; software de cliente que lê a carteira dele →
+   `leitor` com cliente; agente ou serviço de IA que analisa a base toda e publica o que
+   classificou → `ia` (receita `publicar`).
 2. Acrescente uma linha `papel:token` (ou `leitor@cliente:token`) no arquivo de
    `DATALAKE_TOKENS_ARQUIVO`: vale sem reiniciar (D-55). Um token por software, para o consumo
    aparecer separado em `GET /v1/telemetria/consumo`.
@@ -105,7 +107,7 @@ curl -X POST $URL/v1/descobertas:lote -H "$AUTH" -H 'Content-Type: application/j
 
 ## `pessoa` — O que tenho sobre um CPF ou CNPJ (acordo, litigância, contato)
 
-Papel `ia` (vê contatos) ou `leitor` (só a carteira, sem contatos).
+Papel `ia` (a base toda) ou `leitor` (só a carteira; contatos de quem está nela).
 
 ```bash
 curl "$URL/v1/pessoas/52998224725/perfil?finalidade=acordo" -H "$AUTH"
@@ -113,8 +115,8 @@ curl "$URL/v1/pessoas/52998224725/perfil?finalidade=acordo" -H "$AUTH"
 
 Volta, em números: processos por polo, tribunal, classe, desfecho e último marco; por ano e
 nos últimos 12 meses; contrapartes e advogados do lado dela; valor da causa somado; `sinais`
-para análise de litigância (concentração no tempo, classe dominante, advogado recorrente) e,
-para `ia`, os **contatos** com a fonte de cada um (D-58, D-59).
+para análise de litigância (concentração no tempo, classe dominante, advogado recorrente) e os
+**contatos** com a fonte de cada um (D-58, D-59).
 
 - A lista dos processos: `GET /v1/pessoas/52998224725/processos?polo=passivo`.
 - Uma planilha só desses processos: `GET /v1/analises/tabela?documento=52998224725`.
@@ -142,7 +144,8 @@ curl -X POST $URL/v1/contatos:lote -H "$AUTH" -H 'Content-Type: application/json
 
 - Presos ao CPF, CNPJ ou OAB (nunca a um nome). O mesmo contato da mesma fonte atualiza; de
   fontes diferentes, fica a lista de quem confirma.
-- Ler: `GET /v1/pessoas/{chave}/contatos?finalidade=...` (papel `ia`, auditado).
+- Ler: `GET /v1/pessoas/{chave}/contatos?finalidade=...` (`ia`; `leitor` se a pessoa está na
+  carteira dele). Toda leitura é auditada.
 - Corrigir: `DELETE /v1/contatos/{id}`. Pedido do titular para apagar tudo (LGPD, art. 18):
   `DELETE /v1/pessoas/{chave}/contatos` (curador).
 
@@ -177,7 +180,7 @@ O resultado da IA volta pela receita `devolver`.
 
 ## `exportar` — Baixar dados para trabalhar fora
 
-Papel `ia`.
+Papel `ia` (a base toda) ou `leitor` (a carteira dele, inteira).
 
 ```bash
 # o processo inteiro, uma linha por processo (consolidado, fontes, etiquetas, versao)
@@ -212,6 +215,36 @@ curl -X POST $URL/v1/anotacoes:lote -H "$AUTH" -H 'Content-Type: application/jso
 - **Corrigir um fato** (a classe certa, o valor certo) não é anotação: decida o conflito com
   `POST /v1/entidades/{cnj}/resolucoes` ou mande a captura corrigida pela receita `enviar`.
 - Contato achado volta pela receita `contatos`; processo novo achado, pela `descoberta`.
+
+## `publicar` — Serviço de IA externo: consumir tudo e publicar o que classificou
+
+Papel `ia`. O serviço lê a base toda (receitas `ia` e `exportar`), classifica fora e devolve de
+três jeitos, conforme o que produziu (D-65):
+
+1. **Dado no formato do tipo** (uma capa, andamentos, publicações já estruturados): entra na
+   consolidação na hora, com a fonte que você informar.
+
+```bash
+curl $URL/v1/tipos/capa/schema -H "$AUTH"   # o formato esperado
+curl -X POST $URL/v1/classificados:lote -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "itens": [{"fonte": "ia-externa", "entidade": "0801234-56.2024.8.20.0001", "tipo": "capa",
+             "autor": "servico-ia", "etiquetas": "revisao_ia",
+             "dados": {"numero": "0801234-56.2024.8.20.0001", "classe": "Procedimento Comum Cível",
+                       "orgao_julgador": "1ª Vara Cível de Natal",
+                       "partes": [{"polo": "ativo", "nome": "Maria Exemplo",
+                                   "documento": "52998224725"}]}}]}'
+```
+
+   Até 500 por chamada. O que não passa no schema (ou tem CNJ com dígito errado) volta em
+   `recusados` com o motivo e não grava nada: corrija e reenvie. A fonte entra na prioridade
+   de fontes do pacote; se ela divergir de um tribunal, a ficha mostra o conflito.
+2. **Conclusão sobre o processo** (apto a arquivar, risco, valor estimado): anotação, receita
+   `devolver`. Não sobrescreve fato.
+3. **Dado cru que ainda precisa de script** (HTML, PDF em texto): `POST /v1/brutos`, receita
+   `enviar` — o papel `ia` também pode.
+
+Pendências da esteira (formato sem script) também são trabalho para a IA:
+`GET /v1/pendencias/exportar` → classificar → `POST /v1/pendencias/devolver` (D-48).
 
 ## `links` — Guardar links de documentos baixados ou dos dados completos
 

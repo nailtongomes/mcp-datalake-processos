@@ -192,7 +192,9 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
         }
     ]
     assert cliente.get("/v1/analises/tabela?campos=nada_parte", "ia").status_code == 422
-    assert cliente.get("/v1/analises/tabela", "leitor_a").status_code == 403
+    # Leitor tira a tabela da carteira dele (D-64): aqui nada foi liberado a ele.
+    sem_carteira = cliente.get("/v1/analises/tabela", "leitor_a")
+    assert sem_carteira.status_code == 200 and CNJ not in sem_carteira.text
 
     cont = cliente.get("/v1/analises/contagem?por=tribunal,citacao", "ia").json()
     assert cont["total"] == 2

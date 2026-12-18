@@ -20,7 +20,7 @@ O dia a dia é uma chamada (`GET /v1/resumo`):
 > 412 tratados (97% sem intervenção), 1 formato pendente com 17 itens parados (1 novo)
 
 **Como fazer cada tarefa** (enviar dados, cadastrar lote por CNJ, descoberta, o que tenho sobre
-um CPF ou OAB, contatos, IA, exportar e devolver, links): [receitas](src/datalake/receitas.md),
+um CPF ou OAB, contatos, IA, publicar classificado, exportar e devolver, links): [receitas](src/datalake/receitas.md),
 também em `GET /v1/receitas` e na ferramenta MCP `receitas` (D-62).
 
 As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.md). Site com
@@ -285,20 +285,21 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55) |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
 | `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
-| `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
-| `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
-| `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
+| `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
+| `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
+| `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
+| `POST /v1/classificados:lote` | ia | Serviço de IA externo publica até 500 `{fonte, entidade, tipo, dados, autor?, etiquetas?}` já no schema do tipo: consolida na hora; o inválido volta em `recusados` (D-65) |
 | `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56) |
 | `GET /v1/pessoas?nome=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57) |
 | `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
 | `GET /v1/pessoas/homonimos` | ia | Nomes com mais de um documento, ou com e sem: fila do curador |
 | `GET /v1/pessoas/{chave}/perfil?finalidade=&contatos=` | leitor, ia | Polos, tribunais, classes, desfechos, ritmo por ano e mês, contrapartes, advogados ou clientes, sinais de litigância e (ia) contatos (D-59) |
 | `POST /v1/contatos:lote` | robo, ia | Até 5 mil `{pessoa, tipo, valor, fonte, entidade?, evidencia?, confianca?, coletado_em?}` (D-58) |
-| `GET /v1/pessoas/{chave}/contatos?finalidade=` | ia | Contatos com as fontes; cada leitura é auditada |
+| `GET /v1/pessoas/{chave}/contatos?finalidade=` | leitor, ia | Contatos com as fontes (leitor: de quem está na carteira); cada leitura é auditada (D-64) |
 | `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
 | `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
@@ -306,7 +307,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/etiquetas` | ia | Etiquetas, quantas entidades e quais clientes as veem |
 | `POST /v1/listas` | ia | Relação de casos: `{"etiqueta", "entidades": [...] ou "texto", "dias": 30}`; etiqueta todos e diz atuais, desatualizados e sem dados |
 | `GET /v1/listas/{etiqueta}/consultar?dias=30&formato=txt` | ia | O que o robô precisa buscar, um CNJ por linha |
-| `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |
+| `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | leitor, ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |
 | `GET /v1/analises/contagem?<filtro>&por=desfecho,tribunal&parte=` | leitor, ia | Contagem e soma do valor da causa por grupo (leitor: só a carteira, sem `parte`; D-53) |
 | `GET /v1/analises/colunas` | leitor, ia | Vocabulário de colunas e indicadores do pacote |
 | `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, leitor, ia | Documentos com ids e links, e onde o processo está em cada sistema (leitor: só a carteira) |
@@ -314,8 +315,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?, versao_base?}`; com `versao_base`, devolve `desatualizadas` (D-60) |
 | `GET /v1/entidades/{entidade}/anotacoes?historico=` | ia | Anotações atuais (ou todas) |
 | `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
-| `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
-| `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
+| `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
+| `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
