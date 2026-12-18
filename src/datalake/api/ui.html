@@ -22,7 +22,17 @@
   .etapa .numero { font-size:22px; font-weight:650; } .etapa .sub { font-size:12px; color:var(--apagado); }
   .etapa.atencao { border-color:var(--alerta); background:var(--alerta-bg); }
   .seta { align-self:center; padding:0 8px; color:var(--apagado); font-size:20px; }
-  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(440px, 1.15fr); height:calc(100vh - 51px - 98px); }
+  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(440px, 1.15fr); height:calc(100vh - 51px - 98px - 39px); }
+  /* Abas de operação: acompanhar (saúde, eventos, auditoria) e agir (propostas, sinais, SQL, manutenção, visões). */
+  nav.abas { display:flex; gap:2px; padding:4px 16px 0; border-bottom:1px solid var(--borda); background:#fff; overflow-x:auto; }
+  nav.abas button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 10px; background:none; color:var(--apagado); white-space:nowrap; }
+  nav.abas button.ativa { color:var(--acao); border-bottom-color:var(--acao); font-weight:600; }
+  nav.abas .cont { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#e5e7eb; color:var(--texto); font-size:11px; }
+  nav.abas .cont.alerta { background:var(--alerta-bg); color:var(--alerta); }
+  .gravidade-alta { border-left:4px solid #b91c1c; } .gravidade-media { border-left:4px solid var(--alerta); } .gravidade-baixa { border-left:4px solid var(--borda); }
+  pre.codigo { white-space:pre; overflow:auto; max-height:480px; font-size:12px; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; }
+  table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
   section { overflow:auto; padding:12px 16px; } section + section { border-left:1px solid var(--borda); background:var(--suave); }
   .filtros, .bloco { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
   .bloco { padding:8px; background:var(--suave); border-radius:8px; }
@@ -63,6 +73,18 @@
   <div class="seta">·</div>
   <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
 </div>
+<nav class="abas" id="abas">
+  <button data-aba="base" class="ativa">Base</button>
+  <button data-aba="pendencias">Pendências</button>
+  <button data-aba="saude">Saúde <span class="cont" id="cSaude">–</span></button>
+  <button data-aba="propostas">Propostas <span class="cont" id="cPropostas">–</span></button>
+  <button data-aba="sinais">Sinais <span class="cont" id="cSinais">–</span></button>
+  <button data-aba="eventos">Eventos</button>
+  <button data-aba="sql">Consulta SQL</button>
+  <button data-aba="visoes">Visões</button>
+  <button data-aba="manutencao">Manutenção</button>
+  <button data-aba="auditoria">Auditoria</button>
+</nav>
 <main>
   <section id="esquerda">
     <div id="painelBase">
@@ -102,6 +124,7 @@
         <code>POST /v1/grupos/{id}/reservar</code>, testar um script nas amostras, abrir o PR na biblioteca e recarregar.</p>
       <div id="grupos"></div>
     </div>
+    <div id="painelOp" hidden></div>
     <div id="erro"></div>
   </section>
   <section id="detalhe"><p class="apagado">Escolha um processo para ver a ficha consolidada, os conflitos e as fontes; ou um grupo pendente para ver a amostra.</p></section>
@@ -181,10 +204,12 @@ async function verPedidos() {
 }
 
 function trocar(nome) {
-  painel = nome;
-  $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias";
+  painel = nome; erro();
+  $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias"; $("painelOp").hidden = !(nome in OPERACAO);
   $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
-  if (nome === "base") buscar(true); else pendencias();
+  document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === nome));
+  if (nome === "base") buscar(true); else if (nome === "pendencias") pendencias();
+  else { $("detalhe").innerHTML = ""; OPERACAO[nome]().catch(erro); }
 }
 
 // --- Etapa 2: formatos pendentes -----------------------------------------------------------
@@ -466,7 +491,7 @@ $("todos").addEventListener("change", (ev) => {
 $("ePedidos").addEventListener("click", verPedidos);
 document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
 $("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
-$("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); };
+$("entrar").onclick = () => { token = $("token").value.trim(); localStorage.setItem("datalake-token", token); iniciar(); contadores(); };
 $("buscar").onclick = () => buscar(true);
 $("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
 $("etiqueta").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
@@ -477,7 +502,180 @@ $("apagarEtiqueta").onclick = apagarEtiqueta;
 $("relacao").onclick = relacao;
 $("csv").onclick = baixarCsv;
 $("tem").onchange = () => buscar(true);
-if (token) { $("token").value = token; iniciar(); }
+// --- Operação: acompanhar e agir (D-76) ----------------------------------------------------
+// Cada aba desenha a lista à esquerda e o detalhe à direita. O que o token não pode ver
+// (ex.: leitor) aparece como erro 403 na própria aba; nada é escondido por papel aqui.
+const op = (html) => { $("painelOp").innerHTML = html; };
+const det = (html) => { $("detalhe").innerHTML = html; };
+const data = (s) => s ? new Date(s * 1000).toLocaleString("pt-BR") : "";
+const json = (v) => `<pre class="texto">${esc(JSON.stringify(v, null, 2))}</pre>`;
+const enviar = (caminho, corpo, metodo = "POST") => api(caminho, {method: metodo, body: JSON.stringify(corpo ?? {})});
+
+function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
+async function contadores() {
+  try { const t = await api("/v1/telemetria"); contador("cSaude", t.melhorias.length, t.estado !== "ok"); } catch (e) { contador("cSaude", null); }
+  try { const { propostas } = await api("/v1/propostas?estado=avaliada"); contador("cPropostas", propostas.length, true); } catch (e) { contador("cPropostas", null); }
+  try { const { sinais } = await api("/v1/sinais?estado=aberto"); contador("cSinais", sinais.length, true); } catch (e) { contador("cSinais", null); }
+}
+
+const OPERACAO = {
+  async saude() {
+    const t = await api("/v1/telemetria");
+    const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
+    op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc(t.estado)}</span>
+        <button class="mini" data-op="saude">atualizar</button></div>
+      ${t.melhorias.length ? t.melhorias.map((m, i) => `
+        <div class="grupo gravidade-${esc(m.gravidade)}" data-melhoria="${i}" style="cursor:pointer">
+          <div><b>${esc(m.titulo)}</b> <span class="chip">${esc(m.gravidade)}</span> <span class="chip">${esc(m.codigo)}</span></div>
+          <div class="apagado">${esc(m.acao)}</div>${m.onde ? `<div class="apagado">onde: <code>${esc(m.onde)}</code></div>` : ""}
+        </div>`).join("") : `<p class="apagado">Nada a fazer: nenhuma melhoria sugerida.</p>`}`);
+    $("painelOp").onclick = (ev) => {
+      const g = ev.target.closest("[data-melhoria]"); if (g) det(`<div class="cartao"><h3>evidência</h3>${json(t.melhorias[+g.dataset.melhoria].evidencia)}</div>`);
+      if (ev.target.dataset.op) trocar(ev.target.dataset.op);
+    };
+    const { melhorias, ...retrato } = t;
+    let consumo = ""; try { consumo = `<div class="cartao"><h3>consumo por token</h3>${json(await api("/v1/telemetria/consumo"))}</div>`; } catch (e) { /* só ia/curador */ }
+    det(`<div class="cartao"><h3>retrato</h3>${json(retrato)}</div>${consumo}`);
+  },
+
+  async propostas() {
+    op(`<div class="filtros"><select id="estadoProposta"><option value="avaliada">aguardando decisão</option><option value="aprovada">aprovadas</option><option value="recusada">recusadas</option><option value="">todas</option></select></div><div id="listaPropostas"></div>`);
+    const desenharLista = async () => {
+      const { propostas } = await api("/v1/propostas?" + new URLSearchParams($("estadoProposta").value ? {estado: $("estadoProposta").value} : {}));
+      $("listaPropostas").innerHTML = propostas.length ? `<table><thead><tr><th>#</th><th>Script</th><th>Autor</th><th>Estado</th><th>Criada</th></tr></thead><tbody>${propostas.map((p) => `
+        <tr class="linha" data-proposta="${p.id}"><td>${p.id}</td><td>${esc(p.nome)}@${p.versao} <span class="apagado">${esc(p.tipo)}</span></td><td>${esc(p.autor)}</td>
+        <td><span class="chip ${p.aprovavel ? "confirmado" : "conflito"}">${esc(p.estado)}${p.estado === "avaliada" ? (p.aprovavel ? " · aprovável" : " · bloqueada") : ""}</span></td><td class="apagado">${data(p.criado_em)}</td></tr>`).join("")}</tbody></table>`
+        : `<p class="apagado">Nenhuma proposta neste estado.</p>`;
+    };
+    $("estadoProposta").onchange = () => desenharLista().catch(erro);
+    $("listaPropostas").onclick = (ev) => { const tr = ev.target.closest("[data-proposta]"); if (tr) verProposta(+tr.dataset.proposta).catch(erro); };
+    await desenharLista();
+  },
+
+  async sinais() {
+    const { sinais } = await api("/v1/sinais?estado=aberto&limite=300");
+    op(sinais.length ? sinais.map((s) => `
+      <div class="grupo"><div><b>#${s.id}</b> <span class="chip">${esc(s.categoria)}</span> <span class="chip">${esc(s.papel)}</span> <span class="apagado">${data(s.criado_em)}</span></div>
+        <div>${esc(s.texto)}</div>${s.entidade ? `<div class="apagado">processo: <a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a></div>` : ""}
+        <div class="filtros" style="margin:6px 0 0"><input size="40" placeholder="o que foi feito" data-resolucao="${s.id}"><button class="mini" data-resolver="${s.id}">Resolver</button></div></div>`).join("")
+      : `<p class="apagado">Nenhum sinal aberto.</p>`);
+    $("painelOp").onclick = async (ev) => {
+      const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); return; }
+      const id = ev.target.dataset.resolver; if (!id) return;
+      const resolucao = document.querySelector(`[data-resolucao="${id}"]`).value.trim();
+      if (resolucao.length < 3) { erro("escreva o que foi feito (3+ letras)"); return; }
+      try { await enviar(`/v1/sinais/${id}/resolver`, {resolucao}); await OPERACAO.sinais(); contadores(); } catch (e) { erro(e); }
+    };
+  },
+
+  async eventos() {
+    op(`<div class="filtros"><input id="evTipo" placeholder="tipo (vírgula)" size="20"><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
+      <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
+    let itens = [];
+    const carregar = async () => {
+      const p = new URLSearchParams({recentes: "true", limite: "100"});
+      for (const [id, k] of [["evTipo", "tipo"], ["evEntidade", "entidade"], ["evEtiqueta", "etiqueta"]]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
+      itens = (await api("/v1/eventos?" + p)).itens;
+      $("evLista").innerHTML = itens.map((e, i) => `<tr class="linha" data-ev="${i}"><td>${e.id}</td><td class="apagado">${data(e.quando)}</td><td><span class="chip">${esc(e.tipo)}</span></td><td>${esc(e.entidade || e.pessoa || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nenhum evento.</td></tr>`;
+    };
+    $("evBuscar").onclick = () => carregar().catch(erro);
+    $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>evento #${e.id} · ${esc(e.tipo)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
+    $("detalhe").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
+    await carregar();
+  },
+
+  async sql() {
+    const e = await api("/v1/consultas/esquema");
+    op(`${e.permitido ? "" : `<p id="erro">Este token não tem permissão de consulta SQL (DATALAKE_CONSULTA_SQL).</p>`}
+      <div class="filtros"><select id="sqlExemplo"><option value="">exemplos…</option>${e.exemplos.map((x, i) => `<option value="${i}">${esc(x.slice(0, 70))}</option>`).join("")}</select>
+        <span class="apagado">limite ${e.limites.linhas} linhas · ${e.limites.segundos}s · só SELECT nas visões</span></div>
+      <textarea id="sqlTexto" class="sql" spellcheck="false" placeholder="SELECT tribunal, count(*) FROM processos GROUP BY 1 ORDER BY 2 DESC">${esc(localStorage.getItem("datalake-sql") || "")}</textarea>
+      <div class="filtros" style="margin-top:6px"><button class="primario" id="sqlRodar">Executar (Ctrl+Enter)</button><button id="sqlCsv">Baixar CSV</button><span class="apagado" id="sqlInfo"></span></div>
+      <div style="overflow:auto"><table class="resultado"><thead id="sqlCab"></thead><tbody id="sqlLinhas"></tbody></table></div>`);
+    det(`<div class="cartao"><h3>visões</h3>${Object.entries(e.visoes).map(([nome, v]) => `<details><summary><b>${esc(nome)}</b> <span class="apagado">${esc(v.descricao)}</span></summary><table>${Object.entries(v.colunas).map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td class="apagado">${esc(d)}</td></tr>`).join("")}</table></details>`).join("")}</div>
+      <div class="cartao"><h3>funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div>`);
+    $("sqlExemplo").onchange = (ev) => { if (ev.target.value !== "") $("sqlTexto").value = e.exemplos[+ev.target.value]; };
+    const rodar = async () => {
+      const sql = $("sqlTexto").value.trim(); if (!sql) return; localStorage.setItem("datalake-sql", sql); erro(); $("sqlInfo").textContent = "executando…";
+      try {
+        const r = await enviar("/v1/consultas:sql", {sql, limite: 1000});
+        $("sqlCab").innerHTML = `<tr>${r.colunas.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>`;
+        $("sqlLinhas").innerHTML = r.linhas.map((l) => `<tr>${l.map((v) => `<td title="${esc(fmt(v))}">${esc(fmt(v))}</td>`).join("")}</tr>`).join("");
+        $("sqlInfo").textContent = `${r.total} linha(s)${r.truncado ? " (cortado: use o CSV ou LIMIT)" : ""} · ${r.ms} ms`;
+      } catch (err) { $("sqlInfo").textContent = ""; erro(err); }
+    };
+    $("sqlRodar").onclick = rodar;
+    $("sqlTexto").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) rodar(); };
+    $("sqlCsv").onclick = async () => {
+      const sql = $("sqlTexto").value.trim(); if (!sql) return;
+      try {
+        const r = await fetch("/v1/consultas:sql", {method: "POST", headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, body: JSON.stringify({sql, formato: "csv", limite: 100000})});
+        if (!r.ok) { const c = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${c.detail || r.statusText}`); }
+        const url = URL.createObjectURL(await r.blob()); const a = document.createElement("a"); a.href = url; a.download = "consulta.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } catch (err) { erro(err); }
+    };
+  },
+
+  async visoes() {
+    const { visoes } = await api("/v1/visoes");
+    op(`<p class="apagado">Um token <code>leitor@cliente</code> enxerga os processos com as etiquetas da visão dele (D-53, D-71). Desativar tira o acesso na hora.</p>
+      <div class="bloco"><input id="vCliente" placeholder="cliente (ex.: acme)" size="16"><input id="vEtiqueta" placeholder="etiqueta (ex.: cliente_acme)" size="22"><button class="primario" id="vAdicionar">Dar acesso</button></div>
+      <table><thead><tr><th>Cliente</th><th>Etiqueta</th><th></th></tr></thead><tbody>${visoes.map((v) => `<tr><td>${esc(v.cliente)}</td><td><span class="chip">${esc(v.etiqueta)}</span></td>
+        <td><button class="mini" data-cliente="${esc(v.cliente)}" data-etiqueta="${esc(v.etiqueta)}">desativar</button></td></tr>`).join("") || `<tr><td colspan="3" class="apagado">Nenhuma visão.</td></tr>`}</tbody></table>`);
+    const definir = async (cliente, etiqueta, ativa) => { try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
+    $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
+    $("painelOp").onclick = (ev) => { const b = ev.target.dataset.cliente != null ? ev.target : null; if (b && confirm(`Tirar de ${b.dataset.cliente} a etiqueta ${b.dataset.etiqueta}?`)) definir(b.dataset.cliente, b.dataset.etiqueta, false); };
+  },
+
+  async manutencao() {
+    op(`<p class="apagado">Descarta o corpo de brutos já incorporados (o resultado limpo fica) e libera espaço; também roda sozinha no agendamento. Fica registrada na auditoria.</p>
+      <div class="bloco"><button class="primario" id="mRodar">Rodar manutenção agora</button><button id="mPedidos">Ver pedidos aos robôs</button></div><div id="mResultado"></div>`);
+    $("mRodar").onclick = async () => { if (!confirm("Rodar a manutenção agora?")) return; try { $("mResultado").innerHTML = `<div class="cartao"><h3>resultado</h3>${json(await enviar("/v1/manutencao"))}</div>`; } catch (e) { erro(e); } };
+    $("mPedidos").onclick = verPedidos;
+    try { const { itens } = await api("/v1/auditoria?acao=manutencao&limite=10"); det(`<div class="cartao"><h3>últimas manutenções</h3>${itens.map((i) => `<div class="campo"><span>${data(i.quando)}</span><span class="apagado">${esc(JSON.stringify(i.detalhes))}</span></div>`).join("") || `<p class="apagado">nenhuma ainda</p>`}</div>`); } catch (e) { /* curador */ }
+  },
+
+  async auditoria() {
+    op(`<div class="filtros"><input id="aAcao" placeholder="ação (ex.: aprovar_proposta, consulta_sql)" size="34"><input id="aAlvo" placeholder="alvo" size="20"><button id="aBuscar">Filtrar</button></div>
+      <table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Alvo</th></tr></thead><tbody id="aLista"></tbody></table>`);
+    let itens = [];
+    const carregar = async () => {
+      const p = new URLSearchParams({limite: "300"}); if ($("aAcao").value.trim()) p.set("acao", $("aAcao").value.trim()); if ($("aAlvo").value.trim()) p.set("alvo", $("aAlvo").value.trim());
+      itens = (await api("/v1/auditoria?" + p)).itens;
+      $("aLista").innerHTML = itens.map((i, n) => `<tr class="linha" data-a="${n}"><td class="apagado">${data(i.quando)}</td><td>${esc(i.quem)}</td><td><span class="chip">${esc(i.acao)}</span></td><td>${esc(i.alvo || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nada registrado.</td></tr>`;
+    };
+    $("aBuscar").onclick = () => carregar().catch(erro);
+    $("aLista").onclick = (ev) => { const tr = ev.target.closest("[data-a]"); if (tr) { const i = itens[+tr.dataset.a]; det(`<div class="cartao"><h3>${esc(i.acao)} · ${data(i.quando)}</h3>${json(i)}</div>`); } };
+    await carregar();
+  },
+};
+
+async function verProposta(id) {
+  const [p, codigo] = await Promise.all([api(`/v1/propostas/${id}`), api(`/v1/propostas/${id}/codigo`, {}, true)]);
+  const a = p.avaliacao || {};
+  const lista = (titulo, itens, classe) => itens && itens.length ? `<div class="cartao"><h3>${titulo}</h3><ul>${itens.map((x) => `<li class="${classe || ""}">${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul></div>` : "";
+  const aberta = p.estado === "avaliada";
+  det(`<div class="cartao"><h3>proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${a.aprovavel ? "confirmado" : "conflito"}">${a.aprovavel ? "aprovável" : "bloqueada"}</span></h3>
+      <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
+      <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
+      ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
+        <button class="primario" id="pAprovar" ${a.seguranca && a.seguranca.length ? "disabled title='bloqueio de segurança não se força'" : ""}>Aprovar</button>
+        ${!a.aprovavel && !(a.seguranca && a.seguranca.length) ? `<button id="pForcar">Aprovar mesmo assim</button>` : ""}<button id="pRecusar">Recusar</button></div>` : ""}</div>
+    ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
+    <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
+    <div class="cartao"><h3>código</h3><pre class="codigo">${esc(codigo)}</pre></div>`);
+  if (!aberta) return;
+  const decidir = async (caminho, corpo, pergunta) => {
+    if (!confirm(pergunta)) return;
+    try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO.propostas(); await verProposta(id); contadores(); } catch (e) { erro(e); }
+  };
+  $("pAprovar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {}, `Aprovar ${p.nome}@${p.versao}? Vale na hora e as pendências do formato voltam à fila.`);
+  if ($("pForcar")) $("pForcar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {forcar: true}, "A proposta tem bloqueios. Aprovar assim mesmo?");
+  $("pRecusar").onclick = () => decidir(`/v1/propostas/${id}/recusar`, {}, `Recusar ${p.nome}@${p.versao}?`);
+}
+
+$("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
+if (token) { $("token").value = token; iniciar(); contadores(); }
 </script>
 </body>
 </html>

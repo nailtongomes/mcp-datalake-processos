@@ -7,7 +7,7 @@ parceiros e agentes de IA. A mesma página sai em `GET /v1/receitas` (Markdown),
 Convenções em todos os exemplos:
 
 ```bash
-URL=https://datalake.n3wizards.com
+URL=https://datalake.exemplo.com
 AUTH="Authorization: Bearer $TOKEN"
 ```
 
@@ -337,6 +337,41 @@ não está `fresca` e não tem pedido aberto. Diz só existência e idade, nunca
    `POST /v1/pendencias/devolver`) ou publica direto pela receita `publicar`.
 3. Definitivo: escreva o script com fixtures (`pacotes/.../scripts`, `VERSAO`), rode
    `datalake backtest` e suba. Na subida, os pendentes do formato voltam sozinhos à fila.
+
+## `curadoria` — Agente de IA resolvendo pendências com script novo
+
+Pelo MCP (D-74), com token `ia`: `pendencias` → `amostra_pendencia(grupo_id)` (conteúdo e
+schema) → escreva o script → `propor_script(nome, codigo, exemplos, grupo_id)`. Pela API:
+
+```bash
+curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "nome": "capa_tjxx_html", "codigo": "<o script inteiro>", "grupo_id": 7,
+  "exemplos": [{"entrada": "<html da amostra>", "esperado": {"numero": "...", "classe": "..."}}]}'
+```
+
+- A resposta diz `aprovavel`, `bloqueios` e `seguranca`. Sem nenhum exemplo que rode (ou
+  pendência que o script resolva), não é aprovável (D-73).
+- Rede, disco, subprocesso, `eval`, `getattr`, `open` para escrita: bloqueio de segurança, que
+  nem o curador força. Script só lê o texto e devolve um dict.
+- Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
+  curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
+
+## `sql` — Pergunta que os filtros não cobrem: SELECT direto
+
+Só para tokens em `DATALAKE_CONSULTA_SQL` (o curador sempre). Leitor vê só a carteira (D-75).
+
+```bash
+curl -s "$URL/v1/consultas/esquema" -H "$AUTH"          # visões, colunas, exemplos, funções
+curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "sql": "SELECT justica_tr, ultimo_marco, count(*) n FROM processos GROUP BY 1, 2 ORDER BY n DESC",
+  "limite": 1000}'
+```
+
+- Visões: `processos`, `partes`, `etiquetas`, `eventos`, `itens`. JSON da ficha com
+  `json_extract(ficha, '$.campos.classe.valor')` ou `->>`.
+- `"formato": "csv"` devolve CSV com cabeçalho (`;`). Um comando por vez, 5 s e 5 mil linhas
+  por padrão; `truncado: true` avisa o corte. Tudo fica na auditoria.
+- Pelo MCP: `esquema_sql` e `consultar_sql`.
 
 ## `replay` — Script corrigido: refazer o que já foi publicado
 

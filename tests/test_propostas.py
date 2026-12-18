@@ -182,3 +182,51 @@ def test_script_nao_tem_rede_escrita_nem_subprocesso(cliente: Cliente, tmp_path:
     c = Candidato("leitura", 1, "leitura", ok, (1, 0))
     saida = cliente.http.portal.call(executor.executar, HTML_NOVO, [c])  # type: ignore[union-attr]
     assert saida["status"] == "ok", saida
+
+
+def test_proposta_com_uso_proibido_nunca_e_aprovada(cliente: Cliente) -> None:
+    """Relatório pré-produção 3: ``open(..., 'w')`` em ``extrai()`` passava como aprovável
+    porque nada chegava a executar. Agora a AST barra e nem ``forcar`` libera (D-73)."""
+    codigo = SCRIPT_NOVO.replace(
+        "def extrai(item):\n", "def extrai(item):\n    open('/tmp/x', 'w').write('x')\n"
+    )
+    r = cliente.post(
+        "/v1/propostas",
+        "ia",
+        json={"nome": "capa_mal", "codigo": codigo, "exemplos": [{"entrada": HTML_NOVO}]},
+    )
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["aprovavel"] is False and p["seguranca"], p
+    assert any("open" in s for s in p["seguranca"])
+    for corpo in ({}, {"forcar": True, "motivo": "confio"}):
+        negado = cliente.post(f"/v1/propostas/{p['id']}/aprovar", json=corpo)
+        assert negado.status_code == 409 and "segurança" in negado.json()["detail"], negado.text
+
+
+def test_proposta_precisa_de_execucao_real(cliente: Cliente) -> None:
+    """Sem pendência, fixture ou exemplo que rode, não há o que aprovar (D-73)."""
+    r = cliente.post("/v1/propostas", "ia", json={"nome": "capa_nova", "codigo": SCRIPT_NOVO})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["aprovavel"] is False
+    assert any("não extraiu nada" in b for b in p["bloqueios"]), p["bloqueios"]
+
+    # Exemplo que não bate com o esperado: bloqueia e mostra a diferença.
+    errado = {"entrada": HTML_NOVO, "esperado": {**DADOS, "classe": "OUTRA"}}
+    p = cliente.post(
+        "/v1/propostas",
+        "ia",
+        json={"nome": "capa_nova", "codigo": SCRIPT_NOVO, "exemplos": [errado]},
+    ).json()
+    assert p["aprovavel"] is False and p["exemplos"]["falhas"], p
+
+    # Exemplo certo: aprovável.
+    certo = {"entrada": HTML_NOVO, "esperado": DADOS}
+    p = cliente.post(
+        "/v1/propostas",
+        "ia",
+        json={"nome": "capa_nova", "codigo": SCRIPT_NOVO, "exemplos": [certo]},
+    ).json()
+    assert p["aprovavel"] is True, p["bloqueios"]
+    assert p["exemplos"]["ok"] == 1 and p["extracoes_ok"] >= 1

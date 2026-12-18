@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
@@ -27,6 +27,7 @@ from .. import (
     analises,
     backup,
     conhecimento,
+    consulta_sql,
     consultas,
     contatos,
     estados,
@@ -54,7 +55,7 @@ from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
-from ..schema import auditoria, entidades, etiquetas
+from ..schema import auditoria, entidades, etiquetas, visoes
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, exigir
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -224,10 +225,21 @@ class DevolucaoIn(BaseModel):
     amostra: int = Field(default=100, ge=1, le=1000)
 
 
+class ExemploIn(BaseModel):
+    entrada: str = Field(min_length=1, max_length=2_000_000, description="a captura como chega")
+    esperado: Any = Field(default=None, description="a saída que o script deve dar (dados)")
+    entidade: str | None = Field(default=None, max_length=200)
+
+
 class PropostaIn(ScriptIn):
     grupo_id: int | None = None
     autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
     amostra: int = Field(default=100, ge=1, le=1000)
+    exemplos: list[ExemploIn] = Field(
+        default_factory=list,
+        max_length=20,
+        description="casos (entrada e saída esperada) rodados no processo isolado (D-73)",
+    )
 
 
 class DecisaoIn(BaseModel):
@@ -422,6 +434,13 @@ LEITOR_MAX_PEDIDOS = 500
 LEITOR_PRIORIDADE_MAX = 5
 
 
+class ConsultaSqlIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    sql: str = Field(min_length=6, max_length=20_000, description="um SELECT sobre as visões")
+    limite: int | None = Field(default=None, ge=1, le=100_000)
+    formato: Literal["json", "csv"] = "json"
+
+
 class FrescorIn(BaseModel):
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
     dias: float = Field(default=30, ge=0, le=3650, description="mais velha que isso: velha")
@@ -457,6 +476,8 @@ class PedidosIn(BaseModel):
 
 
 class ReservaIn(BaseModel):
+    model_config = {"extra": "forbid"}  # campo com nome errado é erro, não silêncio (pré-prod 3)
+
     sistema: str = Field(pattern=_SISTEMA, description="sistema em que o worker está logado")
     worker: str = Field(default="robo", pattern=_TEXTO_CURTO)
     n: int = Field(default=10, ge=1, le=100)
@@ -1035,6 +1056,9 @@ def create_app(
         pessoa: str | None = Query(None, max_length=140, description="cpf:, cnpj: ou oab:"),
         etiqueta: str | None = Query(None, max_length=80),
         limite: int = Query(200, ge=1, le=1000),
+        recentes: bool = Query(
+            False, description="mais novos primeiro (painel); feed: deixe false"
+        ),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """O que mudou (D-66): processo novo, ficha que enriqueceu, campo que mudou, marco,
@@ -1054,6 +1078,7 @@ def create_app(
                 pessoa=_chave(pessoa) if pessoa else None,
                 etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
                 limite=limite,
+                recentes_primeiro=recentes,
             )
 
     @app.post("/v1/entidades:frescor", tags=["consumo"])
@@ -1078,6 +1103,78 @@ def create_app(
         for i in itens:
             contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
         return {"contagem": contagem, "itens": itens}
+
+    @app.get("/v1/consultas/esquema", tags=["consulta SQL"])
+    async def consulta_esquema(ident: Identidade = todos) -> dict[str, Any]:
+        """As visões que o SELECT enxerga (colunas e descrição), exemplos e funções aceitas."""
+        return {
+            **consulta_sql.esquema(),
+            "permitido": consulta_sql.permitido(ident.rotulo, ident.papel, settings.consulta_sql),
+            "limites": {
+                "segundos": settings.consulta_sql_segundos,
+                "linhas": settings.consulta_sql_linhas,
+            },
+        }
+
+    @app.post("/v1/consultas:sql", tags=["consulta SQL"], response_model=None)
+    async def consultar_sql(
+        corpo: ConsultaSqlIn, ident: Identidade = todos
+    ) -> dict[str, Any] | Response:
+        """``SELECT`` livre sobre as visões ``processos``, ``partes``, ``etiquetas``,
+        ``eventos`` e ``itens`` (D-75), só para tokens listados em ``DATALAKE_CONSULTA_SQL``
+        (curador sempre). Leitor: as visões já vêm limitadas à carteira dele. Só leitura, um
+        comando, tempo e linhas limitados; tabela interna, PRAGMA e ATTACH são recusados."""
+        if not consulta_sql.permitido(ident.rotulo, ident.papel, settings.consulta_sql):
+            raise HTTPException(403, "este token não tem permissão de consulta SQL")
+        if ident.escopo is None:
+            escopo = consulta_sql.Escopo(None, [])
+        else:
+            async with servicos.db.leitura() as conn:
+                carteira = sorted(
+                    set(
+                        (
+                            await conn.execute(conhecimento.entidades_do_cliente(ident.escopo))
+                        ).scalars()
+                    )
+                    | set(
+                        (
+                            await conn.execute(conhecimento.entidades_da_visao(ident.escopo))
+                        ).scalars()
+                    )
+                )
+                rotulos = sorted(await conhecimento.etiquetas_do_cliente(conn, ident.escopo))
+            escopo = consulta_sql.Escopo(carteira, rotulos)
+        try:
+            r = await servicos.consulta_sql.executar(corpo.sql, escopo, corpo.limite)
+        except consulta_sql.ConsultaInvalida as exc:
+            await _auditar(
+                servicos,
+                ident,
+                "consulta_sql",
+                None,
+                {"sql": corpo.sql[:2000], "erro": str(exc)[:300]},
+            )
+            raise HTTPException(422, str(exc)) from exc
+        await _auditar(
+            servicos,
+            ident,
+            "consulta_sql",
+            None,
+            {"sql": corpo.sql[:2000], "linhas": r["total"], "ms": r["ms"]},
+        )
+        if corpo.formato == "csv":
+            texto = (
+                ";".join(r["colunas"])
+                + "\r\n"
+                + analises.csv_linhas(
+                    [dict(zip(r["colunas"], linha, strict=True)) for linha in r["linhas"]],
+                    r["colunas"],
+                    ";",
+                )
+            )
+            return Response(texto, media_type="text/csv; charset=utf-8")
+        resultado: dict[str, Any] = r
+        return resultado
 
     @app.get("/v1/entidades", tags=["consumo"])
     async def listar_entidades(
@@ -1928,6 +2025,19 @@ def create_app(
         async with servicos.db.leitura() as conn:
             return {"etiquetas": await conhecimento.contar_etiquetas(conn)}
 
+    @app.get("/v1/visoes", tags=["organização"])
+    async def listar_visoes(_: Identidade = curador) -> dict[str, Any]:
+        """Quem lê o quê: cada cliente (token ``leitor@cliente``) e as etiquetas da visão dele."""
+        async with servicos.db.leitura() as conn:
+            linhas = (
+                await conn.execute(
+                    select(visoes.c.cliente, visoes.c.etiqueta).order_by(
+                        visoes.c.cliente, visoes.c.etiqueta
+                    )
+                )
+            ).all()
+        return {"visoes": [dict(r._mapping) for r in linhas]}
+
     @app.put("/v1/visoes", tags=["organização"])
     async def visao(corpo: VisaoIn, ident: Identidade = curador) -> dict[str, Any]:
         """Cliente passa a ler (ou deixa de ler) toda entidade com a etiqueta."""
@@ -2170,6 +2280,7 @@ def create_app(
         grupo_id: int | None,
         devolvidos: dict[int, Any] | None,
         amostra: int,
+        exemplos: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         avaliacao = await propostas.avaliar(
             servicos.db,
@@ -2179,6 +2290,7 @@ def create_app(
             grupo_id=grupo_id,
             devolvidos=devolvidos,
             amostra=amostra,
+            exemplos=exemplos,
         )
         async with servicos.db.escrita() as conn:
             pid = await propostas.registrar(conn, script, autor, avaliacao, grupo_id)
@@ -2242,7 +2354,15 @@ def create_app(
         mudar nada; só vale depois que o curador aprova."""
         script = propostas.ler(corpo.codigo, corpo.nome, servicos.biblioteca)
         autor = corpo.autor or ident.impressao.replace("token:", "token-")
-        return await _avaliar_e_registrar(script, ident, autor, corpo.grupo_id, None, corpo.amostra)
+        return await _avaliar_e_registrar(
+            script,
+            ident,
+            autor,
+            corpo.grupo_id,
+            None,
+            corpo.amostra,
+            [e.model_dump() for e in corpo.exemplos],
+        )
 
     @app.get("/v1/propostas", tags=["biblioteca"])
     async def listar_propostas(
@@ -2280,6 +2400,9 @@ def create_app(
             p = await propostas.obter(conn, proposta_id)
         if p["estado"] != propostas.AVALIADA:
             raise Conflito("a proposta já foi decidida")
+        if seguranca := p["avaliacao"].get("seguranca"):
+            # D-73: rede, disco, processo ou execução dinâmica não passam nem com forcar.
+            raise Conflito("bloqueio de segurança: " + "; ".join(seguranca))
         if not p["avaliacao"].get("aprovavel") and not decisao.forcar:
             raise Conflito(
                 "a avaliação tem bloqueios: "

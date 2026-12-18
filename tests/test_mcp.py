@@ -79,6 +79,13 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "perfil_pessoa",
         "receitas",
         "o_que_mudou",
+        "esquema_sql",
+        "consultar_sql",
+        "pendencias",
+        "amostra_pendencia",
+        "propor_script",
+        "propostas_de_script",
+        "decidir_proposta",
     }
 
 
@@ -129,3 +136,35 @@ def test_carteira_documentos_problema_e_saude(cliente: Cliente) -> None:
     sinais = cliente.get("/v1/sinais", "ia").json()["sinais"]
     assert sinais[0]["contexto"] == {"via": "mcp"}
     assert "#" in _ferramenta(cliente, "ia", "situacao_do_servico")
+
+
+def test_curadoria_e_sql_pelo_mcp(cliente: Cliente) -> None:
+    """Agente acha pendências, vê amostra e propõe script; só curador decide (D-74).
+    SQL só com permissão (D-75): o ``ia`` desta base de teste não está na lista."""
+    from .test_esteira import HTML_NOVO, SCRIPT_NOVO
+
+    cliente.enviar(CAPA, HTML_NOVO)
+    cliente.processar()
+    lista = _ferramenta(cliente, "ia", "pendencias")
+    assert "capa" in lista, lista
+    grupo = int(lista.split("grupo ")[1].split()[0].strip(":,)"))
+    amostra = _ferramenta(cliente, "ia", "amostra_pendencia", grupo_id=grupo, n=1)
+    assert 'class="capa"' in amostra
+    argumentos = {"nome": "capa_mcp", "codigo": SCRIPT_NOVO, "exemplos": [{"entrada": HTML_NOVO}]}
+    r = _rpc(cliente, "ia", "tools/call", {"name": "propor_script", "arguments": argumentos})
+    proposta = r.json()["result"]["content"][0]["text"]
+    assert "aprov" in proposta.lower(), proposta
+    pid = cliente.get("/v1/propostas", "ia").json()["propostas"][0]["id"]
+    assert str(pid) in _ferramenta(cliente, "ia", "propostas_de_script")
+    negado = _ferramenta(cliente, "ia", "decidir_proposta", proposta_id=pid, aprovar=True)
+    assert negado.startswith("Sem permissão"), negado
+    ok = _ferramenta(
+        cliente, "curador", "decidir_proposta", proposta_id=pid, aprovar=True, motivo="ok"
+    )
+    assert "aprovada" in ok, ok
+    cliente.processar()  # a pendência voltou à fila e o script aprovado resolve
+
+    assert "Sem permissão" in _ferramenta(cliente, "ia", "consultar_sql", sql="SELECT 1")
+    assert "processos" in _ferramenta(cliente, "ia", "esquema_sql")
+    tabela = _ferramenta(cliente, "curador", "consultar_sql", sql="SELECT cnj FROM processos")
+    assert CNJ in tabela, tabela

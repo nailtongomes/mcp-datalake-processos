@@ -521,7 +521,8 @@ quem propõe tem token `ia` (equipe e agentes próprios) e nada vale sem o curad
 inclusive a da avaliação, é no pool do executor (D-08) com memória, tempo, ambiente vazio e um
 audit hook que recusa rede, gravação em arquivo, subprocesso, `ctypes` e `sqlite3`. O hook é
 defesa em profundidade, não um sandbox. Se o token `ia` for para terceiros, D-15 volta a ser
-necessária.
+necessária. *Atualizado por D-73 (execução real obrigatória e bloqueio de segurança) e D-74
+(curadoria por agentes pelo MCP).*
 
 **D-49. MCP: o datalake como ferramenta do Claude, sobre a própria API.**
 `/mcp` (Streamable HTTP sem sessão, respostas JSON) com `Authorization: Bearer` de leitor ou
@@ -802,3 +803,63 @@ fontes. Agora a OAB sai do texto (o nome fica sem ela), de lista ou objeto, e de
 fixtures `caso_oab_jusbr_v2` e `caso_oab_pdpj`. Os casos aprovados antes não mudam. Processo já
 publicado com a versão anterior: `POST /v1/reanalises:lote` com
 `{"script": "captura_jusbr_json", "aplicar": true}` (D-39).
+
+## Pré-produção 3: SELECT seguro, curadoria por agentes e painel de operação
+
+**D-73. Proposta só é aprovável se rodou de verdade; uso proibido não se força.**
+O teste pré-produção 3 propôs um script com `open(..., 'w')` dentro de `extrai()` e ele saiu
+`aprovavel`: sem pendência do tipo e sem fixture própria, nada chegou a executar, então o audit
+hook (D-48) nunca disparou. Agora: (1) a proposta aceita `exemplos` (até 20, `entrada` e,
+opcional, `esperado`), que rodam no executor, passam pelo schema e são comparados ao esperado;
+(2) sem nenhuma extração boa (exemplo, fixture própria, pendência resolvida ou conferência do
+que foi devolvido), a proposta fica bloqueada; (3) a AST é lida antes de rodar e marca em
+`seguranca` import de rede, processo, disco, `sqlite3`, `pickle` etc., `eval`/`exec`/
+`__import__`/`getattr`, `open` com modo que não seja leitura e atributo dunder; o audit hook que
+barra durante a avaliação também entra em `seguranca`. Bloqueio de `seguranca` não aprova nem
+com `forcar` (409); `forcar` continua valendo para fixture quebrada ou backtest pior. Os 8
+scripts da biblioteca passam limpos pela checagem. A lista é deliberadamente conservadora: um
+script que precise de algo dela vai pelo repositório, com revisão de PR.
+
+**D-74. Curadoria por agentes pelo MCP; quem aprova continua sendo o curador.**
+O relatório pediu que agentes de IA resolvam pendências sozinhos. O MCP ganha `pendencias`
+(grupos abertos), `amostra_pendencia` (conteúdo e schema de N itens de um grupo),
+`propor_script` (com exemplos, D-73), `propostas_de_script` e `decidir_proposta`. As quatro
+primeiras valem para `ia`; `decidir_proposta` exige token de curador (para `ia` responde "Sem
+permissão"). Opção B do relatório: o agente faz o ciclo inteiro até a proposta, a pessoa decide
+no painel (D-76) ou num agente com token de curador. Aprovação autônoma (opção A) fica de fora
+enquanto o audit hook for a última barreira (D-48).
+
+**D-75. SELECT livre e seguro, só para tokens autorizados.**
+Em vez de mais filtros a cada pedido, `POST /v1/consultas:sql` (e a ferramenta MCP
+`consultar_sql`) aceita um `SELECT` sobre cinco visões estáveis: `processos` (capa consolidada,
+estado, `justica_tr` e `ano` tirados do CNJ, `resumo` e `ficha` em JSON), `partes` (vínculos,
+D-57), `etiquetas`, `eventos` (D-66) e `itens` (cada item das listas da ficha). Esquema,
+exemplos e funções em `GET /v1/consultas/esquema`. Quem pode: o curador sempre; os demais só se
+o rótulo do token estiver em `DATALAKE_CONSULTA_SQL` (`ia`, `leitor@cliente` ou `leitor@*`);
+fora da lista, 403. As visões são `TEMP VIEW` numa conexão própria, aberta só leitura
+(`mode=ro`, `query_only`); para leitor, as visões já filtram pela carteira dele (D-53, D-64) e
+pelas etiquetas das visões dele, inclusive eventos de pessoa ligada a processo da carteira.
+Garantias, cada uma testada: um comando por vez; o autorizador do SQLite só deixa ler as visões
+(e CTE, `json_each`/`json_tree`) e chamar funções de uma lista fechada, então tabela interna
+(`brutos`, `tokens`...), `sqlite_master`, `PRAGMA`, `ATTACH`, `load_extension`, escrita e DDL
+são recusados (422); prazo de `DATALAKE_CONSULTA_SQL_SEGUNDOS` (5 s) com interrupção, teto de
+`DATALAKE_CONSULTA_SQL_LINHAS` (5 mil) e de 20 MB, no máximo 2 consultas ao mesmo tempo, fora do
+laço de eventos. Toda consulta vai para a auditoria (`consulta_sql`, com o texto, linhas e
+tempo, ou o erro). Toda visão tem um `WHERE` que lê coluna: sem ele o SQLite achata
+`count(*)` numa leitura igual à da tabela interna e o autorizador não teria como diferenciar.
+As visões são o contrato: o esquema interno pode mudar por migration sem quebrar a consulta.
+Contato (D-60) fica de fora das visões: continua só na rota com finalidade e auditoria.
+
+**D-76. Painel de operação e ajustes de produção.**
+O painel (`/ui`) ganha abas para acompanhar e agir, com contadores: **Saúde** (melhorias de
+D-41 com evidência, retrato e consumo por token), **Propostas** (avaliação, bloqueios de
+segurança, código; aprovar, aprovar forçando quando cabe, recusar, com motivo), **Sinais**
+(resolver com o que foi feito), **Eventos** (os 100 mais novos, filtro por tipo, CNJ ou
+etiqueta; `GET /v1/eventos?recentes=true`), **Consulta SQL** (editor, exemplos, esquema, CSV),
+**Visões** (`GET /v1/visoes`, dar e tirar acesso de cliente), **Manutenção** (rodar e ver as
+últimas) e **Auditoria**. O token continua só no navegador e a página não chama nada fora do
+serviço. Ajustes do relatório: `deploy/.env.example` com domínio de exemplo
+(`datalake.exemplo.com`), `mem_limit` no `compose.producao.yaml` (`DATALAKE_MEMORIA`, 2g por
+padrão) e `POST /v1/pedidos:reservar` recusa campo desconhecido (422) em vez de ignorar.
+Decisões mantidas: telemetria pública continua `true` porque o painel do Pages depende dela
+(D-41; `false` fecha); contato continua compartilhado entre clientes (D-71).
