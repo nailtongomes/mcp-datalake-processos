@@ -43,7 +43,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 5
+VERSAO = 6
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -165,18 +165,50 @@ def _data(valor):
     return None
 
 
+_OAB_NUM = re.compile(r"^([A-Z]{2})(\d{1,7}[A-Z]?)$|^(\d{1,7}[A-Z]?)([A-Z]{2})$")
+_PREFIXO_OAB = re.compile(r"\s*[-–(,]?\s*\(?OAB\b.*$", re.IGNORECASE)
+
+
+def _norm_oab(uf, numero):
+    """``RN`` + ``12.345`` -> ``RN12345`` (zeros à esquerda ficam; a chave da pessoa os tira)."""
+    uf = _texto(uf).upper()
+    num = re.sub(r"[^\dA-Z]", "", _texto(numero).upper())
+    oab = f"{uf}{num}"
+    return oab if re.match(r"^[A-Z]{2}\d{1,7}[A-Z]?$", oab) else None
+
+
+def _oab_solta(valor):
+    """OAB em texto (``RN12345``, ``12.345/RN``, ``OAB/RN 12.345``) ou lista/objeto do PDPJ."""
+    if isinstance(valor, list):
+        return next((o for o in map(_oab_solta, valor) if o), None)
+    if isinstance(valor, dict):
+        uf = valor.get("uf") or valor.get("estado") or valor.get("uf_oab")
+        numero = valor.get("numero") or valor.get("inscricao") or valor.get("numero_oab")
+        return _norm_oab(uf, numero) if uf and numero else None
+    texto = _texto(valor).upper()
+    if not texto:
+        return None
+    if m := _OAB.search(texto if "OAB" in texto else f"OAB/{texto}"):
+        return _norm_oab(m.group(1), m.group(2))
+    compacto = re.sub(r"[\s./-]", "", texto.replace("OAB", ""))
+    if m := _OAB_NUM.match(compacto):
+        return _norm_oab(m.group(1) or m.group(4), m.group(2) or m.group(3))
+    return None
+
+
 def _advogado(a):
+    """Advogado como texto (``Nome - OAB/RN 12345``) ou objeto; a OAB sai do nome."""
     if isinstance(a, str):
-        return {"nome": _texto(a), "oab": None} if len(_texto(a)) >= 2 else None
+        texto = _texto(a)
+        oab = _oab_solta(texto) if "OAB" in texto.upper() else None
+        nome = _texto(_PREFIXO_OAB.sub("", texto)) if oab else texto
+        return {"nome": nome, "oab": oab} if len(nome) >= 2 else None
     if not isinstance(a, dict) or len(_texto(a.get("nome"))) < 2:
         return None
-    oab = _texto(a.get("oab")).upper().replace(" ", "").replace("/", "").replace("-", "")
+    oab = _oab_solta(a.get("oab"))
     if not oab and a.get("numero_oab") and a.get("uf_oab"):
-        oab = f"{a['uf_oab']}{a['numero_oab']}".upper()
-    return {
-        "nome": _texto(a["nome"]),
-        "oab": oab if re.match(r"^[A-Z]{2}\d{1,7}[A-Z]?$", oab) else None,
-    }
+        oab = _norm_oab(a["uf_oab"], a["numero_oab"])
+    return {"nome": _texto(a["nome"]), "oab": oab}
 
 
 def _parte(p):
@@ -448,7 +480,7 @@ def _parte_pdpj(p):
     docs = [d for d in p.get("documentosPrincipais") or [] if isinstance(d, dict)]
     doc = next((d for d in docs if str(d.get("tipo") or "").upper() in ("CPF", "CNPJ")), {})
     advogados = [
-        {"nome": r.get("nome"), "oab": r.get("oab") if isinstance(r.get("oab"), str) else None}
+        {"nome": r.get("nome"), "oab": r.get("oab") or r.get("inscricoesOAB") or r.get("oabs")}
         for r in p.get("representantes") or []
         if isinstance(r, dict) and str(r.get("tipoRepresentacao") or "ADVOGADO") == "ADVOGADO"
     ]

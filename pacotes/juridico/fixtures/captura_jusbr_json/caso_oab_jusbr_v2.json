@@ -1,0 +1,69 @@
+{
+  "status": "sucesso_capa",
+  "coletado_em": "2026-12-10T09:00:00.000Z",
+  "processo": {
+    "numero_cnj": "1000003-05.2020.8.20.0001",
+    "numero_cnj_20": "10000030520208200001",
+    "tribunal": "TJRN",
+    "grau": "G1",
+    "instancia": "PRIMEIRO_GRAU",
+    "classe": "Procedimento Comum Cível",
+    "assuntos": [
+      "Espécies de Contratos",
+      ""
+    ],
+    "valor_acao": 10000,
+    "data_ajuizamento": "2020-03-02T10:00:00",
+    "orgao_julgador": "9ª Vara Cível da Comarca de Exemplo",
+    "fonte_capa": "portal",
+    "sigilo": 0,
+    "ativo": true
+  },
+  "partes": [
+    {
+      "polo": "ATIVO",
+      "nome": "EMPRESA EXEMPLO LTDA.",
+      "documento": "00000000000191",
+      "documento_tipo": "CNPJ",
+      "advogados": [
+        "Dra. Beltrana Advogada - OAB/RN 12.345",
+        "Dr. Ciclano Advogado (OAB/SP 99887)",
+        "SEM OAB ADVOGADO"
+      ]
+    },
+    {
+      "polo": "PASSIVO",
+      "nome": "FULANO DE TAL",
+      "documento": "00000000191",
+      "documento_tipo": "CPF",
+      "advogados": [
+        {
+          "nome": "DECIO ADVOGADO",
+          "oab": "12345/PB"
+        },
+        {
+          "nome": "ERICA ADVOGADA",
+          "oab": [
+            {
+              "uf": "CE",
+              "numero": "5.432"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "movimentos": [
+    {
+      "data_hora": "2026-11-10T18:13:39.427",
+      "descricao": "Recebidos os autos"
+    }
+  ],
+  "documentos": [],
+  "peticao_inicial": null,
+  "publicacoes": [],
+  "erros": {
+    "texto": null,
+    "binario": null
+  }
+}

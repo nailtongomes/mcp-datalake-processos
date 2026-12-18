@@ -1,0 +1,76 @@
+{
+    "fragmentos": [
+        {
+            "fonte_sugerida": "jusbr",
+            "tipo": "capa",
+            "dados": {
+                "numero": "1000003-05.2020.8.20.0001",
+                "tribunal": "TJRN",
+                "classe": "Procedimento Comum Cível",
+                "assuntos": [
+                    "Espécies de Contratos"
+                ],
+                "orgao_julgador": "9ª Vara Cível da Comarca de Exemplo",
+                "comarca": null,
+                "grau": "G1",
+                "data_distribuicao": "2020-03-02",
+                "valor_causa": 10000.0,
+                "partes": [
+                    {
+                        "polo": "ativo",
+                        "nome": "EMPRESA EXEMPLO LTDA.",
+                        "papel": null,
+                        "documento": "00000000000191",
+                        "tipo_documento": "cnpj",
+                        "advogados": [
+                            {
+                                "nome": "Dr. Ciclano Advogado",
+                                "oab": "SP99887"
+                            },
+                            {
+                                "nome": "Dra. Beltrana Advogada",
+                                "oab": "RN12345"
+                            },
+                            {
+                                "nome": "SEM OAB ADVOGADO",
+                                "oab": null
+                            }
+                        ]
+                    },
+                    {
+                        "polo": "passivo",
+                        "nome": "FULANO DE TAL",
+                        "papel": null,
+                        "documento": "00000000191",
+                        "tipo_documento": "cpf",
+                        "advogados": [
+                            {
+                                "nome": "DECIO ADVOGADO",
+                                "oab": "PB12345"
+                            },
+                            {
+                                "nome": "ERICA ADVOGADA",
+                                "oab": "CE5432"
+                            }
+                        ]
+                    }
+                ],
+                "consultado_em": "2026-12-10T09:00:00.000Z"
+            }
+        },
+        {
+            "fonte_sugerida": "jusbr",
+            "tipo": "movimentacao",
+            "dados": {
+                "numero_processo": "1000003-05.2020.8.20.0001",
+                "movimentos": [
+                    {
+                        "id": "mb12bd01f5a869fc3",
+                        "data_hora": "2026-11-10T18:13:39.427",
+                        "descricao": "Recebidos os autos"
+                    }
+                ]
+            }
+        }
+    ]
+}

@@ -88,6 +88,14 @@ class Settings(BaseSettings):
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
     manutencao_intervalo_seconds: int = DIA
+    # D-68: antes de sair do banco, o corpo vai para esta pasta (disco, volume do MinIO/S3
+    # montado). Com ela, a reanálise alcança o passado inteiro e a retenção no banco pode
+    # ser curta (ex.: 14 dias). Sem ela, o corpo é apagado de vez (D-05).
+    arquivo_frio: Path | None = None
+    # D-69: versões limpas mantidas por chave (0: todas). Só poda com o arquivo frio ligado:
+    # sem o corpo, a versão é a única prova do que entrou. A trilha de eventos fica.
+    versoes_por_chave: int = 0
+    retencao_eventos_dias: int = 730  # D-66: a trilha também tem prazo
 
     # --- Backup local (D-43) ------------------------------------------------
     # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N.

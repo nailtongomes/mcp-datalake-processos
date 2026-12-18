@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, MutableMapping
+from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -43,6 +44,8 @@ Como usar:
    distribuição, contrapartes, sinais para análise de litigância e contatos.
 6. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
 7. receitas mostra como fazer cada tarefa pela API (enviar, cadastrar lote, exportar, devolver).
+8. o_que_mudou para acompanhar sem reler fichas: o que mudou desde uma data, por processo,
+   pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...).
 
 Cuidados: confira a data de atualização da ficha antes de afirmar prazos; trate dados do
 tribunal como prova a conferir, não como verdade; não invente o que a ficha não diz.
@@ -94,25 +97,54 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         etiqueta: str | None = None,
         novidades_desde: str | None = None,
         conflitos: bool = False,
+        tribunal: str | None = None,
+        classe: str | None = None,
+        documento: str | None = None,
+        oab: str | None = None,
+        polo: str | None = None,
+        distribuido_desde: str | None = None,
+        distribuido_ate: str | None = None,
+        valor_min: float | None = None,
+        valor_max: float | None = None,
+        parado_ha_dias: int | None = None,
+        sem_atualizacao_dias: int | None = None,
+        minima: bool = False,
         limite: int = 20,
         depois_de: str | None = None,
     ) -> str:
         """Acha processos. ``q``: CNJ (inteiro, sem máscara ou só o começo), nome de parte,
         classe ou vara (palavras ou começo delas; acento não importa). ``etiqueta``: "a;b" =
         as duas; "!c" exclui. ``novidades_desde``: AAAA-MM-DD, andamento ou publicação novos.
-        ``conflitos``: só os que têm divergência entre fontes. Pagine com ``depois_de`` = o
-        último CNJ recebido. Devolve uma linha por processo."""
+        ``conflitos``: só os que têm divergência entre fontes. ``tribunal`` (TJRN), ``classe``
+        (trecho), ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo``
+        (ativo, passivo, outros). ``distribuido_desde``/``ate`` (AAAA-MM-DD),
+        ``valor_min``/``max`` (valor da causa), ``parado_ha_dias`` (sem andamento há N dias),
+        ``sem_atualizacao_dias`` (ficha velha: peça captura), ``minima`` (só descoberta, nada
+        capturado). Pagine com ``depois_de`` = o último CNJ recebido. Uma linha por processo."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         for nome, valor in (
             ("q", q),
             ("etiqueta", etiqueta),
             ("novidades_desde", novidades_desde),
             ("depois_de", depois_de),
+            ("tribunal", tribunal),
+            ("classe", classe),
+            ("documento", documento),
+            ("oab", oab),
+            ("polo", polo),
+            ("distribuido_desde", distribuido_desde),
+            ("distribuido_ate", distribuido_ate),
+            ("valor_min", valor_min),
+            ("valor_max", valor_max),
+            ("parado_ha_dias", parado_ha_dias),
+            ("sem_atualizacao_dias", sem_atualizacao_dias),
         ):
-            if valor:
+            if valor not in (None, ""):
                 params[nome] = valor
         if conflitos:
             params["conflitos"] = "true"
+        if minima:
+            params["minima"] = "true"
         status, r = await api.chamar(ctx, "GET", "/v1/entidades", params=params)
         if status != 200:
             return _erro(r)
@@ -279,6 +311,50 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             )
         status, r = await api.chamar(ctx, "GET", f"/v1/receitas/{quote(caso.strip(), safe='')}")
         return r.text if status == 200 else _erro(r)
+
+    @servidor.tool()
+    async def o_que_mudou(
+        ctx: Context,
+        desde_data: str | None = None,
+        numero: str | None = None,
+        pessoa: str | None = None,
+        etiqueta: str | None = None,
+        tipo: str | None = None,
+        desde: int = 0,
+        limite: int = 50,
+    ) -> str:
+        """O que mudou na base, em linhas curtas (sem baixar fichas): processo novo, ficha
+        que enriqueceu, campo que mudou (antes -> depois), marco novo, andamentos/publicações
+        novos, conflito, pessoa que entrou/saiu, contato novo, varredura por CPF/CNPJ/OAB.
+        Filtre por ``numero`` (CNJ), ``pessoa`` (CPF, CNPJ ou OAB), ``etiqueta`` ou ``tipo``
+        (vírgula). ``desde_data``: AAAA-MM-DD. Para continuar, ``desde`` = o número que vier
+        no fim."""
+        params: dict[str, Any] = {"limite": max(1, min(limite, 200)), "desde": desde}
+        for nome, valor in (
+            ("desde_data", desde_data),
+            ("entidade", numero.strip() if numero else None),
+            ("pessoa", pessoa),
+            ("etiqueta", etiqueta),
+            ("tipo", tipo),
+        ):
+            if valor:
+                params[nome] = valor
+        status, r = await api.chamar(ctx, "GET", "/v1/eventos", params=params)
+        if status != 200:
+            return _erro(r)
+        dados = r.json()
+        if not dados["itens"]:
+            return "Nada mudou nesse recorte."
+        linhas = []
+        for e in dados["itens"]:
+            quando = datetime.fromtimestamp(e["quando"], UTC).strftime("%Y-%m-%d %H:%M")
+            alvo = e.get("entidade") or e.get("pessoa") or ""
+            sobre = f" [{e['pessoa']}]" if e.get("pessoa") and e.get("entidade") else ""
+            det = "; ".join(
+                f"{k}={v}" for k, v in e["detalhes"].items() if v not in (None, "", [], {})
+            )
+            linhas.append(f"- {quando} {e['tipo']} {alvo}{sobre}: {det[:300]}")
+        return "\n".join(linhas) + f"\n\nPara continuar: desde={dados['proximo']} (mesmos filtros)."
 
     @servidor.tool()
     async def ficha_processo(ctx: Context, numero: str) -> str:

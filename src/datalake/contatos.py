@@ -17,10 +17,11 @@ import time
 from typing import Any
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import eventos
 from .chaves import chave_pessoa, normalizar_entidade
+from .db import inserir
 from .schema import contatos
 
 TIPOS = ("telefone", "email", "endereco", "outro")
@@ -87,8 +88,9 @@ async def gravar(conn: AsyncConnection, itens: list[dict[str, Any]], autor: str)
             continue
         linhas[(linha["chave"], linha["tipo"], linha["valor_norm"], linha["fonte"])] = linha
     antes = (await conn.execute(select(func.count()).select_from(contatos))).scalar_one()
+    ja_tinha = await _conhecidos(conn, {k[0] for k in linhas})
     if linhas:
-        stmt = sqlite_insert(contatos)
+        stmt = inserir(conn, contatos)
         await conn.execute(
             stmt.on_conflict_do_update(
                 index_elements=["chave", "tipo", "valor_norm", "fonte"],
@@ -106,6 +108,26 @@ async def gravar(conn: AsyncConnection, itens: list[dict[str, Any]], autor: str)
         )
     depois = (await conn.execute(select(func.count()).select_from(contatos))).scalar_one()
     novos = depois - antes
+    # Trilha (D-66): contato que a base não tinha (de nenhuma fonte). Sem o valor: lê-lo passa
+    # pela rota auditada, com finalidade (D-58).
+    por_pessoa: dict[str, dict[str, set[str]]] = {}
+    for chave, tipo, valor_norm, fonte in linhas:
+        if (chave, tipo, valor_norm) not in ja_tinha:
+            p = por_pessoa.setdefault(chave, {"tipos": set(), "fontes": set()})
+            p["tipos"].add(tipo)
+            p["fontes"].add(fonte)
+    await eventos.gravar(
+        conn,
+        [
+            {
+                "tipo": "contato_novo",
+                "pessoa": chave,
+                "detalhes": {"tipos": sorted(p["tipos"]), "fontes": sorted(p["fontes"])},
+            }
+            for chave, p in sorted(por_pessoa.items())
+        ],
+        agora,
+    )
     return {
         "recebidos": len(itens),
         "novos": novos,
@@ -113,6 +135,19 @@ async def gravar(conn: AsyncConnection, itens: list[dict[str, Any]], autor: str)
         "recusados": recusados[:100],
         "total_recusados": len(recusados),
     }
+
+
+async def _conhecidos(conn: AsyncConnection, chaves: set[str]) -> set[tuple[str, str, str]]:
+    achados: set[tuple[str, str, str]] = set()
+    lista = sorted(chaves)
+    for i in range(0, len(lista), 500):
+        linhas = await conn.execute(
+            select(contatos.c.chave, contatos.c.tipo, contatos.c.valor_norm).where(
+                contatos.c.chave.in_(lista[i : i + 500])
+            )
+        )
+        achados.update((r.chave, r.tipo, r.valor_norm) for r in linhas)
+    return achados
 
 
 async def da_pessoa(conn: AsyncConnection, chave: str) -> list[dict[str, Any]]:

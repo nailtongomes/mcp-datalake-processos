@@ -263,6 +263,9 @@ def test_receitas_na_api_e_no_mcp(cliente: Cliente) -> None:
         "contatos",
         "onboarding",
         "publicar",
+        "frescor",
+        "formato-novo",
+        "replay",
     } <= casos
     texto = cliente.get("/v1/receitas", "leitor_a").text
     assert texto.startswith("# Receitas do datalake")

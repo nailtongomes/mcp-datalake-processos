@@ -542,3 +542,78 @@ async def perfil(
             "descobertos. Sinais são fatos para análise humana, não conclusão."
         ),
     }
+
+
+async def registrar_varredura(
+    conn: AsyncConnection,
+    chave: str,
+    cnjs: list[str],
+    info: dict[str, Any],
+    autor: str,
+) -> dict[str, Any]:
+    """Grava a varredura como evento da pessoa (D-66): quantos a fonte disse ter, quantos
+    vieram, quantos a base ainda não ligava a esta pessoa e a variação desde a última
+    varredura do mesmo tribunal/sistema. O robô consulta antes de varrer de novo."""
+    from . import eventos
+
+    ligados: set[str] = set()
+    na_base: set[str] = set()
+    for i in range(0, len(cnjs), 500):
+        parte = cnjs[i : i + 500]
+        ligados.update(
+            (
+                await conn.execute(
+                    select(vinculos.c.entidade).where(
+                        vinculos.c.chave == chave, vinculos.c.entidade.in_(parte)
+                    )
+                )
+            ).scalars()
+        )
+        na_base.update(
+            (
+                await conn.execute(
+                    select(entidades.c.entidade).where(entidades.c.entidade.in_(parte))
+                )
+            ).scalars()
+        )
+    novos = [c for c in cnjs if c not in ligados]
+    tribunal = (info.get("tribunal") or "").upper() or None
+    sistema = info.get("sistema")
+    anteriores = await eventos.listar(
+        conn, cliente=None, tipos=["varredura"], pessoa=chave, limite=50, recentes_primeiro=True
+    )
+    anterior = next(
+        (
+            e["detalhes"]
+            for e in anteriores["itens"]
+            if e["detalhes"].get("tribunal") == tribunal and e["detalhes"].get("sistema") == sistema
+        ),
+        None,
+    )
+    total = info.get("total")
+    contagem = total if total is not None else len(cnjs)
+    detalhes = {
+        "tribunal": tribunal,
+        "sistema": sistema,
+        "total": total,
+        "achados": len(cnjs),
+        "novos_para_pessoa": len(novos),
+        "novos_na_base": len([c for c in cnjs if c not in na_base]),
+        "exemplos_novos": novos[:20],
+        "consultado_em": info.get("consultado_em"),
+        "anterior": None if anterior is None else anterior.get("contagem"),
+        "variacao": None if anterior is None else contagem - int(anterior.get("contagem") or 0),
+        "contagem": contagem,
+        "autor": autor,
+    }
+    await eventos.gravar(conn, [{"tipo": "varredura", "pessoa": chave, "detalhes": detalhes}])
+    return {"chave": chave, **detalhes}
+
+
+async def varreduras(conn: AsyncConnection, chave: str, limite: int = 20) -> list[dict[str, Any]]:
+    from . import eventos
+
+    r = await eventos.listar(
+        conn, cliente=None, tipos=["varredura"], pessoa=chave, limite=limite, recentes_primeiro=True
+    )
+    return [{"quando": e["quando"], **e["detalhes"]} for e in r["itens"]]

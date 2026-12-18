@@ -324,7 +324,13 @@ def test_retencao_descarta_corpo_so_do_incorporado(cliente: Cliente) -> None:
     pendente = cliente.enviar(PUB, "texto solto sem script nenhum")
     cliente.processar()
     r = cliente.post("/v1/manutencao").json()
-    assert r == {"brutos_marcados": 1, "corpos_apagados": 1}
+    assert r == {
+        "brutos_marcados": 1,
+        "corpos_apagados": 1,
+        "corpos_arquivados": 0,
+        "versoes_podadas": 0,
+        "eventos_apagados": 0,
+    }
     b = cliente.get(f"/v1/brutos/{limpo['id']}?conteudo=true", "ia").json()
     assert b["conteudo"] is None and b["hash_bruto"] and b["trecho"]
     p = cliente.get(f"/v1/brutos/{pendente['id']}?conteudo=true", "ia").json()

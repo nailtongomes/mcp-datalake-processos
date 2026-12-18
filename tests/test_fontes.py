@@ -121,7 +121,8 @@ def test_cnj_com_digito_errado_vira_pendencia(cliente: Cliente) -> None:
     cliente.enviar(f"jusbr:{errado}:captura", {**JUSBR, "numero_processo": errado})
     cliente.processar()
     # Não vira ficha: nada publicado e fora da listagem; a pendência diz por quê.
-    assert cliente.get(f"/v1/entidades/{errado}").json()["registros"] == []
+    r = cliente.get(f"/v1/entidades/{errado}")
+    assert r.status_code == 404 and r.json()["pendentes"]
     assert cliente.get("/v1/entidades", "ia", params={"q": errado}).json()["itens"] == []
     [grupo] = cliente.get("/v1/grupos", "ia").json()["grupos"]
     assert grupo["motivo"] == "cnj_invalido"

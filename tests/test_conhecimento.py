@@ -156,7 +156,10 @@ def test_dados_de_outro_processo_param(cliente: Cliente) -> None:
     cliente.processar()
     [grupo] = cliente.get("/v1/grupos", "ia").json()["grupos"]
     assert grupo["motivo"] == "entidade_divergente"
-    assert cliente.get(f"/v1/entidades/{CNJ_SOLTO}").json()["registros"] == []
+    # Sem ficha publicada é 404 (D-67); o corpo conta o que espera tratamento.
+    r = cliente.get(f"/v1/entidades/{CNJ_SOLTO}")
+    assert r.status_code == 404
+    assert r.json()["pendentes"] == {f"n8n:{CNJ_SOLTO}:captura": 1}
 
 
 def test_etiquetas_em_bloco_e_visao_de_cliente(cliente: Cliente) -> None:

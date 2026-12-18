@@ -73,11 +73,13 @@ class Database:
     @asynccontextmanager
     async def escrita(self) -> AsyncIterator[AsyncConnection]:
         async with self._lock_escrita, self.engine.begin() as conn:
+            conn.info["arquivo_frio"] = self.settings.arquivo_frio
             yield conn
 
     @asynccontextmanager
     async def leitura(self) -> AsyncIterator[AsyncConnection]:
         async with self.engine.connect() as conn:
+            conn.info["arquivo_frio"] = self.settings.arquivo_frio
             yield conn
 
     async def close(self) -> None:
@@ -124,3 +126,18 @@ def head_revision(settings: Settings) -> str | None:
 
     head: str | None = ScriptDirectory.from_config(alembic_config(settings)).get_current_head()
     return head
+
+
+def inserir(conn: AsyncConnection | Any, tabela: Any) -> Any:
+    """``INSERT`` com ``on_conflict_do_update/nothing`` do dialeto da conexão.
+
+    A base é SQLite (D-02), mas o upsert não precisa prender o código a ele: SQLite e
+    PostgreSQL têm a mesma API no SQLAlchemy. O resto do acoplamento (FTS5, ``json_extract``)
+    está descrito em D-68."""
+    if conn.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        return pg_insert(tabela)
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    return sqlite_insert(tabela)

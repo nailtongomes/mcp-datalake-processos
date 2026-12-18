@@ -304,6 +304,24 @@ contatos = Table(
     UniqueConstraint("chave", "tipo", "valor_norm", "fonte", name="uq_contatos"),
 )
 
+# D-66: trilha de eventos de negócio, derivada da consolidação (e de contatos e varreduras).
+# Append-only, pequena (o antes e o depois do que mudou, não a ficha) e com retenção própria:
+# sobrevive ao descarte do bruto e responde "o que mudou desde ontem" sem baixar a ficha.
+eventos = Table(
+    "eventos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),  # cursor do feed
+    Column("quando", Float, nullable=False),
+    Column("tipo", String(30), nullable=False),
+    Column("entidade", String(200), nullable=True),  # processo, quando o evento é de um
+    Column("pessoa", String(140), nullable=True),  # cpf:, cnpj:, oab:, quando é de uma pessoa
+    Column("detalhes", JSON, nullable=False),
+)
+Index("ix_eventos_entidade", eventos.c.entidade, eventos.c.id)
+Index("ix_eventos_pessoa", eventos.c.pessoa, eventos.c.id)
+Index("ix_eventos_tipo", eventos.c.tipo, eventos.c.id)
+Index("ix_eventos_quando", eventos.c.quando)
+
 # Fila de pedidos aos robôs (D-35): "processo X, capa". O worker logado num sistema reserva os
 # pedidos daquele sistema; a captura que chega pela esteira atende o pedido sozinha.
 pedidos = Table(

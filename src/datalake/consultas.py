@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import estados
 from .analises import Filtro
 from .biblioteca import Biblioteca
+from .chaves import FONTE_DESCOBERTA
 from .conhecimento import (
     consolidar_entidade,
     escopo_limpos,
@@ -257,11 +258,8 @@ async def bruto(conn: AsyncConnection, bruto_id: int, com_conteudo: bool) -> dic
         return None
     item = dict(linha._mapping)
     if com_conteudo:
-        item["conteudo"] = (
-            await carregar_corpo(conn, linha.hash_bruto)
-            if linha.corpo_descartado_em is None
-            else None
-        )
+        # Descartado do banco ainda pode estar no arquivo frio (D-68).
+        item["conteudo"] = await carregar_corpo(conn, linha.hash_bruto)
     return item
 
 
@@ -449,3 +447,65 @@ def filtrar_documentos(
         "encontrados": len(docs),
         "documentos": docs[:limite],
     }
+
+
+async def frescor(
+    conn: AsyncConnection, nomes: list[str], dias: float, agora: float
+) -> list[dict[str, Any]]:
+    """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``velha`` (última captura
+    há mais de ``dias``) ou ``fresca``; e se já há pedido em aberto (D-70). Só existência e
+    idade: o conteúdo continua na carteira de quem enxerga (D-64)."""
+    from .pedidos import EM_ABERTO
+    from .schema import pedidos
+
+    achadas: dict[str, Any] = {}
+    capturas: dict[str, float] = {}
+    abertos: dict[str, list[str]] = {}
+    for i in range(0, len(nomes), 500):
+        parte = nomes[i : i + 500]
+        for r in await conn.execute(
+            select(
+                entidades.c.entidade,
+                entidades.c.fontes,
+                entidades.c.ultimo_evento,
+            ).where(entidades.c.entidade.in_(parte))
+        ):
+            achadas[r.entidade] = r
+        for c in await conn.execute(
+            select(brutos.c.entidade, func.max(brutos.c.ultimo_recebimento).label("u"))
+            .where(
+                brutos.c.entidade.in_(parte),
+                brutos.c.fonte != FONTE_DESCOBERTA,
+                brutos.c.estado.in_(estados.INCORPORADOS),
+            )
+            .group_by(brutos.c.entidade)
+        ):
+            capturas[c.entidade] = c.u
+        for p in await conn.execute(
+            select(pedidos.c.entidade, pedidos.c.peca).where(
+                pedidos.c.entidade.in_(parte), pedidos.c.estado.in_(EM_ABERTO)
+            )
+        ):
+            abertos.setdefault(p.entidade, []).append(p.peca)
+    limite = agora - dias * 86_400
+    saida = []
+    for nome in nomes:
+        e: Any = achadas.get(nome)
+        if e is None:
+            estado = "inexistente"
+        elif list(e.fontes or []) == [FONTE_DESCOBERTA]:
+            estado = "minima"
+        elif capturas.get(nome, 0) < limite:
+            # Idade da última captura recebida (reenvio idêntico também confirma), não da
+            # consolidação: regra nova reconsolida tudo sem nada ter sido capturado.
+            estado = "velha"
+        else:
+            estado = "fresca"
+        item: dict[str, Any] = {"entidade": nome, "estado": estado}
+        if e is not None:
+            item["ultima_captura"] = capturas.get(nome)
+            item["ultimo_andamento"] = e.ultimo_evento
+        if nome in abertos:
+            item["pedidos_abertos"] = sorted(set(abertos[nome]))
+        saida.append(item)
+    return saida

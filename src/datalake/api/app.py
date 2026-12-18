@@ -30,6 +30,7 @@ from .. import (
     consultas,
     contatos,
     estados,
+    eventos,
     pedidos,
     pessoas,
     propostas,
@@ -155,6 +156,16 @@ class ClassificadosIn(BaseModel):
     itens: list[ClassificadoIn] = Field(min_length=1, max_length=500)
 
 
+class VarreduraIn(BaseModel):
+    """Uma consulta por CPF, CNPJ ou OAB num tribunal ou sistema (D-66): quantos processos a
+    fonte disse ter. A base calcula quantos são novos para ela e a variação desde a última."""
+
+    tribunal: str | None = Field(default=None, max_length=20, description="TJRN, TRF5...")
+    sistema: str | None = Field(default=None, pattern=r"^[a-z0-9._-]{1,60}$")
+    total: int | None = Field(default=None, ge=0, description="o total que a fonte informou")
+    consultado_em: str | None = Field(default=None, max_length=25)
+
+
 class DescobertasIn(BaseModel):
     """Resultado de um serviço de descoberta (D-56): cada item vira a ficha mínima do processo.
 
@@ -163,7 +174,7 @@ class DescobertasIn(BaseModel):
     ``nome``, ``documento``, ``advogados``) e ``busca``. Uma planilha de 5 mil CNJs para
     conferir arquivamento cabe num lote só: mande só os números e a etiqueta do serviço."""
 
-    itens: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
+    itens: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)
     etiquetas: str | list[Annotated[str, Field(max_length=80)]] = Field(
         default_factory=list, description='etiquetas de todos os itens: "servico_x;cliente_y"'
     )
@@ -176,6 +187,17 @@ class DescobertasIn(BaseModel):
         description="de onde vieram, para os itens sem busca: oab:RN12345",
     )
     motor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    varredura: VarreduraIn | None = Field(
+        default=None, description="registra a varredura (com ``busca``): data, total e novos"
+    )
+
+    @model_validator(mode="after")
+    def _algo(self) -> DescobertasIn:
+        if not self.itens and self.varredura is None:
+            raise ValueError("mande itens, ou a varredura (que pode não ter achado nada)")
+        if self.varredura is not None and not self.busca:
+            raise ValueError("varredura precisa de busca: cpf:..., cnpj:... ou oab:UF123")
+        return self
 
 
 class ClassificacaoIn(BaseModel):
@@ -240,6 +262,14 @@ class FiltroIn(BaseModel):
     documento: str | None = Field(default=None, max_length=20)
     oab: str | None = Field(default=None, max_length=20)
     polo: Literal["ativo", "passivo", "outros"] | None = None
+    tribunal: str | None = Field(default=None, max_length=20)
+    classe: str | None = Field(default=None, max_length=120)
+    distribuido_desde: str | None = Field(default=None, max_length=10)
+    distribuido_ate: str | None = Field(default=None, max_length=10)
+    valor_min: float | None = None
+    valor_max: float | None = None
+    parado_ha_dias: int | None = Field(default=None, ge=0, le=36500)
+    sem_atualizacao_dias: int | None = Field(default=None, ge=0, le=36500)
 
     def filtro(self) -> Filtro:
         return Filtro(**self.model_dump())
@@ -283,6 +313,18 @@ def _filtro_query(
     polo: Literal["ativo", "passivo", "outros"] | None = Query(
         None, description="com documento ou oab: só nesse polo"
     ),
+    tribunal: str | None = Query(None, max_length=20, description="TJRN, TRF5..."),
+    classe: str | None = Query(None, max_length=120, description="trecho da classe"),
+    distribuido_desde: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
+    distribuido_ate: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
+    valor_min: float | None = Query(None, description="valor da causa a partir de"),
+    valor_max: float | None = Query(None, description="valor da causa até"),
+    parado_ha_dias: int | None = Query(
+        None, ge=0, le=36500, description="último andamento ou publicação há N dias ou mais"
+    ),
+    sem_atualizacao_dias: int | None = Query(
+        None, ge=0, le=36500, description="ficha não atualizada há N dias ou mais"
+    ),
 ) -> Filtro:
     return Filtro(
         q=q,
@@ -297,6 +339,14 @@ def _filtro_query(
         documento=documento,
         oab=oab,
         polo=polo,
+        tribunal=tribunal,
+        classe=classe,
+        distribuido_desde=distribuido_desde,
+        distribuido_ate=distribuido_ate,
+        valor_min=valor_min,
+        valor_max=valor_max,
+        parado_ha_dias=parado_ha_dias,
+        sem_atualizacao_dias=sem_atualizacao_dias,
     )
 
 
@@ -368,6 +418,15 @@ _SISTEMA = r"^[a-z0-9._-]{1,60}$"
 _PECA = r"^[a-z][a-z0-9_]{0,39}$"
 
 
+LEITOR_MAX_PEDIDOS = 500
+LEITOR_PRIORIDADE_MAX = 5
+
+
+class FrescorIn(BaseModel):
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
+    dias: float = Field(default=30, ge=0, le=3650, description="mais velha que isso: velha")
+
+
 class PedidoIn(BaseModel):
     entidade: str = Field(max_length=200, description="número CNJ (com ou sem máscara)")
     peca: str = Field(pattern=_PECA, description="capa, peticao_inicial, copia_integral...")
@@ -389,6 +448,11 @@ class PedidosIn(BaseModel):
     validade_dias: float | None = Field(default=None, gt=0, le=365)
     se_mais_velho_que_dias: float | None = Field(
         default=None, ge=0, le=3650, description="não pede o que a base já tem desde então"
+    )
+    carteira: str | None = Field(
+        default=None,
+        max_length=80,
+        description="leitor: etiqueta de uma visão sua; os processos pedidos entram nela",
     )
 
 
@@ -906,17 +970,34 @@ def create_app(
                     etiquetas=lote.etiquetas,
                 )
             )
-        if not entradas:
+        if not entradas and lote.varredura is None:
             raise ValueError(f"nenhum item válido: {recusados[0]['motivo']}")
-        resultados = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
-        servicos.pipeline.acordar.set()
+        varredura = None
+        if lote.varredura is not None:
+            alvo = chave_pessoa(lote.busca or "")
+            if alvo is None:
+                raise ValueError("busca da varredura: CPF/CNPJ com dígito certo ou OAB com UF")
+            async with servicos.db.escrita() as conn:
+                varredura = await pessoas.registrar_varredura(
+                    conn,
+                    alvo,
+                    sorted({e.chave.split(":")[1] for e in entradas}),
+                    lote.varredura.model_dump(),
+                    ident.impressao,
+                )
         contagem: dict[str, int] = {}
-        for r in resultados:
-            contagem[r["status"]] = contagem.get(r["status"], 0) + 1
+        if entradas:
+            resultados = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
+            servicos.pipeline.acordar.set()
+            for r in resultados:
+                contagem[r["status"]] = contagem.get(r["status"], 0) + 1
         if recusados:
             contagem["recusado"] = len(recusados)
             medidor.recusa("/v1/descobertas:lote", "item sem CNJ válido")
-        return {"contagem": contagem, "recusados": recusados[:100]}
+        saida: dict[str, Any] = {"contagem": contagem, "recusados": recusados[:100]}
+        if varredura is not None:
+            saida["varredura"] = varredura
+        return saida
 
     # --- Consumo do limpo -----------------------------------------------------------------
 
@@ -940,6 +1021,63 @@ def create_app(
                 entidade=entidade,
                 limite=limite,
             )
+
+    @app.get("/v1/eventos", tags=["consumo"])
+    async def ver_eventos(
+        desde: int = Query(0, ge=0, description="cursor: o ``proximo`` da chamada anterior"),
+        desde_data: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
+        tipo: str | None = Query(
+            None,
+            max_length=200,
+            description="um ou vários, com vírgula: " + ",".join(eventos.TIPOS),
+        ),
+        entidade: str | None = Query(None, max_length=200),
+        pessoa: str | None = Query(None, max_length=140, description="cpf:, cnpj: ou oab:"),
+        etiqueta: str | None = Query(None, max_length=80),
+        limite: int = Query(200, ge=1, le=1000),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """O que mudou (D-66): processo novo, ficha que enriqueceu, campo que mudou, marco,
+        andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
+        varredura. Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
+        tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
+        if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
+            raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
+        async with servicos.db.leitura() as conn:
+            return await eventos.listar(
+                conn,
+                cliente=ident.escopo,
+                desde=desde,
+                desde_data=desde_data,
+                tipos=tipos,
+                entidade=normalizar_entidade(entidade) if entidade else None,
+                pessoa=_chave(pessoa) if pessoa else None,
+                etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
+                limite=limite,
+            )
+
+    @app.post("/v1/entidades:frescor", tags=["consumo"])
+    async def frescor(corpo: FrescorIn, _: Identidade = todos) -> dict[str, Any]:
+        """Antes de capturar ou pedir: para até 5 mil CNJs, quais a base não tem
+        (``inexistente``), só tem a ficha mínima (``minima``), tem com captura velha
+        (``velha``) ou tem em dia (``fresca``), e os que já têm pedido em aberto (D-70). Só
+        existência e idade, nunca conteúdo. Número sem dígito certo vem como ``invalido``."""
+        nomes, invalidos = [], []
+        for bruto in corpo.entidades:
+            nome = normalizar_entidade(bruto)
+            if problema_cnj(nome) or not CNJ_FORMATADO.match(nome):
+                invalidos.append({"entidade": bruto[:40], "estado": "invalido"})
+            else:
+                nomes.append(nome)
+        async with servicos.db.leitura() as conn:
+            itens = await consultas.frescor(
+                conn, list(dict.fromkeys(nomes)), corpo.dias, time.time()
+            )
+        itens += invalidos
+        contagem: dict[str, int] = {}
+        for i in itens:
+            contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
+        return {"contagem": contagem, "itens": itens}
 
     @app.get("/v1/entidades", tags=["consumo"])
     async def listar_entidades(
@@ -1012,10 +1150,28 @@ def create_app(
         """Processos da pessoa, com o papel em cada um. Migração de carteira: com a OAB do
         advogado anterior, saem os processos onde habilitar — os da capa (``advogado``) e os
         que a descoberta achou antes de a capa chegar (``busca``)."""
+        alvo = _chave(chave)
         async with servicos.db.leitura() as conn:
-            return await pessoas.processos_da_pessoa(
-                conn, _chave(chave), ident.escopo, polo, papel, depois_de, limite
+            r = await pessoas.processos_da_pessoa(
+                conn, alvo, ident.escopo, polo, papel, depois_de, limite
             )
+            # Mesmo contrato de /pessoas/{chave} (D-67): pessoa fora da base (ou da carteira)
+            # é 404; lista vazia só quando a pessoa existe e o filtro ou a página não trouxe.
+            if not r["itens"] and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
+                raise NaoEncontrado("nenhum processo com esta pessoa")
+        return r
+
+    @app.get("/v1/pessoas/{chave}/varreduras", tags=["pessoas"])
+    async def varreduras_da_pessoa(
+        chave: str, limite: int = Query(20, ge=1, le=200), ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        """Histórico das varreduras por este CPF, CNPJ ou OAB (D-66), da mais nova para a mais
+        velha: total informado pela fonte, achados, novos e variação desde a anterior."""
+        alvo = _chave(chave)
+        async with servicos.db.leitura() as conn:
+            if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
+                raise NaoEncontrado("nenhum processo com esta pessoa")
+            return {"chave": alvo, "varreduras": await pessoas.varreduras(conn, alvo, limite)}
 
     @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
     async def perfil_da_pessoa(
@@ -1045,6 +1201,7 @@ def create_app(
                 lista = await contatos.da_pessoa(conn, alvo)
             else:
                 lista = []
+            achado["varreduras"] = await pessoas.varreduras(conn, alvo, 5)
         if contatos_:
             achado["contatos"] = lista
             await _auditar(
@@ -1172,8 +1329,9 @@ def create_app(
             "json", description="md: ficha objetiva em Markdown, para pessoas e agentes de IA"
         ),
         ident: Identidade = leitor,
-    ) -> dict[str, Any] | PlainTextResponse:
-        """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte."""
+    ) -> dict[str, Any] | PlainTextResponse | JSONResponse:
+        """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte.
+        Sem ficha publicada, 404 (com ``pendentes``, se houver captura esperando script)."""
         async with servicos.db.leitura() as conn:
             nota = await consultas.nota_entidade(
                 conn,
@@ -1181,8 +1339,13 @@ def create_app(
                 cliente=ident.escopo,
                 bib=servicos.biblioteca,
             )
-        if not nota["registros"] and not nota.get("pendentes") and not nota.get("consolidado"):
-            raise NaoEncontrado("nada publicado para esta entidade")
+        if not nota.get("consolidado"):
+            # 200 só com ficha publicada (D-67): robô e software testam o status. O que espera
+            # script (pendente) vai no corpo do 404, para a IA saber que há algo a tratar.
+            corpo_404: dict[str, Any] = {"detail": "nada publicado para esta entidade"}
+            if nota.get("pendentes"):
+                corpo_404["pendentes"] = nota["pendentes"]
+            return JSONResponse(corpo_404, status_code=404)
         if formato == "md":
             return PlainTextResponse(ficha_markdown(nota), media_type="text/markdown")
         return nota
@@ -1300,11 +1463,41 @@ def create_app(
             "sistemas": dict(sorted(bib.sistemas.items())),
         }
 
+    async def _carteira_do_leitor(corpo: PedidosIn, ident: Identidade) -> str:
+        """Leitor pede para a própria carteira (D-71): os processos ganham a etiqueta de uma
+        visão dele e, quando capturados, aparecem para ele. Outro software que pedir o mesmo
+        processo não gera captura nova: o pedido em aberto não duplica."""
+        assert ident.escopo is not None
+        if len(corpo.itens) > LEITOR_MAX_PEDIDOS:
+            raise ValueError(f"leitor: até {LEITOR_MAX_PEDIDOS} pedidos por chamada")
+        async with servicos.db.leitura() as conn:
+            minhas = sorted(await conhecimento.etiquetas_do_cliente(conn, ident.escopo))
+        if not minhas:
+            raise ValueError("este leitor não tem visão: peça ao curador uma etiqueta de carteira")
+        rotulo = conhecimento.normalizar_etiqueta(corpo.carteira) if corpo.carteira else None
+        if rotulo is None:
+            if len(minhas) > 1:
+                raise ValueError(f"diga a carteira: uma de {', '.join(minhas)}")
+            rotulo = minhas[0]
+        if rotulo not in minhas or (
+            corpo.etiqueta and conhecimento.normalizar_etiqueta(corpo.etiqueta) not in minhas
+        ):
+            raise ValueError(f"carteira e etiqueta: só as suas ({', '.join(minhas)})")
+        corpo.prioridade = min(corpo.prioridade, LEITOR_PRIORIDADE_MAX)
+        for i in corpo.itens:
+            if i.prioridade is not None:
+                i.prioridade = min(i.prioridade, LEITOR_PRIORIDADE_MAX)
+        return rotulo
+
     @app.post("/v1/pedidos:lote", tags=["pedidos"])
-    async def pedir(corpo: PedidosIn, ident: Identidade = ia) -> dict[str, Any]:
+    async def pedir(
+        corpo: PedidosIn, ident: Identidade = Depends(exigir("ia", "leitor"))
+    ) -> dict[str, Any]:
         """Até 5 mil pedidos por chamada, ou a mesma peça para todos de uma etiqueta (a relação
         do cliente, D-29). Pedido igual em aberto não duplica; ``se_mais_velho_que_dias`` não
-        pede o que a base já tem desde então (a maior economia na atualização mensal)."""
+        pede o que a base já tem desde então (a maior economia na atualização mensal).
+        Leitor (D-71): até 500, prioridade até 5, para uma carteira (etiqueta de visão) sua."""
+        carteira = await _carteira_do_leitor(corpo, ident) if ident.escopo is not None else None
         itens = []
         recusados = []
         for i in corpo.itens:
@@ -1346,6 +1539,10 @@ def create_app(
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400
         async with servicos.db.escrita() as conn:
+            if carteira is not None:
+                await conhecimento.etiquetar(
+                    conn, sorted({i.entidade for i in itens}), [carteira], ident.impressao
+                )
             r = await pedidos.criar(
                 conn,
                 servicos.biblioteca,
