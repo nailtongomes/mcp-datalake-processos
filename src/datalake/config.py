@@ -118,7 +118,13 @@ class Settings(BaseSettings):
     proxies_confiaveis: str = "127.0.0.1"
     port: int = 8080
 
-    @field_validator("tokens", "pacotes", mode="before")
+    # --- Consulta SQL (D-75) -------------------------------------------------
+    # Quem pode: rótulos de token (``ia``, ``leitor@cliente``, ``leitor@*``); curador sempre.
+    consulta_sql: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    consulta_sql_segundos: float = 5.0
+    consulta_sql_linhas: int = 5000
+
+    @field_validator("tokens", "pacotes", "consulta_sql", mode="before")
     @classmethod
     def _csv(cls, value: object) -> object:
         return _split_csv(value)

@@ -19,6 +19,7 @@ no pool isolado do executor, como a de qualquer script.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import time
 from typing import Any
@@ -92,6 +93,110 @@ def ler(codigo: str, nome: str, bib: Biblioteca) -> Script:
     return script
 
 
+# Nomes que um script de extração não precisa: a AST é lida sem executar (D-08). O audit hook
+# do executor continua sendo a trava em tempo de execução; esta é a de antes (D-73).
+_MODULOS_PROIBIDOS = frozenset(
+    {
+        "os",
+        "sys",
+        "subprocess",
+        "socket",
+        "shutil",
+        "ctypes",
+        "cffi",
+        "pty",
+        "importlib",
+        "urllib.request",
+        "http.client",
+        "http.server",
+        "requests",
+        "httpx",
+        "ftplib",
+        "smtplib",
+        "pathlib",
+        "tempfile",
+        "pickle",
+        "marshal",
+        "multiprocessing",
+        "threading",
+        "asyncio",
+        "sqlite3",
+        "builtins",
+    }
+)
+_CHAMADAS_PROIBIDAS = frozenset(
+    {"eval", "exec", "compile", "__import__", "globals", "vars", "getattr", "setattr", "input"}
+)
+
+
+def _proibido(modulo: str) -> bool:
+    partes = modulo.split(".")
+    return any(".".join(partes[: i + 1]) in _MODULOS_PROIBIDOS for i in range(len(partes)))
+
+
+def usos_proibidos(codigo: str) -> list[str]:
+    """O que o código importa ou chama e um script nunca precisa (rede, disco, processos,
+    execução dinâmica). Sem executar nada."""
+    achados: set[str] = set()
+    for no in ast.walk(ast.parse(codigo)):
+        if isinstance(no, ast.Import):
+            for a in no.names:
+                if _proibido(a.name):
+                    achados.add(f"import {a.name}")
+        elif isinstance(no, ast.ImportFrom):
+            if _proibido(no.module or "") or any(
+                _proibido(f"{no.module}.{a.name}") for a in no.names
+            ):
+                achados.add(f"from {no.module} import")
+        elif isinstance(no, ast.Call) and isinstance(no.func, ast.Name):
+            nome = no.func.id
+            if nome in _CHAMADAS_PROIBIDAS:
+                achados.add(f"{nome}()")
+            elif nome == "open":
+                modo = no.args[1] if len(no.args) > 1 else None
+                for k in no.keywords:
+                    if k.arg == "mode":
+                        modo = k.value
+                if not (isinstance(modo, ast.Constant) and modo.value in ("r", "rb", "rt")):
+                    achados.add("open() que não é só leitura")
+        elif (
+            isinstance(no, ast.Attribute)
+            and no.attr.startswith("__")
+            and no.attr
+            not in (
+                "__name__",
+                "__init__",
+            )
+        ):
+            achados.add(f"atributo {no.attr}")
+    return sorted(achados)
+
+
+async def _exemplos(
+    bib: Biblioteca, executor: Executor, script: Script, exemplos: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Cada exemplo (entrada e, se houver, a saída esperada) roda no processo isolado."""
+    candidato = _candidato(script)
+    ok = 0
+    falhas: list[dict[str, Any]] = []
+    proibido = False
+    for i, ex in enumerate(exemplos):
+        saida = await executor.executar(str(ex.get("entrada") or ""), [candidato])
+        erro = str(saida.get("erro") or "")
+        proibido = proibido or "ScriptProibido" in erro
+        if saida.get("status") != "ok":
+            falhas.append({"exemplo": i, "erro": f"{saida.get('status')}: {erro}"[:500]})
+            continue
+        r = validar(bib.schemas, script.tipo, saida, ex.get("entidade"))
+        if r.motivo is not None:
+            falhas.append({"exemplo": i, "erro": f"{r.motivo}: {r.erro}"[:500]})
+        elif ex.get("esperado") is not None and r.dados != ex["esperado"]:
+            falhas.append({"exemplo": i, "erro": "saída diferente da esperada", "saida": r.dados})
+        else:
+            ok += 1
+    return {"total": len(exemplos), "ok": ok, "falhas": falhas[:10], "proibido": proibido}
+
+
 async def avaliar(
     db: Database,
     bib: Biblioteca,
@@ -101,12 +206,18 @@ async def avaliar(
     grupo_id: int | None = None,
     devolvidos: dict[int, Any] | None = None,
     amostra: int = 100,
+    exemplos: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Tudo o que é preciso para decidir, sem gravar nada."""
     inicio = time.time()
     com_ele = dataclasses.replace(bib, scripts={**bib.scripts, script.nome: script})
     casos = await rodar_fixtures(com_ele, executor)
     quebradas = [c for c in casos if not c["ok"]]
+    proprias_ok = sum(1 for c in casos if c["caso"].startswith(f"{script.nome}/") and c["ok"])
+    teste_exemplos = await _exemplos(bib, executor, script, exemplos or [])
+    proibido = teste_exemplos["proibido"] or any(
+        "ScriptProibido" in str(c.get("erro") or "") for c in quebradas
+    )
 
     # Pendências do tipo (ou do grupo): quantas ele resolve.
     condicoes = [brutos.c.estado.in_(estados.PENDENTES), brutos.c.tipo == script.tipo]
@@ -135,6 +246,7 @@ async def avaliar(
         )
         chave = "resolve" if r.motivo is None else r.motivo
         pendencias[chave] = pendencias.get(chave, 0) + 1
+        proibido = proibido or "ScriptProibido" in str(r.erro or "")
         if r.motivo and r.motivo != "sem_script" and len(exemplos_falha) < 5:
             exemplos_falha.append({"bruto_id": b.id, "erro": f"{r.motivo}: {r.erro}"[:500]})
 
@@ -195,11 +307,33 @@ async def avaliar(
         motivos.append(f"{len(quebradas)} fixture(s) quebrada(s)")
     if piorou:
         motivos.append(f"piorou {piorou} captura(s) no backtest")
+    if teste_exemplos["falhas"]:
+        motivos.append(f"{len(teste_exemplos['falhas'])} exemplo(s) com falha")
+    # D-73: aprovar exige ver o script extrair de verdade, no processo isolado, ao menos uma
+    # vez: exemplo enviado, fixture dele, pendência resolvida ou devolução conferida.
+    executou = (
+        teste_exemplos["ok"]
+        + proprias_ok
+        + pendencias.get("resolve", 0)
+        + (conferencia["iguais"] if conferencia else 0)
+    )
+    if not executou:
+        motivos.append(
+            "o script não extraiu nada na avaliação: mande ao menos um exemplo "
+            "(entrada e saída esperada) que ele reconheça"
+        )
+    # Segurança: não se aprova nem com forcar (D-73).
+    seguranca = [f"uso proibido: {u}" for u in usos_proibidos(script.codigo)]
+    if proibido:
+        seguranca.append("o audit hook barrou o script durante a avaliação")
     return {
         "script": f"{script.nome}@{script.versao}",
         "tipo": script.tipo,
-        "aprovavel": not motivos,
-        "bloqueios": motivos,
+        "aprovavel": not motivos and not seguranca,
+        "bloqueios": motivos + seguranca,
+        "seguranca": seguranca,
+        "exemplos": {k: v for k, v in teste_exemplos.items() if k != "proibido"},
+        "extracoes_ok": executou,
         "fixtures": {"total": len(casos), "quebradas": quebradas[:10]},
         "pendencias": pendencias,
         "exemplos_de_falha": exemplos_falha,

@@ -13,6 +13,11 @@ services:
     volumes:
       - datalake-data:/data
     restart: unless-stopped
+    # Teto de memória (relatório pré-produção 3): API + worker + filhos do executor de
+    # scripts (DATALAKE_EXECUTOR_PROCESSOS, cada um limitado pelo rlimit) + consultas SQL.
+    # Estourar mata o contêiner e o restart o traz de volta, em vez de derrubar a VPS.
+    mem_limit: ${DATALAKE_MEMORIA:-2g}
+    memswap_limit: ${DATALAKE_MEMORIA:-2g}
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "5"}

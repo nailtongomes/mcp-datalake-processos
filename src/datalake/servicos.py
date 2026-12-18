@@ -12,6 +12,7 @@ from sqlalchemy import insert, select
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
+from .consulta_sql import ConsultaSql
 from .db import Database, migrate
 from .executor import Executor
 from .pedidos import Sinal
@@ -73,6 +74,9 @@ class Servicos:
         self.executor = Executor(settings.executor_processos, settings.script_timeout_seconds)
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
+        self.consulta_sql = ConsultaSql(
+            settings.arquivo_banco, settings.consulta_sql_linhas, settings.consulta_sql_segundos
+        )
 
     async def iniciar(self) -> dict[str, Any]:
         if self.settings.auto_migrate:

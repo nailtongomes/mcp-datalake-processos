@@ -158,6 +158,11 @@ filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco para e
 painel do processo: visão consolidada com quem confirma, o que foi substituído e botões para
 decidir conflitos; partes com advogados; marcos; publicações; índice de documentos; todos os
 andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
+Abaixo da esteira, as abas de operação (D-76), com contadores do que espera ação: **Saúde**
+(melhorias sugeridas com evidência), **Propostas** (avaliação, bloqueios, código; aprovar ou
+recusar com motivo), **Sinais** (resolver), **Eventos** (o que mudou, mais novo primeiro),
+**Consulta SQL** (editor com esquema e exemplos, CSV), **Visões** (dar e tirar acesso de
+cliente), **Manutenção** e **Auditoria**.
 
 Para análises em massa, a mesma tela: filtro por indicador ("prazo decorrido") e por novidade
 ("com andamento desde"); etiquetar ou remover **nas selecionadas ou em tudo o que o filtro
@@ -320,6 +325,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
 | `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
+| `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
@@ -333,9 +339,10 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos/{id}/classificacao` | ia | Devolve o dado classificado por fora; validado pelo schema |
 | `GET /v1/pendencias/exportar?tipo=&grupo_id=&motivo=&depois_de=&limite=` | ia | Pendências com o conteúdo em JSONL; a 1ª linha traz os schemas e `proximo_depois_de` (D-48) |
 | `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
-| `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?}`: script novo ou corrigido, avaliado sem mudar nada |
+| `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
 | `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
-| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. `{"forcar": true}` passa por cima de bloqueio |
+| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. `{"forcar": true}` passa por cima de bloqueio, nunca do de segurança |
+| `GET /v1/consultas/esquema` · `POST /v1/consultas:sql` | tokens em `DATALAKE_CONSULTA_SQL` (curador sempre) | `{"sql": "SELECT ...", "limite"?, "formato"?: "csv"}`: SELECT livre sobre as visões `processos`, `partes`, `etiquetas`, `eventos`, `itens`; leitor só a carteira (D-75) |
 | `POST /mcp` | leitor, ia | Servidor MCP (D-49) |
 | `POST /v1/brutos/{id}/descartar` | curador | Página de erro, captcha: sai das pendências |
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
@@ -411,7 +418,10 @@ claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --head
 No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
 cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
 `contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
-`perfil_pessoa`, `o_que_mudou`, `receitas`, `reportar_problema`, `situacao_do_servico`
+`perfil_pessoa`, `o_que_mudou`, `receitas`, `reportar_problema`, `situacao_do_servico`,
+`esquema_sql` e `consultar_sql` (só tokens com permissão, D-75) e, para curadoria (D-74),
+`pendencias`, `amostra_pendencia`, `propor_script`, `propostas_de_script` e
+`decidir_proposta` (esta só com token de curador)
 (`buscar_processos` aceita tribunal, classe, documento, OAB, polo, distribuição, valor e
 "parado há N dias"). Exemplos
 de pergunta: "quais processos do cliente_kje tiveram publicação desde segunda e o que pedem?",

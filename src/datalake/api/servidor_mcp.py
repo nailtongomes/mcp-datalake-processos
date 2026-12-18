@@ -46,6 +46,10 @@ Como usar:
 7. receitas mostra como fazer cada tarefa pela API (enviar, cadastrar lote, exportar, devolver).
 8. o_que_mudou para acompanhar sem reler fichas: o que mudou desde uma data, por processo,
    pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...).
+9. consultar_sql (se o token tiver permissão) para perguntas que os filtros não cobrem:
+   SELECT sobre as visões de esquema_sql, já limitadas ao que o token enxerga.
+10. Curadoria (token ia): pendencias -> amostra_pendencia -> propor_script com exemplos;
+   um token de curador aprova com decidir_proposta.
 
 Cuidados: confira a data de atualização da ficha antes de afirmar prazos; trate dados do
 tribunal como prova a conferir, não como verdade; não invente o que a ficha não diz.
@@ -355,6 +359,157 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             )
             linhas.append(f"- {quando} {e['tipo']} {alvo}{sobre}: {det[:300]}")
         return "\n".join(linhas) + f"\n\nPara continuar: desde={dados['proximo']} (mesmos filtros)."
+
+    @servidor.tool()
+    async def esquema_sql(ctx: Context) -> str:
+        """As visões que consultar_sql enxerga (colunas e o que significam), exemplos de
+        consulta e se este token tem permissão. Leia antes de escrever o SELECT."""
+        status, r = await api.chamar(ctx, "GET", "/v1/consultas/esquema")
+        if status != 200:
+            return _erro(r)
+        e = r.json()
+        partes = [f"Permitido para este token: {'sim' if e['permitido'] else 'não'}."]
+        for nome, v in e["visoes"].items():
+            cols = "; ".join(f"{c} ({d})" for c, d in v["colunas"].items())
+            partes.append(f"- {nome}: {v['descricao']}. Colunas: {cols}")
+        partes.append("Exemplos:\n" + "\n".join(e["exemplos"]))
+        partes.append(f"Limites: {e['limites']}")
+        return "\n".join(partes)
+
+    @servidor.tool()
+    async def consultar_sql(ctx: Context, sql: str, limite: int = 200) -> str:
+        """Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens,
+        já limitadas ao que o token enxerga. Só leitura, um comando, tempo curto. Prefira
+        agregar (count, group by) a trazer milhares de linhas. Devolve uma tabela em texto."""
+        status, r = await api.chamar(
+            ctx, "POST", "/v1/consultas:sql", json={"sql": sql, "limite": max(1, min(limite, 2000))}
+        )
+        if status != 200:
+            return _erro(r)
+        d = r.json()
+        if not d["linhas"]:
+            return "Nenhuma linha."
+
+        def cel(v: Any) -> str:
+            t = "" if v is None else str(v)
+            return (t[:200] + "…") if len(t) > 200 else t.replace("|", "/").replace("\n", " ")
+
+        linhas = [" | ".join(d["colunas"])]
+        linhas += [" | ".join(cel(v) for v in linha) for linha in d["linhas"]]
+        rodape = f"\n({d['total']} linha(s), {d['ms']} ms" + (
+            ", truncado)" if d["truncado"] else ")"
+        )
+        return "\n".join(linhas) + rodape
+
+    # --- Curadoria por agentes (D-74): ver pendências, propor script, decidir ------------
+
+    @servidor.tool()
+    async def pendencias(ctx: Context) -> str:
+        """(ia) Capturas que nenhum script entendeu, agrupadas pela forma: id do grupo, tipo,
+        fonte, formato, quantas e o erro de exemplo. Comece pelos grupos maiores."""
+        status, r = await api.chamar(ctx, "GET", "/v1/grupos")
+        if status != 200:
+            return _erro(r)
+        grupos = sorted(r.json()["grupos"], key=lambda g: -int(g.get("itens") or 0))
+        if not grupos:
+            return "Nenhuma pendência aberta."
+        linhas = []
+        for g in grupos[:50]:
+            ex = g.get("exemplo") or {}
+            linhas.append(
+                f"- grupo {g['id']}: {g.get('itens')} item(ns), tipo={g.get('tipo')} "
+                f"fonte={g.get('fonte')} formato={g.get('formato')} motivo={g.get('motivo')}"
+                + (f" — erro: {str(ex.get('erro'))[:200]}" if ex.get("erro") else "")
+            )
+        return "\n".join(linhas)
+
+    @servidor.tool()
+    async def amostra_pendencia(ctx: Context, grupo_id: int, n: int = 2) -> str:
+        """(ia) Algumas capturas pendentes do grupo, com o conteúdo, e o schema que a saída
+        do script precisa seguir. Base para escrever o script ou os exemplos da proposta."""
+        status, r = await api.chamar(
+            ctx,
+            "GET",
+            "/v1/pendencias/exportar",
+            params={"grupo_id": grupo_id, "limite": max(1, min(n, 5))},
+        )
+        if status != 200:
+            return _erro(r)
+        linhas = [json.loads(x) for x in r.text.splitlines() if x.strip()]
+        saida = []
+        for item in linhas:
+            if "_schemas" in item:
+                saida.append(
+                    "Schema(s): " + json.dumps(item["_schemas"], ensure_ascii=False)[:6000]
+                )
+                continue
+            conteudo = str(item.get("conteudo") or "")
+            saida.append(
+                f"bruto {item.get('bruto_id')} ({item.get('chave')}, {item.get('formato')}):\n"
+                + conteudo[:8000]
+                + ("\n[...cortado]" if len(conteudo) > 8000 else "")
+            )
+        return "\n\n".join(saida) or "Nenhuma captura com conteúdo neste grupo."
+
+    @servidor.tool()
+    async def propor_script(
+        ctx: Context,
+        nome: str,
+        codigo: str,
+        exemplos: list[dict[str, Any]] | None = None,
+        grupo_id: int | None = None,
+    ) -> str:
+        """(ia) Propõe um script (Python com TIPO, VERSAO, reconhece(item) e extrai(item)).
+        ``exemplos``: [{"entrada": "<captura>", "esperado": {...}}]: obrigatório na prática,
+        porque a proposta só fica aprovável se o script extrair algo de verdade no processo
+        isolado. Nada muda até alguém com token de curador aprovar (decidir_proposta). Sem
+        rede, disco, subprocesso, eval/exec: bloqueio de segurança, sem exceção."""
+        corpo: dict[str, Any] = {"nome": nome, "codigo": codigo, "exemplos": exemplos or []}
+        if grupo_id is not None:
+            corpo["grupo_id"] = grupo_id
+        status, r = await api.chamar(ctx, "POST", "/v1/propostas", json=corpo)
+        if status != 201:
+            return _erro(r)
+        p = r.json()
+        a = p.get("avaliacao") or p
+        return (
+            f"Proposta {p.get('id')} ({a.get('script')}): "
+            + ("APROVÁVEL" if a.get("aprovavel") else "com bloqueios")
+            + f"\nbloqueios: {a.get('bloqueios') or 'nenhum'}"
+            + f"\nexemplos: {a.get('exemplos')}"
+            + f"\npendências: {a.get('pendencias')}; extrações ok: {a.get('extracoes_ok')}"
+            + f"\nbacktest: {(a.get('backtest') or {}).get('contagem')}"
+        )
+
+    @servidor.tool()
+    async def propostas_de_script(ctx: Context, estado: str = "avaliada") -> str:
+        """(ia) Propostas por estado: avaliada (esperando decisão), aprovada ou recusada."""
+        status, r = await api.chamar(ctx, "GET", "/v1/propostas", params={"estado": estado})
+        if status != 200:
+            return _erro(r)
+        itens = r.json().get("propostas") or r.json().get("itens") or []
+        if not itens:
+            return f"Nenhuma proposta {estado}."
+        return "\n".join(
+            f"- {p.get('id')}: {p.get('nome')}@{p.get('versao')} "
+            f"aprovável={p.get('aprovavel')} autor={p.get('autor')}"
+            for p in itens[:100]
+        )
+
+    @servidor.tool()
+    async def decidir_proposta(
+        ctx: Context, proposta_id: int, aprovar: bool, motivo: str | None = None
+    ) -> str:
+        """(curador) Aprova (o script vale na hora e as pendências do formato voltam à fila)
+        ou recusa uma proposta. Com token ia, responde sem permissão: quem propõe não aprova
+        (D-74). Bloqueio de segurança nunca é aprovado."""
+        acao = "aprovar" if aprovar else "recusar"
+        status, r = await api.chamar(
+            ctx, "POST", f"/v1/propostas/{proposta_id}/{acao}", json={"motivo": motivo}
+        )
+        if status != 200:
+            return _erro(r)
+        return json.dumps(r.json(), ensure_ascii=False)
 
     @servidor.tool()
     async def ficha_processo(ctx: Context, numero: str) -> str:
