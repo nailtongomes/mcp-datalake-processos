@@ -284,6 +284,26 @@ Index("ix_vinculos_chave", vinculos.c.chave, vinculos.c.entidade)
 Index("ix_vinculos_nome", vinculos.c.nome_norm)
 Index("ix_vinculos_entidade", vinculos.c.entidade)
 
+# D-58: contato de pessoa (telefone, e-mail, endereço) com a origem; só ia e curador leem.
+contatos = Table(
+    "contatos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("chave", String(140), nullable=False),  # cpf:..., cnpj:..., oab:UF123
+    Column("tipo", String(12), nullable=False),  # telefone | email | endereco | outro
+    Column("valor", String(500), nullable=False),
+    Column("valor_norm", String(500), nullable=False),  # para não repetir o mesmo contato
+    Column("fonte", String(80), nullable=False),
+    Column("entidade", String(200), nullable=True),  # processo onde foi achado, se houver
+    Column("evidencia", Text, nullable=True),
+    Column("confianca", String(20), nullable=True),
+    Column("coletado_em", String(25), nullable=True),
+    Column("autor", String(40), nullable=False),  # impressão do token
+    Column("criado_em", Float, nullable=False),
+    Column("atualizado_em", Float, nullable=False),
+    UniqueConstraint("chave", "tipo", "valor_norm", "fonte", name="uq_contatos"),
+)
+
 # Fila de pedidos aos robôs (D-35): "processo X, capa". O worker logado num sistema reserva os
 # pedidos daquele sistema; a captura que chega pela esteira atende o pedido sozinha.
 pedidos = Table(

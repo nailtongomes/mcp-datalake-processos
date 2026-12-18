@@ -1,4 +1,4 @@
-"""Referência a um PDF guardado fora da API: cópia integral ou um documento (JSON, D-36).
+"""Referência a um arquivo guardado fora da API: cópia integral, documento ou dados (JSON, D-36).
 
 Formas: ``{"escopo": "integral", "local": "s3://autos/1000.pdf", "sha256": "...",
 "paginas": 312, "texto": "..."}``, uma lista delas ou ``{"numero_processo", "arquivos": [...]}``.
@@ -9,14 +9,20 @@ anterior; cada documento tem o seu. ``local`` aceita ``s3://``, ``file://``, ``s
 ``http(s)://``; em link http(s) os parâmetros de sessão e de assinatura temporária são
 removidos (expiram e são credencial): prefira o caminho no armazenamento. O texto extraído é
 opcional e cortado em 200 mil caracteres.
+
+(v2, D-61) ``sha256`` é opcional (link de quem baixou sem calcular o hash); ``url`` vale como
+``local``. Documento baixado sem id conhecido vem com ``nome`` (``doc:<nome normalizado>``).
+Escopo ``dados``: o pacote com os dados completos do processo (JSON, ZIP, pasta) que você
+montou fora; id ``dados``, ou ``dados:<nome>`` quando houver mais de um.
 """
 
 import json
 import re
+import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "arquivo"
-VERSAO = 1
+VERSAO = 2
 FORMATOS = ("json",)
 
 _ESQUEMAS = ("s3", "file", "smb", "http", "https")
@@ -34,8 +40,7 @@ def _itens(d):
         numero, d = d.get("numero_processo"), d["arquivos"]
     itens = d if isinstance(d, list) else [d]
     ok = itens and all(
-        isinstance(i, dict) and i.get("local") and i.get("sha256") and i.get("escopo")
-        for i in itens
+        isinstance(i, dict) and (i.get("local") or i.get("url")) and i.get("escopo") for i in itens
     )
     return (numero, itens) if ok else (None, None)
 
@@ -71,29 +76,40 @@ def _inteiro(valor):
     return n if n >= 0 else None
 
 
+def _slug(texto):
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9._:-]", "_", sem_acento)
+
+
 def extrai(item):
     numero, itens = _itens(json.loads(item))
     if itens is None:
-        raise ValueError("esperava escopo, local e sha256")
+        raise ValueError("esperava escopo e local (ou url)")
     saida = {}
     for i in itens:
         escopo = _texto(i["escopo"]).lower()
-        if escopo not in ("integral", "documento"):
-            raise ValueError(f"escopo inválido: {escopo!r} (integral ou documento)")
+        if escopo not in ("integral", "documento", "dados"):
+            raise ValueError(f"escopo inválido: {escopo!r} (integral, documento ou dados)")
         documento = _texto(i.get("documento"))[:120] or None
-        if escopo == "documento" and not documento:
-            raise ValueError("escopo documento precisa do id do documento")
-        sha = _texto(i["sha256"]).lower()
-        if not _SHA.match(sha):
+        nome = _texto(i.get("nome"))[:300] or None
+        if escopo == "documento" and not (documento or nome):
+            raise ValueError("escopo documento precisa do id do documento ou do nome")
+        sha = _texto(i.get("sha256")).lower() or None
+        if sha is not None and not _SHA.match(sha):
             raise ValueError("sha256 deve ter 64 caracteres hexadecimais")
-        ident = (
-            "integral"
-            if escopo == "integral"
-            else "doc:" + re.sub(r"[^A-Za-z0-9._:-]", "_", documento)
-        )
-        arquivo = {"id": ident[:160], "escopo": escopo, "local": _local(i["local"]), "sha256": sha}
+        if escopo == "integral":
+            ident = "integral"
+        elif escopo == "dados":
+            ident = "dados:" + _slug(nome.lower()) if nome else "dados"
+        else:
+            ident = "doc:" + _slug(documento or nome.lower())
+        arquivo = {"id": ident[:160], "escopo": escopo, "local": _local(i.get("local") or i["url"])}
+        if sha:
+            arquivo["sha256"] = sha
         if documento:
             arquivo["documento"] = documento
+        if nome:
+            arquivo["nome"] = nome
         for campo in ("tamanho", "paginas", "documentos"):
             if (n := _inteiro(i.get(campo))) is not None:
                 arquivo[campo] = n

@@ -16,6 +16,7 @@ de cliente nunca revela processo de outro cliente, nem que ele existe.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from sqlalchemy import Select, delete, func, insert, select
@@ -345,4 +346,199 @@ async def contagem(conn: AsyncConnection) -> dict[str, int]:
         "advogados_oab": int(por_tipo.get("oab", 0)),
         "vinculos_parte": int(partes[0] or 0),
         "vinculos_parte_com_chave": int(partes[1] or 0),
+    }
+
+
+# --- Perfil para análise (D-59) --------------------------------------------------------------
+
+_DIMENSOES = {
+    "tribunal": "$.campos.tribunal",
+    "classe": "$.campos.classe",
+    "desfecho": "$.indicadores.desfecho.valor",
+    "ultimo_marco": "$.ultimo_marco.marco",
+}
+_TOPO = 10
+_OPOSTO = {"ativo": "passivo", "passivo": "ativo"}
+
+
+async def perfil(
+    conn: AsyncConnection, chave: str, cliente: str | None, agora: float
+) -> dict[str, Any] | None:
+    """O que a base sabe de uma pessoa, em números: onde, contra quem, com quem, quando.
+
+    Serve para acordo (quantos processos, em que polo, com que desfecho) e para análise de
+    litigância (concentração por mês, por classe, por advogado). Os ``sinais`` são fatos
+    medidos para uma pessoa olhar, nunca conclusão."""
+    base = await pessoa(conn, chave, cliente)
+    if base is None:
+        return None
+    suas = _no_escopo(
+        select(vinculos.c.entidade).where(vinculos.c.chave == chave).distinct(), cliente
+    ).subquery()
+    alvo = (
+        select(entidades.c.entidade, entidades.c.resumo, entidades.c.fontes)
+        .where(entidades.c.entidade.in_(select(suas.c.entidade)))
+        .subquery()
+    )
+
+    async def grupos(expr: Any) -> list[dict[str, Any]]:
+        linhas = (
+            await conn.execute(
+                select(expr.label("g"), func.count().label("n"))
+                .select_from(alvo)
+                .group_by("g")
+                .order_by(func.count().desc(), expr)
+                .limit(_TOPO)
+            )
+        ).all()
+        return [{"valor": r.g, "processos": r.n} for r in linhas if r.g is not None]
+
+    r_resumo = alvo.c.resumo
+    dimensoes = {
+        nome: await grupos(func.json_extract(r_resumo, caminho))
+        for nome, caminho in _DIMENSOES.items()
+    }
+    data = func.json_extract(r_resumo, "$.campos.data_distribuicao")
+    por_ano = (
+        await conn.execute(
+            select(func.substr(data, 1, 4).label("ano"), func.count().label("n"))
+            .select_from(alvo)
+            .where(data.is_not(None))
+            .group_by("ano")
+            .order_by("ano")
+        )
+    ).all()
+    limite_12m = time.strftime("%Y-%m", time.gmtime(agora - 365 * 86_400))
+    por_mes = (
+        await conn.execute(
+            select(func.substr(data, 1, 7).label("mes"), func.count().label("n"))
+            .select_from(alvo)
+            .where(func.substr(data, 1, 7) > limite_12m)
+            .group_by("mes")
+            .order_by("mes")
+        )
+    ).all()
+    caminho_valor = "$.campos.valor_causa"
+    numerico = func.json_type(r_resumo, caminho_valor).in_(("integer", "real"))
+    soma = (
+        await conn.execute(
+            select(
+                func.count(),
+                func.sum(func.iif(numerico, func.json_extract(r_resumo, caminho_valor), None)),
+                func.sum(func.iif(func.json(alvo.c.fontes) == '["descoberta"]', 1, 0)),
+            ).select_from(alvo)
+        )
+    ).one()
+
+    # Polos em que a pessoa aparece: contrapartes ficam no polo oposto do mesmo processo.
+    meus = (
+        await conn.execute(
+            select(vinculos.c.entidade, vinculos.c.polo, vinculos.c.papel, vinculos.c.nome).where(
+                vinculos.c.chave == chave, vinculos.c.entidade.in_(select(suas.c.entidade))
+            )
+        )
+    ).all()
+    polo_em = {m.entidade: m.polo for m in meus if m.papel in ("parte", "advogado") and m.polo}
+
+    async def ao_redor(papel: str, mesmo_polo: bool) -> list[dict[str, Any]]:
+        if not polo_em:
+            return []
+        linhas = (
+            await conn.execute(
+                select(
+                    vinculos.c.entidade,
+                    vinculos.c.chave,
+                    vinculos.c.nome,
+                    vinculos.c.polo,
+                    vinculos.c.representa,
+                ).where(
+                    vinculos.c.entidade.in_(list(polo_em)),
+                    vinculos.c.papel == papel,
+                    (vinculos.c.chave != chave) | vinculos.c.chave.is_(None),
+                )
+            )
+        ).all()
+        contagem_: dict[tuple[Any, ...], set[str]] = {}
+        nomes_: dict[tuple[Any, ...], str | None] = {}
+        for r in linhas:
+            meu = polo_em.get(r.entidade) or ""
+            if r.polo != (meu if mesmo_polo else _OPOSTO.get(meu)):
+                continue
+            k = (r.chave or f"nome:{normalizar(r.nome)}",)
+            contagem_.setdefault(k, set()).add(r.entidade)
+            nomes_[k] = r.nome
+        ordem = sorted(contagem_, key=lambda k: (-len(contagem_[k]), k))[:_TOPO]
+        return [
+            {
+                "chave": k[0] if not k[0].startswith("nome:") else None,
+                "nome": nomes_[k],
+                "processos": len(contagem_[k]),
+            }
+            for k in ordem
+        ]
+
+    tipo = chave.partition(":")[0]
+    total = int(soma[0] or 0)
+    papel_principal = "advogado" if tipo == "oab" else "parte"
+    contexto: dict[str, Any] = {}
+    if papel_principal == "parte":
+        contexto["contrapartes"] = await ao_redor("parte", mesmo_polo=False)
+        contexto["advogados_do_lado_dela"] = await ao_redor("advogado", mesmo_polo=True)
+    else:
+        clientes: dict[str, set[str]] = {}
+        repres = (
+            await conn.execute(
+                select(vinculos.c.entidade, vinculos.c.representa).where(
+                    vinculos.c.chave == chave,
+                    vinculos.c.papel == "advogado",
+                    vinculos.c.entidade.in_(select(suas.c.entidade)),
+                )
+            )
+        ).all()
+        for r in repres:
+            if r.representa:
+                clientes.setdefault(r.representa, set()).add(r.entidade)
+        contexto["clientes"] = [
+            {"nome": n, "processos": len(e)}
+            for n, e in sorted(clientes.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:_TOPO]
+        ]
+        contexto["clientes_distintos"] = len(clientes)
+        contexto["partes_contrarias"] = await ao_redor("parte", mesmo_polo=False)
+
+    sinais: list[str] = []
+    ultimos_12m = sum(r.n for r in por_mes)
+    if ultimos_12m:
+        pico = max(por_mes, key=lambda r: r.n)
+        sinais.append(
+            f"{ultimos_12m} processo(s) distribuído(s) nos últimos 12 meses; "
+            f"pico de {pico.n} em {pico.mes}."
+        )
+    if total >= 5 and dimensoes["classe"]:
+        c = dimensoes["classe"][0]
+        sinais.append(f"{round(100 * c['processos'] / total)}% dos processos são {c['valor']}.")
+    if total >= 5 and papel_principal == "parte" and contexto.get("advogados_do_lado_dela"):
+        a = contexto["advogados_do_lado_dela"][0]
+        sinais.append(f"{a['nome']} atua para ela em {a['processos']} de {total} processo(s).")
+    if papel_principal == "advogado" and contexto.get("clientes_distintos"):
+        sinais.append(
+            f"{contexto['clientes_distintos']} cliente(s) distinto(s) em {total} processo(s)."
+        )
+    if soma[2]:
+        sinais.append(f"{soma[2]} processo(s) só com ficha mínima (sem capa capturada).")
+    return {
+        **base,
+        "na_base": {
+            "processos": total,
+            "fichas_minimas": int(soma[2] or 0),
+            "valor_causa_soma": round(float(soma[1]), 2) if soma[1] is not None else None,
+        },
+        **dimensoes,
+        "por_ano": [{"ano": r.ano, "processos": r.n} for r in por_ano],
+        "ultimos_12_meses": [{"mes": r.mes, "processos": r.n} for r in por_mes],
+        **contexto,
+        "sinais": sinais,
+        "aviso": (
+            "Números da base, não do tribunal inteiro: contam só os processos capturados ou "
+            "descobertos. Sinais são fatos para análise humana, não conclusão."
+        ),
     }

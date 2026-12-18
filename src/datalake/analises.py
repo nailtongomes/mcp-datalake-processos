@@ -749,6 +749,52 @@ async def itens(
         depois = lote[-1].entidade
 
 
+async def fichas(
+    db: Database,
+    filtro: Filtro,
+    depois_de: str | None = None,
+    limite_entidades: int | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Um processo por vez, com o consolidado inteiro e as etiquetas (D-60): o pacote para
+    entregar a uma IA ou trabalhar fora. ``versao`` (quando o consolidado mudou) volta com o
+    que for devolvido, para saber se a análise foi feita sobre o dado atual."""
+    depois = depois_de or ""
+    entregues = 0
+    while True:
+        tamanho = LOTE_ITENS
+        if limite_entidades is not None:
+            tamanho = min(tamanho, limite_entidades - entregues)
+        if tamanho <= 0:
+            return
+        consulta = filtro.aplicar(
+            select(
+                entidades.c.entidade,
+                entidades.c.consolidado,
+                entidades.c.fontes,
+                entidades.c.mudou_em,
+                entidades.c.atualizado_em,
+            )
+            .where(entidades.c.entidade > depois)
+            .order_by(entidades.c.entidade)
+            .limit(tamanho)
+        )
+        async with db.leitura() as conn:
+            lote = (await conn.execute(consulta)).all()
+            rotulos = await etiquetas_de(conn, [r.entidade for r in lote]) if lote else {}
+        for r in lote:
+            yield {
+                "entidade": r.entidade,
+                "versao": r.mudou_em or r.atualizado_em,
+                "fontes": r.fontes,
+                "etiquetas": rotulos.get(r.entidade, []),
+                "consolidado": r.consolidado,
+            }
+        entregues += len(lote)
+        if len(lote) < tamanho:
+            return
+        depois = lote[-1].entidade
+
+
 class Gzip:
     """Compressão incremental (gzip) para respostas em streaming."""
 

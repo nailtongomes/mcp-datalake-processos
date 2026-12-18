@@ -1,0 +1,11 @@
+{
+  "numero_processo": "1000004-41.2025.8.19.0001",
+  "arquivos": [
+    {"escopo": "documento", "nome": "Sentença 12/03/2026",
+     "url": "https://drive.exemplo.com.br/arquivos/sentenca.pdf?token=segredo&id=77",
+     "mime": "application/pdf", "paginas": 8},
+    {"escopo": "dados", "local": "s3://dados/1000004-41.2025.8.19.0001/completo.zip",
+     "gerado_em": "2026-12-01T10:00:00", "documentos": 41, "mime": "application/zip"},
+    {"escopo": "dados", "nome": "Andamentos TJ", "url": "https://exemplo.com.br/export/andamentos.json"}
+  ]
+}

@@ -76,6 +76,8 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "situacao_do_servico",
         "processos_da_pessoa",
         "buscar_pessoa",
+        "perfil_pessoa",
+        "receitas",
     }
 
 

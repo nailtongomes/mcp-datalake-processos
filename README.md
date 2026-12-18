@@ -19,6 +19,10 @@ O dia a dia é uma chamada (`GET /v1/resumo`):
 
 > 412 tratados (97% sem intervenção), 1 formato pendente com 17 itens parados (1 novo)
 
+**Como fazer cada tarefa** (enviar dados, cadastrar lote por CNJ, descoberta, o que tenho sobre
+um CPF ou OAB, contatos, IA, exportar e devolver, links): [receitas](src/datalake/receitas.md),
+também em `GET /v1/receitas` e na ferramenta MCP `receitas` (D-62).
+
 As decisões de projeto estão numeradas em [`docs/decisoes.md`](docs/decisoes.md). Site com
 painel ao vivo, documentação e API: <https://nailtongomes.github.io/mcp-datalake-processos/>.
 
@@ -236,9 +240,10 @@ sistema e, para `documento`, os ids e links do documento-alvo. A reserva vence e
 
 **Cópia integral e documentos em PDF ficam fora da API.** O robô salva no armazenamento
 (MinIO/S3, pasta compartilhada) e envia só a referência, tipo `arquivo`:
-`{"escopo": "integral" | "documento", "documento"?, "local": "s3://...", "sha256", "paginas"?,
-"texto"?}`. A ficha mostra onde está; o texto extraído (opcional) fica no registro limpo, fora
-da visão consolidada, para não pesar a ficha.
+`{"escopo": "integral" | "documento" | "dados", "documento"?, "nome"?, "local" (ou "url"),
+"sha256"?, "paginas"?, "texto"?}`. A ficha mostra onde está; o texto extraído (opcional) fica no
+registro limpo, fora da visão consolidada, para não pesar a ficha. Documento baixado sem id vai
+com `nome`; `dados` é o pacote com os dados completos que você coletou (D-61, receita `links`).
 
 ## Contrato de um script
 
@@ -287,6 +292,11 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/pessoas?nome=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57) |
 | `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
 | `GET /v1/pessoas/homonimos` | ia | Nomes com mais de um documento, ou com e sem: fila do curador |
+| `GET /v1/pessoas/{chave}/perfil?finalidade=&contatos=` | leitor, ia | Polos, tribunais, classes, desfechos, ritmo por ano e mês, contrapartes, advogados ou clientes, sinais de litigância e (ia) contatos (D-59) |
+| `POST /v1/contatos:lote` | robo, ia | Até 5 mil `{pessoa, tipo, valor, fonte, entidade?, evidencia?, confianca?, coletado_em?}` (D-58) |
+| `GET /v1/pessoas/{chave}/contatos?finalidade=` | ia | Contatos com as fontes; cada leitura é auditada |
+| `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
+| `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
@@ -301,10 +311,11 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/analises/colunas` | leitor, ia | Vocabulário de colunas e indicadores do pacote |
 | `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, leitor, ia | Documentos com ids e links, e onde o processo está em cada sistema (leitor: só a carteira) |
 | `GET /v1/localizar?sistema=&id_interno=` | robo, ia | Do id interno de um sistema para o CNJ |
-| `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?}` |
+| `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?, versao_base?}`; com `versao_base`, devolve `desatualizadas` (D-60) |
 | `GET /v1/entidades/{entidade}/anotacoes?historico=` | ia | Anotações atuais (ou todas) |
 | `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
+| `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
 | `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
@@ -396,7 +407,7 @@ claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --head
 No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
 cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
 `contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
-`reportar_problema`, `situacao_do_servico`. Exemplos
+`perfil_pessoa`, `receitas`, `reportar_problema`, `situacao_do_servico`. Exemplos
 de pergunta: "quais processos do cliente_kje tiveram publicação desde segunda e o que pedem?",
 "leia a ficha do 0801234-56.2024.8.20.0001 e diga se já houve citação", "quantos processos
 por fase na etiqueta servico_arquivamento?". Token de leitor só alcança os processos liberados

@@ -625,3 +625,54 @@ OAB saem sem rota nova. LGPD: o leitor só vê vínculos de processos liberados 
 CPF com token de cliente não revela processo de outro cliente nem que ele existe (404). No MCP,
 `processos_da_pessoa` e `buscar_pessoa`. A telemetria pública só conta (pessoas por CPF, CNPJ,
 OAB); nenhum nome ou documento sai dela.
+
+## Casos de uso comuns: contato, perfil, IA e receitas
+
+**D-58. Contato da pessoa: por chave forte, com a fonte, lido só por ia e auditado.**
+Acordo e cobrança precisam de telefone, e-mail ou endereço, que não vêm da capa: vêm da
+petição inicial lida por fora, da planilha do cliente, de consulta cadastral. Entram por
+`POST /v1/contatos:lote` (robo, ia; até 5 mil), presos a `cpf:`, `cnpj:` ou `oab:` com chave
+válida (D-57), nunca a um nome. Tabela própria, como as anotações (D-32): não é fato do
+processo. O mesmo contato (telefone por dígitos, e-mail em minúsculas) da mesma fonte atualiza;
+de fontes diferentes fica a lista de quem confirma. Ler é só para ia
+(`GET /v1/pessoas/{chave}/contatos` e no perfil), e cada leitura vai para a auditoria
+(`acao=ler_contatos`) com a `finalidade` informada. O leitor de cliente não lê contato nenhum:
+o cliente que precisar recebe por um fluxo do escritório, com a finalidade dele. `DELETE
+/v1/contatos/{id}` corrige; `DELETE /v1/pessoas/{chave}/contatos` (curador) atende o pedido de
+eliminação do titular (LGPD, art. 18) apagando de verdade. A telemetria pública só conta.
+
+**D-59. Perfil da pessoa: números da base para acordo e para análise de litigância.**
+`GET /v1/pessoas/{chave}/perfil` junta o que estava espalhado: processos por polo, tribunal,
+classe, desfecho e último marco (do resumo, D-28), por ano de distribuição e mês nos últimos 12
+meses, valor da causa somado (sem correção, D-33), contrapartes (polo oposto) e advogados do
+lado da pessoa; para OAB, clientes representados e partes contrárias. `sinais` são frases com
+fatos medidos (pico mensal, classe dominante, advogado recorrente, clientes distintos, fichas
+mínimas): material para análise humana de litigância predatória, nunca rótulo ou conclusão, e
+sempre com o aviso de que contam só o que está na base. Leitor: só a carteira (404 fora), sem
+contatos. No MCP, `perfil_pessoa`.
+
+**D-60. Fichas em lote para IA e para trabalhar fora; a devolução diz se a ficha mudou.**
+`GET /v1/analises/fichas?<filtro>` (ia) entrega o processo inteiro, um por vez, em streaming:
+`jsonl` (consolidado, fontes, etiquetas e `versao` = quando o consolidado mudou) para
+trabalhar fora, ou `md` (as fichas objetivas, padrão 50 e até 500 por chamada, retomável com
+`depois_de`) para colar num modelo. Complementa a tabela (uma linha por processo, D-29) e os
+itens em formato longo (D-34). A volta continua sendo anotação (D-32): com `versao_base`, a
+resposta de `POST /v1/anotacoes:lote` lista em `desatualizadas` os processos cuja ficha mudou
+depois do export; a anotação é gravada mesmo assim (quem decide refazer é quem analisou).
+Corrigir fato continua sendo resolução de conflito (D-21) ou captura nova.
+
+**D-61. Arquivo v2: link sem hash, documento pelo nome e dados completos.**
+Altera D-36 em um ponto: `sha256` passa a ser opcional, porque quem baixou um documento ou
+montou um pacote nem sempre calculou o hash (com hash, a ficha mostra para conferir). `url`
+vale como `local`. Documento sem id conhecido vem com `nome` (id `doc:<nome normalizado>`). O
+escopo novo `dados` é o pacote com tudo o que se coletou do processo (JSON, ZIP, pasta), id
+`dados` ou `dados:<nome>`. Continua sem binário na API e sem parâmetro de sessão no link.
+
+**D-62. Receitas: uma página por tarefa, servida pela API e pelo MCP.**
+Cinco softwares e os agentes da equipe vão consumir a base; cada um descobrindo rotas pelo
+`/docs` repete erro. `src/datalake/receitas.md` tem uma receita por tarefa comum (ligar um
+software, enviar dados, lote por CNJ, descoberta, pessoa, contatos, advogado, IA, exportar,
+devolver, links, pedidos, novidades, problema, saúde), com o pedido pronto. Sai em
+`GET /v1/receitas` (Markdown ou índice em JSON) e `GET /v1/receitas/{caso}`, para qualquer
+token, e na ferramenta MCP `receitas`. Vai na imagem com o código; receita nova é uma seção
+`## \`caso\` — Título` e um teste que a confere.
