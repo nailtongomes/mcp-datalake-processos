@@ -1,0 +1,44 @@
+name: telas
+
+# Capturas de tela do painel no README (D-79). Quando o painel ou a API mudam na main, sobe
+# o serviço com dados sintéticos, fotografa as telas (curador e cliente) e commita as que
+# mudaram em docs/telas/. O commit leva [skip ci]: não dispara CI nem imagem de novo.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/datalake/api/**"
+      - "docs/telas/gerar.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telas
+  cancel-in-progress: true
+
+jobs:
+  telas:
+    name: capturas do painel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --with playwright playwright install --with-deps chromium
+      - run: uv run --with playwright python docs/telas/gerar.py
+      - name: commita as telas que mudaram
+        run: |
+          git add docs/telas/*.png
+          if git diff --cached --quiet; then
+            echo "telas sem mudança"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: atualiza telas do painel [skip ci]"
+          git push

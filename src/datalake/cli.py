@@ -1,5 +1,6 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
-``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``restaurar`` e ``openapi``."""
+``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``restaurar``, ``openapi``,
+``verificar-config`` e ``smoke``."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -24,8 +26,12 @@ def _serve(_: argparse.Namespace) -> int:
     import uvicorn
 
     from .api.app import create_app
+    from .verificacao import ALERTA, ERRO, verificar_config
 
     settings = get_settings()
+    for aviso in verificar_config(settings):  # D-77: o risco aparece no log da subida
+        if aviso.nivel in (ERRO, ALERTA):
+            logging.getLogger("datalake.config").warning("%s: %s", aviso.codigo, aviso.mensagem)
     uvicorn.run(
         create_app(settings),
         host=settings.host,
@@ -281,6 +287,39 @@ def _openapi(_: argparse.Namespace) -> int:
     return 0
 
 
+def _verificar_config(args: argparse.Namespace) -> int:
+    from .verificacao import ERRO, como_dict, verificar_config
+
+    avisos = verificar_config(get_settings())
+    if args.json:
+        print(json.dumps(como_dict(avisos), ensure_ascii=False, indent=2))
+    else:
+        for a in avisos:
+            print(f"{a.nivel:7} {a.codigo:20} {a.mensagem}")
+        if not avisos:
+            print("nada a apontar")
+    return 1 if any(a.nivel == ERRO for a in avisos) else 0
+
+
+def _smoke(args: argparse.Namespace) -> int:
+    from .verificacao import como_dict, smoke, token_padrao
+
+    settings = get_settings()
+    token = args.token or os.environ.get("DATALAKE_SMOKE_TOKEN") or token_padrao(settings)
+    if not token:
+        print("sem token: use --token, DATALAKE_SMOKE_TOKEN ou um curador em DATALAKE_TOKENS")
+        return 2
+    url = args.url or f"http://127.0.0.1:{settings.port}"
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # o relatório abaixo já diz tudo
+    passos = smoke(url, token)
+    if args.json:
+        print(json.dumps(como_dict(passos), ensure_ascii=False, indent=2))
+    else:
+        for p in passos:
+            print(f"{'ok ' if p.ok else 'FALHOU'} {p.passo:14} {p.ms:5} ms  {p.detalhe}")
+    return 0 if all(p.ok for p in passos) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
@@ -323,6 +362,14 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("arquivo")
     rs.set_defaults(func=_restaurar)
     sub.add_parser("openapi", help="imprime o OpenAPI (site)").set_defaults(func=_openapi)
+    vc = sub.add_parser("verificar-config", help="configuração arriscada antes do Go Live")
+    vc.add_argument("--json", action="store_true")
+    vc.set_defaults(func=_verificar_config)
+    sm = sub.add_parser("smoke", help="teste de fumaça do serviço no ar, sem gravar (D-77)")
+    sm.add_argument("--url", help="padrão: http://127.0.0.1:<porta>")
+    sm.add_argument("--token", help="padrão: DATALAKE_SMOKE_TOKEN ou o curador do ambiente")
+    sm.add_argument("--json", action="store_true")
+    sm.set_defaults(func=_smoke)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

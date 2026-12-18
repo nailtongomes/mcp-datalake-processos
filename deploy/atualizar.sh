@@ -2,7 +2,7 @@
 # Atualização automática da VPS (D-44). Rode no cron a cada 5 minutos:
 #   */5 * * * * /opt/datalake/deploy/atualizar.sh >> /var/log/datalake-atualizar.log 2>&1
 #
-# Se o GHCR tem imagem nova: backup consistente -> troca a imagem -> espera /ready.
+# Se o GHCR tem imagem nova: backup consistente -> troca a imagem -> espera /ready e o smoke.
 # Se a versão nova não fica pronta em 3 minutos: volta a imagem anterior e o banco do backup
 # (a migration nova pode ter mudado o esquema). Só faz algo quando a imagem muda.
 set -euo pipefail
@@ -19,7 +19,12 @@ log() { echo "$(date -u +%FT%TZ) $*"; }
 
 esperar_pronto() {
   for _ in $(seq 1 36); do
-    if curl -fsS -m 4 "$URL_READY" >/dev/null 2>&1; then return 0; fi
+    if curl -fsS -m 4 "$URL_READY" >/dev/null 2>&1; then
+      # Pronto não basta: o smoke (D-77) chama painel, SQL, MCP e receitas, sem gravar nada.
+      if "${COMPOSE[@]}" exec -T "$SERVICO" datalake smoke; then return 0; fi
+      log "smoke falhou"
+      return 1
+    fi
     sleep 5
   done
   return 1

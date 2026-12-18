@@ -14,8 +14,25 @@ DIA = 86_400
 PAPEIS = ("robo", "leitor", "ia", "curador")
 
 
+TOKEN_MINIMO = 24  # secrets.token_urlsafe(32) dá 43
+_PLACEHOLDERS = ("troque", "change", "exemplo", "example", "senha", "password", "token")
+
+
+def problema_token(token: str) -> str | None:
+    """Por que o token não serve (D-77), sem nunca citar o token na mensagem."""
+    if len(token) < TOKEN_MINIMO:
+        return f"token curto: use {TOKEN_MINIMO}+ caracteres (secrets.token_urlsafe(32))"
+    minusculo = token.lower()
+    if any(p in minusculo for p in _PLACEHOLDERS) and len(set(minusculo)) < 12:
+        return "token parece placeholder do exemplo: gere um aleatório"
+    if len(set(token)) < 8:
+        return "token com pouca variedade de caracteres: gere um aleatório"
+    return None
+
+
 def validar_tokens(entradas: list[str]) -> None:
-    """Formato ``papel:token`` ou ``leitor@cliente:token``; o mesmo token não se repete."""
+    """Formato ``papel:token`` ou ``leitor@cliente:token``; o mesmo token não se repete e não
+    pode ser fraco (D-77)."""
     vistos: set[str] = set()
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
@@ -24,6 +41,8 @@ def validar_tokens(entradas: list[str]) -> None:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
         if nome == "leitor" and "@" not in papel:
             raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
+        if motivo := problema_token(token):
+            raise ValueError(f"{papel}: {motivo}")
         if token in vistos:
             raise ValueError("o mesmo token aparece duas vezes")
         vistos.add(token)
@@ -60,7 +79,7 @@ class Settings(BaseSettings):
     tokens_arquivo: Path | None = None
     # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
     # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
-    limite_por_minuto: int = 0
+    limite_por_minuto: int = 600  # D-77: ligado por padrão; 0 = só observar (D-55)
 
     # --- Ingestão --------------------------------------------------------
     # Texto/HTML acima disso é cortado (o começo fica); JSON acima disso é recusado (D-46).
@@ -123,6 +142,7 @@ class Settings(BaseSettings):
     consulta_sql: Annotated[list[str], NoDecode] = Field(default_factory=list)
     consulta_sql_segundos: float = 5.0
     consulta_sql_linhas: int = 5000
+    consulta_sql_por_dia: int = 1000  # por token; 0 = sem teto; curador sem cota (D-77)
 
     @field_validator("tokens", "pacotes", "consulta_sql", mode="before")
     @classmethod

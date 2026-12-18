@@ -120,6 +120,9 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
                     quando=agora, quem="sistema", acao="retencao", detalhes=resultado
                 )
             )
+        if conn.dialect.name == "sqlite":
+            # Estatísticas do planejador em dia: o SELECT livre (D-75) depende delas (D-77).
+            await conn.exec_driver_sql("PRAGMA optimize")
     return resultado
 
 

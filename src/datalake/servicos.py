@@ -75,7 +75,10 @@ class Servicos:
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
-            settings.arquivo_banco, settings.consulta_sql_linhas, settings.consulta_sql_segundos
+            settings.arquivo_banco,
+            settings.consulta_sql_linhas,
+            settings.consulta_sql_segundos,
+            settings.consulta_sql_por_dia,
         )
 
     async def iniciar(self) -> dict[str, Any]:

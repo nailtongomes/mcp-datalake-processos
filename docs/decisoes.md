@@ -599,7 +599,7 @@ barrado. Contadores em memória, por processo: zeram no restart, o que basta par
 muda, somado aos tokens do ambiente: incluir ou revogar cliente sem reiniciar. Arquivo inválido
 mantém a lista anterior e o erro aparece no consumo. Tabela de tokens no banco fica para quando
 houver gestão de clientes pela API. Atrás do Caddy, `DATALAKE_PROXIES_CONFIAVEIS=*` faz o IP
-real aparecer.
+real aparecer. *Atualizado por D-77: o teto passa a vir ligado (600/min).*
 
 ## Descoberta e cadastro de pessoas
 
@@ -862,4 +862,52 @@ serviço. Ajustes do relatório: `deploy/.env.example` com domínio de exemplo
 (`datalake.exemplo.com`), `mem_limit` no `compose.producao.yaml` (`DATALAKE_MEMORIA`, 2g por
 padrão) e `POST /v1/pedidos:reservar` recusa campo desconhecido (422) em vez de ignorar.
 Decisões mantidas: telemetria pública continua `true` porque o painel do Pages depende dela
-(D-41; `false` fecha); contato continua compartilhado entre clientes (D-71).
+(D-41; `false` fecha); contato continua compartilhado entre clientes (D-71). *Atualizado por
+D-78 (aba Visões vira Clientes e o painel ganha o modo cliente).*
+
+## Go Live: endurecimento rápido, carteira do cliente e telas no README
+
+**D-77. Quick wins de Go Live: o que barra erro bobo antes de virar incidente.**
+Substitui o "teto desligado por padrão" de D-55. (1) Token com menos de 24 caracteres, com cara
+de placeholder (`TROQUE`, `exemplo`...) ou pouca variedade de caracteres impede a subida, no
+ambiente e no arquivo de tokens; a mensagem nunca repete o token. (2) `DATALAKE_LIMITE_POR_MINUTO`
+vem 600: um robô em laço não enche a fila de escrita do SQLite; o curador continua passando e
+0 volta ao só observar. (3) Toda resposta leva `nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer` e `Permissions-Policy`; o `/ui` leva CSP com nonce novo a cada
+carga (`script-src 'nonce-…'`, `connect-src 'self'`, `frame-ancestors 'none'`): dado de
+tribunal exibido na tela não executa script. O `/docs` fica sem CSP (o Swagger vem de CDN).
+(4) O token do painel fica em `sessionStorage` (some ao fechar a aba) com botão Sair; o
+`localStorage` antigo é apagado. (5) Consulta SQL: uma por token de cada vez e
+`DATALAKE_CONSULTA_SQL_POR_DIA` (1000; 429), em memória; o curador não tem cota. (8)
+`datalake smoke` chama saúde, prontidão, autenticação, telemetria, painel (exige a CSP), SQL,
+MCP e receitas, sem gravar nada; o `atualizar.sh` só aceita a imagem nova se o smoke passar e
+o CI roda o mesmo smoke dentro da imagem. (9) `datalake verificar-config` (também no log da
+subida e em `GET /v1/configuracao`, curador, na aba Saúde) lista erro, alerta e informação:
+token fraco, sem curador, teto 0, `leitor@*` no SQL, SQL sem cota, sem backup, sem arquivo
+frio. Erro sai com código 1. (10) `/health` e o cabeçalho do painel mostram versão, tag e
+commit da imagem (`DATALAKE_IMAGEM_*`, gravados no build). (11) A manutenção roda
+`PRAGMA optimize`, e `GET /v1/consultas/lentas` (curador) lista as consultas mais lentas da
+auditoria com o p95 e as que estouraram o tempo: é onde vale índice ou coluna nova na visão.
+(12) `examples/monitor/` traz o monitor pronto (Uptime Kuma e um workflow n8n). Backup fora
+da VPS (itens 6 e 7 da lista) fica para quando o volume de dados pedir: hoje bastam o backup
+diário local (D-43) e o snapshot da VPS.
+
+**D-78. Carteira do cliente por etiqueta, no painel e na API.**
+O mesmo `/ui` serve o cliente: com token `leitor@cliente` o painel esconde esteira e
+curadoria e mostra só **Carteira** (as etiquetas da visão dele, quantos processos cada uma
+tem e se é compartilhada), **Processos**, **Eventos** e **Consulta SQL** (se o token estiver
+em `DATALAKE_CONSULTA_SQL`). `GET /v1/carteira` dá isso para o leitor (a própria; `?cliente=`
+é ignorado) e, para ia e curador, a de qualquer cliente ("ver como cliente"), com os nomes de
+quem compartilha cada etiqueta. O leitor sabe que uma etiqueta é compartilhada, nunca com
+quem. A aba Clientes do curador mostra cada cliente com as etiquetas, os processos, o SQL, a
+marca ⇄ das compartilhadas, dar e tirar acesso e o "ver como". Filtro de etiqueta do leitor
+(`/v1/entidades`, `/v1/eventos`) só aceita etiqueta da carteira dele (422): filtrar por outra,
+mesmo com `!`, revelaria rótulo interno nos processos que ele vê. Mantém D-71: a base é comum
+e dois clientes com a mesma etiqueta veem os mesmos dados.
+
+**D-79. Telas do painel no README, geradas sozinhas.**
+`docs/telas/gerar.py` sobe o serviço num diretório temporário, com tokens e processos
+sintéticos (fixtures já anonimizadas), e fotografa o painel como curador e como cliente. O
+workflow `telas` roda a cada push na `main` que toque `src/datalake/api/` e commita só as
+imagens que mudaram, com `[skip ci]`. O README mostra as telas; o histórico de
+`docs/telas/*.png` mostra o que mudou. Nenhum dado real passa por ali.
