@@ -78,6 +78,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "buscar_pessoa",
         "perfil_pessoa",
         "receitas",
+        "o_que_mudou",
     }
 
 

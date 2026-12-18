@@ -11,12 +11,11 @@ from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
-from .db import Database
+from .db import Database, inserir
 from .schema import (
     acessos,
     anotacoes,
@@ -177,8 +176,12 @@ async def _enderecos(conn: AsyncConnection, entidade: str, consolidado: dict[str
         if a.get("sistema") and a.get("id_interno")
     }
     if linhas:
+        stmt = inserir(conn, enderecos)
         await conn.execute(
-            sqlite_insert(enderecos).prefix_with("OR REPLACE"),
+            stmt.on_conflict_do_update(
+                index_elements=["sistema", "id_interno"],
+                set_={"entidade": stmt.excluded.entidade},
+            ),
             [{"sistema": s, "id_interno": i, "entidade": entidade} for s, i in linhas],
         )
 
@@ -189,12 +192,29 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
+    from . import eventos  # eventos lê o escopo daqui
     from .pessoas import gravar as gravar_vinculos  # pessoas lê as visões daqui
 
+    antes = (
+        await conn.execute(
+            select(
+                entidades.c.consolidado_sha,
+                entidades.c.mudou_em,
+                entidades.c.minima_desde,
+                entidades.c.enriquecida_em,
+                entidades.c.resumo,
+            ).where(entidades.c.entidade == entidade)
+        )
+    ).first()
+    pessoas_antes = await eventos.pessoas_do_processo(conn, entidade)
     if not registros and not notas:
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
         await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
         await gravar_vinculos(conn, entidade, None)
+        if antes is not None:
+            await eventos.gravar(
+                conn, eventos.derivar(entidade, antes.resumo or {}, None, pessoas_antes, set())
+            )
         return
     consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
@@ -203,16 +223,6 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]
-    antes = (
-        await conn.execute(
-            select(
-                entidades.c.consolidado_sha,
-                entidades.c.mudou_em,
-                entidades.c.minima_desde,
-                entidades.c.enriquecida_em,
-            ).where(entidades.c.entidade == entidade)
-        )
-    ).first()
     agora = time.time()
     mudou = antes is None or antes.consolidado_sha != sha or antes.mudou_em is None
     # Ficha mínima (D-56): nasce só com fonte provisória; enriquece quando chega captura.
@@ -241,8 +251,23 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         "minima_desde": minima_desde,
         "enriquecida_em": enriquecida_em,
     }
-    stmt = sqlite_insert(entidades).values(entidade=entidade, **valores)
+    stmt = inserir(conn, entidades).values(entidade=entidade, **valores)
     await conn.execute(stmt.on_conflict_do_update(index_elements=["entidade"], set_=valores))
+    # Trilha (D-66): só quando o que se lê mudou, e só a diferença.
+    pessoas_depois = await eventos.pessoas_do_processo(conn, entidade)
+    if mudou or pessoas_depois != pessoas_antes:
+        await eventos.gravar(
+            conn,
+            eventos.derivar(
+                entidade,
+                None if antes is None else (antes.resumo or {}),
+                res,
+                pessoas_antes,
+                pessoas_depois,
+                enriquecida=enriquecida_em == agora,
+            ),
+            agora,
+        )
 
 
 async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
@@ -296,7 +321,7 @@ async def etiquetar(
         for e in alvo
         for r in rotulos
     ]
-    res = await conn.execute(sqlite_insert(etiquetas).on_conflict_do_nothing(), linhas)
+    res = await conn.execute(inserir(conn, etiquetas).on_conflict_do_nothing(), linhas)
     return res.rowcount or 0
 
 
@@ -337,7 +362,7 @@ async def definir_visao(conn: AsyncConnection, cliente: str, etiqueta: str, ativ
     etiqueta = normalizar_etiqueta(etiqueta)
     if ativa:
         await conn.execute(
-            sqlite_insert(visoes)
+            inserir(conn, visoes)
             .values(cliente=cliente, etiqueta=etiqueta, criado_em=time.time())
             .on_conflict_do_nothing()
         )
@@ -376,7 +401,7 @@ async def resolver(
         "motivo": motivo,
         "criado_em": time.time(),
     }
-    stmt = sqlite_insert(resolucoes).values(entidade=entidade, campo=campo, **valores)
+    stmt = inserir(conn, resolucoes).values(entidade=entidade, campo=campo, **valores)
     await conn.execute(
         stmt.on_conflict_do_update(index_elements=["entidade", "campo"], set_=valores)
     )

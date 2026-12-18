@@ -104,6 +104,10 @@ curl -X POST $URL/v1/descobertas:lote -H "$AUTH" -H 'Content-Type: application/j
 - Migração de carteira: `GET /v1/pessoas/oab:RN12345/processos` lista onde habilitar
   (`papel=busca`: achado só pela descoberta; `papel=advogado`: confirmado pela capa).
 - Enriquecer ou não é escolha: `POST /v1/pedidos:lote` com a etiqueta e `peca` quando quiser.
+- **Registre a varredura** (D-66): mande `"varredura": {"tribunal": "TJRN", "total": 37}` no
+  mesmo lote (ou só ela, sem itens, quando a busca não achou nada). A resposta diz quantos são
+  novos para a pessoa e para a base e a variação desde a última varredura daquele tribunal.
+  Histórico: `GET /v1/pessoas/cpf:52998224725/varreduras`. Antes de varrer de novo, olhe ali.
 
 ## `pessoa` — O que tenho sobre um CPF ou CNPJ (acordo, litigância, contato)
 
@@ -271,7 +275,17 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
 
 ## `pedidos` — Pedir aos robôs que capturem (e manter atualizado)
 
-Papel `ia` pede; robô `robo` atende.
+Papel `ia` pede; robô `robo` atende. Software de cliente (`leitor`) também pede, para a
+carteira dele (D-71): os processos ganham a etiqueta da visão dele (`"carteira"`, obrigatória
+se ele tiver mais de uma) e aparecem para ele quando capturados. Leitor: até 500 por chamada,
+prioridade até 5. Dois softwares pedindo o mesmo processo geram um pedido só.
+
+```bash
+curl -X POST $URL/v1/pedidos:lote -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "carteira": "cliente_x", "itens": [{"entidade": "0801234-56.2024.8.20.0001", "peca": "capa"}]}'
+```
+
+Acompanhar uma etiqueta inteira:
 
 ```bash
 curl -X POST $URL/v1/pedidos:lote -H "$AUTH" -H 'Content-Type: application/json' \
@@ -286,10 +300,55 @@ curl -X POST $URL/v1/pedidos:lote -H "$AUTH" -H 'Content-Type: application/json'
 
 ## `novidades` — Saber o que mudou desde a última vez
 
-- Por processo com andamento/publicação novo: `GET /v1/entidades?etiqueta=X&novidades_desde=AAAA-MM-DD`.
-- Por ficha que mudou: `GET /v1/entidades?alterado_desde=AAAA-MM-DD`.
-- Fila incremental (integração contínua): `GET /v1/limpos?desde=0&limite=1000`; guarde
-  `proximo` e continue dali.
+A trilha de eventos (D-66) responde sem baixar ficha nenhuma:
+
+```bash
+curl "$URL/v1/eventos?etiqueta=cliente_x&desde_data=2026-12-01" -H "$AUTH"
+curl "$URL/v1/eventos?entidade=0801234-56.2024.8.20.0001" -H "$AUTH"
+curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # processo novo do advogado
+```
+
+- Tipos: `processo_novo`, `ficha_enriquecida`, `campo_mudou` (antes e depois), `marco_novo`,
+  `itens_novos` (andamentos, publicações, documentos), `conflito_novo`, `pessoa_entrou`,
+  `pessoa_saiu`, `contato_novo` (sem o valor), `varredura`, `processo_removido`.
+- Integração contínua: guarde `proximo` e chame com `desde=proximo` (cursor que não volta).
+- Leitor vê os eventos da carteira dele. No MCP: `o_que_mudou`.
+- Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo),
+  `?alterado_desde=` (ficha mudou) e a fila de versões `GET /v1/limpos?desde=0`.
+
+## `frescor` — Antes de capturar: o que a base já tem e de quando
+
+Robô ou software com uma lista de CNJs (até 5 mil) pergunta antes de raspar (D-70):
+
+```bash
+curl -X POST $URL/v1/entidades:frescor -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "dias": 7, "entidades": ["0801234-56.2024.8.20.0001", "0807777-11.2023.8.20.0001"]}'
+```
+
+Cada número volta como `inexistente`, `minima` (só descoberta), `velha` (última captura há mais
+de `dias`), `fresca` ou `invalido`, com `pedidos_abertos` quando já há pedido. Capture só o que
+não está `fresca` e não tem pedido aberto. Diz só existência e idade, nunca o conteúdo.
+
+## `formato-novo` — Fonte ou formato que nenhum script entende
+
+1. Mande assim mesmo (receita `enviar`): o bruto fica em pendência com o corpo guardado,
+   agrupado pela forma (`GET /v1/grupos`, papel `ia`). Pendente nunca perde o corpo.
+2. Rápido: a IA classifica o grupo por fora (`GET /v1/pendencias/exportar` e
+   `POST /v1/pendencias/devolver`) ou publica direto pela receita `publicar`.
+3. Definitivo: escreva o script com fixtures (`pacotes/.../scripts`, `VERSAO`), rode
+   `datalake backtest` e suba. Na subida, os pendentes do formato voltam sozinhos à fila.
+
+## `replay` — Script corrigido: refazer o que já foi publicado
+
+- Simular um processo: `POST /v1/entidades/{cnj}/reanalisar` (sem corpo: só a diferença).
+  Aplicar: `{"aplicar": true}`.
+- Em lote, tudo que veio de versão velha de um script:
+  `POST /v1/reanalises:lote` com `{"script": "captura_jusbr_json", "aplicar": true}`
+  (até 200 por chamada; repita até não sobrar defasada: `GET /v1/qualidade/defasadas`).
+- O replay precisa do corpo. Com `DATALAKE_ARQUIVO_FRIO` (D-68), o corpo descartado do banco
+  fica numa pasta e a reanálise alcança o passado inteiro; sem ela, só os últimos
+  `DATALAKE_RETENCAO_BRUTO_SECONDS` (180 dias). Chave `incompleta` na resposta = faltou corpo:
+  peça a captura de novo (receita `pedidos`).
 
 ## `problema` — Reportar dado errado, faltando ou lento
 

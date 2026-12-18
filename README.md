@@ -289,7 +289,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
 | `POST /v1/classificados:lote` | ia | Serviço de IA externo publica até 500 `{fonte, entidade, tipo, dados, autor?, etiquetas?}` já no schema do tipo: consolida na hora; o inválido volta em `recusados` (D-65) |
-| `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56) |
+| `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56). Com `varredura: {tribunal?, sistema?, total?}` (itens podem faltar): registra a varredura, com novos e variação (D-66) |
+| `GET /v1/pessoas/{chave}/varreduras` | leitor, ia | Histórico das varreduras por CPF, CNPJ ou OAB (D-66) |
 | `GET /v1/pessoas?nome=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57) |
 | `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
 | `GET /v1/pessoas/homonimos` | ia | Nomes com mais de um documento, ou com e sem: fila do curador |
@@ -299,8 +300,10 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
 | `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64) |
-| `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
+| `GET /v1/eventos?desde=&desde_data=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo` |
+| `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
+| `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
 | `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (recusa se abre visão de cliente, sem `forcar`) |
@@ -342,7 +345,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/reanalises:lote` | ia | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `aplicar` e `limite` (até 200) |
 | `GET /v1/qualidade/defasadas?script=` | ia | Entidades cuja versão vigente veio de versão velha de script |
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
-| `POST /v1/pedidos:lote` | ia | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
+| `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro` |
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
@@ -408,7 +411,9 @@ claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --head
 No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
 cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
 `contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
-`perfil_pessoa`, `receitas`, `reportar_problema`, `situacao_do_servico`. Exemplos
+`perfil_pessoa`, `o_que_mudou`, `receitas`, `reportar_problema`, `situacao_do_servico`
+(`buscar_processos` aceita tribunal, classe, documento, OAB, polo, distribuição, valor e
+"parado há N dias"). Exemplos
 de pergunta: "quais processos do cliente_kje tiveram publicação desde segunda e o que pedem?",
 "leia a ficha do 0801234-56.2024.8.20.0001 e diga se já houve citação", "quantos processos
 por fase na etiqueta servico_arquivamento?". Token de leitor só alcança os processos liberados

@@ -507,9 +507,10 @@ def test_validacoes_e_permissoes(cliente: Cliente) -> None:
     assert cliente.get("/v1/pedidos?estado=talvez").status_code == 422
     assert _responder(cliente, 1, "talvez").status_code == 422
 
-    # Papéis: quem pede é a IA (ou curador); quem reserva e responde é o robô.
+    # Papéis: quem pede é a IA, o curador ou o leitor para a carteira dele (D-71; sem visão,
+    # não tem carteira); quem reserva e responde é o robô.
     assert pedir({"entidade": CNJ, "peca": "capa"}, "robo") == 403
-    assert pedir({"entidade": CNJ, "peca": "capa"}, "leitor_a") == 403
+    assert pedir({"entidade": CNJ, "peca": "capa"}, "leitor_a") == 422
     assert pedir({"entidade": CNJ, "peca": "capa"}, "curador") == 200
     for papel in ("ia", "leitor_a"):
         r = cliente.post("/v1/pedidos:reservar", papel, json={"sistema": "pje-tjxx-1g"})

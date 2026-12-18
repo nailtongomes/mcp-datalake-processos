@@ -7,13 +7,14 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, higiene, pedidos, plausibilidade
+from . import arquivo_frio, estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
@@ -457,9 +458,13 @@ async def carregar_corpo(conn: AsyncConnection, hash_: str) -> str | None:
             select(conteudos.c.corpo, conteudos.c.compressao).where(conteudos.c.hash == hash_)
         )
     ).first()
-    if linha is None:
+    if linha is not None:
+        return descomprimir(linha.corpo, linha.compressao).decode("utf-8")
+    # Saiu do banco pela retenção: o arquivo frio (D-68), se houver, ainda tem.
+    if (base := conn.info.get("arquivo_frio")) is None:
         return None
-    return descomprimir(linha.corpo, linha.compressao).decode("utf-8")
+    achado = await asyncio.to_thread(arquivo_frio.ler, Path(base), hash_)
+    return None if achado is None else descomprimir(*achado).decode("utf-8")
 
 
 class Pipeline:

@@ -1,0 +1,157 @@
+{
+    "fragmentos": [
+        {
+            "fonte_sugerida": "pdpj",
+            "tipo": "capa",
+            "dados": {
+                "numero": "1000004-41.2025.8.19.0001",
+                "tribunal": "TJXX",
+                "classe": "Procedimento Comum Cível",
+                "assuntos": [
+                    "Contratos Bancários"
+                ],
+                "orgao_julgador": "Juízo da 1ª Vara Cível da Comarca Exemplo",
+                "comarca": "Comarca Exemplo",
+                "grau": "G1",
+                "data_distribuicao": "2025-02-03",
+                "valor_causa": 15000.5,
+                "partes": [
+                    {
+                        "polo": "ativo",
+                        "nome": "FULANO DE TAL",
+                        "papel": null,
+                        "documento": "00000000191",
+                        "tipo_documento": "cpf",
+                        "advogados": [
+                            {
+                                "nome": "BELTRANO ADVOGADO",
+                                "oab": "RN12345"
+                            }
+                        ]
+                    },
+                    {
+                        "polo": "passivo",
+                        "nome": "BANCO EXEMPLO S.A.",
+                        "papel": null,
+                        "documento": "00000000000191",
+                        "tipo_documento": "cnpj",
+                        "advogados": []
+                    },
+                    {
+                        "polo": "passivo",
+                        "nome": "FINANCEIRA FICTICIA S A",
+                        "papel": null,
+                        "documento": "00000000000272",
+                        "tipo_documento": "cnpj",
+                        "advogados": [
+                            {
+                                "nome": "CICLANO ADVOGADO",
+                                "oab": "SP99887"
+                            }
+                        ]
+                    }
+                ],
+                "consultado_em": "2025-06-10T09:00:00"
+            }
+        },
+        {
+            "fonte_sugerida": "pdpj",
+            "tipo": "movimentacao",
+            "dados": {
+                "numero_processo": "1000004-41.2025.8.19.0001",
+                "movimentos": [
+                    {
+                        "id": "m3402a72d9fb0d15c",
+                        "data_hora": "2025-02-03T10:00:00",
+                        "descricao": "Distribuído por sorteio",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "mb4331f199d324258",
+                        "data_hora": "2025-02-20T10:00:00",
+                        "descricao": "Expedida/certificada a citação eletrônica",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "m19980f96015edc24",
+                        "data_hora": "2025-03-01T12:00:00",
+                        "descricao": "Migrada a tramitação do processo do sistema eletrônico originário para o outro sistema eletrônico",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "m15789f49c9310fbc",
+                        "data_hora": "2025-03-10T08:00:00",
+                        "descricao": "Juntado(a) - Expedição de Outros documentos.",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "m1aa7f8d08e86bac9",
+                        "data_hora": "2025-03-10T08:00:00",
+                        "descricao": "Juntado(a) - Expedição de Outros documentos.",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "mf77cddf0ee7829d6",
+                        "data_hora": "2025-04-02T11:00:00",
+                        "descricao": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de contestação - FINANCEIRA FICTICIA S A (XX0000 - CICLANO ADVOGADO)",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "m139e24a3e2f36cfc",
+                        "data_hora": "2025-05-20T23:59:59",
+                        "descricao": "Decorrido prazo - Decorrido prazo de BANCO EXEMPLO S.A. em 19/05/2025 23:59.",
+                        "grau": "G1"
+                    },
+                    {
+                        "id": "m7643913ff2888380",
+                        "data_hora": "2025-06-10T09:00:00",
+                        "descricao": "Conclusos para decisão/despacho",
+                        "grau": "G1"
+                    }
+                ]
+            }
+        },
+        {
+            "fonte_sugerida": "pdpj",
+            "tipo": "documentos",
+            "dados": {
+                "numero_processo": "1000004-41.2025.8.19.0001",
+                "documentos": [
+                    {
+                        "id": "d1",
+                        "sequencia": 1,
+                        "nome": "inicial.pdf",
+                        "tipo": "PETIÇÃO INICIAL",
+                        "data_juntada": "2025-02-03T10:00:00",
+                        "sigilo": null,
+                        "mime": "application/pdf",
+                        "tamanho_bytes": 5000,
+                        "tem_texto": false,
+                        "ids": {
+                            "origem": "d1"
+                        }
+                    },
+                    {
+                        "id": "d2",
+                        "sequencia": 2,
+                        "nome": "contestacao.pdf",
+                        "tipo": "CONTESTAÇÃO",
+                        "data_juntada": "2025-04-02T11:00:00",
+                        "sigilo": "PUBLICO",
+                        "mime": "application/pdf",
+                        "tamanho_bytes": 1000,
+                        "tem_texto": true,
+                        "ids": {
+                            "origem": "d2",
+                            "codex": "11"
+                        },
+                        "links": {
+                            "binario": "/processos/1000004-41.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
+                            "texto": "https://sistema.exemplo.jus.br/documento/texto?idDocumento=2"
+                        }
+                    }
+                ]
+            }
+        }
+    ]
+}

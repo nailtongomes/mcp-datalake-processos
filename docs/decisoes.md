@@ -53,6 +53,7 @@ tabela própria, endereçada pelo hash e comprimida (zlib): conteúdo repetido n
 duas vezes. Depois de `RETENCAO_BRUTO_SECONDS` (180 dias desde D-39; eram 30) de incorporado,
 o corpo é apagado e ficam o hash (que continua detectando reenvio) e um trecho legível.
 Pendentes nunca perdem o corpo: são a matéria-prima dos scripts novos.
+*Atualizado por D-68 e D-69: com o arquivo frio, o corpo sai do banco para uma pasta e o replay continua; versões velhas podem ser podadas.*
 
 **D-09. Pendências agrupadas por assinatura de formato.**
 Itens que falham vão para um grupo identificado por `(fonte, tipo, formato, assinatura)`. A
@@ -360,6 +361,7 @@ longa no processo (`asyncio.Event`) em vez de consulta em laço.
 - Papéis: a IA (ou curador) pede e cancela; o robô reserva, responde e consulta a fila.
   Métricas em `/v1/pedidos/resumo`: idade do mais antigo por fila, taxa de atendimento,
   mediana e p95 até atender, por rota (quanto já vai direto ao sistema) e por peça.
+*Atualizado por D-71: o leitor também pede, para a carteira dele.*
 
 **D-36. PDF fica fora da API; a base guarda a referência.**
 Cópia integral e documentos em PDF vão para um armazenamento (MinIO/S3, pasta compartilhada);
@@ -709,3 +711,94 @@ fonte informada (a prioridade das fontes, D-22, decide contra os tribunais); o b
 pendência para a equipe tratar). Reenvio igual é `repetido`. A ia também pode mandar dado cru
 pelas rotas do robô (`/v1/brutos`), que segue a esteira de sempre.
 
+
+## Antes da produção: trilha, replay sem peso e o que o teste autônomo achou
+
+**D-66. Trilha de eventos de negócio, derivada da consolidação.**
+Robô e agente perguntam "o que mudou desde ontem?" e, até aqui, só podiam baixar a ficha
+(4 a 30 KB) e comparar. A cada consolidação que muda o que se lê, a base compara o resumo de
+antes com o de agora (D-28) e as pessoas do processo (chave forte, D-57) e grava só a
+diferença numa tabela `eventos` append-only: `processo_novo`, `ficha_enriquecida` (mínima que
+virou completa, D-56), `campo_mudou` (antes e depois), `marco_novo`, `itens_novos` (por lista:
+andamentos, publicações, documentos, com o último), `conflito_novo`, `pessoa_entrou`,
+`pessoa_saiu`, `processo_removido`. Contato novo (`contato_novo`, sem o valor: lê-lo continua
+auditado, D-58) e varredura (`varredura`) ficam presos à pessoa. Reenvio idêntico e
+reconsolidação sem mudança não geram linha; uma consolidação gera no máximo 60. Escolhido no
+lugar de guardar cada versão inteira da ficha (que cresce rápido e repete JSON): poucas
+centenas de bytes por evento, sobrevive ao descarte do bruto e à poda de versões (D-69).
+`GET /v1/eventos` (leitor: os da carteira; os de pessoa, se ela está na carteira) com cursor
+`proximo`, filtros por tipo, processo, pessoa, etiqueta e data; MCP `o_que_mudou`. Prazo:
+`DATALAKE_RETENCAO_EVENTOS_DIAS` (730). A **varredura** por CPF, CNPJ ou OAB entra no mesmo
+`POST /v1/descobertas:lote` (`varredura: {tribunal, sistema, total}`, com `busca`; pode vir sem
+itens quando nada foi achado): a resposta e o evento dizem quantos a fonte informou, quantos
+vieram, quantos são novos para a pessoa e para a base, e a variação contra a varredura anterior
+do mesmo tribunal/sistema. `GET /v1/pessoas/{chave}/varreduras` e o perfil mostram o histórico:
+o robô olha antes de varrer de novo.
+
+**D-67. Contrato de 404: 200 só com dado.**
+`GET /v1/entidades/{cnj}` sem ficha publicada (CNJ inválido, captura em pendência, nada
+recebido) passa a ser 404; antes era 200 com `consolidado: null`, que software que testa o
+status lia como "existe". O corpo do 404 traz `pendentes` quando há captura esperando script,
+para a ia saber que há o que tratar. `GET /v1/pessoas/{chave}/processos` segue
+`/pessoas/{chave}` e `/perfil`: pessoa fora da base (ou da carteira) é 404; lista vazia só
+quando a pessoa existe e o filtro ou a página não trouxe nada.
+
+**D-68. Arquivo frio do bruto: o banco fica leve e o replay alcança o passado.**
+Complementa D-05 e D-39. A tensão: apagar o corpo mantém o SQLite pequeno, mas a reanálise de
+um processo cujo corpo saiu fica `incompleta`; segurar 180 dias custa ~2-3 GB. Com
+`DATALAKE_ARQUIVO_FRIO` (uma pasta: outro disco ou um bucket MinIO/S3 montado com
+`rclone mount`), a manutenção escreve o corpo comprimido em `ab/<hash>.zlib` (atômico; mesmo
+conteúdo, um arquivo) antes de apagá-lo do banco, em lotes, sem segurar a escrita; erro de
+disco não apaga nada. `carregar_corpo` lê de lá quando o banco não tem: reanálise, backtest e
+`/v1/brutos/{id}?conteudo=true` funcionam igual. Assim a retenção no banco pode cair para
+30 dias sem perder replay. Escolhido no lugar de enviar para S3 pela API (a API não acessa a
+rede, D-40; montar o bucket é do host) e de guardar só o último bruto por chave (perderia o
+replay das capturas intermediárias, que a coleção usa, D-19). Sem a pasta, nada muda. A pasta
+não entra no backup do banco (D-43): copie com rclone. Pendente continua nunca perdendo o
+corpo, e o script novo que entra os reprocessa sozinho (D-14): é o ciclo "parser falhou,
+melhora, reprocessa". Também resolve o achado de portabilidade no ponto barato: o upsert passa
+por `db.inserir`, que escolhe o dialeto (SQLite ou PostgreSQL); o resto do acoplamento ao
+SQLite (FTS5, `json_extract`, D-47) continua, como D-02 prevê, e só se paga se a troca vier.
+
+**D-69. Poda de versões limpas, só com o arquivo frio.**
+Cada versão limpa guarda o dado inteiro da chave; numa coleção de andamentos que cresce, 50
+versões repetem 49 vezes os mesmos itens. `DATALAKE_VERSOES_POR_CHAVE` (0 = todas) mantém as N
+mais novas por chave. A versão atual nunca sai (a ficha lê só ela), nem a de classificação
+externa (não há corpo para refazê-la, D-12, D-65). Só poda com o arquivo frio ligado: a
+reanálise refaz a chave reexecutando todas as capturas do processo, e sem o corpo a versão
+velha seria a única prova do que entrou. O que mudou entre as versões podadas fica na trilha
+(D-66), e `/v1/chaves/{chave}/versoes` mostra as que restam.
+
+**D-70. Recortes e frescor para robôs e agentes.**
+O filtro da base (`/v1/entidades`, tabela, fichas, etiquetagem por filtro e MCP
+`buscar_processos`) ganha `tribunal`, `classe` (trecho), `distribuido_desde`/`ate`,
+`valor_min`/`max`, `parado_ha_dias` (último andamento ou publicação há N dias ou mais; ficha
+sem andamento não conta como parada, é `minima`) e `sem_atualizacao_dias`, todos sobre o resumo
+materializado. O MCP passa a expor também `documento`, `oab`, `polo` e `minima`, que a API já
+tinha. `POST /v1/entidades:frescor` (robo, leitor, ia; até 5 mil CNJs) responde antes da
+raspagem: `inexistente`, `minima`, `velha` (última captura recebida há mais de `dias`; reenvio
+idêntico conta, regra nova não) ou `fresca`, e os pedidos em aberto. Diz só existência e
+idade, nunca conteúdo, por isso vale para qualquer token.
+
+**D-71. Leitor pede captura para a própria carteira; a base é comum.**
+Altera D-35 (só a ia pedia). Os softwares de cliente pedem dado; dois softwares pedindo o mesmo
+processo devem ver o mesmo dado e não gerar duas capturas. O leitor usa `POST /v1/pedidos:lote`
+com `carteira` (uma etiqueta das visões dele; com uma visão só, ela é o padrão): os processos
+ganham essa etiqueta (entram na carteira e aparecem para ele quando capturados) e o pedido
+segue a fila de sempre, sem duplicar o que já está em aberto. Limites do leitor: 500 por
+chamada, prioridade até 5 (a ia vai até 9), pedido por etiqueta só de etiqueta dele; o teto
+por minuto (D-55) vale como para todos. Sobre o "vazamento" de contato e CNJ de outro cliente
+em pessoa compartilhada (relatório do teste autônomo): **mantido como está**. Os dados são
+públicos e o mesmo advogado, banco ou réu aparece na carteira de vários clientes; o isolamento
+continua sendo a carteira (processos por visão/etiqueta, D-21, D-64), não a pessoa. Quem
+precisa de dado privado do cliente não o manda como contato: guarda no próprio sistema, ou
+usa nomes de `fonte` que não identifiquem o cliente.
+
+**D-72. Extração de OAB em texto e no PDPJ.**
+O `captura_jusbr_json` (v6) lia a OAB só de objeto com `oab` em texto ou `numero_oab`/`uf_oab`;
+advogado como texto (`"Dra. Maria - OAB/RN 12.345"`, formato JusBR v2) e o PDPJ com `oab` em
+lista de `{uf, numero}` saíam com `oab: null`, e o índice por OAB (D-57) ficava vazio para essas
+fontes. Agora a OAB sai do texto (o nome fica sem ela), de lista ou objeto, e de `12345/PB`;
+fixtures `caso_oab_jusbr_v2` e `caso_oab_pdpj`. Os casos aprovados antes não mudam. Processo já
+publicado com a versão anterior: `POST /v1/reanalises:lote` com
+`{"script": "captura_jusbr_json", "aplicar": true}` (D-39).

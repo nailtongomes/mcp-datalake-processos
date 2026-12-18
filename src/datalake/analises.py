@@ -19,7 +19,7 @@ import time
 import zlib
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import Select, and_, case, delete, func, insert, literal, or_, select, text
@@ -78,6 +78,15 @@ class Filtro:
     documento: str | None = None  # CPF ou CNPJ (com ou sem máscara)
     oab: str | None = None  # RN12345, 12.345/RN
     polo: str | None = None  # ativo | passivo | outros, junto com documento ou oab
+    # D-70: recortes que robô e agente pediam (sobre o resumo materializado)
+    tribunal: str | None = None  # TJRN, TRF5 (campo da capa)
+    classe: str | None = None  # trecho da classe, sem diferença de maiúsculas
+    distribuido_desde: str | None = None  # AAAA-MM-DD
+    distribuido_ate: str | None = None
+    valor_min: float | None = None  # valor da causa
+    valor_max: float | None = None
+    parado_ha_dias: int | None = None  # último andamento/publicação há pelo menos N dias
+    sem_atualizacao_dias: int | None = None  # ficha sem consolidar há pelo menos N dias
 
     def chaves_pessoa(self) -> list[str]:
         chaves = []
@@ -105,6 +114,8 @@ class Filtro:
         for rotulo, valor in (
             ("novidades_desde", self.novidades_desde),
             ("alterado_desde", self.alterado_desde),
+            ("distribuido_desde", self.distribuido_desde),
+            ("distribuido_ate", self.distribuido_ate),
         ):
             if valor:
                 try:
@@ -172,6 +183,7 @@ class Filtro:
             consulta = consulta.where(
                 entidades.c.entidade.in_(entidades_com(chave=chave, polo=self.polo))
             )
+        consulta = self._recortes(consulta)
         if cliente is not None:
             visiveis = (
                 entidades_da_visao(cliente)
@@ -179,6 +191,39 @@ class Filtro:
                 else select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
             )
             consulta = consulta.where(entidades.c.entidade.in_(visiveis))
+        return consulta
+
+    def _recortes(self, consulta: Select[Any]) -> Select[Any]:
+        def campo(nome: str) -> Any:
+            return func.json_extract(entidades.c.resumo, f"$.campos.{nome}")
+
+        if self.tribunal:
+            consulta = consulta.where(func.upper(campo("tribunal")) == self.tribunal.upper())
+        if self.classe:
+            consulta = consulta.where(
+                func.instr(func.lower(campo("classe")), self.classe.lower()) > 0
+            )
+        distribuicao = func.substr(campo("data_distribuicao"), 1, 10)
+        if self.distribuido_desde:
+            consulta = consulta.where(distribuicao >= self.distribuido_desde[:10])
+        if self.distribuido_ate:
+            consulta = consulta.where(distribuicao <= self.distribuido_ate[:10])
+        if self.valor_min is not None:
+            consulta = consulta.where(campo("valor_causa") >= self.valor_min)
+        if self.valor_max is not None:
+            consulta = consulta.where(campo("valor_causa") <= self.valor_max)
+        agora = time.time()
+        if self.parado_ha_dias is not None:
+            # Sem andamento nenhum (ficha mínima) não é "parado": é "não capturado" (minima).
+            limite = datetime.fromtimestamp(agora - self.parado_ha_dias * 86_400, UTC)
+            consulta = consulta.where(
+                entidades.c.ultimo_evento.is_not(None),
+                entidades.c.ultimo_evento < limite.strftime("%Y-%m-%d"),
+            )
+        if self.sem_atualizacao_dias is not None:
+            consulta = consulta.where(
+                entidades.c.atualizado_em < agora - self.sem_atualizacao_dias * 86_400
+            )
         return consulta
 
 
