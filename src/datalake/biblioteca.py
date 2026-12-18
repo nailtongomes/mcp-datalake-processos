@@ -117,6 +117,9 @@ class Colecao:
     campo: str
     id: str
     ordem: str | None = None
+    # Campos que dizem "é o mesmo item" mesmo com id diferente: comparados sem acento, caixa,
+    # pontuação e com a data cortada no segundo (D-51). Vazio: só o id.
+    unico: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -260,6 +263,8 @@ class Biblioteca:
     scripts: dict[str, Script] = field(default_factory=dict)
     pastas: list[Path] = field(default_factory=list)
     prioridade_fontes: list[str] = field(default_factory=list)
+    # Quem só leva a captura (n8n): a fonte dos fragmentos é a que o script deduz (D-50).
+    transportes: set[str] = field(default_factory=set)
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> prioridade | recente
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
@@ -374,9 +379,15 @@ def _ler_schema(caminho: Path) -> Schema:
             or not isinstance(colecao.get("campo"), str)
             or not isinstance(colecao.get("id"), str)
             or not isinstance(colecao.get("ordem", ""), str)
+            or not isinstance(colecao.get("unico", []), list)
         ):
             raise BibliotecaInvalida(f"{caminho}: x-colecao precisa de campo e id (textos)")
-        colecao = Colecao(colecao["campo"], colecao["id"], colecao.get("ordem"))
+        colecao = Colecao(
+            colecao["campo"],
+            colecao["id"],
+            colecao.get("ordem"),
+            tuple(str(u) for u in colecao.get("unico", [])),
+        )
     campos: dict[str, Campo] = {}
     listas: dict[str, Lista] = {}
     entidade = documento.get("x-entidade", {})
@@ -454,6 +465,10 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if not isinstance(prioridade, list) or not all(isinstance(f, str) for f in prioridade):
         raise BibliotecaInvalida(f"{config}: prioridade_fontes deve ser lista de textos")
     bib.prioridade_fontes += [f for f in prioridade if f not in bib.prioridade_fontes]
+    transportes = dados.get("transportes", [])
+    if not isinstance(transportes, list) or not all(isinstance(t, str) for t in transportes):
+        raise BibliotecaInvalida(f"{config}: transportes deve ser lista de textos")
+    bib.transportes |= set(transportes)
 
     criterios = dados.get("criterios", {})
     if not isinstance(criterios, dict) or any(c not in CRITERIOS for c in criterios.values()):

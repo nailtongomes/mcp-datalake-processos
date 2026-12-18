@@ -28,7 +28,11 @@ jobs:
       - run: uv run mypy
       # Biblioteca: contrato dos scripts, schemas e todos os casos aprovados (D-07).
       - run: uv run datalake biblioteca
+      # Cache de bytecode numa pasta vazia: o processo dos scripts tem de funcionar sem .pyc
+      # nenhum (imagem nova, venv recém-criado), como em produção.
       - run: uv run pytest
+        env:
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pyc-vazio
 
   imagem:
     name: build da imagem

@@ -2,7 +2,7 @@
  {
   "nivelSigilo": 0,
   "siglaTribunal": "TJXX",
-  "numeroProcesso": "1000004-49.2025.8.19.0001",
+  "numeroProcesso": "1000004-41.2025.8.19.0001",
   "tramitacaoAtual": {
    "idOrigem": "1",
    "dataHoraAjuizamento": "2025-02-03T10:00:00",
@@ -143,7 +143,7 @@
       "tamanho": 1000,
       "tamanhoTexto": 800
      },
-     "hrefBinario": "/processos/1000004-49.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
+     "hrefBinario": "/processos/1000004-41.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
      "hrefTexto": "https://sistema.exemplo.jus.br/documento/texto;jsessionid=ABC123?idDocumento=2&token=xyz"
     }
    ],

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .conftest import Cliente, cabecalho, fixture_texto
 
-CNJ = "0801234-56.2024.8.20.0001"
+CNJ = "0801234-12.2024.8.20.0001"
 CAPA = f"tjrn-pje-1g:{CNJ}:capa"
 PUB = f"djen:{CNJ}:publicacao"
 HTML = fixture_texto("pje_capa_html/caso_basico.html")
@@ -15,7 +15,7 @@ DJEN = json.loads(fixture_texto("djen_publicacao_json/caso_duas_publicacoes.json
 
 # Mesmo processo, layout que nenhum script conhece.
 HTML_NOVO = """<html><body><section class="capa">
-<p class="campo"><b>Processo</b> <span>0801234-56.2024.8.20.0001</span></p>
+<p class="campo"><b>Processo</b> <span>0801234-12.2024.8.20.0001</span></p>
 <p class="campo"><b>Classe</b> <span>PROCEDIMENTO COMUM CÍVEL</span></p>
 <p class="campo"><b>Vara</b> <span>3ª Vara Cível</span></p>
 <p class="campo"><b>Autor</b> <span>MARIA DE TESTE</span></p>
@@ -41,6 +41,12 @@ def extrai(item):
 """
 
 
+def _cnj(sequencial: str, resto: str) -> str:
+    """CNJ sintético com o dígito verificador certo (a esteira recusa o errado, D-52)."""
+    n, j_tr_o = sequencial, resto.replace(".", "")
+    return f"{n}-{98 - int(n + j_tr_o + '00') % 97:02d}.{resto}"
+
+
 def _script(pacote: Path, nome: str, codigo: str) -> None:
     (pacote / "scripts" / f"{nome}.py").write_text(codigo, encoding="utf-8")
 
@@ -64,7 +70,7 @@ def test_novo_limpo_e_consumo(cliente: Cliente) -> None:
     assert "MARIA DE TESTE" in capa["bruto"]["trecho"]
 
     # Entidade sem máscara cai na mesma nota.
-    assert cliente.get("/v1/entidades/08012345620248200001", "leitor_a").status_code == 200
+    assert cliente.get("/v1/entidades/08012341220248200001", "leitor_a").status_code == 200
 
     feed = cliente.get("/v1/limpos?limite=1", "ia").json()
     assert len(feed["itens"]) == 1
@@ -102,10 +108,8 @@ def test_formato_novo_vira_pendencia_e_script_novo_reprocessa(
 ) -> None:
     cliente.enviar(CAPA, HTML)
     for i in range(3):
-        cliente.enviar(
-            f"tjrn-pje-2g:080123{i}-56.2024.8.20.0001:capa",
-            HTML_NOVO.replace("0801234", f"080123{i}"),
-        )
+        numero = _cnj(f"080123{i}", "2024.8.20.0001")
+        cliente.enviar(f"tjrn-pje-2g:{numero}:capa", HTML_NOVO.replace(CNJ, numero))
     cliente.processar()
 
     grupos = cliente.get("/v1/grupos", "ia").json()["grupos"]

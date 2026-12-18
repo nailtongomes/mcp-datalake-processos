@@ -92,5 +92,20 @@ def cliente(settings: Settings) -> Iterator[Cliente]:
         yield Cliente(client, servicos)
 
 
+# Casos aprovados antigos com CNJ de dígito verificador errado. O id das publicações deles é
+# hash do texto (que contém o número), então trocar no arquivo mudaria o esperado sem o script
+# mudar. Nos testes que passam pelo pipeline (que recusa DV errado, D-52), troca ao carregar.
+_DV_CORRIGIDO = {
+    "1000001-11.2026.8.19.0001": "1000001-52.2026.8.19.0001",
+    "1000003-33.2020.8.20.0001": "1000003-05.2020.8.20.0001",
+}
+
+
 def fixture_texto(caminho: str) -> str:
-    return (FIXTURES / caminho).read_text(encoding="utf-8")
+    texto = (FIXTURES / caminho).read_text(encoding="utf-8")
+    for velho, novo in _DV_CORRIGIDO.items():
+        texto = texto.replace(velho, novo)
+        texto = texto.replace(
+            velho.replace("-", "").replace(".", ""), novo.replace("-", "").replace(".", "")
+        )
+    return texto

@@ -10,7 +10,7 @@ from datalake.consolidacao import Registro, consolidar
 
 from .conftest import PACOTE, Cliente, fixture_texto
 
-CNJ = "1000001-11.2026.8.19.0001"
+CNJ = "1000001-52.2026.8.19.0001"
 CONSOLIDADO = json.loads(fixture_texto("captura_jusbr_json/caso_consolidado.json"))
 SOLTAS = json.loads(fixture_texto("captura_jusbr_json/caso_publicacoes_soltas.json"))
 PROCESSO = json.loads(fixture_texto("captura_jusbr_json/caso_processo_solto.json"))

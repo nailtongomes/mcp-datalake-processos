@@ -3,7 +3,7 @@
     {
       "tipo": "capa",
       "dados": {
-        "numero": "1000020-20.2026.8.10.0002",
+        "numero": "1000020-07.2026.8.10.0002",
         "tribunal": "TJXX",
         "classe": "APELAÇÃO CÍVEL",
         "classe_codigo": "198",
@@ -51,7 +51,7 @@
     {
       "tipo": "movimentacao",
       "dados": {
-        "numero_processo": "1000020-20.2026.8.10.0002",
+        "numero_processo": "1000020-07.2026.8.10.0002",
         "movimentos": [
           {
             "id": "m8d1c475cc78bb963",

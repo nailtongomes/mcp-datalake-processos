@@ -1,10 +1,10 @@
 {
   "fragmentos": [
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "pdpj",
       "tipo": "capa",
       "dados": {
-        "numero": "1000004-49.2025.8.19.0001",
+        "numero": "1000004-41.2025.8.19.0001",
         "tribunal": "TJXX",
         "classe": "Procedimento Comum Cível",
         "assuntos": [
@@ -55,10 +55,10 @@
       }
     },
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "pdpj",
       "tipo": "movimentacao",
       "dados": {
-        "numero_processo": "1000004-49.2025.8.19.0001",
+        "numero_processo": "1000004-41.2025.8.19.0001",
         "movimentos": [
           {
             "id": "m3402a72d9fb0d15c",
@@ -112,10 +112,10 @@
       }
     },
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "pdpj",
       "tipo": "documentos",
       "dados": {
-        "numero_processo": "1000004-49.2025.8.19.0001",
+        "numero_processo": "1000004-41.2025.8.19.0001",
         "documentos": [
           {
             "id": "d1",
@@ -146,7 +146,7 @@
               "codex": "11"
             },
             "links": {
-              "binario": "/processos/1000004-49.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
+              "binario": "/processos/1000004-41.2025.8.19.0001/documentos/0000aaaa-0000-0000-0000-000000000002/binario",
               "texto": "https://sistema.exemplo.jus.br/documento/texto?idDocumento=2"
             }
           }

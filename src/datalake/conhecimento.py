@@ -10,7 +10,7 @@ import unicodedata
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, insert, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -69,15 +69,22 @@ def etiquetas_da_captura(valor: str | list[str] | None) -> tuple[list[str], list
     return validas, ignoradas
 
 
-def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:
-    """``None``: sem filtro. Cliente lê chaves liberadas (D-11) e entidades das suas visões."""
-    if cliente is None:
-        return None
-    por_etiqueta = (
+def entidades_da_visao(cliente: str) -> Select[Any]:
+    """Entidades que o cliente vê inteiras: as das etiquetas das suas visões (D-21). Análise
+    agregada do leitor (contagem) fica nelas: o resumo é da entidade inteira, e somar o de uma
+    entidade liberada só em parte (acesso a uma chave) mostraria fonte que não é dele (D-53)."""
+    return (
         select(etiquetas.c.entidade)
         .join(visoes, visoes.c.etiqueta == etiquetas.c.etiqueta)
         .where(visoes.c.cliente == cliente)
     )
+
+
+def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:
+    """``None``: sem filtro. Cliente lê chaves liberadas (D-11) e entidades das suas visões."""
+    if cliente is None:
+        return None
+    por_etiqueta = entidades_da_visao(cliente)
     return or_(
         limpos.c.chave.in_(select(acessos.c.chave).where(acessos.c.cliente == cliente)),
         limpos.c.entidade.in_(por_etiqueta),

@@ -22,9 +22,9 @@ from datalake.biblioteca import BibliotecaInvalida, Peca, RotaSistema, carregar
 from .conftest import PACOTE, Cliente, cabecalho, fixture_texto
 
 PDPJ_TEXTO = fixture_texto("captura_jusbr_json/caso_pdpj.json")
-CNJ = "1000004-49.2025.8.19.0001"  # o da captura PDPJ: ano 2025, tribunal 8.19
-CNJ_2026 = "1000005-58.2026.8.19.0001"  # ano 2026: catálogo manda ao eproc
-CNJ_OUTRO = "1000006-67.2026.8.20.0001"  # tribunal fora do catálogo: fila aberta
+CNJ = "1000004-41.2025.8.19.0001"  # o da captura PDPJ: ano 2025, tribunal 8.19
+CNJ_2026 = "1000005-89.2026.8.19.0001"  # ano 2026: catálogo manda ao eproc
+CNJ_OUTRO = "1000006-47.2026.8.20.0001"  # tribunal fora do catálogo: fila aberta
 ARQUIVOS = json.loads(fixture_texto("arquivo_json/caso_integral_e_documento.json"))
 
 CATALOGO = {
@@ -95,7 +95,7 @@ def test_tribunal_e_catalogo() -> None:
         ]
     }
     assert pedidos.do_catalogo(bib, CNJ) == ["pje-tjxx-1g", "pje-tjxx-2g"]
-    assert pedidos.do_catalogo(bib, "1000004-49.2025.8.19.0002") == ["pje-tjxx-2g"]
+    assert pedidos.do_catalogo(bib, "1000004-38.2025.8.19.0002") == ["pje-tjxx-2g"]
     assert pedidos.do_catalogo(bib, CNJ_2026) == ["eproc-tjxx", "pje-tjxx-2g"]
     assert pedidos.do_catalogo(bib, CNJ_OUTRO) == []
 
@@ -412,7 +412,7 @@ def test_documento_e_copia_integral_com_pdf_fora_da_api(cliente: Cliente) -> Non
     assert "texto sintético" in json.dumps(limpo, ensure_ascii=False)
     md = cliente.get(f"/v1/entidades/{CNJ}?formato=md").text
     assert "## Arquivos (fora da API)" in md
-    assert "| cópia integral | 312 | `s3://autos/2025/1000004-49.2025.8.19.0001.pdf` |" in md
+    assert "| cópia integral | 312 | `s3://autos/2025/1000004-41.2025.8.19.0001.pdf` |" in md
     assert "X-Amz" not in md
 
 
@@ -623,6 +623,6 @@ def test_catalogo_real_do_pacote() -> None:
     """O catálogo versionado (gerado do mapa do operador) cobre os tribunais em uso."""
     bib = carregar([PACOTE])
     assert [r.sistema for r in bib.tribunais["8.10"]] == ["tjma-1g-pje", "tjma-2g-pje"]
-    assert pedidos.do_catalogo(bib, "1000010-10.2026.8.10.0001")[0] == "tjma-1g-pje"
+    assert pedidos.do_catalogo(bib, "1000010-63.2026.8.10.0001")[0] == "tjma-1g-pje"
     assert bib.sistemas["tjma-1g-pje"]["login"].startswith("https://pje.tjma.jus.br/")
     assert all(r.sistema == r.sistema.lower() for rotas in bib.tribunais.values() for r in rotas)

@@ -37,7 +37,7 @@ from .. import (
 )
 from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
-from ..chaves import normalizar_entidade
+from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..config import Settings
 from ..db import current_revision, head_revision
 from ..ficha import ficha_markdown
@@ -435,6 +435,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.servicos = servicos
+    app.state.settings = settings
     app.state.autenticador = Autenticador(settings)
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
@@ -562,6 +563,22 @@ def create_app(
         retrato = await _retrato()
         status = 503 if falhar and retrato["estado"] == "critico" else 200
         return JSONResponse(retrato, status_code=status, headers=_CORS)
+
+    @app.get("/v1/telemetria/consumo", tags=["telemetria"])
+    async def ver_consumo(_: Identidade = ia) -> dict[str, Any]:
+        """Uso por token (impressão, nunca o token), IPs e tokens inválidos (D-55).
+
+        Fora da telemetria pública: identifica clientes e endereços.
+        """
+        autenticador: Autenticador = app.state.autenticador
+        return {
+            **medidor.consumo_detalhado(),
+            "limite_por_minuto": settings.limite_por_minuto,
+            "arquivo_tokens": {
+                "configurado": settings.tokens_arquivo is not None,
+                "erro": autenticador.erro_arquivo,
+            },
+        }
 
     @app.get("/v1/telemetria.md", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
     async def ver_telemetria_md() -> PlainTextResponse:
@@ -738,13 +755,21 @@ def create_app(
         desde: str | None = Query(None, max_length=25, description="juntada a partir de"),
         ate: str | None = Query(None, max_length=25, description="juntada até (inclusive)"),
         limite: int = Query(200, ge=1, le=5000),
-        _: Identidade = navegador,
+        ident: Identidade = Depends(exigir("robo", "ia", "leitor")),
     ) -> dict[str, Any]:
         """Índice de documentos enxuto para o robô: ids em cada sistema, links estáveis e onde o
         processo está em cada sistema. Mais recente primeiro."""
         nome = normalizar_entidade(entidade)
         async with servicos.db.leitura() as conn:
-            c = await consultas.consolidado(conn, nome)
+            if ident.escopo is None:
+                c = await consultas.consolidado(conn, nome)
+            else:
+                # Leitor: só o que foi liberado a ele, consolidado na hora (D-53).
+                c = await conhecimento.consolidar_entidade(
+                    conn, nome, servicos.biblioteca, ident.escopo
+                )
+                if not c.get("fontes"):
+                    c = None
         if c is None:
             raise NaoEncontrado("nada consolidado para esta entidade")
         return consultas.filtrar_documentos(
@@ -892,16 +917,27 @@ def create_app(
         """Até 5 mil pedidos por chamada, ou a mesma peça para todos de uma etiqueta (a relação
         do cliente, D-29). Pedido igual em aberto não duplica; ``se_mais_velho_que_dias`` não
         pede o que a base já tem desde então (a maior economia na atualização mensal)."""
-        itens = [
-            pedidos.Novo(
-                normalizar_entidade(i.entidade),
-                i.peca,
-                i.alvo or "",
-                i.sistema,
-                corpo.prioridade if i.prioridade is None else i.prioridade,
+        itens = []
+        recusados = []
+        for i in corpo.itens:
+            nome = normalizar_entidade(i.entidade)
+            # Pedido de captura é de processo: CNJ com dígito certo (D-52). CPF, CNPJ e OAB
+            # terão pedido de descoberta próprio, não se misturam com este.
+            motivo = problema_cnj(nome) or (
+                None if CNJ_FORMATADO.match(nome) else "não é um número CNJ"
             )
-            for i in corpo.itens
-        ]
+            if motivo:
+                recusados.append({"entidade": i.entidade, "motivo": motivo})
+                continue
+            itens.append(
+                pedidos.Novo(
+                    nome,
+                    i.peca,
+                    i.alvo or "",
+                    i.sistema,
+                    corpo.prioridade if i.prioridade is None else i.prioridade,
+                )
+            )
         if corpo.etiqueta:
             if not corpo.peca:
                 raise ValueError("com etiqueta, diga a peça")
@@ -917,6 +953,8 @@ def create_app(
                     for e in nomes
                 ]
         if not itens:
+            if recusados:
+                raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400
         async with servicos.db.escrita() as conn:
@@ -931,6 +969,7 @@ def create_app(
                 if corpo.se_mais_velho_que_dias is None
                 else corpo.se_mais_velho_que_dias * dia,
             )
+        r["recusados"] = recusados[:100]
         if r["criados"]:
             servicos.sinal_pedidos.avisar()
         await _auditar(
@@ -1135,7 +1174,7 @@ def create_app(
         return PlainTextResponse("".join(f"{n}\n" for n in faltam))
 
     @app.get("/v1/analises/colunas", tags=["análises"])
-    async def colunas(_: Identidade = ia) -> dict[str, Any]:
+    async def colunas(_: Identidade = leitor) -> dict[str, Any]:
         """O vocabulário da tabela: colunas fixas, indicadores do pacote e sufixos."""
         c = Colunas(servicos.biblioteca, None, "x")
         return {
@@ -1204,15 +1243,24 @@ def create_app(
         filtro: FiltroQuery,
         por: str = Query(..., max_length=300, description="até 3 colunas: desfecho,tribunal"),
         parte: str | None = Query(None, max_length=200),
-        _: Identidade = ia,
+        ident: Identidade = leitor,
     ) -> dict[str, Any]:
-        """Quantos processos (e quanto em valor da causa) por combinação de colunas."""
+        """Quantos processos (e quanto em valor da causa) por combinação de colunas.
+
+        Leitor: só os processos inteiros nas visões dele, e só colunas lidas do resumo
+        (campos, indicadores, último marco, quantidades): etiquetas e anotações são internas."""
         filtro.validar()
         grupos = _lista_param(por) or []
         if not 1 <= len(grupos) <= 3:
             raise ValueError("por: de 1 a 3 colunas")
         cols = Colunas(servicos.biblioteca, list(dict.fromkeys([*grupos, "valor_causa"])), parte)
-        rapido = await analises.contar_sql(servicos.db, filtro, cols, grupos)
+        rapido = await analises.contar_sql(
+            servicos.db, filtro, cols, grupos, ident.escopo, inteiras=ident.escopo is not None
+        )
+        if rapido is None and ident.escopo is not None:
+            raise ValueError(
+                "para leitor, conte por campo, indicador, ultimo_marco ou qtd_* (sem parte)"
+            )
         if rapido is not None:
             return {
                 "por": grupos,
@@ -1650,12 +1698,18 @@ def create_app(
 
     @app.get("/v1/auditoria", tags=["biblioteca"])
     async def ver_auditoria(
-        limite: int = Query(100, ge=1, le=1000), _: Identidade = curador
+        limite: int = Query(100, ge=1, le=1000),
+        acao: str | None = Query(None, description="só esta ação (ex.: suspeito, higiene)"),
+        alvo: str | None = Query(None, description="só este alvo (chave ou entidade)"),
+        _: Identidade = curador,
     ) -> dict[str, Any]:
+        consulta = select(auditoria).order_by(auditoria.c.id.desc()).limit(limite)
+        if acao:
+            consulta = consulta.where(auditoria.c.acao == acao)
+        if alvo:
+            consulta = consulta.where(auditoria.c.alvo == alvo)
         async with servicos.db.leitura() as conn:
-            linhas = (
-                await conn.execute(select(auditoria).order_by(auditoria.c.id.desc()).limit(limite))
-            ).all()
+            linhas = (await conn.execute(consulta)).all()
         return {"itens": [dict(linha._mapping) for linha in linhas]}
 
     return app

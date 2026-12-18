@@ -534,3 +534,62 @@ leitura mostrar o que falta: escrever pela API continua possível para quem tem 
 Um processo é um registro só, venha de quantos clientes vier: o leitor vê o processo se
 alguma visão o libera, e não vê etiquetas nem resumo interno.
 
+
+## Endurecimento depois do teste autônomo
+
+**D-50. Fonte do fragmento: quem trouxe o dado, não o transporte nem o script.**
+O script de captura gravava `jusbr` em todo fragmento, e a captura do PDPJ apagava a do JusBR
+(mesma chave). Agora o envelope `captura.v2` aceita `fonte_sugerida` por fragmento, e a fonte
+de cada um sai de uma regra só (`pipeline.fonte_do_fragmento`), usada também na reanálise:
+`fonte` fixa no fragmento vence; senão, `fonte_sugerida` vale quando quem enviou é um
+transporte declarado no pacote (`"transportes": ["n8n"]`); senão, vale a fonte do envio. O
+robô que manda pelo n8n não vira fonte `n8n`, e um robô comum não se passa por outra fonte só
+sugerindo. `pdpj` entrou na prioridade de fontes, logo depois de `jusbr`.
+
+**D-51. Itens de coleção têm identidade; partes e advogados se juntam entre fontes.**
+O id de um andamento é hash de data e descrição, então o mesmo andamento reescrito pelo
+tribunal virava dois. O schema declara a identidade (`x-colecao.unico`, ex.: data e hora +
+descrição comparável); ao mesclar a mesma fonte, um id novo que casa com um antigo pela
+identidade fica com o id antigo e atualiza o conteúdo. Entre fontes, partes casam pelo
+primeiro campo que as duas têm (documento, CPF, OAB, id, nome): documento diferente separa
+homônimos, mesmo documento junta nomes grafados diferente. A lista de advogados de cada parte
+é unida (antes ficava a da primeira fonte). Corrige os dados antigos na próxima consolidação,
+sem mudar id de script.
+
+**D-52. CNJ com dígito verificador errado não entra.**
+Número digitado errado criava um processo fantasma. A validação acontece em `validar` (worker,
+devolução externa, reanálise, propostas): o bruto fica no grupo `cnj_invalido`, com o dígito
+que seria o certo na mensagem, e nada é publicado. `POST /v1/pedidos:lote` recusa por item
+(`recusados`, até 100) e só falha inteiro se nenhum for válido. Fixtures antigas com DV errado
+foram corrigidas; as três cujo id de publicação depende do texto com o número trocam o número
+ao carregar nos testes.
+
+**D-53. Leitor conta e navega só a própria carteira.**
+Substitui, em D-49, a restrição de `contar_processos`, `colunas_disponiveis` e
+`documentos_processo` ao papel ia: o leitor usa as três, sempre dentro das visões dele.
+Documentos são consolidados na hora só com o que foi liberado (fora da carteira: 404, como se
+não existisse). A contagem do leitor considera só processos inteiros da carteira e só agrupa
+por campo, indicador, marco ou `qtd_*`; agrupar por parte fica para ia e curador (é por onde
+um CPF revelaria processo de outro cliente).
+
+**D-54. Ficha com teto de tamanho e trecho suspeito marcado.**
+Um andamento de 70 mil caracteres gerava ficha de 73 mil (18 mil tokens no MCP). Cada texto da
+ficha é cortado em 1.500 caracteres e a ficha inteira em 30 mil, numa quebra de linha, com a
+indicação de onde está o resto (JSON da API). O texto que casa com padrão de instrução a modelo
+de IA continua inteiro no dado e ganha uma marca no item da ficha, além do aviso geral. A
+suspeita tem cota própria na higiene (avisos de HTML não a empurram para fora), registro próprio
+na auditoria (`acao=suspeito`, filtrável em `GET /v1/auditoria?acao=`) e alerta na telemetria
+pública só com a contagem.
+
+**D-55. Consumo: observar primeiro, teto alto opcional; tokens recarregáveis.**
+Cada requisição autenticada conta por token (impressão, nunca o token) e por minuto. A
+telemetria pública mostra só o agregado por papel (total, pico por minuto, barrados) e o
+número de tokens inválidos; o detalhe por token, cliente e IP fica em
+`GET /v1/telemetria/consumo` (papel ia). Alerta com pico de 600/min ou 80% do teto.
+`DATALAKE_LIMITE_POR_MINUTO` (0 = desligado) devolve 429 com `Retry-After`; o curador nunca é
+barrado. Contadores em memória, por processo: zeram no restart, o que basta para observar.
+`DATALAKE_TOKENS_ARQUIVO` aponta para um arquivo (um `papel:token` por linha) relido quando
+muda, somado aos tokens do ambiente: incluir ou revogar cliente sem reiniciar. Arquivo inválido
+mantém a lista anterior e o erro aparece no consumo. Tabela de tokens no banco fica para quando
+houver gestão de clientes pela API. Atrás do Caddy, `DATALAKE_PROXIES_CONFIAVEIS=*` faz o IP
+real aparecer.

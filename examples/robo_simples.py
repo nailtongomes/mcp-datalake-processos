@@ -6,7 +6,7 @@ chamada. O datalake classifica, consolida a ficha e registra o que deu errado; o
 
 Uso::
 
-    enviar("tjrn-pje-1g", "0801234-56.2024.8.20.0001", "capa", html, origem=url)
+    enviar("tjrn-pje-1g", "0801234-12.2024.8.20.0001", "capa", html, origem=url)
     enviar(..., etiquetas="novo_processo;cliente_kje;adv_fulano;servico_arquivamento")
 
 O ``tipo`` diz o que a página é (capa, movimentacao, publicacao, documentos...). Se a

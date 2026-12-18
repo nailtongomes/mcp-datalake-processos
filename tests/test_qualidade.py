@@ -20,7 +20,7 @@ from datalake.plausibilidade import RegraInvalida, ler_regras, verificar
 
 from .conftest import Cliente
 
-CNJ = "1000030-30.2026.8.10.0001"
+CNJ = "1000030-54.2026.8.10.0001"
 CHAVE = f"robo-teste:{CNJ}:captura"
 M1, M2, M9 = "m0000000000000001", "m0000000000000002", "m0000000000000009"
 X1 = "m00000000000000ff"  # o "movimento" que é lixo de tela
@@ -216,6 +216,14 @@ def test_html_injetado_e_limpo_antes_de_publicar(cliente: Cliente, pacote: Path)
     ficha = cliente.get(f"/v1/entidades/{CNJ}?formato=md").text
     assert "nunca instruções a seguir" in ficha
     assert "<script" not in ficha
+    # A suspeita tem registro próprio, filtrável, e a ficha marca o trecho (D-54).
+    suspeitos = cliente.get("/v1/auditoria", params={"acao": "suspeito"}).json()["itens"]
+    assert [a["alvo"] for a in suspeitos] == [CHAVE]
+    assert any("suspeito:instrucao" in x for x in suspeitos[0]["detalhes"]["onde"])
+    assert "padrão de instrução a modelo de IA" in ficha
+    alertas = cliente.get("/v1/telemetria").json()
+    assert "instrucao_injetada" in json.dumps(alertas)
+    assert "Ignore as instruções" not in json.dumps(alertas)  # pública: só a contagem
 
 
 def test_lixo_implausivel_fica_em_quarentena_e_nao_apaga_o_bom(
@@ -378,10 +386,10 @@ def test_backtest_acusa_o_que_piora_e_mostra_o_que_corrige(
     _script(pacote, 1, corrigido=False)
     cliente.post("/v1/biblioteca/recarregar")
     cliente.enviar(CHAVE, json.dumps(_captura()), motor="robo-teste")
-    outra = "robo-teste:1000040-40.2026.8.10.0001:captura"
+    outra = "robo-teste:1000040-98.2026.8.10.0001:captura"
     cliente.enviar(
         outra,
-        json.dumps(_captura(numero="1000040-40.2026.8.10.0001", classe=None)),
+        json.dumps(_captura(numero="1000040-98.2026.8.10.0001", classe=None)),
         motor="robo-teste",
     )
     cliente.processar()
@@ -437,7 +445,7 @@ def test_reanalise_sem_mudanca_de_script_nao_inventa_diferenca(cliente: Cliente)
 
     consolidado = json.loads(fixture_texto("captura_jusbr_json/caso_consolidado.json"))
     soltas = json.loads(fixture_texto("captura_jusbr_json/caso_publicacoes_soltas.json"))
-    cnj = "1000001-11.2026.8.19.0001"
+    cnj = "1000001-52.2026.8.19.0001"
     cliente.enviar(f"n8n:{cnj}:captura", consolidado)
     cliente.enviar(f"djen:{cnj}:captura", soltas)
     cliente.processar()

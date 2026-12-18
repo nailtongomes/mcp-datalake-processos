@@ -28,7 +28,13 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from .biblioteca import Biblioteca
 from .chaves import CNJ_FORMATADO, normalizar_entidade
-from .conhecimento import escopo_limpos, etiquetas_de, normalizar_etiqueta, separar_etiquetas
+from .conhecimento import (
+    entidades_da_visao,
+    escopo_limpos,
+    etiquetas_de,
+    normalizar_etiqueta,
+    separar_etiquetas,
+)
 from .consolidacao import normalizar, sem_acento
 from .db import Database
 from .schema import brutos, entidades, etiquetas, limpos, visoes
@@ -74,7 +80,9 @@ class Filtro:
                 except ValueError as exc:
                     raise ValueError(f"{rotulo}: use AAAA-MM-DD") from exc
 
-    def aplicar(self, consulta: Select[Any], cliente: str | None = None) -> Select[Any]:
+    def aplicar(
+        self, consulta: Select[Any], cliente: str | None = None, inteiras: bool = False
+    ) -> Select[Any]:
         self.validar()
         if self.q:
             consulta = consulta.where(_busca(self.q))
@@ -125,7 +133,11 @@ class Filtro:
             )
             consulta = consulta.where(func.json_extract(entidades.c.resumo, caminho).is_not(None))
         if cliente is not None:
-            visiveis = select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
+            visiveis = (
+                entidades_da_visao(cliente)
+                if inteiras
+                else select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
+            )
             consulta = consulta.where(entidades.c.entidade.in_(visiveis))
         return consulta
 
@@ -574,7 +586,12 @@ def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
 
 
 async def contar_sql(
-    db: Database, filtro: Filtro, colunas: Colunas, por: list[str], cliente: str | None = None
+    db: Database,
+    filtro: Filtro,
+    colunas: Colunas,
+    por: list[str],
+    cliente: str | None = None,
+    inteiras: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Mesma saída de ``contar``, agrupada pelo SQLite (sem decodificar 1 resumo por linha).
 
@@ -593,6 +610,7 @@ async def contar_sql(
         .select_from(entidades)
         .group_by(*rotulos),
         cliente,
+        inteiras,
     )
     async with db.leitura() as conn:
         linhas_sql = (await conn.execute(consulta)).all()

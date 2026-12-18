@@ -47,6 +47,24 @@ def normalizar_entidade(entidade: str) -> str:
     return bruto
 
 
+def digito_cnj(entidade: str) -> int | None:
+    """Dígito verificador correto (módulo 97, Res. CNJ 65/2008) de um CNJ com máscara."""
+    if not CNJ_FORMATADO.match(entidade):
+        return None
+    n, resto = entidade.split("-")
+    _, ano, j, tr, origem = resto.split(".")
+    return 98 - int(f"{n}{ano}{j}{tr}{origem}00") % 97
+
+
+def problema_cnj(entidade: str) -> str | None:
+    """``None`` se a entidade não é CNJ ou é um CNJ válido; senão, o que está errado (D-52).
+    Número digitado errado vira processo fantasma: melhor parar e dizer."""
+    certo = digito_cnj(entidade)
+    if certo is None or int(entidade[8:10]) == certo:
+        return None
+    return f"dígito verificador do CNJ não confere (seria {certo:02d}): número digitado errado?"
+
+
 def parse_chave(texto: str) -> Chave:
     partes = texto.strip().split(":")
     if len(partes) != 3:

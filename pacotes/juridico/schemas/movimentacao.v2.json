@@ -10,7 +10,8 @@
   "x-colecao": {
     "campo": "movimentos",
     "id": "id",
-    "ordem": "data_hora"
+    "ordem": "data_hora",
+    "unico": ["data_hora", "descricao"]
   },
   "x-plausivel": {
     "movimentos[].data_hora": {"data": ["1900-01-01", "hoje+1"], "se_falhar": "descartar_item"}

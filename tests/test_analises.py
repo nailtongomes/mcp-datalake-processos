@@ -18,9 +18,9 @@ from datalake.consolidacao import Registro, consolidar, resumo
 
 from .conftest import PACOTE, Cliente, cabecalho, fixture_texto
 
-CNJ = "1000004-49.2025.8.19.0001"
-CNJ_V2 = "1000003-33.2020.8.20.0001"
-CNJ_NOVO = "1000005-04.2026.8.19.0001"
+CNJ = "1000004-41.2025.8.19.0001"
+CNJ_V2 = "1000003-05.2020.8.20.0001"
+CNJ_NOVO = "1000005-89.2026.8.19.0001"
 PDPJ = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.json"))
 JUSBR = json.loads(fixture_texto("captura_jusbr_json/caso_jusbr_v2.json"))
 BIB = carregar([PACOTE])
@@ -28,10 +28,11 @@ BIB = carregar([PACOTE])
 
 def _registros() -> list[Registro]:
     esperado = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.esperado.json"))
-    return [
-        Registro(f"{f['fonte']}:{CNJ}:{f['tipo']}", f["fonte"], f["tipo"], f["dados"], 1.0)
-        for f in esperado["fragmentos"]
-    ]
+    registros = []
+    for f in esperado["fragmentos"]:
+        fonte = f.get("fonte") or f["fonte_sugerida"]  # como chega pelo n8n (D-50)
+        registros.append(Registro(f"{fonte}:{CNJ}:{f['tipo']}", fonte, f["tipo"], f["dados"], 1.0))
+    return registros
 
 
 def _mov(*itens: tuple[str, str]) -> Registro:
@@ -131,8 +132,8 @@ def test_colunas_com_parte_e_contagem() -> None:
 
 def test_ler_lista() -> None:
     nomes, invalidos = ler_lista(
-        ["10000044920258190001", "??"],
-        f"{CNJ}; {CNJ_NOVO}\n1000003-33.2020.8.20.0001 lixo 123",
+        ["10000044120258190001", "??"],
+        f"{CNJ}; {CNJ_NOVO}\n1000003-05.2020.8.20.0001 lixo 123",
     )
     assert nomes == [CNJ, CNJ_NOVO, CNJ_V2]
     assert invalidos == ["??"]

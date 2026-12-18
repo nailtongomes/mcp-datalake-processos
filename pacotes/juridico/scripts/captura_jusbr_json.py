@@ -19,6 +19,10 @@ Formas reconhecidas (todas viram fragmentos, D-18):
   tramitações (com o ``grau`` de cada uma; processo migrado de sistema traz duas) e índice de
   documentos (``jusbr``).
 
+(v5) Capa, movimentação e documentos levam a fonte do envio (``pdpj:<cnj>:captura`` vira
+``pdpj``), não mais ``jusbr`` fixo: duas fontes não se sobrescrevem. Pelo n8n (transporte), vale
+a fonte do formato: ``pdpj`` para a resposta crua do PDPJ, ``jusbr`` para as outras.
+
 Publicação vinda de caminhos diferentes (resumo do n8n ou item cru do DJEN) recebe o mesmo
 ``id`` (hash do texto sem HTML), para virar um item só na coleção.
 
@@ -39,7 +43,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 4
+VERSAO = 5
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -419,9 +423,9 @@ def _jusbr_v2(d):
     }
     fragmentos = []
     if _texto(proc.get("classe")) and _texto(proc.get("orgao_julgador")):
-        fragmentos += _fragmento("jusbr", "capa", _capa(dp))
-    fragmentos += _fragmento("jusbr", "movimentacao", _movimentos(numero, d.get("movimentos")))
-    fragmentos += _fragmento("jusbr", "documentos", _documentos(numero, d.get("documentos")))
+        fragmentos += _da_captura("jusbr", "capa", _capa(dp))
+    fragmentos += _da_captura("jusbr", "movimentacao", _movimentos(numero, d.get("movimentos")))
+    fragmentos += _da_captura("jusbr", "documentos", _documentos(numero, d.get("documentos")))
     if isinstance(d.get("peticao_inicial"), dict):
         fragmentos += _fragmento(
             "autos", "peticao-inicial", _peticao(numero, d["peticao_inicial"], {})
@@ -536,18 +540,25 @@ def _pdpj(itens):
             # da "foto" que existe nela (D-22).
             "consultado_em": lista[-1]["data_hora"] if lista else None,
         }
-        fragmentos += _fragmento("jusbr", "capa", _capa(dp))
+        fragmentos += _da_captura("pdpj", "capa", _capa(dp))
     if lista:
-        fragmentos += _fragmento(
-            "jusbr", "movimentacao", {"numero_processo": numero, "movimentos": lista}
+        fragmentos += _da_captura(
+            "pdpj", "movimentacao", {"numero_processo": numero, "movimentos": lista}
         )
     documentos = [d for t in tramitacoes for d in _documentos_pdpj(t.get("documentos"))]
-    fragmentos += _fragmento("jusbr", "documentos", _documentos(numero, documentos))
+    fragmentos += _da_captura("pdpj", "documentos", _documentos(numero, documentos))
     return fragmentos
 
 
 def _fragmento(fonte, tipo, dados):
+    """Pedaço de outro sistema (DJEN, autos): a fonte é fixa."""
     return [{"fonte": fonte, "tipo": tipo, "dados": dados}] if dados else []
+
+
+def _da_captura(sugerida, tipo, dados):
+    """Pedaço do próprio sistema consultado: vale a fonte do envio; a sugerida (pelo formato)
+    só quando o envio veio por um transporte como o n8n (D-50)."""
+    return [{"fonte_sugerida": sugerida, "tipo": tipo, "dados": dados}] if dados else []
 
 
 def extrai(item):
@@ -571,8 +582,8 @@ def extrai(item):
         dp = d.get("dados_processo")
         if isinstance(dp, dict) and dp:
             dp = {"numero_processo": numero, **dp}
-            fragmentos += _fragmento("jusbr", "capa", _capa(dp))
-            fragmentos += _fragmento(
+            fragmentos += _da_captura("jusbr", "capa", _capa(dp))
+            fragmentos += _da_captura(
                 "jusbr", "movimentacao", _movimentos(numero, dp.get("movimentos"))
             )
         fragmentos += _fragmento(
@@ -585,8 +596,8 @@ def extrai(item):
                 _peticao(numero, d["peticao_inicial"], d.get("_meta") or {}),
             )
     elif forma == "processo":
-        fragmentos += _fragmento("jusbr", "capa", _capa(d))
-        fragmentos += _fragmento(
+        fragmentos += _da_captura("jusbr", "capa", _capa(d))
+        fragmentos += _da_captura(
             "jusbr", "movimentacao", _movimentos(d["numero_processo"], d.get("movimentos"))
         )
     else:

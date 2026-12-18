@@ -13,10 +13,10 @@ from .conftest import fixture_texto
 
 
 def test_chave_normaliza_cnj_com_e_sem_mascara() -> None:
-    a = parse_chave("tjrn-pje-1g:08012345620248200001:capa")
-    b = parse_chave("DJEN:0801234-56.2024.8.20.0001:Publicacao")
-    assert a.entidade == b.entidade == "0801234-56.2024.8.20.0001"
-    assert a.texto == "tjrn-pje-1g:0801234-56.2024.8.20.0001:capa"
+    a = parse_chave("tjrn-pje-1g:08012341220248200001:capa")
+    b = parse_chave("DJEN:0801234-12.2024.8.20.0001:Publicacao")
+    assert a.entidade == b.entidade == "0801234-12.2024.8.20.0001"
+    assert a.texto == "tjrn-pje-1g:0801234-12.2024.8.20.0001:capa"
     assert b.fonte == "djen" and b.tipo == "publicacao"
 
 
@@ -129,7 +129,7 @@ def test_schema_valida_formato_cnj() -> None:
     bib = carregar([PACOTE])
     capa = bib.schemas["capa"]
     ok = {
-        "numero": "0801234-56.2024.8.20.0001",
+        "numero": "0801234-12.2024.8.20.0001",
         "classe": "Classe X",
         "orgao_julgador": "Vara",
         "partes": [{"polo": "ativo", "nome": "Fulano"}],

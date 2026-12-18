@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Schema, ler_caminho
-from .chaves import ChaveInvalida, normalizar_entidade, parse_chave
+from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade
+from .consolidacao import identidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
@@ -42,6 +43,7 @@ class Fragmento:
     fonte: str | None  # None: a fonte da chave do bruto
     dados: Any
     schema: Schema
+    sugerida: str | None = None  # pelo formato; vale se o bruto veio por um transporte (D-50)
 
 
 @dataclass
@@ -88,6 +90,9 @@ def validar(
             script_versao=saida.get("versao"),
         )
     base = {"script": saida["script"], "script_versao": saida["versao"], "script_sha": saida["sha"]}
+    problema = problema_cnj(entidade) if entidade else None
+    if problema:
+        return Resultado(motivo="cnj_invalido", erro=problema, **base)
     schema = schemas.get(tipo)
     if schema is None:
         return Resultado(motivo="sem_schema", erro=f"tipo {tipo!r} sem schema", **base)
@@ -119,7 +124,9 @@ def validar(
                     motivo="schema_invalido", erro=f"{onde}: fonte e tipo repetidos", **base
                 )
             vistos.add(alvo)
-            fragmentos.append(Fragmento(f["tipo"], f.get("fonte"), f["dados"], sub))
+            fragmentos.append(
+                Fragmento(f["tipo"], f.get("fonte"), f["dados"], sub, f.get("fonte_sugerida"))
+            )
     else:
         fragmentos.append(Fragmento(tipo, None, dados, schema))
 
@@ -146,20 +153,54 @@ def validar(
     return Resultado(motivo=None, dados=dados, fragmentos=fragmentos, avisos=avisos, **base)
 
 
+def fonte_do_fragmento(f: Fragmento, fonte_envio: str, bib: Biblioteca) -> str:
+    """Fonte fixa do fragmento (outro sistema: djen, autos) > fonte do envio > a que o script
+    deduz do formato, quando o envio veio só por um transporte, como o n8n (D-50)."""
+    if f.fonte:
+        return f.fonte
+    if f.sugerida and fonte_envio in bib.transportes:
+        return f.sugerida
+    return fonte_envio
+
+
 def _vazio(valor: Any) -> bool:
     return valor is None or valor == "" or valor == [] or valor == {}
 
 
 def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> dict[str, Any]:
-    """Coleção (D-19): a lista da versão nova é a união com a anterior, pelo ``id`` do item."""
+    """Coleção (D-19): a lista da versão nova é a união com a anterior, pelo ``id`` do item.
+
+    Com ``unico`` (D-51), um item novo de id desconhecido mas com a mesma identidade de um
+    anterior ("Distribuído por sorteio" e "Distribuido por sorteio.", no mesmo segundo) completa
+    o anterior em vez de duplicar. A n-ésima ocorrência casa com a n-ésima: o mesmo andamento
+    duas vezes no mesmo segundo continua valendo duas."""
     assert schema.colecao is not None
     c = schema.colecao
     itens: dict[Any, Any] = {}
-    for item in [*(anterior.get(c.campo) or []), *(novo.get(c.campo) or [])]:
+    livres: dict[str, list[Any]] = {}  # identidade -> ids anteriores ainda não casados
+    for item in anterior.get(c.campo) or []:
+        itens[item.get(c.id)] = dict(item)
+        ident = identidade(item, c.unico) if c.unico else None
+        if ident is not None:
+            livres.setdefault(ident, []).append(item.get(c.id))
+    novos = [x for x in novo.get(c.campo) or [] if isinstance(x, dict)]
+    # Primeiro quem chegou com um id já conhecido: esse id não fica livre para outro casar.
+    for item in novos:
+        ident = identidade(item, c.unico) if c.unico else None
+        if ident is not None and item.get(c.id) in livres.get(ident, []):
+            livres[ident].remove(item.get(c.id))
+    for item in novos:
+        chave = item.get(c.id)
+        ident = identidade(item, c.unico) if c.unico else None
+        if ident is not None and chave not in itens and livres.get(ident):
+            chave = livres[ident].pop(0)
         # Mesmo id: a captura mais nova completa a anterior, mas vazio não apaga o que se sabia.
         # Sem isso, uma fonte pobre e uma rica se alternariam criando versões sem fim.
-        atual = itens.get(item.get(c.id), {})
-        itens[item.get(c.id)] = {**atual, **{k: v for k, v in item.items() if not _vazio(v)}}
+        atual = itens.get(chave, {})
+        completo = {**atual, **{k: v for k, v in item.items() if not _vazio(v)}}
+        if atual:
+            completo[c.id] = chave  # o id que já circulou continua valendo
+        itens[chave] = completo
     lista = sorted(
         itens.values(),
         key=lambda x: (str(x.get(c.ordem) or "") if c.ordem else "", str(x.get(c.id))),
@@ -265,7 +306,7 @@ async def _publicar(
     assert r.fragmentos is not None
     resultados: list[dict[str, Any]] = []
     for f in r.fragmentos:
-        fonte = f.fonte or bruto.fonte
+        fonte = fonte_do_fragmento(f, bruto.fonte, bib)
         try:
             chave = parse_chave(f"{fonte}:{bruto.entidade}:{f.tipo}").texto
         except ChaveInvalida as exc:
@@ -305,7 +346,21 @@ async def _publicar(
                 quem="sistema",
                 acao="higiene",
                 alvo=bruto.chave,
-                detalhes={"bruto_id": bruto.id, "avisos": r.avisos[: higiene.MAX_AVISOS]},
+                detalhes={
+                    "bruto_id": bruto.id,
+                    "avisos": r.avisos[: higiene.MAX_AVISOS + higiene.MAX_SUSPEITOS],
+                },
+            )
+        )
+    # Suspeita de instrução injetada tem registro próprio (D-54), fácil de filtrar e de alertar.
+    if suspeitos := [a for a in r.avisos if "suspeito:" in a]:
+        await conn.execute(
+            auditoria.insert().values(
+                quando=agora,
+                quem="sistema",
+                acao="suspeito",
+                alvo=bruto.chave,
+                detalhes={"bruto_id": bruto.id, "onde": suspeitos},
             )
         )
     if publicados:

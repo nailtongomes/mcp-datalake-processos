@@ -1,15 +1,19 @@
-"""Tokens por papel (D-10)."""
+"""Tokens por papel (D-10), recarregáveis de um arquivo (D-55)."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import HTTPException, Request
 
-from ..config import Settings
+from ..config import Settings, validar_tokens
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -23,22 +27,75 @@ class Identidade:
         """Cliente para filtrar leituras; ``None`` quando vê tudo (ia, curador)."""
         return self.cliente if self.papel == "leitor" else None
 
+    @property
+    def rotulo(self) -> str:
+        return f"{self.papel}@{self.cliente}" if self.cliente else self.papel
+
 
 def impressao(token: str) -> str:
     return "token:" + hashlib.sha256(token.encode()).hexdigest()[:10]
 
 
+def ler_arquivo_tokens(caminho: Path) -> list[str]:
+    """Uma entrada por linha; linha vazia e ``#`` são ignoradas."""
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    return [x.strip() for x in linhas if x.strip() and not x.strip().startswith("#")]
+
+
+def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
+    tokens = []
+    for entrada in entradas:
+        papel, _, token = entrada.partition(":")
+        nome, _, cliente = papel.partition("@")
+        tokens.append((token.encode(), Identidade(nome, cliente or None, impressao(token))))
+    return tokens
+
+
 class Autenticador:
+    """Tokens do ambiente mais os do arquivo, relido quando a data de modificação muda.
+
+    Arquivo inválido (formato, token repetido, ilegível) não derruba ninguém: fica a lista
+    anterior e o erro vai para o log e para ``erro_arquivo`` (telemetria de quem opera).
+    """
+
     def __init__(self, settings: Settings) -> None:
-        self._tokens: list[tuple[bytes, Identidade]] = []
-        for entrada in settings.tokens:
-            papel, _, token = entrada.partition(":")
-            nome, _, cliente = papel.partition("@")
-            self._tokens.append(
-                (token.encode(), Identidade(nome, cliente or None, impressao(token)))
+        self._ambiente = list(settings.tokens)
+        self._arquivo = settings.tokens_arquivo
+        self._marca: tuple[int, int] | None = None
+        self.erro_arquivo: str | None = None
+        self._tokens = _montar(self._ambiente)
+        self.recarregar()
+
+    def recarregar(self) -> None:
+        if self._arquivo is None:
+            return
+        try:
+            info = self._arquivo.stat()
+        except OSError:
+            if self._marca is not None or self.erro_arquivo is None:
+                self.erro_arquivo = "arquivo de tokens não encontrado"
+                log.warning("arquivo de tokens não encontrado: %s", self._arquivo)
+            return
+        marca = (info.st_mtime_ns, info.st_size)
+        if marca == self._marca:
+            return
+        self._marca = marca
+        try:
+            entradas = self._ambiente + ler_arquivo_tokens(self._arquivo)
+            validar_tokens(entradas)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            # A mensagem de validar_tokens não traz o token, só o formato esperado.
+            self.erro_arquivo = str(exc) if isinstance(exc, ValueError) else "arquivo ilegível"
+            log.warning(
+                "arquivo de tokens recusado, mantida a lista anterior: %s", self.erro_arquivo
             )
+            return
+        self._tokens = _montar(entradas)
+        self.erro_arquivo = None
+        log.info("tokens recarregados: %d", len(self._tokens))
 
     def identificar(self, token: str) -> Identidade | None:
+        self.recarregar()  # um stat por requisição: microssegundos
         recebido = token.encode()
         achado = None
         for valor, ident in self._tokens:  # percorre todos: tempo constante
@@ -47,10 +104,15 @@ class Autenticador:
         return achado
 
 
+def ip_de(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
 def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
     """Dependência FastAPI. O curador passa em tudo."""
 
     async def dependencia(request: Request) -> Identidade:
+        medidor = request.app.state.medidor
         cabecalho = request.headers.get("authorization", "")
         esquema, _, token = cabecalho.partition(" ")
         if esquema.lower() != "bearer" or not token:
@@ -58,9 +120,20 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         autenticador: Autenticador = request.app.state.autenticador
         ident = autenticador.identificar(token.strip())
         if ident is None:
+            medidor.falha_autenticacao(ip_de(request))
             raise HTTPException(401, "token inválido")
         if ident.papel != "curador" and ident.papel not in papeis:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
+        # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
+        n = medidor.consumo(ident, ip_de(request))
+        limite = request.app.state.settings.limite_por_minuto
+        if limite and n > limite and ident.papel != "curador":
+            medidor.barrado(ident)
+            raise HTTPException(
+                429,
+                f"mais de {limite} requisições por minuto com este token; tente no próximo minuto",
+                headers={"Retry-After": "60"},
+            )
         return ident
 
     return dependencia

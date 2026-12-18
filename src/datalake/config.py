@@ -14,6 +14,21 @@ DIA = 86_400
 PAPEIS = ("robo", "leitor", "ia", "curador")
 
 
+def validar_tokens(entradas: list[str]) -> None:
+    """Formato ``papel:token`` ou ``leitor@cliente:token``; o mesmo token não se repete."""
+    vistos: set[str] = set()
+    for entrada in entradas:
+        papel, _, token = entrada.partition(":")
+        nome = papel.split("@", 1)[0]
+        if nome not in PAPEIS or not token:
+            raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
+        if nome == "leitor" and "@" not in papel:
+            raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
+        if token in vistos:
+            raise ValueError("o mesmo token aparece duas vezes")
+        vistos.add(token)
+
+
 def _split_csv(value: object) -> object:
     if isinstance(value, str):
         return [item.strip() for item in value.split(",") if item.strip()]
@@ -40,6 +55,12 @@ class Settings(BaseSettings):
     # --- Acesso ---------------------------------------------------------
     # Lista "papel:token" ou "leitor@cliente:token", separada por vírgula (D-10).
     tokens: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Arquivo com uma entrada por linha (mesmo formato; # comenta). Relido quando muda, sem
+    # reiniciar (D-55): somado aos tokens do ambiente. Arquivo inválido mantém a lista anterior.
+    tokens_arquivo: Path | None = None
+    # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
+    # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
+    limite_por_minuto: int = 0
 
     # --- Ingestão --------------------------------------------------------
     # Texto/HTML acima disso é cortado (o começo fica); JSON acima disso é recusado (D-46).
@@ -84,6 +105,9 @@ class Settings(BaseSettings):
 
     # --- HTTP ------------------------------------------------------------
     host: str = "0.0.0.0"  # noqa: S104 - serviço em contêiner
+    # IPs do proxy reverso cujo X-Forwarded-For vale (uvicorn). "*" no compose de produção,
+    # onde a porta só abre para 127.0.0.1 e para o Caddy.
+    proxies_confiaveis: str = "127.0.0.1"
     port: int = 8080
 
     @field_validator("tokens", "pacotes", mode="before")
@@ -93,19 +117,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _tokens_validos(self) -> Settings:
-        vistos: set[str] = set()
-        for entrada in self.tokens:
-            papel, _, token = entrada.partition(":")
-            nome = papel.split("@", 1)[0]
-            if nome not in PAPEIS or not token:
-                raise ValueError(
-                    f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}"
-                )
-            if nome == "leitor" and "@" not in papel:
-                raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
-            if token in vistos:
-                raise ValueError("o mesmo token aparece duas vezes")
-            vistos.add(token)
+        validar_tokens(self.tokens)
         return self
 
     @property

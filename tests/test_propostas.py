@@ -13,7 +13,7 @@ from pathlib import Path
 from .conftest import Cliente
 from .test_esteira import CAPA, CNJ, HTML_NOVO, SCRIPT_NOVO
 
-OUTRO_CNJ = "0809999-11.2024.8.20.0001"
+OUTRO_CNJ = "0809999-69.2024.8.20.0001"
 HTML_OUTRO = HTML_NOVO.replace(CNJ, OUTRO_CNJ)
 DADOS = {
     "numero": CNJ,

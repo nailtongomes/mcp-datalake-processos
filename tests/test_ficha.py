@@ -14,7 +14,7 @@ from datalake.consolidacao import Registro, consolidar
 
 from .conftest import PACOTE, Cliente, fixture_texto
 
-CNJ = "1000003-33.2020.8.20.0001"
+CNJ = "1000003-05.2020.8.20.0001"
 JUSBR = json.loads(fixture_texto("captura_jusbr_json/caso_jusbr_v2.json"))
 DJEN = json.loads(fixture_texto("captura_jusbr_json/caso_djen_avulso.json"))
 

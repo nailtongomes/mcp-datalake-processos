@@ -175,6 +175,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     ) -> str:
         """Visão de carteira: quantos processos (e soma do valor da causa) por combinação de
         até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco".
+        Com token de cliente, conta só a carteira dele.
         Use ``colunas_disponiveis`` para o vocabulário. ``etiqueta`` e ``q`` filtram como em
         buscar_processos; ``tem``: indicadores que precisam estar presentes."""
         params: dict[str, Any] = {"por": por}
