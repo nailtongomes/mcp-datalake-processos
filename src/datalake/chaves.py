@@ -65,6 +65,78 @@ def problema_cnj(entidade: str) -> str | None:
     return f"dígito verificador do CNJ não confere (seria {certo:02d}): número digitado errado?"
 
 
+# --- Pessoas (D-57) -------------------------------------------------------------------------
+
+# Fonte do serviço de descoberta: provisória no pacote jurídico (D-56).
+FONTE_DESCOBERTA = "descoberta"
+_OAB_UF_NUM = re.compile(r"^(?:OAB)?([A-Z]{2})(\d{1,7}[A-Z]?)$")
+_OAB_NUM_UF = re.compile(r"^(?:OAB)?(\d{1,7}[A-Z]?)([A-Z]{2})$")
+UFS = frozenset(
+    {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA"}
+    | {"PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
+)
+
+
+def _dv_mod11(digitos: str, pesos: range | list[int]) -> int:
+    resto = sum(int(d) * p for d, p in zip(digitos, pesos, strict=False)) % 11
+    return 0 if resto < 2 else 11 - resto
+
+
+def cpf_valido(digitos: str) -> bool:
+    if len(digitos) != 11 or not digitos.isdigit() or len(set(digitos)) == 1:
+        return False
+    return digitos[9] == str(_dv_mod11(digitos[:9], range(10, 1, -1))) and digitos[10] == str(
+        _dv_mod11(digitos[:10], range(11, 1, -1))
+    )
+
+
+def cnpj_valido(digitos: str) -> bool:
+    if len(digitos) != 14 or not digitos.isdigit() or len(set(digitos)) == 1:
+        return False
+    p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    return digitos[12] == str(_dv_mod11(digitos[:12], p1)) and digitos[13] == str(
+        _dv_mod11(digitos[:13], [6, *p1])
+    )
+
+
+def documento_forte(valor: object) -> str | None:
+    """``cpf:<11 dígitos>`` ou ``cnpj:<14>`` quando o dígito verificador confere; senão ``None``.
+
+    Só chave forte junta pessoas entre processos (D-57): CPF digitado errado não pode colar
+    dois desconhecidos."""
+    digitos = re.sub(r"\D", "", str(valor or ""))
+    if cpf_valido(digitos):
+        return f"cpf:{digitos}"
+    if cnpj_valido(digitos):
+        return f"cnpj:{digitos}"
+    return None
+
+
+def normalizar_oab(valor: object) -> str | None:
+    """``12.345/RN``, ``RN 12345``, ``OAB/RN 12.345`` -> ``RN12345``; UF precisa existir."""
+    texto = re.sub(r"[\s/.:-]", "", str(valor or "").upper())
+    if m := _OAB_UF_NUM.match(texto):
+        uf, numero = m.group(1), m.group(2)
+    elif m := _OAB_NUM_UF.match(texto):
+        numero, uf = m.group(1), m.group(2)
+    else:
+        return None
+    return f"{uf}{numero.lstrip('0') or '0'}" if uf in UFS else None
+
+
+def chave_pessoa(texto: str) -> str | None:
+    """Chave de busca: ``cpf:...``, ``cnpj:...``, ``oab:RN12345`` ou só o documento/OAB."""
+    tipo, _, valor = texto.strip().partition(":")
+    if not valor:
+        tipo, valor = "", tipo
+    tipo = tipo.lower()
+    if tipo in ("", "cpf", "cnpj", "documento") and (doc := documento_forte(valor)):
+        return doc if tipo in ("", "documento") or doc.startswith(tipo) else None
+    if tipo in ("", "oab") and (oab := normalizar_oab(valor)):
+        return f"oab:{oab}"
+    return None
+
+
 def parse_chave(texto: str) -> Chave:
     partes = texto.strip().split(":")
     if len(partes) != 3:

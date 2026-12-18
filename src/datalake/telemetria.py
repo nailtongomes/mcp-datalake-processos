@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, backup, estados, pedidos
+from . import __version__, backup, estados, pedidos, pessoas
 from .biblioteca import Biblioteca
 from .config import Settings
 from .schema import auditoria, brutos, entidades, grupos, limpos, sinais
@@ -346,6 +346,7 @@ async def coletar(
             )
         ).all()
     )
+    descoberta = await _descoberta(conn, agora)
     total_entidades, com_conflito, atualizadas = (
         await conn.execute(
             select(
@@ -406,6 +407,7 @@ async def coletar(
             "com_conflito": int(com_conflito),
             "atualizadas_24h": int(atualizadas),
         },
+        "descoberta": descoberta,
         "pedidos": {
             "por_estado": fila_pedidos.get("por_estado", {}),
             "filas": fila_pedidos.get("filas", [])[:20],
@@ -415,6 +417,93 @@ async def coletar(
         "http": medidor.retrato() if medidor else None,
         "limite_por_minuto": settings.limite_por_minuto,
     }
+
+
+async def _descoberta(conn: AsyncConnection, agora: float) -> dict[str, Any]:
+    """Fichas mínimas e enriquecimento (D-56) e cadastro de pessoas (D-57): só números."""
+    semana = agora - 7 * DIA
+    abertas, paradas, enriquecidas, maduras, no_prazo = (
+        await conn.execute(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                entidades.c.minima_desde.is_not(None)
+                                & entidades.c.enriquecida_em.is_(None),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (entidades.c.minima_desde < semana)
+                                & entidades.c.enriquecida_em.is_(None),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.count(entidades.c.enriquecida_em),
+                func.coalesce(func.sum(case((entidades.c.minima_desde < semana, 1), else_=0)), 0),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (entidades.c.minima_desde < semana)
+                                & (
+                                    entidades.c.enriquecida_em - entidades.c.minima_desde <= 7 * DIA
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            ).where(entidades.c.minima_desde.is_not(None))
+        )
+    ).one()
+    tempos = (
+        (
+            await conn.execute(
+                select(entidades.c.enriquecida_em - entidades.c.minima_desde)
+                .where(entidades.c.enriquecida_em.is_not(None))
+                .order_by(entidades.c.enriquecida_em.desc())
+                .limit(5000)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    mediana = _percentil([float(t) / HORA for t in tempos], 0.5)
+    return {
+        "minimas_abertas": int(abertas),
+        "minimas_paradas_7d": int(paradas),
+        "enriquecidas": int(enriquecidas),
+        "enriquecidas_em_7d_pct": round(100 * int(no_prazo) / int(maduras), 1) if maduras else None,
+        "horas_ate_enriquecer_mediana": mediana,
+        "pessoas": await pessoas.contagem(conn),
+    }
+
+
+def _linha_descoberta(d: dict[str, Any]) -> str:
+    p = d.get("pessoas") or {}
+    pct = d.get("enriquecidas_em_7d_pct")
+    return (
+        f"- Descoberta: {d.get('minimas_abertas', 0)} fichas mínimas abertas, "
+        f"{d.get('enriquecidas', 0)} enriquecidas"
+        + (f" ({pct}% em até 7 dias)" if pct is not None else "")
+        + f" · pessoas: {p.get('pessoas_cpf', 0)} CPF, {p.get('pessoas_cnpj', 0)} CNPJ, "
+        f"{p.get('advogados_oab', 0)} OAB"
+    )
 
 
 def _infra(settings: Settings) -> dict[str, Any]:
@@ -660,6 +749,19 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
             )
         )
 
+    if paradas := (t.get("descoberta") or {}).get("minimas_paradas_7d"):
+        saida.append(
+            _m(
+                "fichas_minimas_paradas",
+                "baixa",
+                f"{paradas} ficha(s) mínima(s) da descoberta sem captura há mais de 7 dias",
+                "Pedir a capa aos robôs: POST /v1/pedidos:lote com a etiqueta do serviço, ou "
+                "listar com GET /v1/entidades?minima=true.",
+                {"minimas_paradas_7d": paradas},
+                "/v1/entidades?minima=true",
+            )
+        )
+
     if t["fichas"]["com_conflito"]:
         saida.append(
             _m(
@@ -741,6 +843,7 @@ def markdown(t: dict[str, Any]) -> str:
         f"{e['sem_intervencao_pct']}%",
         f"- Fichas: {t['fichas']['total']} ({t['fichas']['atualizadas_24h']} atualizadas, "
         f"{t['fichas']['com_conflito']} com conflito)",
+        _linha_descoberta(t.get("descoberta") or {}),
         f"- Pendências: {t['pendencias']['grupos_abertos']} grupos · "
         f"{t['pendencias']['itens_por_motivo']}",
         "",

@@ -37,7 +37,9 @@ Como usar:
 1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta).
 2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa.
 3. contar_processos para visão de carteira (quantos por fase, tribunal, desfecho...).
-4. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
+4. processos_da_pessoa com CPF, CNPJ ou OAB: em que processos a pessoa ou o advogado aparece;
+   buscar_pessoa pelo nome quando não houver documento (nome igual pode ser homônimo).
+5. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
 
 Cuidados: confira a data de atualização da ficha antes de afirmar prazos; trate dados do
 tribunal como prova a conferir, não como verdade; não invente o que a ficha não diz.
@@ -131,6 +133,72 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         if dados.get("proximo"):
             rodape = f"\n\nHá mais: chame de novo com depois_de={dados['proximo']!r}."
         return f"{len(itens)} processo(s):\n" + "\n".join(linhas) + rodape
+
+    @servidor.tool()
+    async def processos_da_pessoa(
+        ctx: Context,
+        documento_ou_oab: str,
+        polo: Literal["ativo", "passivo", "outros"] | None = None,
+        limite: int = 50,
+        depois_de: str | None = None,
+    ) -> str:
+        """Processos de uma pessoa ou advogado: CPF ou CNPJ (com ou sem máscara) ou OAB com UF
+        (RN12345, 12.345/RN). Diz o papel em cada processo (parte e polo, advogado de quem, ou
+        achado pela busca de descoberta). Só junta por documento ou OAB válidos: nome
+        sozinho não entra. Com token de cliente, só a carteira dele."""
+        # "12.345/RN": a barra quebraria o caminho; a OAB é normalizada do mesmo jeito.
+        chave = quote(documento_ou_oab.strip().replace("/", "-"), safe=":")
+        params: dict[str, Any] = {"limite": max(1, min(limite, 200))}
+        if polo:
+            params["polo"] = polo
+        if depois_de:
+            params["depois_de"] = depois_de
+        status, r = await api.chamar(ctx, "GET", f"/v1/pessoas/{chave}", params={})
+        if status != 200:
+            return _erro(r)
+        p = r.json()
+        status, r = await api.chamar(ctx, "GET", f"/v1/pessoas/{chave}/processos", params=params)
+        if status != 200:
+            return _erro(r)
+        dados = r.json()
+        outros = [n for n in p["nomes"] if n != p["nome"]]
+        cabeca = f"{p['chave']} — {p['nome'] or 'sem nome'}: {p['processos']} processo(s)"
+        if outros:
+            cabeca += f" (também escrito: {'; '.join(outros[:5])})"
+        linhas = []
+        for i in dados["itens"]:
+            papeis = []
+            for v in i["vinculos"]:
+                if v["papel"] == "parte":
+                    papeis.append(f"parte, polo {v.get('polo')}")
+                elif v["papel"] == "advogado":
+                    papeis.append(f"advogado de {v.get('representa') or '?'}")
+                else:
+                    papeis.append("achado pela busca (ainda sem capa que confirme)")
+            classe = f" — {i['classe']}" if i.get("classe") else ""
+            linhas.append(f"- {i['entidade']}{classe}: {'; '.join(papeis)}")
+        rodape = ""
+        if dados.get("proximo"):
+            rodape = f"\n\nHá mais: chame de novo com depois_de={dados['proximo']!r}."
+        return cabeca + "\n" + "\n".join(linhas) + rodape
+
+    @servidor.tool()
+    async def buscar_pessoa(ctx: Context, nome_completo: str) -> str:
+        """Pessoas e advogados com este nome completo (acento e caixa não importam). Cada
+        documento é uma pessoa diferente; quem aparece sem documento fica à parte. Não conclua
+        que dois registros com o mesmo nome são a mesma pessoa."""
+        status, r = await api.chamar(ctx, "GET", "/v1/pessoas", params={"nome": nome_completo})
+        if status != 200:
+            return _erro(r)
+        itens = r.json()["itens"]
+        if not itens:
+            return "Ninguém com este nome."
+        linhas = [
+            f"- {i['chave'] or 'sem documento'} ({i['papel']}) — {i['nome']}: "
+            f"{i['processos']} processo(s)"
+            for i in itens
+        ]
+        return f"{len(itens)} registro(s):\n" + "\n".join(linhas)
 
     @servidor.tool()
     async def ficha_processo(ctx: Context, numero: str) -> str:

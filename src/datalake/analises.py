@@ -27,7 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
 from .biblioteca import Biblioteca
-from .chaves import CNJ_FORMATADO, normalizar_entidade
+from .chaves import (
+    CNJ_FORMATADO,
+    FONTE_DESCOBERTA,
+    documento_forte,
+    normalizar_entidade,
+    normalizar_oab,
+)
 from .conhecimento import (
     entidades_da_visao,
     escopo_limpos,
@@ -37,6 +43,7 @@ from .conhecimento import (
 )
 from .consolidacao import normalizar, sem_acento
 from .db import Database
+from .pessoas import POLOS, entidades_com
 from .schema import brutos, entidades, etiquetas, limpos, visoes
 
 _INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
@@ -65,8 +72,32 @@ class Filtro:
     novidades_desde: str | None = None  # andamento/publicação com data >= (AAAA-MM-DD)
     alterado_desde: str | None = None  # consolidado mudou de conteúdo a partir de
     tem: list[str] = field(default_factory=list)  # indicadores presentes
+    # D-56/D-57: ficha mínima (só descoberta) e pessoa por chave forte
+    minima: bool = False
+    documento: str | None = None  # CPF ou CNPJ (com ou sem máscara)
+    oab: str | None = None  # RN12345, 12.345/RN
+    polo: str | None = None  # ativo | passivo | outros, junto com documento ou oab
+
+    def chaves_pessoa(self) -> list[str]:
+        chaves = []
+        if self.documento:
+            chave = documento_forte(self.documento)
+            if chave is None:
+                raise ValueError("documento: CPF ou CNPJ com dígito verificador válido")
+            chaves.append(chave)
+        if self.oab:
+            oab = normalizar_oab(self.oab)
+            if oab is None:
+                raise ValueError("oab: use UF e número (RN12345 ou 12345/RN)")
+            chaves.append(f"oab:{oab}")
+        return chaves
 
     def validar(self) -> None:
+        if self.polo and self.polo not in POLOS:
+            raise ValueError(f"polo: {' | '.join(POLOS)}")
+        if self.polo and not (self.documento or self.oab):
+            raise ValueError("polo vai junto com documento ou oab")
+        self.chaves_pessoa()
         for nome in self.tem:
             if not _INDICADOR.match(nome):
                 raise ValueError(f"indicador inválido: {nome!r}")
@@ -132,6 +163,14 @@ class Filtro:
                 else f"$.indicadores.{nome}"
             )
             consulta = consulta.where(func.json_extract(entidades.c.resumo, caminho).is_not(None))
+        if self.minima:
+            consulta = consulta.where(
+                func.json(entidades.c.fontes) == json.dumps([FONTE_DESCOBERTA])
+            )
+        for chave in self.chaves_pessoa():
+            consulta = consulta.where(
+                entidades.c.entidade.in_(entidades_com(chave=chave, polo=self.polo))
+            )
         if cliente is not None:
             visiveis = (
                 entidades_da_visao(cliente)

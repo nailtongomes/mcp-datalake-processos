@@ -523,6 +523,24 @@ def _financeiro(
     return [{k: v for k, v in i.items() if v not in (None, "")} for i in itens]
 
 
+def _sem_provisorias(
+    listas: dict[str, list[dict[str, Any]]], provisorias: set[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """Numa lista que já tem item de captura, item só de fonte provisória sai (D-56): a parte
+    "FULANO" da descoberta não fica ao lado da "FULANO DA SILVA" (CPF ...) da capa."""
+    saida = {}
+    for nome, itens in listas.items():
+
+        def so_provisoria(item: dict[str, Any]) -> bool:
+            fontes = item.get("fontes") or ([item["fonte"]] if item.get("fonte") else [])
+            return bool(fontes) and all(f in provisorias for f in fontes)
+
+        if any(not so_provisoria(i) for i in itens):
+            itens = [i for i in itens if not so_provisoria(i)]
+        saida[nome] = itens
+    return saida
+
+
 def consolidar(
     registros: list[Registro],
     bib: Biblioteca,
@@ -533,6 +551,8 @@ def consolidar(
     ordem = _Ordem(bib.prioridade_fontes)
     ordenados = sorted(registros, key=ordem)
     listas, _ = _juntar_listas(ordenados, bib)
+    if bib.provisorias:
+        listas = _sem_provisorias(listas, bib.provisorias)
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
     indicadores = _indicadores(listas, bib.indicadores)
@@ -553,6 +573,12 @@ def consolidar(
             candidatos.setdefault(nome, []).append(
                 _Candidato(t["para"], t["fonte"], t["data"], pos)
             )
+
+    for nome, lista in candidatos.items():
+        # Fonte provisória (D-56) não briga com captura: some do campo que outra fonte traz.
+        firmes = [c for c in lista if c.fonte not in bib.provisorias]
+        if firmes and len(firmes) < len(lista):
+            candidatos[nome] = firmes
 
     campos: dict[str, Any] = {}
     conflitos: list[dict[str, Any]] = []

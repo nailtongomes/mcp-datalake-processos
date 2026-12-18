@@ -593,3 +593,35 @@ muda, somado aos tokens do ambiente: incluir ou revogar cliente sem reiniciar. A
 mantém a lista anterior e o erro aparece no consumo. Tabela de tokens no banco fica para quando
 houver gestão de clientes pela API. Atrás do Caddy, `DATALAKE_PROXIES_CONFIAVEIS=*` faz o IP
 real aparecer.
+
+## Descoberta e cadastro de pessoas
+
+**D-56. Descoberta cria a ficha mínima; a captura toma o lugar dela.**
+Serviço de descoberta (busca por CPF, CNPJ, OAB, ou uma planilha de CNJs do cliente) manda o
+tipo `descoberta`: só o número é obrigatório (segredo de justiça e consulta limitada vêm assim);
+classe, distribuição, tribunal e polos entram quando a busca acha. `POST /v1/descobertas:lote`
+recebe até 5 mil itens com as etiquetas do serviço e vira um bruto por processo, com a mesma
+esteira, validação do CNJ (D-52) e auditoria de sempre. A fonte `descoberta` é declarada
+provisória no pacote (`fontes_provisorias`): em cada campo e em cada lista, some assim que uma
+captura de verdade traz o dado, sem abrir conflito (a classe da busca não briga com a da capa;
+"JOÃO DA SILVA" da busca não fica ao lado de "JOÃO DA SILVA SAURO" com CPF da capa). Processo
+que já tem captura só ganha a etiqueta e a busca de onde veio. O enriquecimento usa o que já
+existe: `GET /v1/entidades?minima=true&etiqueta=...` lista o que só tem descoberta, e
+`POST /v1/pedidos:lote` com a etiqueta põe a capa na fila dos robôs. A entidade guarda quando
+nasceu mínima e quando ganhou captura; a telemetria mostra fichas mínimas abertas, paradas há
+mais de 7 dias (com alerta), enriquecidas, % enriquecidas em até 7 dias e a mediana de horas.
+
+**D-57. Cadastro de pessoas e advogados por chave forte, escopo da carteira.**
+Cada consolidação grava em `vinculos` as partes, os advogados (com quem representam) e as buscas
+de descoberta do processo, como `enderecos` (D-31). A pessoa é a agregação por chave: `cpf:` e
+`cnpj:` só com dígito verificador válido, `oab:UF123` para advogado (e para a busca por OAB, que
+acha o processo antes da capa: a migração de carteira lista onde habilitar com
+`GET /v1/pessoas/oab:RN12345/processos`). Nome sozinho não junta ninguém: busca por nome mostra
+cada documento numa linha e quem não tem documento à parte, e `GET /v1/pessoas/homonimos`
+(papel ia) lista os nomes com mais de um documento, ou com e sem documento, para o curador.
+Unir ou separar à mão fica para quando essa fila mostrar volume. O mesmo índice vira filtro da
+base (`documento`, `oab`, `polo`): tabela, contagem, etiquetagem em bloco e pedidos por CPF ou
+OAB saem sem rota nova. LGPD: o leitor só vê vínculos de processos liberados a ele; buscar um
+CPF com token de cliente não revela processo de outro cliente nem que ele existe (404). No MCP,
+`processos_da_pessoa` e `buscar_pessoa`. A telemetria pública só conta (pessoas por CPF, CNPJ,
+OAB); nenhum nome ou documento sai dela.
