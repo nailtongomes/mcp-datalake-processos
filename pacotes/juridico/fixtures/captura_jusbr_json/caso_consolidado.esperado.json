@@ -1,7 +1,7 @@
 {
   "fragmentos": [
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "jusbr",
       "tipo": "capa",
       "dados": {
         "numero": "1000001-11.2026.8.19.0001",
@@ -34,7 +34,7 @@
       }
     },
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "jusbr",
       "tipo": "movimentacao",
       "dados": {
         "numero_processo": "1000001-11.2026.8.19.0001",

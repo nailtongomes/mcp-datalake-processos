@@ -63,13 +63,67 @@ def comparavel(valor: Any) -> str:
     return normalizar(valor).replace(" ", "")
 
 
-def _chave_item(item: dict[str, Any], campos: tuple[str, ...]) -> str | None:
-    """Primeiro subcampo preenchido; espaços somem para documento com e sem máscara casarem."""
+def _chaves_item(item: dict[str, Any], campos: tuple[str, ...]) -> list[str]:
+    """Todas as chaves preenchidas, na ordem de força (documento antes de nome). Espaços somem
+    para documento com e sem máscara casarem."""
+    return [
+        f"{campo}={comparavel(item[campo])}"
+        for campo in campos
+        if item.get(campo) not in (None, "", [])
+    ]
+
+
+def _casa(a: dict[str, Any], b: dict[str, Any], campos: tuple[str, ...]) -> bool:
+    """O item ``b`` é o mesmo que ``a``? Casa pela chave mais forte que os dois têm; um campo
+    mais forte que ela, presente nos dois e diferente, separa: mesmo nome com documentos
+    diferentes são duas pessoas (homônimos). Mesmo documento com nomes diferentes é uma só,
+    com o nome em ``divergencias``."""
+    for campo in campos:
+        va, vb = a.get(campo), b.get(campo)
+        if va in (None, "", []) or vb in (None, "", []):
+            continue
+        return comparavel(va) == comparavel(vb)
+    return False
+
+
+def identidade(item: dict[str, Any], campos: tuple[str, ...]) -> str | None:
+    """O que diz "é o mesmo item" numa coleção, apesar de id diferente (D-51): datas até o
+    segundo, textos sem acento, caixa e pontuação. ``None`` se faltar algum campo."""
+    partes = []
     for campo in campos:
         valor = item.get(campo)
-        if valor not in (None, "", []):
-            return f"{campo}={comparavel(valor)}"
-    return None
+        if valor in (None, "", []):
+            return None
+        data = _data(valor) if campo.startswith("data") else None
+        partes.append(data if data else comparavel(valor))
+    return "|".join(partes)
+
+
+# Campos que identificam um item de lista aninhada (advogados de uma parte), na ordem de força.
+_IDENTIFICA = ("documento", "cpf", "oab", "id", "nome")
+
+
+def _unir_lista(atual: list[Any], nova: list[Any]) -> list[Any]:
+    """Lista aninhada vinda de outra fonte: soma os itens novos e completa os conhecidos (o
+    advogado com OAB numa fonte e sem na outra é um só)."""
+    saida = [dict(x) if isinstance(x, dict) else x for x in atual]
+    for item in nova:
+        if not isinstance(item, dict):
+            if item not in saida:
+                saida.append(item)
+            continue
+        alvo = None
+        for x in saida:
+            if isinstance(x, dict) and _casa(x, item, _IDENTIFICA):
+                alvo = x
+                break
+        if alvo is None:
+            saida.append(dict(item))
+            continue
+        for k, v in item.items():
+            if not _vazio(v) and _vazio(alvo.get(k)):
+                alvo[k] = v
+    return saida
 
 
 def _vazio(valor: Any) -> bool:
@@ -120,6 +174,8 @@ def _juntar_listas(
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None]]:
     listas: dict[str, list[dict[str, Any]]] = {}
     ordem_lista: dict[str, str | None] = {}
+    indices: dict[str, dict[str, dict[str, Any]]] = {}
+    por_identidade: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for r in ordenados:
         schema = bib.schemas.get(r.tipo)
         if schema is None:
@@ -128,37 +184,62 @@ def _juntar_listas(
             itens = ler_caminho(r.dados, regra.caminho)
             if not isinstance(itens, list):
                 continue
+            unico: tuple[str, ...] = ()
             if schema.colecao and schema.colecao.campo == regra.caminho:
                 ordem_lista.setdefault(nome, schema.colecao.ordem)
+                unico = schema.colecao.unico
             destino = listas.setdefault(nome, [])
-            indice = {x["_k"]: x for x in destino}
+            indice = indices.setdefault(nome, {})
+            idents = por_identidade.setdefault(nome, {})
+            ocorrencias: dict[str, int] = {}  # da mesma identidade, nesta fonte
             for item in itens:
                 if not isinstance(item, dict):
                     continue
-                k = _chave_item(item, regra.chave)
-                atual = indice.get(k) if k else None
+                chaves = _chaves_item(item, regra.chave)
+                atual = next(
+                    (
+                        indice[k]
+                        for k in chaves
+                        if k in indice and _casa(indice[k], item, regra.chave)
+                    ),
+                    None,
+                )
+                ident = identidade(item, unico) if unico else None
+                if atual is None and ident is not None:
+                    # Mesmo andamento com id diferente em outra fonte ("Distribuído por
+                    # sorteio" e "Distribuido por sorteio."): a n-ésima ocorrência daqui é a
+                    # n-ésima de lá; além disso, é outra ocorrência de verdade.
+                    n = ocorrencias.get(ident, 0)
+                    ocorrencias[ident] = n + 1
+                    ja = idents.get(ident, [])
+                    if n < len(ja) and r.fonte not in ja[n]["fontes"]:
+                        atual = ja[n]
                 if regra.sem:
                     item = {c: v for c, v in item.items() if c not in regra.sem}
                 if atual is None:
-                    novo = {**item, "fontes": [r.fonte], "_k": k}
+                    novo = {**item, "fontes": [r.fonte]}
                     destino.append(novo)
-                    if k:
-                        indice[k] = novo
+                    for k in chaves:
+                        indice.setdefault(k, novo)
+                    if ident is not None:
+                        idents.setdefault(ident, []).append(novo)
                     continue
                 if r.fonte not in atual["fontes"]:
                     atual["fontes"].append(r.fonte)
                 for sub, valor in item.items():
-                    if _vazio(valor) or isinstance(valor, list | dict):
+                    if _vazio(valor) or isinstance(valor, dict):
                         continue
-                    if _vazio(atual.get(sub)):
+                    if isinstance(valor, list):
+                        atual[sub] = _unir_lista(atual.get(sub) or [], valor)
+                    elif _vazio(atual.get(sub)):
                         atual[sub] = valor  # completa o que a fonte prioritária não trouxe
                     elif comparavel(atual[sub]) != comparavel(valor):
                         variantes = atual.setdefault("divergencias", {}).setdefault(sub, [])
                         if valor not in variantes:
                             variantes.append(valor)
+                for k in _chaves_item(atual, regra.chave):
+                    indice.setdefault(k, atual)
     for nome, itens in listas.items():
-        for item in itens:
-            item.pop("_k", None)
         campo_ordem = ordem_lista.get(nome)
         if campo_ordem:
             itens.sort(key=lambda x, c=campo_ordem: str(x.get(c) or ""))  # type: ignore[misc]

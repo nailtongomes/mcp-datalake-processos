@@ -3,7 +3,7 @@
     {
       "tipo": "capa",
       "dados": {
-        "numero": "1000010-10.2026.8.10.0001",
+        "numero": "1000010-63.2026.8.10.0001",
         "tribunal": "TJXX",
         "classe": "PROCEDIMENTO COMUM CÍVEL",
         "classe_codigo": "7",
@@ -63,7 +63,7 @@
     {
       "tipo": "acesso",
       "dados": {
-        "numero_processo": "1000010-10.2026.8.10.0001",
+        "numero_processo": "1000010-63.2026.8.10.0001",
         "acessos": [
           {
             "id": "tjxx-1g-pje@g1",
@@ -78,7 +78,7 @@
     {
       "tipo": "movimentacao",
       "dados": {
-        "numero_processo": "1000010-10.2026.8.10.0001",
+        "numero_processo": "1000010-63.2026.8.10.0001",
         "movimentos": [
           {
             "id": "mb06c5b28b8aefadb",

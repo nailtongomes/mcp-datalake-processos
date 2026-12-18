@@ -43,12 +43,31 @@ def mascarar(texto: str, limite: int = 120) -> str:
     return _DIGITOS.sub("9", texto)[:limite]
 
 
+# Alertas de consumo (D-55): só observação; o teto 429 é opcional.
+PICO_ALERTA = 600  # requisições por minuto de um token
+FALHAS_ALERTA = 50
+
+
 @dataclass
 class _Rota:
     n: int = 0
     soma_ms: float = 0.0
     max_ms: float = 0.0
     status: Counter[str] = field(default_factory=Counter)
+
+
+@dataclass
+class _Consumo:
+    """Uso de um token (D-55): total, por minuto e de onde veio."""
+
+    papel: str
+    rotulo: str  # papel ou leitor@cliente: só na rota de quem opera, nunca na pública
+    n: int = 0
+    minuto: int = 0
+    n_minuto: int = 0
+    pico_minuto: int = 0
+    barrados: int = 0
+    ips: Counter[str] = field(default_factory=Counter)
 
 
 class Medidor:
@@ -58,6 +77,62 @@ class Medidor:
         self.iniciado_em = time.time()
         self.rotas: dict[str, _Rota] = defaultdict(_Rota)
         self.recusas: Counter[tuple[str, str]] = Counter()
+        self.tokens: dict[str, _Consumo] = {}
+        self.falhas: Counter[str] = Counter()  # token inválido, por IP
+
+    def consumo(self, ident: Any, ip: str, agora: float | None = None) -> int:
+        """Conta uma requisição autenticada; devolve quantas o token fez neste minuto."""
+        c = self.tokens.get(ident.impressao)
+        if c is None:
+            c = self.tokens[ident.impressao] = _Consumo(ident.papel, ident.rotulo)
+        minuto = int((agora or time.time()) // 60)
+        if minuto != c.minuto:
+            c.minuto, c.n_minuto = minuto, 0
+        c.n += 1
+        c.n_minuto += 1
+        c.pico_minuto = max(c.pico_minuto, c.n_minuto)
+        if ip in c.ips or len(c.ips) < 20:  # teto contra IP variado
+            c.ips[ip] += 1
+        return c.n_minuto
+
+    def barrado(self, ident: Any) -> None:
+        if c := self.tokens.get(ident.impressao):
+            c.barrados += 1
+
+    def falha_autenticacao(self, ip: str) -> None:
+        if ip in self.falhas or len(self.falhas) < 500:
+            self.falhas[ip] += 1
+
+    def consumo_por_papel(self) -> list[dict[str, Any]]:
+        """Agregado público: sem token, cliente nem IP."""
+        papeis: dict[str, dict[str, Any]] = {}
+        for c in self.tokens.values():
+            p = papeis.setdefault(
+                c.papel, {"papel": c.papel, "tokens": 0, "n": 0, "pico_minuto": 0, "barrados": 0}
+            )
+            p["tokens"] += 1
+            p["n"] += c.n
+            p["pico_minuto"] = max(p["pico_minuto"], c.pico_minuto)
+            p["barrados"] += c.barrados
+        return sorted(papeis.values(), key=lambda p: -p["n"])
+
+    def consumo_detalhado(self) -> dict[str, Any]:
+        """Por token (impressão, nunca o token) e IPs: só para quem opera (papel ia)."""
+        return {
+            "desde": _iso(self.iniciado_em),
+            "tokens": [
+                {
+                    "token": impressao,
+                    "quem": c.rotulo,
+                    "n": c.n,
+                    "pico_minuto": c.pico_minuto,
+                    "barrados": c.barrados,
+                    "ips": dict(c.ips.most_common(5)),
+                }
+                for impressao, c in sorted(self.tokens.items(), key=lambda kv: -kv[1].n)
+            ],
+            "falhas_autenticacao": dict(self.falhas.most_common(20)),
+        }
 
     def registrar(self, metodo: str, rota: str, status: int, ms: float) -> None:
         r = self.rotas[f"{metodo} {rota}"]
@@ -90,6 +165,8 @@ class Medidor:
             "desde": _iso(self.iniciado_em),
             "rotas": rotas[:40],
             "recusas": recusas,
+            "consumo": self.consumo_por_papel(),
+            "falhas_autenticacao": sum(self.falhas.values()),
         }
 
 
@@ -336,6 +413,7 @@ async def coletar(
         "sinais_abertos": sinais_abertos,
         "infra": _infra(settings),
         "http": medidor.retrato() if medidor else None,
+        "limite_por_minuto": settings.limite_por_minuto,
     }
 
 
@@ -537,6 +615,48 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "útil.",
                 {"higiene_24h": higiene, "processados_24h": processados},
                 "/v1/auditoria",
+            )
+        )
+
+    http = t.get("http") or {}
+    for p in http.get("consumo", []):
+        limite = t.get("limite_por_minuto") or 0
+        if p["barrados"] or p["pico_minuto"] >= (limite * 0.8 if limite else PICO_ALERTA):
+            saida.append(
+                _m(
+                    f"consumo_{p['papel']}",
+                    "media" if p["barrados"] else "baixa",
+                    f"Uso alto com token {p['papel']} (pico de {p['pico_minuto']} por minuto)",
+                    "Ver GET /v1/telemetria/consumo (token ia): qual token e de onde. Robô em "
+                    "laço, agente sem cache ou token vazado."
+                    + (f" Teto atual: {limite}/min." if limite else ""),
+                    {k: p[k] for k in ("papel", "pico_minuto", "barrados", "n")},
+                    "/v1/telemetria/consumo",
+                )
+            )
+    if (falhas := http.get("falhas_autenticacao", 0)) >= FALHAS_ALERTA:
+        saida.append(
+            _m(
+                "token_invalido",
+                "media",
+                f"{falhas} tentativa(s) com token inválido desde a subida",
+                "Ver IPs em GET /v1/telemetria/consumo; robô com token antigo ou varredura.",
+                {"falhas": falhas},
+                "/v1/telemetria/consumo",
+            )
+        )
+
+    if suspeitos := t["acoes_24h"].get("suspeito", 0):
+        # Só a contagem: o trecho e o processo ficam na auditoria, que exige curador (D-41).
+        saida.append(
+            _m(
+                "instrucao_injetada",
+                "media",
+                f"{suspeitos} captura(s) com texto que parece instrução a modelo de IA",
+                "Ver auditoria 'suspeito' (GET /v1/auditoria?acao=suspeito). A ficha já marca o "
+                "trecho; conferir se a origem é legítima.",
+                {"suspeito_24h": suspeitos},
+                "/v1/auditoria?acao=suspeito",
             )
         )
 

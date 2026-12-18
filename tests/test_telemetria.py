@@ -15,10 +15,10 @@ from datalake.db import head_revision
 
 from .conftest import Cliente, cabecalho, fixture_texto
 
-CNJ = "0801234-56.2024.8.20.0001"
+CNJ = "0801234-12.2024.8.20.0001"
 HTML = fixture_texto("pje_capa_html/caso_basico.html")
 HTML_NOVO = """<html><body><section class="capa">
-<p class="campo"><b>Processo</b> <span>0809999-56.2024.8.20.0001</span></p>
+<p class="campo"><b>Processo</b> <span>0809999-69.2024.8.20.0001</span></p>
 <p class="campo"><b>Autor</b> <span>MARIA DE TESTE</span></p>
 </section></body></html>"""
 
@@ -45,7 +45,7 @@ def test_robo_envia_com_fonte_entidade_tipo(cliente: Cliente) -> None:
         headers=cabecalho("robo"),
         json={
             "fonte": "TJRN-PJE-1G",
-            "entidade": "08012345620248200001",
+            "entidade": "08012341220248200001",
             "tipo": "capa",
             "conteudo": HTML,
         },
@@ -74,7 +74,7 @@ def test_recusas_do_robo_viram_melhoria_sem_vazar_dado(cliente: Cliente) -> None
         r = cliente.http.post(
             "/v1/brutos",
             headers=cabecalho("robo"),
-            json={"chave": "fonte:0801234-56.2024.8.20.0001", "conteudo": "x"},
+            json={"chave": "fonte:0801234-12.2024.8.20.0001", "conteudo": "x"},
         )
         assert r.status_code == 422
     t = _telemetria(cliente).json()
@@ -153,7 +153,7 @@ def test_sinal_do_consumidor_vira_melhoria_e_e_resolvido(cliente: Cliente) -> No
         json={
             "categoria": "dado_errado",
             "texto": "A ficha diz autor MARIA DE TESTE, no tribunal é outra pessoa",
-            "entidade": "08012345620248200001",
+            "entidade": "08012341220248200001",
             "contexto": {"ferramenta": "ficha_processo"},
         },
     )
@@ -339,11 +339,11 @@ def test_robo_etiqueta_com_texto_separado_por_ponto_e_virgula(cliente: Cliente) 
 
 
 def test_base_por_varias_etiquetas_e_exclusao(cliente: Cliente) -> None:
-    outro = "0809999-56.2024.8.20.0001"
+    outro = "0809999-69.2024.8.20.0001"
     cliente.enviar(f"tjrn-pje-1g:{CNJ}:capa", HTML, etiquetas=["cliente_kje", "servico_x"])
     cliente.enviar(
         f"tjrn-pje-1g:{outro}:capa",
-        HTML.replace("0801234", "0809999"),
+        HTML.replace(CNJ, outro),
         etiquetas="cliente_kje;arquivado",
     )
     cliente.processar()

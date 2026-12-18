@@ -38,6 +38,7 @@ from .pipeline import (
     _herdar_acessos,
     _mesclar,
     carregar_corpo,
+    fonte_do_fragmento,
     validar,
 )
 from .schema import auditoria, brutos, limpos
@@ -160,7 +161,7 @@ async def reanalisar(
             continue
         fonte_bruto = c.chave.split(":", 1)[0]
         for f in r.fragmentos:
-            fonte = f.fonte or fonte_bruto
+            fonte = fonte_do_fragmento(f, fonte_bruto, bib)
             chave = parse_chave(f"{fonte}:{entidade}:{f.tipo}").texto
             acc = novos.setdefault(chave, _Acumulado(f.tipo, fonte, f.schema))
             if f.schema.colecao is not None:

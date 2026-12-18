@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Captura (envelope)",
+  "description": "Algo capturado que contém vários pedaços (consolidado do n8n, capa com movimentos, lote de publicações). O script devolve fragmentos; cada um é validado pelo schema do seu tipo e publicado na chave fonte:entidade:tipo do fragmento. v2: fonte_sugerida, a fonte que o script deduz do formato; vale quando quem mandou é um transporte (n8n), não um sistema (D-50).",
+  "type": "object",
+  "x-desmembra": true,
+  "required": [
+    "fragmentos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "fragmentos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "tipo",
+          "dados"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+          },
+          "fonte": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+            "description": "Fonte fixa: o pedaço vem de outro sistema que não o da captura (djen, autos)."
+          },
+          "dados": {
+            "type": "object"
+          },
+          "fonte_sugerida": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
+            "description": "Fonte pelo formato (jusbr, pdpj). Usada quando a captura chega por um transporte do pacote (n8n); a fonte do envio vale nos outros casos. fonte, quando presente, vale sempre."
+          }
+        }
+      }
+    }
+  }
+}

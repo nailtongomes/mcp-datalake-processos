@@ -38,4 +38,5 @@ MOTIVOS = (
     "schema_invalido",
     "entidade_divergente",
     "implausivel",  # passou no schema, mas não faz sentido: quarentena (D-38)
+    "cnj_invalido",  # dígito verificador não confere: não vira ficha (D-52)
 )

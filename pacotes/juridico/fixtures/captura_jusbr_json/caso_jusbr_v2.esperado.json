@@ -1,10 +1,10 @@
 {
   "fragmentos": [
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "jusbr",
       "tipo": "capa",
       "dados": {
-        "numero": "1000003-33.2020.8.20.0001",
+        "numero": "1000003-05.2020.8.20.0001",
         "tribunal": "TJRN",
         "classe": "Procedimento Comum Cível",
         "assuntos": [
@@ -46,10 +46,10 @@
       }
     },
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "jusbr",
       "tipo": "movimentacao",
       "dados": {
-        "numero_processo": "1000003-33.2020.8.20.0001",
+        "numero_processo": "1000003-05.2020.8.20.0001",
         "movimentos": [
           {
             "id": "mcf6f697f698b4841",
@@ -95,10 +95,10 @@
       }
     },
     {
-      "fonte": "jusbr",
+      "fonte_sugerida": "jusbr",
       "tipo": "documentos",
       "dados": {
-        "numero_processo": "1000003-33.2020.8.20.0001",
+        "numero_processo": "1000003-05.2020.8.20.0001",
         "documentos": [
           {
             "id": "doc-0001",

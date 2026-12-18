@@ -1,7 +1,7 @@
 {
-  "numero_processo": "1000004-49.2025.8.19.0001",
+  "numero_processo": "1000004-41.2025.8.19.0001",
   "arquivos": [
-    {"escopo": "INTEGRAL", "local": "s3://autos/2025/1000004-49.2025.8.19.0001.pdf",
+    {"escopo": "INTEGRAL", "local": "s3://autos/2025/1000004-41.2025.8.19.0001.pdf",
      "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
      "paginas": "312", "tamanho": 5242880, "documentos": 41, "mime": "application/pdf",
      "texto": "  Cópia integral   dos autos (texto sintético).  "},

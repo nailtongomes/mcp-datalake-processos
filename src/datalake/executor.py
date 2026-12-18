@@ -95,6 +95,9 @@ def _iniciar_filho() -> None:
     except (ImportError, ValueError, OSError):  # pragma: no cover - fora do Linux
         pass
     os.environ.clear()  # o script não vê tokens nem URLs do serviço
+    # Import tardio de módulo sem .pyc tentaria gravar o cache: com o hook, isso viraria
+    # ScriptProibido em ambiente limpo (imagem nova, venv sem bytecode). O filho não grava.
+    sys.dont_write_bytecode = True
     sys.addaudithook(_auditar)  # depois disto, sem rede, escrita nem subprocesso (D-48)
 
 

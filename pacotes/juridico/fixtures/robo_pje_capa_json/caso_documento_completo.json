@@ -1,11 +1,11 @@
 {
   "_id": "000000000000000000000001",
-  "chave_busca": "1000010-10.2026.8.10.0001_tjxx-1g-pje",
+  "chave_busca": "1000010-63.2026.8.10.0001_tjxx-1g-pje",
   "cliente_id": "cliente_exemplo",
   "stage": "bruto",
-  "custom_id": "1000010-10.2026.8.10.0001_TJXX-1G-PJE",
+  "custom_id": "1000010-63.2026.8.10.0001_TJXX-1G-PJE",
   "dados": {
-    "numero_processo": "1000010-10.2026.8.10.0001",
+    "numero_processo": "1000010-63.2026.8.10.0001",
     "tribunal": "TJXX-1G-PJE",
     "link_processo": "https://pje.exemplo.jus.br/pje/Processo/ConsultaProcesso/Detalhe/listProcessoCompletoAdvogado.seam;jsessionid=ABC?idProcesso=1234567&token=xyz",
     "data_extracao_dados": "17/12/2026 02:21:12",
@@ -26,7 +26,7 @@
     "polo_ativo": "<table> <thead> <tr> <th>  Polo ativo </th> </tr> </thead> <tbody> <tr> <td> FULANA DE TAL - CPF: 000.000.001-91 (AUTOR)      BELTRANO ADVOGADO - OAB XX0001 - CPF: 000.000.002-72 (ADVOGADO)     </td> </tr> </tbody> </table>",
     "polo_passivo": "<table> <thead> <tr> <th>  Polo passivo </th> </tr> </thead> <tbody> <tr> <td> BANCO EXEMPLO S.A. - CNPJ: 00.000.000/0001-91 (REU)      CICLANO ADVOGADO - OAB YY00002 - CPF: 000.000.003-53 (ADVOGADO)         Procuradoria do Banco Exemplo    </td> </tr> </tbody> </table>",
     "dados_formatados": {
-      "case_number": "1000010-10.2026.8.10.0001",
+      "case_number": "1000010-63.2026.8.10.0001",
       "system_code": "TJXX-1G-PJE",
       "court_level": 1,
       "court_local": "Núcleo de Justiça 4.0 - Exemplo",

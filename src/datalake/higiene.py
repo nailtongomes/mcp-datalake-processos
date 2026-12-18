@@ -52,6 +52,9 @@ SUSPEITOS = {
     ),
 }
 MAX_AVISOS = 20
+# Suspeita de instrução injetada tem cota própria (D-54): numa página de tribunal com dezenas
+# de campos com HTML, os avisos de "html" não podem empurrar a suspeita para fora da auditoria.
+MAX_SUSPEITOS = 50
 # Campo de texto maior que isso é cortado no dado limpo (D-46): uma petição inteira cabe; um
 # HTML colado por engano num campo não vira ficha de 5 MB para o agente ler.
 MAX_CHARS_CAMPO = 100_000
@@ -100,12 +103,18 @@ def limpar_texto(texto: str) -> tuple[str, list[str]]:
 def limpar(dados: Any, caminho: str = "") -> tuple[Any, list[str]]:
     """Percorre o dado inteiro. Chaves de dicionário não mudam (o schema cuida delas)."""
     avisos: list[str] = []
+    suspeitos: list[str] = []
 
     def visitar(valor: Any, onde: str) -> Any:
         if isinstance(valor, str):
             limpo, feito = limpar_texto(valor)
-            if feito and len(avisos) < MAX_AVISOS:
-                avisos.append(f"{onde or '(raiz)'}: {', '.join(feito)}")
+            if feito:
+                aviso = f"{onde or '(raiz)'}: {', '.join(feito)}"
+                if any(f.startswith("suspeito:") for f in feito):
+                    if len(suspeitos) < MAX_SUSPEITOS:
+                        suspeitos.append(aviso)
+                elif len(avisos) < MAX_AVISOS:
+                    avisos.append(aviso)
             return limpo
         if isinstance(valor, dict):
             return {k: visitar(v, f"{onde}.{k}" if onde else str(k)) for k, v in valor.items()}
@@ -113,4 +122,5 @@ def limpar(dados: Any, caminho: str = "") -> tuple[Any, list[str]]:
             return [visitar(v, f"{onde}.{i}" if onde else str(i)) for i, v in enumerate(valor)]
         return valor
 
-    return visitar(dados, caminho), avisos
+    limpo = visitar(dados, caminho)
+    return limpo, suspeitos + avisos

@@ -26,7 +26,13 @@ def _serve(_: argparse.Namespace) -> int:
     from .api.app import create_app
 
     settings = get_settings()
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="info")
+    uvicorn.run(
+        create_app(settings),
+        host=settings.host,
+        port=settings.port,
+        log_level="info",
+        forwarded_allow_ips=settings.proxies_confiaveis,
+    )
     return 0
 
 

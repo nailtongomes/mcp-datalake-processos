@@ -12,8 +12,8 @@ from datalake.consolidacao import Registro, consolidar, quantia
 
 from .conftest import PACOTE, Cliente, cabecalho, fixture_texto
 
-CNJ = "1000004-49.2025.8.19.0001"
-SO_ANOTADO = "1000006-70.2026.8.19.0001"
+CNJ = "1000004-41.2025.8.19.0001"
+SO_ANOTADO = "1000006-74.2026.8.19.0001"
 PDPJ = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.json"))
 ACESSO = json.loads(fixture_texto("acesso_json/caso_dois_sistemas.json"))
 BIB = carregar([PACOTE])
@@ -107,7 +107,8 @@ def test_robo_navega_e_ia_devolve_anotacoes(cliente: Cliente) -> None:
     ).json()
     assert achado["entidade"] == CNJ
     assert cliente.http.get("/v1/localizar?sistema=x&id_interno=1", headers=robo).status_code == 404
-    assert cliente.get(f"/v1/entidades/{CNJ}/documentos", "leitor_a").status_code == 403
+    # Leitor vê documentos só da carteira dele (D-53): fora dela, como se não existisse.
+    assert cliente.get(f"/v1/entidades/{CNJ}/documentos", "leitor_a").status_code == 404
 
     # 2. Baixa em formato longo, analisa fora e devolve o que descobriu.
     r = cliente.get(f"/v1/analises/itens?lista=documentos&q={CNJ}", "ia")
@@ -131,7 +132,7 @@ def test_robo_navega_e_ia_devolve_anotacoes(cliente: Cliente) -> None:
             "gerado_em": "2026-12-17",
         },
         {
-            "entidade": "10000067020268190001",
+            "entidade": "10000067420268190001",
             "campo": "cliente_ciente",
             "valor": True,
             "fonte": "planilha-cliente",

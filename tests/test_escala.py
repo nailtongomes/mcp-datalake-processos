@@ -13,9 +13,9 @@ from datalake.analises import Colunas, Filtro, contar, contar_sql, linhas
 
 from .conftest import Cliente, fixture_texto
 
-CNJ = "1000004-49.2025.8.19.0001"
-CNJ_V2 = "1000003-33.2020.8.20.0001"
-CNJ_CAPA = "0801234-56.2024.8.20.0001"
+CNJ = "1000004-41.2025.8.19.0001"
+CNJ_V2 = "1000003-05.2020.8.20.0001"
+CNJ_CAPA = "0801234-12.2024.8.20.0001"
 PDPJ = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.json"))
 JUSBR = json.loads(fixture_texto("captura_jusbr_json/caso_jusbr_v2.json"))
 HTML = fixture_texto("pje_capa_html/caso_basico.html")
@@ -39,7 +39,7 @@ def _buscar(cliente: Cliente, q: str) -> list[str]:
 def test_busca_por_cnj_inteiro_sem_mascara_e_comeco(base: Cliente) -> None:
     assert _buscar(base, CNJ) == [CNJ]
     assert _buscar(base, CNJ.replace("-", "").replace(".", "")) == [CNJ]
-    assert _buscar(base, "1000004-49") == [CNJ]
+    assert _buscar(base, "1000004-41") == [CNJ]
     assert _buscar(base, "10000") == sorted([CNJ, CNJ_V2])
     assert _buscar(base, "9999999-99.2099") == []
 

@@ -13,7 +13,7 @@ from .conftest import Cliente, cabecalho, fixture_texto
 from .test_esteira import CAPA, CNJ, HTML
 
 ACEITA = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-OUTRO = "0807777-22.2024.8.20.0001"
+OUTRO = "0807777-31.2024.8.20.0001"
 
 
 def _rpc(cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any]) -> Any:
@@ -31,10 +31,17 @@ def _ferramenta(cliente: Cliente, papel: str, nome: str, **args: Any) -> str:
 
 
 def _base(cliente: Cliente) -> None:
-    cliente.enviar(CAPA, HTML, clientes=["a"], etiquetas="cliente_a;interno_x")
+    cliente.enviar(CAPA, HTML, etiquetas="cliente_a;interno_x")
     outro = HTML.replace(CNJ, OUTRO)
-    cliente.enviar(f"tjrn-pje-1g:{OUTRO}:capa", outro, clientes=["b"])
+    cliente.enviar(f"tjrn-pje-1g:{OUTRO}:capa", outro, etiquetas="cliente_b")
     cliente.processar()
+    for nome in ("a", "b"):
+        r = cliente.http.put(
+            "/v1/visoes",
+            json={"cliente": nome, "etiqueta": f"cliente_{nome}", "ativa": True},
+            headers=cabecalho("curador"),
+        )
+        assert r.status_code == 200, r.text
 
 
 def test_sem_token_e_recusado(cliente: Cliente) -> None:
@@ -78,8 +85,15 @@ def test_leitor_ve_so_o_dele(cliente: Cliente) -> None:
     assert "Não encontrado" in _ferramenta(cliente, "leitor_a", "ficha_processo", numero=OUTRO)
     ficha = _ferramenta(cliente, "leitor_a", "ficha_processo", numero=CNJ)
     assert ficha.startswith("#") and "MARIA DE TESTE" in ficha and "interno_x" not in ficha
-    # Carteira é papel de ia: o leitor recebe a explicação, não um erro de protocolo.
-    assert "Sem permissão" in _ferramenta(cliente, "leitor_a", "contar_processos", por="classe")
+    # Carteira e documentos do leitor: só os dele (D-53).
+    carteira = _ferramenta(cliente, "leitor_a", "contar_processos", por="tribunal")
+    assert carteira.startswith("Total: 1 processo(s)"), carteira
+    assert "Total: 2" in _ferramenta(cliente, "ia", "contar_processos", por="tribunal")
+    docs = _ferramenta(cliente, "leitor_a", "documentos_processo", numero=CNJ)
+    assert "Sem permissão" not in docs and "Erro" not in docs, docs
+    assert "Não encontrado" in _ferramenta(cliente, "leitor_a", "documentos_processo", numero=OUTRO)
+    # Etiqueta é interna: nem como coluna de contagem.
+    assert "Erro 422" in _ferramenta(cliente, "leitor_a", "contar_processos", por="etiquetas")
 
     # A IA vê os dois e as etiquetas.
     tudo = _ferramenta(cliente, "ia", "buscar_processos", q="maria")
