@@ -1,0 +1,15 @@
+{
+  "numero": "0808888-84.2023.8.20.0001",
+  "classe": "PROCEDIMENTO COMUM CÍVEL",
+  "data_distribuicao": "02/01/2023",
+  "tribunal": "tjrn",
+  "polo_ativo": [
+    {
+      "nome": "EMPRESA FICTÍCIA DE TESTE LTDA",
+      "documento": "11.222.333/0001-81",
+      "advogados": [{"nome": "ADVOGADA FICTÍCIA", "oab": "12.345/RN"}, {"nome": "SEM OAB"}]
+    }
+  ],
+  "polo_passivo": ["FULANO  DE   TESTE", {"nome": "BELTRANO DE TESTE", "documento": "529.982.247-25"}],
+  "busca": {"por": "oab", "valor": "OAB/RN 12345"}
+}

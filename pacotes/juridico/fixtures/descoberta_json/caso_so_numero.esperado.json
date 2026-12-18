@@ -1,0 +1,11 @@
+{
+  "numero": "0807777-31.2024.8.20.0001",
+  "segredo_justica": true,
+  "buscas": [
+    {
+      "id": "lista:planilha-arquivamento",
+      "por": "lista",
+      "valor": "planilha-arquivamento"
+    }
+  ]
+}

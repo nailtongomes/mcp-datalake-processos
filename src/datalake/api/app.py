@@ -30,6 +30,7 @@ from .. import (
     consultas,
     estados,
     pedidos,
+    pessoas,
     propostas,
     reanalise,
     sinais,
@@ -37,7 +38,13 @@ from .. import (
 )
 from ..analises import Colunas, Filtro
 from ..biblioteca import BibliotecaInvalida
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..chaves import (
+    CNJ_FORMATADO,
+    FONTE_DESCOBERTA,
+    chave_pessoa,
+    normalizar_entidade,
+    problema_cnj,
+)
 from ..config import Settings
 from ..db import current_revision, head_revision
 from ..ficha import ficha_markdown
@@ -99,6 +106,29 @@ class LoteIn(BaseModel):
     itens: list[BrutoIn] = Field(min_length=1)
 
 
+class DescobertasIn(BaseModel):
+    """Resultado de um serviço de descoberta (D-56): cada item vira a ficha mínima do processo.
+
+    Item: ``{"numero": "<CNJ>"}`` e, quando a busca achar, ``classe``, ``data_distribuicao``,
+    ``tribunal``, ``segredo_justica``, ``polo_ativo``/``polo_passivo`` (nomes ou objetos com
+    ``nome``, ``documento``, ``advogados``) e ``busca``. Uma planilha de 5 mil CNJs para
+    conferir arquivamento cabe num lote só: mande só os números e a etiqueta do serviço."""
+
+    itens: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
+    etiquetas: str | list[Annotated[str, Field(max_length=80)]] = Field(
+        default_factory=list, description='etiquetas de todos os itens: "servico_x;cliente_y"'
+    )
+    clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
+        default_factory=list, max_length=200
+    )
+    busca: str | None = Field(
+        default=None,
+        max_length=140,
+        description="de onde vieram, para os itens sem busca: oab:RN12345",
+    )
+    motor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+
+
 class ClassificacaoIn(BaseModel):
     dados: dict[str, Any]
     autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
@@ -157,6 +187,10 @@ class FiltroIn(BaseModel):
     novidades_desde: str | None = Field(default=None, max_length=25)
     alterado_desde: str | None = Field(default=None, max_length=25)
     tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
+    minima: bool = False
+    documento: str | None = Field(default=None, max_length=20)
+    oab: str | None = Field(default=None, max_length=20)
+    polo: Literal["ativo", "passivo", "outros"] | None = None
 
     def filtro(self) -> Filtro:
         return Filtro(**self.model_dump())
@@ -194,6 +228,12 @@ def _filtro_query(
         None, max_length=25, description="consolidado mudou a partir de (AAAA-MM-DD)"
     ),
     tem: list[str] = Query([], max_length=10, description="indicadores presentes (todos)"),
+    minima: bool = Query(False, description="só ficha mínima: nada capturado além da descoberta"),
+    documento: str | None = Query(None, max_length=20, description="CPF ou CNPJ de uma parte"),
+    oab: str | None = Query(None, max_length=20, description="OAB de um advogado: RN12345"),
+    polo: Literal["ativo", "passivo", "outros"] | None = Query(
+        None, description="com documento ou oab: só nesse polo"
+    ),
 ) -> Filtro:
     return Filtro(
         q=q,
@@ -204,6 +244,10 @@ def _filtro_query(
         novidades_desde=novidades_desde,
         alterado_desde=alterado_desde,
         tem=tem,
+        minima=minima,
+        documento=documento,
+        oab=oab,
+        polo=polo,
     )
 
 
@@ -710,6 +754,52 @@ def create_app(
                 medidor.recusa("/v1/brutos:lote", "etiqueta inválida ignorada (a captura entrou)")
         return {"resultados": resultados, "contagem": contagem}
 
+    @app.post("/v1/descobertas:lote", tags=["robôs"])
+    async def descobertas(
+        lote: DescobertasIn, ident: Identidade = Depends(exigir("robo", "ia"))
+    ) -> dict[str, Any]:
+        """Ficha mínima em lote (D-56): fonte ``descoberta``, provisória. Processo que já tem
+        captura só ganha a etiqueta e a busca; o que falta capturar sai por
+        ``GET /v1/entidades?minima=true&etiqueta=...`` ou por ``POST /v1/pedidos:lote``."""
+        entradas: list[Entrada] = []
+        recusados: list[dict[str, Any]] = []
+        for i, item in enumerate(lote.itens):
+            bruto = next(
+                (str(item[c]) for c in ("numero", "cnj", "numero_processo") if item.get(c)), ""
+            )
+            nome = normalizar_entidade(bruto)
+            motivo = problema_cnj(nome) or (
+                None if CNJ_FORMATADO.match(nome) else "não é um número CNJ"
+            )
+            if motivo:
+                recusados.append({"item": i, "numero": bruto[:40], "motivo": motivo})
+                continue
+            conteudo = {**item, "numero": nome}
+            if lote.busca and not (item.get("busca") or item.get("buscas")):
+                conteudo["busca"] = lote.busca
+            entradas.append(
+                Entrada(
+                    chave=f"{FONTE_DESCOBERTA}:{nome}:descoberta",
+                    conteudo=conteudo,
+                    origem="descoberta",
+                    motor=lote.motor,
+                    formato="json",
+                    clientes=list(lote.clientes),
+                    etiquetas=lote.etiquetas,
+                )
+            )
+        if not entradas:
+            raise ValueError(f"nenhum item válido: {recusados[0]['motivo']}")
+        resultados = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
+        servicos.pipeline.acordar.set()
+        contagem: dict[str, int] = {}
+        for r in resultados:
+            contagem[r["status"]] = contagem.get(r["status"], 0) + 1
+        if recusados:
+            contagem["recusado"] = len(recusados)
+            medidor.recusa("/v1/descobertas:lote", "item sem CNJ válido")
+        return {"contagem": contagem, "recusados": recusados[:100]}
+
     # --- Consumo do limpo -----------------------------------------------------------------
 
     @app.get("/v1/limpos", tags=["consumo"])
@@ -744,6 +834,69 @@ def create_app(
         async with servicos.db.leitura() as conn:
             return await consultas.listar_entidades(
                 conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
+            )
+
+    # --- Pessoas e advogados (D-57) ---------------------------------------------------------
+
+    def _chave(texto: str) -> str:
+        chave = chave_pessoa(texto)
+        if chave is None:
+            raise ValueError(
+                "use CPF ou CNPJ com dígito verificador válido, ou OAB com UF (RN12345); "
+                "pode vir com prefixo: cpf:, cnpj:, oab:"
+            )
+        return chave
+
+    @app.get("/v1/pessoas", tags=["pessoas"])
+    async def buscar_pessoas(
+        nome: str = Query(..., min_length=3, max_length=200, description="nome completo"),
+        limite: int = Query(50, ge=1, le=200),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Quem tem este nome: uma linha por chave forte e, à parte, quem só tem nome.
+
+        Nome não junta pessoas (D-57): duas linhas com o mesmo nome podem ser homônimos."""
+        async with servicos.db.leitura() as conn:
+            itens = await pessoas.buscar(conn, nome, ident.escopo, limite)
+        return {"itens": itens}
+
+    @app.get("/v1/pessoas/homonimos", tags=["pessoas"])
+    async def ver_homonimos(
+        depois_de: str | None = Query(None, max_length=300),
+        limite: int = Query(100, ge=1, le=500),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """Nomes com mais de um documento, ou com e sem documento: a fila do curador."""
+        async with servicos.db.leitura() as conn:
+            return await pessoas.homonimos(conn, limite, depois_de)
+
+    @app.get("/v1/pessoas/{chave}", tags=["pessoas"])
+    async def ver_pessoa(chave: str, ident: Identidade = leitor) -> dict[str, Any]:
+        """CPF, CNPJ ou OAB: nomes como aparecem, papéis e quantos processos (leitor: só na
+        carteira dele; fora dela, 404 como se não existisse)."""
+        async with servicos.db.leitura() as conn:
+            achada = await pessoas.pessoa(conn, _chave(chave), ident.escopo)
+        if achada is None:
+            raise NaoEncontrado("nenhum processo com esta pessoa")
+        return achada
+
+    @app.get("/v1/pessoas/{chave}/processos", tags=["pessoas"])
+    async def processos_da_pessoa(
+        chave: str,
+        polo: Literal["ativo", "passivo", "outros"] | None = None,
+        papel: Literal["parte", "advogado", "busca"] | None = Query(
+            None, description="busca: achado pela descoberta por esta chave"
+        ),
+        depois_de: str | None = Query(None, max_length=200),
+        limite: int = Query(100, ge=1, le=1000),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Processos da pessoa, com o papel em cada um. Migração de carteira: com a OAB do
+        advogado anterior, saem os processos onde habilitar — os da capa (``advogado``) e os
+        que a descoberta achou antes de a capa chegar (``busca``)."""
+        async with servicos.db.leitura() as conn:
+            return await pessoas.processos_da_pessoa(
+                conn, _chave(chave), ident.escopo, polo, papel, depois_de, limite
             )
 
     @app.get("/v1/entidades/{entidade}/documentos", tags=["navegação"])

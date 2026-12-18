@@ -168,25 +168,41 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
+    from .pessoas import gravar as gravar_vinculos  # pessoas lê as visões daqui
+
     if not registros and not notas:
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
         await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
+        await gravar_vinculos(conn, entidade, None)
         return
     consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
+    await gravar_vinculos(conn, entidade, consolidado)
     res = resumo(consolidado, bib)
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]
     antes = (
         await conn.execute(
-            select(entidades.c.consolidado_sha, entidades.c.mudou_em).where(
-                entidades.c.entidade == entidade
-            )
+            select(
+                entidades.c.consolidado_sha,
+                entidades.c.mudou_em,
+                entidades.c.minima_desde,
+                entidades.c.enriquecida_em,
+            ).where(entidades.c.entidade == entidade)
         )
     ).first()
     agora = time.time()
     mudou = antes is None or antes.consolidado_sha != sha or antes.mudou_em is None
+    # Ficha mínima (D-56): nasce só com fonte provisória; enriquece quando chega captura.
+    fontes = consolidado["fontes"]
+    minima = bool(fontes) and all(f in bib.provisorias for f in fontes)
+    minima_desde = antes.minima_desde if antes is not None else None
+    enriquecida_em = antes.enriquecida_em if antes is not None else None
+    if minima and minima_desde is None and antes is None:
+        minima_desde = agora
+    if not minima and minima_desde is not None and enriquecida_em is None:
+        enriquecida_em = agora
     valores = {
         "consolidado": consolidado,
         "fontes": consolidado["fontes"],
@@ -201,6 +217,8 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         "consolidado_sha": sha,
         # Regra nova que muda o consolidado também conta como mudança: o que se lê mudou.
         "mudou_em": agora if mudou or antes is None else antes.mudou_em,
+        "minima_desde": minima_desde,
+        "enriquecida_em": enriquecida_em,
     }
     stmt = sqlite_insert(entidades).values(entidade=entidade, **valores)
     await conn.execute(stmt.on_conflict_do_update(index_elements=["entidade"], set_=valores))

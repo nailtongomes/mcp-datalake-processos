@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Processo descoberto",
+  "description": "Resultado de um serviço de descoberta (busca por CPF, CNPJ, OAB ou lista de CNJs): a ficha mínima do processo. Só o número é obrigatório (segredo de justiça e consulta limitada trazem só ele); classe, distribuição e partes vêm quando a busca acha. É fonte provisória: some de cada campo e lista assim que uma captura de verdade traz o dado (D-56). Em buscas fica de onde o processo saiu (oab:RN12345), para a migração de carteira.",
+  "type": "object",
+  "required": [
+    "numero"
+  ],
+  "additionalProperties": false,
+  "x-plausivel": {
+    "data_distribuicao": {
+      "data": [
+        "1900-01-01",
+        "hoje+1"
+      ]
+    },
+    "partes[].nome": {
+      "nao_em": [
+        "polo ativo",
+        "polo passivo",
+        "parte",
+        "partes",
+        "nome",
+        "advogado",
+        "advogados",
+        "representante",
+        "terceiro interessado",
+        "autor",
+        "réu",
+        "reu",
+        "requerente",
+        "requerido"
+      ]
+    },
+    "partes[].advogados[].nome": {
+      "nao_em": [
+        "polo ativo",
+        "polo passivo",
+        "parte",
+        "partes",
+        "nome",
+        "advogado",
+        "advogados",
+        "representante",
+        "terceiro interessado",
+        "autor",
+        "réu",
+        "reu",
+        "requerente",
+        "requerido"
+      ]
+    }
+  },
+  "x-entidade": {
+    "numero": "numero",
+    "tribunal": "tribunal",
+    "classe": "classe",
+    "data_distribuicao": "data_distribuicao",
+    "segredo_justica": "segredo_justica",
+    "partes": {
+      "caminho": "partes",
+      "chave": [
+        "documento",
+        "nome"
+      ]
+    },
+    "buscas": {
+      "caminho": "buscas",
+      "chave": [
+        "id"
+      ]
+    }
+  },
+  "properties": {
+    "numero": {
+      "type": "string",
+      "format": "cnj"
+    },
+    "tribunal": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z0-9]{2,10}$"
+    },
+    "classe": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 2
+    },
+    "data_distribuicao": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "segredo_justica": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "partes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "polo",
+          "nome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "polo": {
+            "enum": [
+              "ativo",
+              "passivo",
+              "outros"
+            ]
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2
+          },
+          "papel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_documento": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              null
+            ]
+          },
+          "advogados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "nome"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "minLength": 2
+                },
+                "oab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[A-Z]{2}[0-9]{1,7}[A-Z]?$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "buscas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "por",
+          "valor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(cpf|cnpj|oab|nome|lista):.{1,120}$"
+          },
+          "por": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              "oab",
+              "nome",
+              "lista"
+            ]
+          },
+          "valor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      }
+    }
+  }
+}

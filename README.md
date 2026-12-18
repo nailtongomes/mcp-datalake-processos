@@ -283,8 +283,12 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos` | robo | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo | Até 500 itens; um inválido não derruba os outros |
+| `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56) |
+| `GET /v1/pessoas?nome=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57) |
+| `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
+| `GET /v1/pessoas/homonimos` | ia | Nomes com mais de um documento, ou com e sem: fila do curador |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só as liberadas, sem resumo interno) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
@@ -352,6 +356,35 @@ resolve, o que o backtest mudou, se reproduz o que você devolveu) → o curador
 de `GET /v1/propostas/{id}/codigo` **sem mudar nada** (com fixtures), para a imagem trazer a
 mesma versão.
 
+### Descoberta, ficha mínima e pessoas (D-56, D-57)
+
+O serviço de descoberta (por CPF, CNPJ, OAB ou uma planilha de CNJs) manda o que achou; cada
+processo vira uma **ficha mínima**, que a captura completa substitui campo a campo, sem conflito.
+
+```bash
+# planilha do cliente para conferir arquivamento: só os números e a etiqueta do serviço
+curl -X POST $URL/v1/descobertas:lote -H "$AUTH_ROBO" -H 'Content-Type: application/json' \
+  -d '{"etiquetas": "servico_arquivamento;cliente_x",
+       "itens": [{"numero": "0801234-12.2024.8.20.0001"},
+                 {"numero": "0807777-31.2024.8.20.0001", "classe": "PROCEDIMENTO COMUM CÍVEL",
+                  "data_distribuicao": "02/01/2024", "polo_ativo": ["FULANA DE TAL"],
+                  "polo_passivo": [{"nome": "BANCO X", "documento": "00.000.000/0001-91"}]}]}'
+# o que ainda não tem capa vai para a fila dos robôs, que devolvem pela esteira de sempre
+curl -X POST $URL/v1/pedidos:lote -H "$AUTH_IA" -H 'Content-Type: application/json' \
+  -d '{"etiqueta": "servico_arquivamento", "peca": "capa"}'
+curl "$URL/v1/entidades?minima=true&etiqueta=servico_arquivamento" -H "$AUTH_IA"
+# migração de carteira: o que a busca pela OAB do advogado anterior achou
+curl -X POST $URL/v1/descobertas:lote -H "$AUTH_ROBO" -H 'Content-Type: application/json' \
+  -d '{"busca": "oab:RN12345", "etiquetas": "migracao_x", "itens": [{"numero": "..."}]}'
+curl "$URL/v1/pessoas/oab:RN12345/processos" -H "$AUTH_IA"
+```
+
+Pessoas e advogados só se juntam entre processos por **chave forte**: CPF ou CNPJ com dígito
+verificador válido, ou OAB com UF. Nome sozinho não junta ninguém; os nomes com mais de um
+documento (ou com e sem) ficam em `GET /v1/pessoas/homonimos` para o curador. Os mesmos
+filtros (`documento`, `oab`, `polo`) valem na lista, na tabela, na contagem, na etiquetagem em
+bloco e nos pedidos. Token de cliente só vê pessoas dentro da carteira dele.
+
 ### O Claude lendo a base (MCP, D-49)
 
 No Claude Code:
@@ -362,7 +395,8 @@ claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --head
 
 No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
 cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
-`contar_processos`, `colunas_disponiveis`, `reportar_problema`, `situacao_do_servico`. Exemplos
+`contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
+`reportar_problema`, `situacao_do_servico`. Exemplos
 de pergunta: "quais processos do cliente_kje tiveram publicação desde segunda e o que pedem?",
 "leia a ficha do 0801234-56.2024.8.20.0001 e diga se já houve citação", "quantos processos
 por fase na etiqueta servico_arquivamento?". Token de leitor só alcança os processos liberados

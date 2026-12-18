@@ -1,6 +1,8 @@
 {
   "descricao": "Pacote jurídico: capa, movimentação, publicações, documentos e petição inicial de processos.",
-  "transportes": ["n8n"],
+  "transportes": [
+    "n8n"
+  ],
   "prioridade_fontes": [
     "curador",
     "jusbr",
@@ -8,7 +10,11 @@
     "tjrn-pje-1g",
     "pje-1g",
     "autos",
-    "djen"
+    "djen",
+    "descoberta"
+  ],
+  "fontes_provisorias": [
+    "descoberta"
   ],
   "criterios": {
     "classe": "recente"

@@ -265,6 +265,8 @@ class Biblioteca:
     prioridade_fontes: list[str] = field(default_factory=list)
     # Quem só leva a captura (n8n): a fonte dos fragmentos é a que o script deduz (D-50).
     transportes: set[str] = field(default_factory=set)
+    # Fonte que só vale enquanto nenhuma captura de verdade traz o dado (descoberta, D-56).
+    provisorias: set[str] = field(default_factory=set)
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> prioridade | recente
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
@@ -279,6 +281,7 @@ class Biblioteca:
         """Muda quando muda o que a visão consolidada lê: reconsolidar as entidades (D-20)."""
         regras = {
             "prioridade": self.prioridade_fontes,
+            "provisorias": sorted(self.provisorias),
             "pacotes": self.regras_pacote,
             "tipos": {
                 t: [s.documento.get("x-entidade"), s.documento.get("x-colecao")]
@@ -469,6 +472,10 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if not isinstance(transportes, list) or not all(isinstance(t, str) for t in transportes):
         raise BibliotecaInvalida(f"{config}: transportes deve ser lista de textos")
     bib.transportes |= set(transportes)
+    provisorias = dados.get("fontes_provisorias", [])
+    if not isinstance(provisorias, list) or not all(isinstance(t, str) for t in provisorias):
+        raise BibliotecaInvalida(f"{config}: fontes_provisorias deve ser lista de textos")
+    bib.provisorias |= set(provisorias)
 
     criterios = dados.get("criterios", {})
     if not isinstance(criterios, dict) or any(c not in CRITERIOS for c in criterios.values()):

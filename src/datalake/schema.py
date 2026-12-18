@@ -177,6 +177,9 @@ entidades = Table(
     Column("ultimo_evento", String(19), nullable=True),  # data do andamento/publicação mais novo
     Column("consolidado_sha", String(16), nullable=True),
     Column("mudou_em", Float, nullable=True),  # quando o consolidado mudou de conteúdo
+    # D-56: quando nasceu como ficha mínima (só fonte provisória) e quando ganhou captura
+    Column("minima_desde", Float, nullable=True),
+    Column("enriquecida_em", Float, nullable=True),
 )
 Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
@@ -259,6 +262,27 @@ enderecos = Table(
     Column("entidade", String(200), nullable=False),
 )
 Index("ix_enderecos_entidade", enderecos.c.entidade)
+
+# Partes, advogados e buscas de cada processo (D-57): o cadastro de pessoas é a agregação por
+# ``chave`` (cpf:, cnpj:, oab:), que só existe quando o documento confere. Quem vem só com
+# nome fica sem chave: não se junta a ninguém, e homônimos vão para o curador decidir.
+# Derivado do consolidado a cada consolidação, como ``enderecos``.
+vinculos = Table(
+    "vinculos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entidade", String(200), nullable=False),
+    Column("papel", String(12), nullable=False),  # parte | advogado | busca
+    Column("chave", String(140), nullable=True),
+    Column("nome", String(300), nullable=True),
+    Column("nome_norm", String(300), nullable=True),
+    Column("polo", String(10), nullable=True),
+    Column("documento", String(20), nullable=True),  # como veio (só dígitos), mesmo inválido
+    Column("representa", String(300), nullable=True),  # advogado: nome da parte
+)
+Index("ix_vinculos_chave", vinculos.c.chave, vinculos.c.entidade)
+Index("ix_vinculos_nome", vinculos.c.nome_norm)
+Index("ix_vinculos_entidade", vinculos.c.entidade)
 
 # Fila de pedidos aos robôs (D-35): "processo X, capa". O worker logado num sistema reserva os
 # pedidos daquele sistema; a captura que chega pela esteira atende o pedido sozinha.
