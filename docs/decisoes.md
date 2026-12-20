@@ -970,3 +970,11 @@ Adaptadores recebem apenas a ficha consolidada autorizada por visão. A execuç�
 seccomp-v1 em filho novo por ficha, inclusive no consumo. Proposta e aprovação
 validam casos atuais e anteriores. O curador decide e reverte em transação auditada.
 [Procedimentos, escopo e limites](supervisao.md).
+
+**D-88. Plantão opcional e decisão humana.**
+O fechamento do radar alimenta uma fila interna de sinais por fonte e tipo.
+A marca por dia e os sinais são gravados na mesma transação. Uma nova observação
+atualiza a evidência sem apagar o diagnóstico anterior. Propostas de parser podem
+informar sinal_id para registrar o vínculo atomicamente. O resumo separa trabalho
+de investigação e decisões de curadoria. O agendamento de inferência fica no
+cliente MCP. [Configuração e limites](supervisao.md).
