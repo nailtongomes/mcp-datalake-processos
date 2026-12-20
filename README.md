@@ -360,7 +360,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
 | `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
 | `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
-| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. `{"forcar": true}` passa por cima de bloqueio, nunca do de segurança |
+| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. Bloqueios impedem aprovação mesmo com `forcar` ([D-82](docs/supervisao.md)) |
 | `GET /v1/consultas/lentas` · `GET /v1/configuracao` | curador | Consultas SQL mais lentas (p95, estouradas) e configuração arriscada com a versão no ar (D-77) |
 | `GET /v1/consultas/esquema` · `POST /v1/consultas:sql` | tokens em `DATALAKE_CONSULTA_SQL` (curador sempre) | `{"sql": "SELECT ...", "limite"?, "formato"?: "csv"}`: SELECT livre sobre as visões `processos`, `partes`, `etiquetas`, `eventos`, `itens`; leitor só a carteira (D-75) |
 | `POST /mcp` | leitor, ia | Servidor MCP (D-49) |

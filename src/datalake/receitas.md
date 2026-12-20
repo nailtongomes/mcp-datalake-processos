@@ -351,8 +351,11 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
 
 - A resposta diz `aprovavel`, `bloqueios` e `seguranca`. Sem nenhum exemplo que rode (ou
   pendência que o script resolva), não é aprovável (D-73).
-- Rede, disco, subprocesso, `eval`, `getattr`, `open` para escrita: bloqueio de segurança, que
+- Rede, disco, subprocesso, `eval`, `getattr`, `open`: bloqueio de segurança, que
   nem o curador força. Script só lê o texto e devolve um dict.
+- Para correções, preserve o tipo, aumente VERSAO e inclua entrada anonimizada com
+  saída esperada. Confira perdas, trocas de script e caminhos alterados no backtest.
+  Reenvie propostas antigas para avaliação isolada. Nenhum bloqueio admite força (D-82).
 - Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
 

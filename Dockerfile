@@ -19,6 +19,7 @@ LABEL org.opencontainers.image.title="datalake" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends libseccomp2 \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home app && mkdir -p /data && chown app:app /data
@@ -26,6 +27,7 @@ COPY --from=build /app/.venv /app/.venv
 # A biblioteca vai na imagem; para atualizar scripts sem rebuild, monte a pasta por cima
 # (compose.yaml) e chame POST /v1/biblioteca/recarregar (D-07).
 COPY pacotes /app/pacotes
+RUN chmod -R a+rX /app/pacotes
 ENV MALLOC_ARENA_MAX=2 \
     DATALAKE_IMAGEM_VERSAO=${VERSION} \
     DATALAKE_IMAGEM_COMMIT=${COMMIT} \

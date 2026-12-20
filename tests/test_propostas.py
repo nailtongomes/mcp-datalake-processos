@@ -113,6 +113,9 @@ def test_proposta_que_quebra_fixtures_fica_bloqueada(cliente: Cliente) -> None:
     p = r.json()
     assert p["aprovavel"] is False and p["fixtures"]["quebradas"]
     assert any("fixture" in b for b in p["bloqueios"])
+    assert (
+        cliente.post(f"/v1/propostas/{p['id']}/aprovar", json={"forcar": True}).status_code == 409
+    )
     bloqueada = cliente.post(f"/v1/propostas/{p['id']}/aprovar")
     assert bloqueada.status_code == 409 and "forcar" in bloqueada.json()["detail"]
     assert (
@@ -230,3 +233,93 @@ def test_proposta_precisa_de_execucao_real(cliente: Cliente) -> None:
     ).json()
     assert p["aprovavel"] is True, p["bloqueios"]
     assert p["exemplos"]["ok"] == 1 and p["extracoes_ok"] >= 1
+
+
+def test_perda_fora_das_fixtures_bloqueia_mesmo_forcando(cliente: Cliente) -> None:
+    from .test_esteira import HTML
+
+    cliente.enviar(CAPA, HTML + "<!-- layout alternativo -->")
+    cliente.processar()
+    script = cliente.servicos.biblioteca.scripts["pje_capa_html"]
+    codigo = script.codigo.replace("VERSAO = 1", "VERSAO = 2").replace(
+        '"valor_causa": _valor(', '"valor_causa": None if "layout alternativo" in item else _valor('
+    )
+    p = cliente.post("/v1/propostas", "ia", json={"nome": script.nome, "codigo": codigo}).json()
+    assert p["fixtures"]["quebradas"] == []
+    assert p["backtest"]["perdas"] == 1
+    exemplo = p["backtest"]["exemplos"]["mudou"][0]
+    assert {"campo": "$.valor_causa", "efeito": "removido"} in exemplo["diferencas"]["caminhos"]
+    assert not p["aprovavel"]
+    assert (
+        cliente.post(f"/v1/propostas/{p['id']}/aprovar", json={"forcar": True}).status_code == 409
+    )
+    assert cliente.servicos.biblioteca.scripts[script.nome].versao == 1
+
+
+def test_isolamento_recusa_leitura_e_nao_afeta_worker(cliente: Cliente) -> None:
+    from datalake.biblioteca import Candidato
+    from datalake.isolamento import AvaliacaoInterrompida, Isolado
+
+    from .test_esteira import HTML
+
+    async def verificar() -> None:
+        import pytest
+
+        filho = Isolado(5)
+        codigo = MALICIOSO.format(acao="open('/etc/hostname', 'r').close()")
+        try:
+            with pytest.raises(AvaliacaoInterrompida):
+                await filho.executar(HTML_NOVO, [Candidato("leitura", 1, "teste", codigo, (1, 0))])
+            assert filho.processo is not None
+            import signal
+
+            assert await filho.processo.wait() == -signal.SIGSYS
+        finally:
+            await filho.fechar()
+
+    cliente.http.portal.call(verificar)
+    cliente.enviar(CAPA, HTML)
+    cliente.processar()
+    assert cliente.get(f"/v1/entidades/{CNJ}").status_code == 200
+
+
+def test_diferencas_identificam_listas_e_nulos_sem_valores() -> None:
+    from datalake.reanalise import comparar_campos
+
+    antes = {"partes": [{"nome": "A"}, {"nome": "B"}], "valor": None}
+    depois = {"partes": [{"nome": "C"}], "classe": "D"}
+    r = comparar_campos(antes, depois)
+    assert r["totais"] == {"adicionado": 1, "alterado": 1, "removido": 2}
+    assert {"campo": "$.partes[0].nome", "efeito": "alterado"} in r["caminhos"]
+    assert {"campo": "$.partes[1]", "efeito": "removido"} in r["caminhos"]
+
+
+def test_proposta_legada_exige_nova_avaliacao(cliente: Cliente) -> None:
+    from datalake import propostas
+
+    async def legado() -> int:
+        servicos = cliente.servicos
+        script = propostas.ler(SCRIPT_NOVO, "legado", servicos.biblioteca)
+        async with servicos.db.escrita() as conn:
+            return await propostas.registrar(conn, script, "antigo", {"aprovavel": True}, None)
+
+    pid = cliente.http.portal.call(legado)
+    assert not cliente.get("/v1/propostas").json()["propostas"][0]["aprovavel"]
+    r = cliente.post(f"/v1/propostas/{pid}/aprovar", json={"forcar": True})
+    assert r.status_code == 409 and "reenvie" in r.json()["detail"]
+    assert "legado" not in cliente.servicos.biblioteca.scripts
+
+
+def test_sem_isolamento_nao_usa_executor_de_producao(cliente: Cliente, monkeypatch) -> None:
+    from datalake.isolamento import AvaliacaoInterrompida, Isolado
+
+    async def indisponivel(*args):
+        raise AvaliacaoInterrompida()
+
+    monkeypatch.setattr(Isolado, "executar", indisponivel)
+    corpo = {"nome": "novo", "codigo": SCRIPT_NOVO, "exemplos": [{"entrada": HTML_NOVO}]}
+    p = cliente.post("/v1/propostas", "ia", json=corpo).json()
+    assert not p["aprovavel"] and p["seguranca"] and p["extracoes_ok"] == 0
+    assert (
+        cliente.post(f"/v1/propostas/{p['id']}/aprovar", json={"forcar": True}).status_code == 409
+    )

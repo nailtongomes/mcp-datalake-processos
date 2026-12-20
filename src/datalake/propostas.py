@@ -32,6 +32,7 @@ from .biblioteca import Biblioteca, BibliotecaInvalida, Script, fixtures, script
 from .config import Settings
 from .db import Database
 from .executor import Executor
+from .isolamento import Isolado
 from .pipeline import Conflito, NaoEncontrado, carregar_corpo, validar
 from .reanalise import _candidato, backtest
 from .schema import brutos, propostas
@@ -41,7 +42,7 @@ APROVADA = "aprovada"
 RECUSADA = "recusada"
 
 
-async def rodar_fixtures(bib: Biblioteca, executor: Executor) -> list[dict[str, Any]]:
+async def rodar_fixtures(bib: Biblioteca, executor: Executor | Isolado) -> list[dict[str, Any]]:
     """Cada caso aprovado contra a biblioteca inteira (D-07): roubo, mudança ou schema."""
     resultados = []
     for fx in fixtures(bib):
@@ -86,6 +87,8 @@ def ler(codigo: str, nome: str, bib: Biblioteca) -> Script:
     if script.tipo not in bib.schemas:
         raise BibliotecaInvalida(f"tipo {script.tipo!r} não tem schema; publique o schema antes")
     atual = bib.scripts.get(nome)
+    if atual is not None and atual.tipo != script.tipo:
+        raise BibliotecaInvalida("uma correção deve preservar o tipo do script")
     if atual is not None and script.versao <= atual.versao:
         raise BibliotecaInvalida(
             f"{nome} já está na versão {atual.versao}: a proposta precisa de VERSAO maior"
@@ -153,12 +156,7 @@ def usos_proibidos(codigo: str) -> list[str]:
             if nome in _CHAMADAS_PROIBIDAS:
                 achados.add(f"{nome}()")
             elif nome == "open":
-                modo = no.args[1] if len(no.args) > 1 else None
-                for k in no.keywords:
-                    if k.arg == "mode":
-                        modo = k.value
-                if not (isinstance(modo, ast.Constant) and modo.value in ("r", "rb", "rt")):
-                    achados.add("open() que não é só leitura")
+                achados.add("open()")
         elif (
             isinstance(no, ast.Attribute)
             and no.attr.startswith("__")
@@ -173,7 +171,7 @@ def usos_proibidos(codigo: str) -> list[str]:
 
 
 async def _exemplos(
-    bib: Biblioteca, executor: Executor, script: Script, exemplos: list[dict[str, Any]]
+    bib: Biblioteca, executor: Executor | Isolado, script: Script, exemplos: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Cada exemplo (entrada e, se houver, a saída esperada) roda no processo isolado."""
     candidato = _candidato(script)
@@ -200,9 +198,10 @@ async def _exemplos(
 async def avaliar(
     db: Database,
     bib: Biblioteca,
-    executor: Executor,
+    executor: Isolado,
     script: Script,
     *,
+    referencia: Isolado,
     grupo_id: int | None = None,
     devolvidos: dict[int, Any] | None = None,
     amostra: int = 100,
@@ -234,11 +233,12 @@ async def avaliar(
                 .limit(amostra)
             )
         ).all()
-        corpos = [(b, await carregar_corpo(conn, b.hash_bruto)) for b in linhas]
     candidato = _candidato(script)
     pendencias: dict[str, int] = {}
     exemplos_falha: list[dict[str, Any]] = []
-    for b, texto in corpos:
+    for b in linhas:
+        async with db.leitura() as conn:
+            texto = await carregar_corpo(conn, b.hash_bruto)
         if texto is None:
             continue
         r = validar(
@@ -263,8 +263,9 @@ async def avaliar(
                     )
                 )
             ).all()
-            textos = [(b, await carregar_corpo(conn, b.hash_bruto)) for b in alvos]
-        for b, texto in textos:
+        for b in alvos:
+            async with db.leitura() as conn:
+                texto = await carregar_corpo(conn, b.hash_bruto)
             if texto is None:
                 continue
             r = validar(
@@ -300,9 +301,23 @@ async def avaliar(
                 )
         conferencia = {"iguais": iguais, "diferentes": diferentes}
 
-    teste = await backtest(db, bib, executor, script, None, amostra)
+    teste = await backtest(
+        db, bib, executor, script, None, amostra, referencia=referencia, proposta=com_ele
+    )
     piorou = teste["contagem"].get("piorou", 0)
     motivos = []
+    if teste["trocas"]:
+        motivos.append(f"{teste['trocas']} captura(s) mudaram de script")
+    if teste["perdas"]:
+        motivos.append(f"{teste['perdas']} captura(s) perderam campos ou itens")
+    if conferencia and conferencia["diferentes"]:
+        motivos.append("divergência com dados devolvidos")
+    if (
+        script.nome in bib.scripts
+        and not proprias_ok
+        and not any(ex.get("esperado") is not None for ex in exemplos or [])
+    ):
+        motivos.append("correção sem fixture própria: envie exemplo com saída esperada")
     if quebradas:
         motivos.append(f"{len(quebradas)} fixture(s) quebrada(s)")
     if piorou:
@@ -329,6 +344,7 @@ async def avaliar(
     return {
         "script": f"{script.nome}@{script.versao}",
         "tipo": script.tipo,
+        "isolamento": "seccomp-v1",
         "aprovavel": not motivos and not seguranca,
         "bloqueios": motivos + seguranca,
         "seguranca": seguranca,
@@ -389,13 +405,19 @@ async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, An
             propostas.c.criado_em,
             propostas.c.decidido_em,
             propostas.c.avaliacao["aprovavel"].label("aprovavel"),
+            propostas.c.avaliacao["isolamento"].as_string().label("isolamento"),
         )
         .order_by(propostas.c.id.desc())
         .limit(200)
     )
     if estado:
         consulta = consulta.where(propostas.c.estado == estado)
-    return [dict(r._mapping) for r in (await conn.execute(consulta)).all()]
+    itens = [dict(linha._mapping) for linha in (await conn.execute(consulta)).all()]
+    for item in itens:
+        isolamento = item.pop("isolamento")
+        if item["estado"] == AVALIADA and isolamento != "seccomp-v1":
+            item["aprovavel"] = False
+    return itens
 
 
 def gravar_no_pacote_local(settings: Settings, nome: str, codigo: str) -> str:

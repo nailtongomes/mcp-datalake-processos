@@ -517,13 +517,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return _erro(r)
         p = r.json()
         a = p.get("avaliacao") or p
+        teste = a.get("backtest") or {}
         return (
             f"Proposta {p.get('id')} ({a.get('script')}): "
             + ("APROVÁVEL" if a.get("aprovavel") else "com bloqueios")
             + f"\nbloqueios: {a.get('bloqueios') or 'nenhum'}"
             + f"\nexemplos: {a.get('exemplos')}"
             + f"\npendências: {a.get('pendencias')}; extrações ok: {a.get('extracoes_ok')}"
-            + f"\nbacktest: {(a.get('backtest') or {}).get('contagem')}"
+            + f"\nbacktest: {teste.get('contagem')}; perdas: {teste.get('perdas')}"
+            + f"\ntrocas: {teste.get('trocas')}; mudanças: {teste.get('exemplos', {}).get('mudou')}"
         )
 
     @servidor.tool()

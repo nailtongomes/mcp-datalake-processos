@@ -849,13 +849,19 @@ async function verProposta(id) {
   const a = p.avaliacao || {};
   const lista = (titulo, itens, classe) => itens && itens.length ? `<div class="cartao"><h3>${titulo}</h3><ul>${itens.map((x) => `<li class="${classe || ""}">${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul></div>` : "";
   const aberta = p.estado === "avaliada";
-  det(`<div class="cartao"><h3>proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${a.aprovavel ? "confirmado" : "conflito"}">${a.aprovavel ? "aprovável" : "bloqueada"}</span></h3>
+  const podeAprovar = a.aprovavel && (!aberta || a.isolamento);
+  const teste = a.backtest || {};
+  det(`<div class="cartao"><h3>proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
-        <button class="primario" id="pAprovar" ${a.seguranca && a.seguranca.length ? "disabled title='bloqueio de segurança não se força'" : ""}>Aprovar</button>
-        ${!a.aprovavel && !(a.seguranca && a.seguranca.length) ? `<button id="pForcar">Aprovar mesmo assim</button>` : ""}<button id="pRecusar">Recusar</button></div>` : ""}</div>
+        <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""}>Aprovar</button>
+        <button id="pRecusar">Recusar</button></div>` : ""}</div>
     ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
+    ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
+    ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
+      ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
+    ${lista("Campos alterados", teste.exemplos?.mudou)}
     <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
     <div class="cartao"><h3>código</h3><pre class="codigo">${esc(codigo)}</pre></div>`);
   if (!aberta) return;
@@ -864,7 +870,6 @@ async function verProposta(id) {
     try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO.propostas(); await verProposta(id); contadores(); } catch (e) { erro(e); }
   };
   $("pAprovar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {}, `Aprovar ${p.nome}@${p.versao}? Vale na hora e as pendências do formato voltam à fila.`);
-  if ($("pForcar")) $("pForcar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {forcar: true}, "A proposta tem bloqueios. Aprovar assim mesmo?");
   $("pRecusar").onclick = () => decidir(`/v1/propostas/${id}/recusar`, {}, `Recusar ${p.nome}@${p.versao}?`);
 }
 
