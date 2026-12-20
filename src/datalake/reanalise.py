@@ -32,6 +32,7 @@ from .conhecimento import EXTERNO, atualizar_entidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
+from .isolamento import Isolado
 from .pipeline import (
     NaoEncontrado,
     Resultado,
@@ -362,19 +363,59 @@ def _situacao(base: Resultado, cand: Resultado) -> str:
     return "continua_falhando"
 
 
+def comparar_campos(antes: Any, depois: Any) -> dict[str, Any]:
+    """Conta todas as diferenças e limita os caminhos exibidos, sem copiar valores."""
+    caminhos: list[dict[str, str]] = []
+    totais = {"removido": 0, "adicionado": 0, "alterado": 0}
+
+    def registrar(caminho: str, efeito: str) -> None:
+        totais[efeito] += 1
+        if len(caminhos) < MAX_DIFERENCAS:
+            caminhos.append({"campo": caminho[:240], "efeito": efeito})
+
+    def visitar(a: Any, b: Any, caminho: str) -> None:
+        if isinstance(a, dict) and isinstance(b, dict):
+            for chave in sorted(a.keys() | b.keys()):
+                filho = f"{caminho}.{chave}"
+                if chave not in b:
+                    registrar(filho, "removido")
+                elif chave not in a:
+                    registrar(filho, "adicionado")
+                else:
+                    visitar(a[chave], b[chave], filho)
+        elif isinstance(a, list) and isinstance(b, list):
+            for i in range(max(len(a), len(b))):
+                pos = f"{caminho}[{i}]"
+                if i >= len(b):
+                    registrar(pos, "removido")
+                elif i >= len(a):
+                    registrar(pos, "adicionado")
+                else:
+                    visitar(a[i], b[i], pos)
+        elif a != b or type(a) is not type(b):
+            perda = a is not None and (b is None or b == "" or isinstance(a, (dict, list)))
+            registrar(caminho, "removido" if perda else "alterado")
+
+    visitar(antes, depois, "$")
+    return {"totais": totais, "caminhos": caminhos}
+
+
 async def backtest(
     db: Database,
     bib: Biblioteca,
-    executor: Executor,
+    executor: Executor | Isolado,
     candidato: Script,
     base: dict[str, Any] | None,
     amostra: int = 200,
+    *,
+    referencia: Isolado | None = None,
+    proposta: Biblioteca | None = None,
 ) -> dict[str, Any]:
     """Compara o script candidato com a versão em produção, sobre capturas reais guardadas.
 
     ``base``: o retrato da versão em produção (tabela ``scripts``, D-08); sem ele, compara com o
-    script da biblioteca carregada. Nada é gravado. Cada script roda sozinho: quem "rouba" a
-    entrada de quem é conferido pelas fixtures (``datalake biblioteca``).
+    script da biblioteca carregada. Nada é gravado. A CLI compara scripts individuais.
+    Na API usamos as duas bibliotecas com o formato e motor reais.
     """
     cand = _candidato(candidato)
     base_c = _candidato(base) if base else None
@@ -385,35 +426,61 @@ async def backtest(
         brutos.c.estado.in_((*estados.TRATADOS, *estados.PENDENTES)),
         brutos.c.corpo_descartado_em.is_(None),
     ]
-    if candidato.formatos:
+    if candidato.formatos and proposta is None:
         condicoes.append(brutos.c.formato.in_(candidato.formatos))
     async with db.leitura() as conn:
         linhas = (
             await conn.execute(
-                select(brutos.c.id, brutos.c.entidade, brutos.c.hash_bruto)
+                select(
+                    brutos.c.id,
+                    brutos.c.entidade,
+                    brutos.c.hash_bruto,
+                    brutos.c.formato,
+                    brutos.c.motor,
+                )
                 .where(*condicoes)
                 .order_by(brutos.c.id.desc())
                 .limit(amostra)
             )
         ).all()
-        corpos = [(b, await carregar_corpo(conn, b.hash_bruto)) for b in linhas]
+    perdas = trocas = 0
     contagem: dict[str, int] = {}
     exemplos: dict[str, list[dict[str, Any]]] = {}
-    for b, texto in corpos:
+    for b in linhas:
+        async with db.leitura() as conn:
+            texto = await carregar_corpo(conn, b.hash_bruto)
         if texto is None:
             continue
         r_base = Resultado(motivo="sem_script")
-        if base_c is not None:
-            execucao = await executor.executar(texto, [base_c])
+        anteriores = [base_c] if base_c else []
+        novos = [cand]
+        if proposta is not None:
+            anteriores = bib.candidatos(candidato.tipo, b.formato, b.motor)
+            novos = proposta.candidatos(candidato.tipo, b.formato, b.motor)
+        if anteriores:
+            execucao = await (referencia or executor).executar(texto, anteriores)
             r_base = validar(bib.schemas, candidato.tipo, execucao, b.entidade)
         r_cand = validar(
-            bib.schemas, candidato.tipo, await executor.executar(texto, [cand]), b.entidade
+            bib.schemas, candidato.tipo, await executor.executar(texto, novos), b.entidade
         )
         situacao = _situacao(r_base, r_cand)
+        diferencas = None
+        if situacao in ("igual", "mudou"):
+            if r_base.script != r_cand.script:
+                trocas += 1
+                situacao = "mudou"
+            diferencas = comparar_campos(r_base.dados, r_cand.dados)
+            if diferencas["totais"]["removido"]:
+                perdas += 1
+            if diferencas["caminhos"]:
+                situacao = "mudou"
         contagem[situacao] = contagem.get(situacao, 0) + 1
         if situacao in ("igual", "ignorado") or len(exemplos.get(situacao, [])) >= 5:
             continue
         ex: dict[str, Any] = {"bruto_id": b.id, "entidade": b.entidade}
+        if diferencas:
+            ex["diferencas"] = diferencas
+            ex["scripts"] = [r_base.script, r_cand.script]
         if situacao == "mudou" and isinstance(r_base.dados, dict):
             ex["campos"] = sorted(
                 k
@@ -432,5 +499,7 @@ async def backtest(
         "capturas": sum(contagem.values()),
         "contagem": contagem,
         "exemplos": exemplos,
+        "trocas": trocas,
+        "perdas": perdas,
         "piorou": contagem.get("piorou", 0),
     }

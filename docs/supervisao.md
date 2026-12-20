@@ -88,11 +88,47 @@ proposta_id devem existir. POST /v1/sinais/{id}/resolver mantém a resolução i
 obrigatória no campo resolucao e aceita resposta_cliente opcional. Integrações antigas
 podem continuar resolvendo diretamente. O histórico registra cada ação na mesma transação.
 
+## Etapa 3 — avaliação isolada e comparação de scripts (D-82)
+
+- [x] Propostas pela API e MCP usam processos descartáveis separados da classificação.
+  A biblioteca atual e a candidata rodam em processos distintos. A troca de dados usa
+  JSON, com até 8 MiB por resposta. O filtro seccomp permite apenas operações necessárias
+  para cálculo e comunicação pelos descritores já abertos. Rede, criação de processos e
+  abertura de arquivos ficam bloqueadas. O ambiente não recebe credenciais do serviço.
+- [x] Uma avaliação por instância da API, 90 segundos no total, limite configurado por
+  entrada, 30 segundos de CPU e 512 MiB de espaço virtual por filho. O serviço carrega
+  um corpo de captura por vez. Se a vaga estiver ocupada ou o isolamento falhar, a
+  proposta fica bloqueada. Reenvie depois de corrigir a causa. Em devoluções de lote,
+  consulte os itens já publicados e reenvie apenas o script por POST /v1/propostas.
+- [x] O backtest da API compara as duas bibliotecas com o formato e motor da captura.
+  A amostra padrão contém até 100 capturas recentes do tipo com corpo disponível
+  (máximo 1.000). O relatório mostra até cinco exemplos por situação e até 20 caminhos
+  por exemplo. Listas são comparadas por posição. Reordenações podem aparecer como
+  alterações. O comparador conta campos removidos, adicionados e alterados sem incluir
+  os valores nos caminhos. Confira manualmente mudanças de valor, mesmo com schema válido.
+- [x] Fixtures quebradas, falhas em exemplos, perda de campos ou itens, mudança de
+  script vencedor, piora no backtest e divergência com devoluções aceitas impedem
+  aprovação. Não há exceção por forcar. Reenvie propostas anteriores à D-82.
+  Uma amostra vazia não demonstra ausência de regressão.
+
+**Roteiro de correção.** Use o supervisor para investigar. Mantenha o token ia com a
+equipe autorizada. Para corrigir, preserve nome e tipo, aumente VERSAO e envie via
+propor_script um caso anonimizado com entrada e esperado. Se o script não tem fixture
+própria, a API exige esse exemplo na correção. Com fixture existente, a anonimização
+e a inclusão do novo caso no Git continuam sob revisão humana. Compare os caminhos
+alterados no painel antes de decidir. O curador revisa também o código, pois a ativação
+ainda usa o executor normal de produção. O filtro se aplica à avaliação pela API, não à
+CLI local nem à execução após aprovação. Não conceda acesso a terceiros não confiáveis.
+
+**Implantação.** Requer Linux com libseccomp.so.2 e permissão para instalar o filtro no
+filho. A imagem inclui libseccomp2. Para novos imports, revise a lista de módulos
+pré-carregados em isolamento.py. Em homologação envie uma proposta sintética e
+confirme isolamento=seccomp-v1 e os resultados das fixtures antes de habilitar o fluxo.
+Sem migração nesta etapa. Para suspender, interrompa novos envios e decisões. Se voltar
+à imagem anterior, impeça aprovações até restaurar as proteções.
+
 ## Próximas entregas
 
-- [ ] **3. Correção assistida.** Isolar execução antes de aceitar código de agentes externos
-  (D-48). Limitar CPU, memória, rede e concorrência. Exigir nova versão, fixture anonimizada,
-  backtest e comparação campo a campo inclusive quando o schema continua válido.
 - [ ] **4. Publicação segura.** Reavaliar com a biblioteca vigente, bloquear regressões,
   exigir decisão humana, preservar versão anterior e testar reversão. Separar ativação,
   simulação e aplicação histórica. Verificar a ficha reclamada e incorporar código e casos ao Git.
@@ -119,3 +155,10 @@ reabertura de sinal legado, passaram os 13 testes de sinais e go-live. Ruff, myp
 19 casos da biblioteca passaram. Chromium com banco temporário confirmou diagnóstico,
 resolução com resposta e reabertura. Só integrar após os dois jobs do CI remoto
 (qualidade e imagem) passarem para a revisão do PR.
+
+## Validação da etapa 3
+
+A suíte local passou com 278 testes. Depois entraram dois casos adicionais de recusa
+(proposta legada e isolamento indisponível), com 11 testes de propostas aprovados.
+Ruff e mypy passaram. As 19 fixtures passaram também pelo executor isolado no contêiner
+sem rede. Chromium confirmou o bloqueio no painel para uma fixture quebrada.

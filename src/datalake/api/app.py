@@ -55,6 +55,7 @@ from ..config import Settings
 from ..db import current_revision, head_revision
 from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
+from ..isolamento import AvaliacaoInterrompida, Isolado
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
 from ..schema import auditoria, entidades, etiquetas, scripts, visoes
@@ -271,7 +272,7 @@ class PropostaIn(ScriptIn):
 
 class DecisaoIn(BaseModel):
     motivo: str | None = Field(default=None, max_length=500)
-    forcar: bool = False  # aprova mesmo com bloqueio (fixture quebrada, backtest piorou)
+    forcar: bool = False  # compatibilidade: não remove bloqueios
 
 
 class DescarteIn(BaseModel):
@@ -2568,6 +2569,8 @@ def create_app(
 
         return StreamingResponse(linhas(), media_type="application/x-ndjson")
 
+    vaga_avaliacao = asyncio.Lock()
+
     async def _avaliar_e_registrar(
         script: Any,
         ident: Identidade,
@@ -2577,16 +2580,42 @@ def create_app(
         amostra: int,
         exemplos: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        avaliacao = await propostas.avaliar(
-            servicos.db,
-            servicos.biblioteca,
-            servicos.executor,
-            script,
-            grupo_id=grupo_id,
-            devolvidos=devolvidos,
-            amostra=amostra,
-            exemplos=exemplos,
-        )
+        executor = Isolado(settings.script_timeout_seconds)
+        referencia = Isolado(settings.script_timeout_seconds)
+        bloqueios = [f"uso proibido: {uso}" for uso in propostas.usos_proibidos(script.codigo)]
+        if vaga_avaliacao.locked():
+            bloqueios.append("outra avaliação em andamento; reenvie a proposta")
+        if not bloqueios:
+            async with vaga_avaliacao:
+                try:
+                    async with asyncio.timeout(90):
+                        avaliacao = await propostas.avaliar(
+                            servicos.db,
+                            servicos.biblioteca,
+                            executor,
+                            script,
+                            referencia=referencia,
+                            grupo_id=grupo_id,
+                            devolvidos=devolvidos,
+                            amostra=amostra,
+                            exemplos=exemplos,
+                        )
+                except (AvaliacaoInterrompida, TimeoutError):
+                    bloqueios.append("avaliação interrompida: confira seccomp, tempo e memória")
+                finally:
+                    await asyncio.gather(executor.fechar(), referencia.fechar())
+        if bloqueios:
+            avaliacao = {
+                "script": f"{script.nome}@{script.versao}",
+                "tipo": script.tipo,
+                "aprovavel": False,
+                "bloqueios": bloqueios,
+                "seguranca": bloqueios,
+                "extracoes_ok": 0,
+                "backtest": {},
+                "exemplos": {},
+                "pendencias": {},
+            }
         async with servicos.db.escrita() as conn:
             pid = await propostas.registrar(conn, script, autor, avaliacao, grupo_id)
         await _auditar(
@@ -2633,7 +2662,11 @@ def create_app(
                 ident,
                 autor,
                 None,
-                {i.bruto_id: i.dados for i in corpo.itens},
+                {
+                    i.bruto_id: i.dados
+                    for i, r in zip(corpo.itens, resultados, strict=True)
+                    if r["ok"]
+                },
                 corpo.amostra,
             )
         return {
@@ -2698,11 +2731,13 @@ def create_app(
         if seguranca := p["avaliacao"].get("seguranca"):
             # D-73: rede, disco, processo ou execução dinâmica não passam nem com forcar.
             raise Conflito("bloqueio de segurança: " + "; ".join(seguranca))
-        if not p["avaliacao"].get("aprovavel") and not decisao.forcar:
+        if p["avaliacao"].get("isolamento") != "seccomp-v1":
+            raise Conflito("reenvie a proposta para avaliação isolada")
+        if not p["avaliacao"].get("aprovavel"):
             raise Conflito(
                 "a avaliação tem bloqueios: "
                 + "; ".join(p["avaliacao"].get("bloqueios", []))
-                + " (use forcar=true para aprovar assim mesmo)"
+                + " (forcar não remove bloqueios de qualidade)"
             )
         # Releitura: a biblioteca pode ter mudado desde a avaliação (outra versão aprovada).
         propostas.ler(p["codigo"], p["nome"], servicos.biblioteca)
@@ -2719,7 +2754,7 @@ def create_app(
             ident,
             "aprovar_proposta",
             f"proposta:{proposta_id}",
-            {"script": f"{p['nome']}@{p['versao']}", "forcado": decisao.forcar},
+            {"script": f"{p['nome']}@{p['versao']}", "forcado": False},
         )
         return {
             "id": proposta_id,

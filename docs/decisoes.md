@@ -925,3 +925,11 @@ responsável. Para o cliente, a autorização usa o resumo SHA-256 da entrada co
 autenticação na abertura. A impressão curta serve apenas à auditoria. Notas, vínculos e
 resoluções antigas são internos. Só resposta_cliente é explicitamente pública para o autor.
 Ver [fluxo, migração e limites](supervisao.md).
+
+**D-82. Isolamento de propostas e regressões impeditivas.**
+Atualiza D-48, D-73 e D-74. Antes da aprovação, toda proposta da API passa por análise
+estática e, se permitida, por execução em filhos descartáveis com seccomp e limites de
+recursos. A ausência de isolamento impede a aprovação. O backtest compara também o
+roteamento e a perda de campos em saídas válidas. O curador não pode ignorar bloqueios,
+mesmo usando forcar. Propostas antigas precisam de nova avaliação. Nenhum token ganha
+permissões. [Operação, limites e reversão](supervisao.md).
