@@ -562,6 +562,14 @@ class Pipeline:
 
     async def reprocessar_pendentes(self, grupo_id: int | None = None) -> int:
         """Pendentes voltam para a fila (D-14). Itens reservados por um agente ficam de fora."""
+        async with self.db.escrita() as conn:
+            n = await self.enfileirar_pendentes(conn, grupo_id)
+        if n:
+            self.acordar.set()
+        return n
+
+    @staticmethod
+    async def enfileirar_pendentes(conn: AsyncConnection, grupo_id: int | None = None) -> int:
         agora = time.time()
         condicoes = [
             brutos.c.estado.in_(estados.PENDENTES),
@@ -569,14 +577,10 @@ class Pipeline:
         ]
         if grupo_id is not None:
             condicoes.append(brutos.c.grupo_id == grupo_id)
-        async with self.db.escrita() as conn:
-            res = await conn.execute(
-                update(brutos).where(and_(*condicoes)).values(estado=estados.RECEBIDO)
-            )
-            n = res.rowcount or 0
-        if n:
-            self.acordar.set()
-        return n
+        res = await conn.execute(
+            update(brutos).where(and_(*condicoes)).values(estado=estados.RECEBIDO)
+        )
+        return res.rowcount or 0
 
     async def reservar_externo(self, grupo_id: int, n: int, quem: str) -> list[dict[str, Any]]:
         """Entrega um bloco do grupo para tratamento fora da API (IA, n8n): D-12."""

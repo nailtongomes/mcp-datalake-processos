@@ -940,3 +940,10 @@ após nova avaliação isolada da proposta com a biblioteca ativa. Uma regressã
 impede a gravação mesmo com forcar. O registro aprovado preserva os dois resultados.
 As entradas privadas ficam no JSON da proposta aprovável até a decisão, sem migração.
 Propostas antigas abertas precisam de reenvio. [Limites e reversão](supervisao.md).
+
+**D-84. Ativação recuperável e reversão pelo curador.**
+A publicação usa uma transação para registrar scripts, fila, auditoria e decisão.
+O diário local permite restaurar o arquivo anterior após interrupção antes do commit.
+O histórico imutável de scripts fornece o código para reverter uma versão local.
+A reversão exige motivo e confere a origem e o SHA vigente. Alterações históricas
+exigem reanálise explícita. Sem migração. [Roteiro de aceite](supervisao.md).
