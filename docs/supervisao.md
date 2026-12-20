@@ -182,10 +182,34 @@ cobre interrupção do processo. Não garante recuperação de perda física do 
    versão e conteúdo e abra PR com entrada sintética e saída esperada. Nunca inclua
    capturas de clientes. Aguarde qualidade e imagem verdes antes de integrar.
 
+## Etapa 5A — relatório de monitoramento sob demanda
+
+Consulte GET /v1/operacao/monitoramento ou a ferramenta MCP monitorar_falhas
+com supervisor, IA ou curador. Por padrão, compare os dois últimos dias UTC completos.
+horas aceita 1 a 168 e define janelas consecutivas alinhadas a múltiplos dessa duração
+desde a época Unix. O início entra e o fim fica de fora. Os horários são segundos Unix.
+
+Cada linha mostra total, falhas e percentual por fonte e tipo. Linhas com script
+e versão detalham o mesmo total. Não some as duas granularidades. Capturas sem
+parser entram no total da fonte. O denominador inclui brutos tratados ou pendentes,
+uma vez por registro. Falhas incluem falhou e sem_script. A consulta usa a data de
+recebimento e a situação no momento da leitura. Reprocessamentos podem mudar o
+resultado passado. A consulta agrega registros no banco sem ler os corpos.
+
+Com minimo=30 nos dois períodos, aumento_pp=5 sinaliza alta de pelo menos cinco
+pontos percentuais. Esses valores iniciais são configuráveis e precisam de calibração.
+Um novo parser sem histórico pode ter amostra_insuficiente. Confira o total da fonte
+e investigue com listar_falhas antes de atribuir a variação à versão. Uma janela
+sem observações tem percentual nulo. Grupos ausentes nas duas janelas não aparecem.
+
+Use chave_alerta para reconhecer o mesmo alerta em consultas repetidas. Não há
+envio automático nem persistência de notificações. Para suspender, interrompa
+as consultas. Esta etapa não exige nova migração.
+
 ## Próximas entregas
 
-- [ ] **5. Monitoramento contínuo.** Comparar janelas por fonte e versão com denominadores
-  e volume mínimo, deduplicar alertas e produzir relatório periódico. Medir custo e falsos positivos.
+- [ ] **5B. Automação.** Agendar relatórios, persistir a deduplicação por destino,
+  medir custo em bases representativas e calibrar falsos positivos com o curador.
 
 Para cada entrega, executar o CI de qualidade, conferir os contratos dos perfis antigos e
 documentar como desativar a mudança. O perfil ia existente continua com as permissões da D-74.

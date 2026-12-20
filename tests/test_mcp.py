@@ -69,6 +69,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert nomes == {
         "resumo_operacional",
         "listar_falhas",
+        "monitorar_falhas",
         "listar_sinais",
         "consultar_script",
         "consultar_auditoria",

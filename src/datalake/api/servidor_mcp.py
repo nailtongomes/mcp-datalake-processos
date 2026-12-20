@@ -445,6 +445,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         return await leitura(ctx, "/v1/operacao/resumo", janela_horas=horas)
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
+    async def monitorar_falhas(
+        ctx: Context, horas: int = 24, minimo: int = 30, aumento_pp: int = 5
+    ) -> str | CallToolResult:
+        """Compara janelas por fonte, tipo e versão. Evite repetições pela chave_alerta."""
+        return await leitura(
+            ctx, "/v1/operacao/monitoramento", horas=horas, minimo=minimo, aumento_pp=aumento_pp
+        )
+
+    @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def listar_falhas(
         ctx: Context,
         horas: int = 24,

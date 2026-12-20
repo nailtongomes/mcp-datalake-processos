@@ -542,3 +542,78 @@ async def falhas_operacionais(
         if valor is not None:
             q = q.where(coluna == valor)
     return [dict(r) for r in (await conn.execute(q)).mappings()]
+
+
+async def monitoramento(
+    conn: AsyncConnection, horas: int, minimo: int, aumento_pp: int, agora: float
+) -> dict[str, Any]:
+    """Duas janelas completas de recebimento, com o estado atual dos brutos."""
+    largura = horas * 3600
+    fim = int(agora) // largura * largura
+    meio = fim - largura
+    inicio = meio - largura
+    b = brutos.c
+    atual = b.recebido_em >= meio
+    dimensoes = (b.fonte, b.tipo, b.script, b.script_versao)
+    q = (
+        select(
+            *dimensoes,
+            atual.label("atual"),
+            func.count().label("total"),
+            func.sum(case((b.estado.in_(estados.PENDENTES), 1), else_=0)).label("falhas"),
+        )
+        .where(
+            b.recebido_em >= inicio,
+            b.recebido_em < fim,
+            b.estado.in_((*estados.PENDENTES, *estados.TRATADOS)),
+        )
+        .group_by(*dimensoes, atual)
+        .order_by(*dimensoes)
+    )
+    # Inclua o total da fonte para não perder falhas sem parser ou uma troca de versão.
+    grupos: dict[tuple[Any, ...], list[list[int]]] = {}
+    for fonte, tipo, script, versao, recente, total, falhas in await conn.execute(q):
+        for chave in (
+            ((fonte, tipo, None, None), (fonte, tipo, script, versao))
+            if script
+            else ((fonte, tipo, None, None),)
+        ):
+            contagens = grupos.setdefault(chave, [[0, 0], [0, 0]])[int(recente)]
+            contagens[0] += total
+            contagens[1] += falhas
+
+    def medidas(total: int, falhas: int) -> dict[str, Any]:
+        return {
+            "total": total,
+            "falhas": falhas,
+            "percentual": round(100 * falhas / total, 2) if total else None,
+        }
+
+    linhas = []
+    for (fonte, tipo, script, versao), ((n0, f0), (n1, f1)) in grupos.items():
+        suficiente = min(n0, n1) >= minimo
+        alerta = suficiente and 100 * (f1 * n0 - f0 * n1) >= aumento_pp * n0 * n1
+        linhas.append(
+            {
+                "fonte": fonte,
+                "tipo": tipo,
+                "script": script,
+                "versao": versao,
+                "anterior": medidas(n0, f0),
+                "atual": medidas(n1, f1),
+                "situacao": "amostra_insuficiente"
+                if not suficiente
+                else "alerta"
+                if alerta
+                else "normal",
+                "chave_alerta": [fim, horas, fonte, tipo, script, versao] if alerta else None,
+            }
+        )
+    return {
+        "inicio": inicio,
+        "divisao": meio,
+        "fim": fim,
+        "minimo": minimo,
+        "aumento_pp": aumento_pp,
+        "grupos": linhas,
+    }
