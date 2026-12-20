@@ -57,7 +57,9 @@ from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
-from ..schema import auditoria, entidades, etiquetas, visoes
+from ..schema import auditoria, entidades, etiquetas, scripts, visoes
+from ..schema import propostas as tabela_propostas
+from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, exigir
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -734,6 +736,33 @@ def create_app(
         medidor.recusa(_rota(request), str(exc))
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
+    def leitura_operacional(*papeis: str) -> Any:
+        autenticar = exigir(*papeis, "supervisor")
+
+        async def verificar(request: Request) -> Identidade:
+            ident = await autenticar(request)
+            if ident.papel == "supervisor":
+                if request.method != "GET":
+                    raise HTTPException(403, "somente leitura")
+                await _auditar(
+                    servicos,
+                    ident,
+                    "leitura_supervisor",
+                    _rota(request),
+                    {
+                        "operador": ident.rotulo,
+                        "grupo_id": request.query_params.get("grupo_id")
+                        if request.query_params.get("grupo_id", "").isdecimal()
+                        else None,
+                        "script": request.path_params.get("nome", "")[:120],
+                    },
+                )
+            return ident
+
+        return Depends(verificar)
+
+    operacao = leitura_operacional("ia")
+    consumo = leitura_operacional("ia", "leitor")
     robo = Depends(exigir("robo"))
     navegador = Depends(exigir("robo", "ia"))  # o robô consulta onde ir (D-31)
     leitor = Depends(exigir("leitor", "ia"))
@@ -757,8 +786,15 @@ def create_app(
 
     @app.get("/v1/quem-sou", tags=["saúde"])
     async def quem_sou(
-        ident: Identidade = Depends(exigir("robo", "leitor", "ia")),
+        ident: Identidade = Depends(exigir("robo", "leitor", "ia", "supervisor")),
     ) -> dict[str, Any]:
+        if ident.papel == "supervisor":
+            return {
+                "papel": ident.papel,
+                "nome": ident.cliente,
+                "cliente": None,
+                "token": ident.impressao,
+            }
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
     # --- Receitas (D-62) ------------------------------------------------------------------
@@ -787,7 +823,7 @@ def create_app(
 
     async def _publico_ou_ia(request: Request) -> None:
         if not settings.telemetria_publica:
-            await exigir("ia")(request)
+            await exigir("ia", "supervisor")(request)
 
     async def _retrato() -> dict[str, Any]:
         agora = time.time()
@@ -861,7 +897,7 @@ def create_app(
     async def listar_sinais(
         estado: Literal["aberto", "resolvido"] | None = "aberto",
         limite: int = Query(100, ge=1, le=1000),
-        _: Identidade = ia,
+        _: Identidade = operacao,
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             return {"sinais": await sinais.listar(conn, estado, limite)}
@@ -1274,7 +1310,7 @@ def create_app(
         filtro: FiltroQuery,
         depois_de: str | None = None,
         limite: int = Query(50, ge=1, le=500),
-        ident: Identidade = leitor,
+        ident: Identidade = consumo,
     ) -> dict[str, Any]:
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
         async with servicos.db.leitura() as conn:
@@ -1530,7 +1566,7 @@ def create_app(
         formato: Literal["json", "md"] = Query(
             "json", description="md: ficha objetiva em Markdown, para pessoas e agentes de IA"
         ),
-        ident: Identidade = leitor,
+        ident: Identidade = consumo,
     ) -> dict[str, Any] | PlainTextResponse | JSONResponse:
         """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte.
         Sem ficha publicada, 404 (com ``pendentes``, se houver captura esperando script)."""
@@ -2307,7 +2343,7 @@ def create_app(
         return {"chave": texto, "versoes": itens}
 
     @app.get("/v1/biblioteca", tags=["biblioteca"])
-    async def biblioteca(_: Identidade = leitor) -> dict[str, Any]:
+    async def biblioteca(_: Identidade = consumo) -> dict[str, Any]:
         bib = servicos.biblioteca
         return {
             "tipos": {
@@ -2329,7 +2365,7 @@ def create_app(
         }
 
     @app.get("/v1/tipos/{tipo}/schema", tags=["biblioteca"])
-    async def schema_tipo(tipo: str, _: Identidade = leitor) -> dict[str, Any]:
+    async def schema_tipo(tipo: str, _: Identidade = consumo) -> dict[str, Any]:
         schema = servicos.biblioteca.schemas.get(tipo)
         if schema is None:
             raise NaoEncontrado("tipo sem schema")
@@ -2337,9 +2373,58 @@ def create_app(
 
     # --- Pendências (IA, n8n, curador) ----------------------------------------------------
 
+    @app.get("/v1/operacao/resumo")
+    async def resumo_operacional(
+        janela_horas: int = Query(24, ge=1, le=720), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            dados = await consultas.resumo(conn, janela_horas * 3600)
+            dados["sinais_abertos"] = await conn.scalar(
+                select(func.count()).where(tabela_sinais.c.estado == sinais.ABERTO)
+            )
+            dados["propostas_avaliadas"] = await conn.scalar(
+                select(func.count()).where(tabela_propostas.c.estado == propostas.AVALIADA)
+            )
+            return dados
+
+    @app.get("/v1/operacao/falhas")
+    async def falhas(
+        horas: int = Query(24, ge=1, le=720),
+        fonte: str | None = None,
+        script: str | None = None,
+        motivo: str | None = None,
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {
+                "falhas": await consultas.falhas_operacionais(conn, horas, fonte, script, motivo)
+            }
+
+    @app.get("/v1/operacao/scripts/{nome}")
+    async def script_atual(nome: str, _: Identidade = operacao) -> dict[str, Any]:
+        bib = servicos.biblioteca
+        script = bib.scripts.get(nome)
+        if script is None:
+            raise NaoEncontrado("script inexistente")
+        async with servicos.db.leitura() as conn:
+            historico = await conn.execute(
+                select(scripts.c.versao, scripts.c.sha, scripts.c.registrado_em)
+                .where(scripts.c.nome == nome)
+                .order_by(scripts.c.versao.desc())
+                .limit(30)
+            )
+        return {
+            "historico": [dict(r) for r in historico.mappings()],
+            "nome": nome,
+            "versao": script.versao,
+            "sha": script.sha,
+            "codigo": script.codigo,
+            "schema": bib.schemas[script.tipo].documento,
+        }
+
     @app.get("/v1/resumo", tags=["pendências"])
     async def resumo(
-        janela_horas: float = Query(24, gt=0, le=24 * 90), _: Identidade = ia
+        janela_horas: float = Query(24, gt=0, le=24 * 90), _: Identidade = operacao
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             return await consultas.resumo(conn, int(janela_horas * 3600))
@@ -2347,10 +2432,14 @@ def create_app(
     @app.get("/v1/grupos", tags=["pendências"])
     async def grupos(
         estado: Literal["aberto", "resolvido"] | None = "aberto",
-        _: Identidade = ia,
+        ident: Identidade = operacao,
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
-            return {"grupos": await consultas.listar_grupos(conn, estado)}
+            return {
+                "grupos": await consultas.listar_grupos(
+                    conn, estado, 50 if ident.papel == "supervisor" else None
+                )
+            }
 
     @app.post("/v1/grupos/{grupo_id}/reservar", tags=["pendências"])
     async def reservar(
@@ -2410,10 +2499,12 @@ def create_app(
         motivo: str | None = Query(None, max_length=40),
         depois_de: int = Query(0, ge=0),
         limite: int = Query(200, ge=1, le=2000),
-        _: Identidade = ia,
+        ident: Identidade = operacao,
     ) -> StreamingResponse:
         """Pendências com o conteúdo, em JSONL (uma por linha). Pagine com ``depois_de`` = o
         último ``bruto_id`` recebido. A primeira linha traz o schema de cada tipo exportado."""
+        if ident.papel == "supervisor" and (grupo_id is None or limite > 5):
+            raise HTTPException(403, "supervisor precisa de grupo_id e limite até 5")
         itens = await propostas.exportar(
             servicos.db,
             tipo=tipo,
@@ -2534,13 +2625,13 @@ def create_app(
     @app.get("/v1/propostas", tags=["biblioteca"])
     async def listar_propostas(
         estado: Literal["avaliada", "aprovada", "recusada"] | None = None,
-        _: Identidade = ia,
+        _: Identidade = operacao,
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             return {"propostas": await propostas.listar(conn, estado)}
 
     @app.get("/v1/propostas/{proposta_id}", tags=["biblioteca"])
-    async def ver_proposta(proposta_id: int, _: Identidade = ia) -> dict[str, Any]:
+    async def ver_proposta(proposta_id: int, _: Identidade = operacao) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             p = await propostas.obter(conn, proposta_id)
         p.pop("codigo")
@@ -2636,7 +2727,7 @@ def create_app(
         limite: int = Query(100, ge=1, le=1000),
         acao: str | None = Query(None, description="só esta ação (ex.: suspeito, higiene)"),
         alvo: str | None = Query(None, description="só este alvo (chave ou entidade)"),
-        _: Identidade = curador,
+        _: Identidade = leitura_operacional(),
     ) -> dict[str, Any]:
         consulta = select(auditoria).order_by(auditoria.c.id.desc()).limit(limite)
         if acao:

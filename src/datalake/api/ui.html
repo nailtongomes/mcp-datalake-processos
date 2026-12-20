@@ -34,6 +34,10 @@
   table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
   /* Modo cliente (token leitor@cliente, D-78): só a carteira, os processos, os eventos e o SQL. */
+  body.supervisor :is(.esteira, #abas, main) { display:none; }
+  #supervisao { max-width:1100px; margin:auto; overflow-wrap:anywhere; }
+  #supervisao summary { padding:8px 0; cursor:pointer; }
+  #supervisao pre { white-space:pre-wrap; max-height:40vh; overflow:auto; }
   body.cliente .so-admin { display:none !important; }
   body.cliente main { height:calc(100vh - 51px - 39px); }
   .papel { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--acao-bg); color:var(--acao); }
@@ -67,12 +71,17 @@
 <header>
   <h1>datalake</h1>
   <span class="papel" id="papel" hidden></span>
-  <span class="resumo" id="resumo">informe o token (curador, ia ou leitor@cliente)</span>
+  <span class="resumo" id="resumo">informe o token (curador, supervisor, ia ou leitor@cliente)</span>
   <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
   <input id="token" type="password" placeholder="token" size="22" autocomplete="off">
   <button id="entrar">Entrar</button>
   <button id="sair" hidden title="apaga o token desta aba">Sair</button>
 </header>
+<section id="supervisao" hidden>
+  <button id="reler">Atualizar</button>
+  <h2>Supervisão · somente leitura</h2>
+  <div id="relatorio" aria-live="polite"></div>
+</section>
 <div class="esteira so-admin">
   <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
   <div class="seta">→</div>
@@ -164,11 +173,64 @@ function etapa(id, numero, sub, atencao) {
   const el = $(id); el.querySelector(".numero").textContent = numero; el.querySelector(".sub").textContent = sub; el.classList.toggle("atencao", !!atencao);
 }
 
+async function supervisionar() {
+  const alvo = $("relatorio");
+  alvo.textContent = "Atualizando…";
+  $("reler").disabled = true;
+  try {
+    const resumo = await api("/v1/operacao/resumo");
+    $("resumo").textContent = resumo.texto;
+    const {falhas} = await api("/v1/operacao/falhas");
+    const {sinais} = await api("/v1/sinais?limite=30");
+    const {propostas} = await api("/v1/propostas?estado=avaliada");
+    const {scripts} = await api("/v1/biblioteca");
+    alvo.replaceChildren();
+    function lista(titulo, itens, rotulo, carregar) {
+      const h = document.createElement("h3");
+      h.textContent = titulo;
+      alvo.append(h);
+      if (!itens.length) alvo.append("Nenhum registro.");
+      for (const item of itens) {
+        const d = document.createElement("details");
+        const nome = document.createElement("summary");
+        nome.textContent = rotulo(item);
+        const texto = document.createElement("pre");
+        d.append(nome, texto);
+        alvo.append(d);
+        d.ontoggle = async () => {
+          if (!d.open || texto.textContent) return;
+          texto.textContent = "Consultando…";
+          try {
+            const dado = await carregar(item);
+            texto.textContent = typeof dado === "string" ? dado : JSON.stringify(dado, null, 2);
+          } catch (e) { texto.textContent = e.message; }
+        };
+      }
+    }
+    lista("Pendências recebidas nas últimas 24 h · até 50 grupos", falhas,
+      f => [f.itens + " capturas", f.fonte, f.tipo, f.motivo, f.script || "sem script identificado", "grupo " + f.grupo_id].join(" · "),
+      f => api("/v1/pendencias/exportar?limite=1&grupo_id=" + f.grupo_id, {}, true));
+    lista("Sinais abertos (" + resumo.sinais_abertos + ") · últimos 30", sinais, s => "#" + s.id + " · " + s.categoria, s => s.texto);
+    lista("Propostas aguardando decisão (" + resumo.propostas_avaliadas + ")", propostas, p => p.nome + " v" + p.versao,
+      p => api("/v1/propostas/" + p.id));
+    lista("Scripts ativos", scripts, s => s.nome + " v" + s.versao,
+      s => api("/v1/operacao/scripts/" + encodeURIComponent(s.nome)));
+  } catch (e) { alvo.textContent = e.message; }
+  finally { $("reler").disabled = false; }
+}
+
 async function iniciar() {
   erro();
   try { eu = await api("/v1/quem-sou"); } catch (e) { $("resumo").textContent = "token não aceito"; erro(e); return; }
   $("papel").hidden = false; $("papel").textContent = eu.cliente ? `leitor@${eu.cliente}` : eu.papel;
   $("sair").hidden = false; $("token").hidden = true; $("entrar").hidden = true;
+  if (eu.papel === "supervisor") {
+    document.body.classList.add("supervisor");
+    $("papel").textContent = "supervisor@" + eu.nome;
+    $("supervisao").hidden = false;
+    $("reler").onclick = supervisionar;
+    return supervisionar();
+  }
   document.body.classList.toggle("cliente", eu.papel === "leitor");
   if (eu.papel === "leitor") return iniciarCliente();
   contadores();

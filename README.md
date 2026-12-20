@@ -574,6 +574,8 @@ que entra no backup diário.
 
 ## Desenvolvimento
 
+Para acompanhar a produção com um humano ou agente de IA, consulte o [guia de supervisão](docs/supervisao.md) (D-80). O perfil `supervisor@nome` permite diagnóstico global somente leitura pelo painel, API e MCP.
+
 ```bash
 uv run ruff format src tests pacotes examples
 uv run ruff check src tests pacotes examples

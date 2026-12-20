@@ -911,3 +911,10 @@ sintéticos (fixtures já anonimizadas), e fotografa o painel como curador e com
 workflow `telas` roda a cada push na `main` que toque `src/datalake/api/` e commita só as
 imagens que mudaram, com `[skip ci]`. O README mostra as telas; o histórico de
 `docs/telas/*.png` mostra o que mudou. Nenhum dado real passa por ali.
+
+**D-80. Supervisão operacional individual, somente leitura.**
+Estende D-10 e D-74. O supervisor@nome tem alcance global nas consultas autorizadas
+explicitamente e não herda as escritas de ia. A API decide as permissões também para o MCP.
+A auditoria identifica operador e token nas tentativas de leitura operacional. A amostra exige
+grupo e limite de até cinco por chamada. O curador mantém a decisão sobre scripts. Ver
+[plano, ativação e limites](supervisao.md).
