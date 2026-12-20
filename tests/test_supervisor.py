@@ -87,3 +87,53 @@ def test_toda_rota_de_mutacao_recusa_supervisor(cliente: Cliente) -> None:
             assert r.status_code == 403, (metodo, caminho, r.status_code)
             verificadas.add(caminho)
     assert {"/v1/propostas", "/v1/brutos", "/v1/visoes"} <= verificadas
+
+
+def test_monitoramento(cliente: Cliente) -> None:
+    import time
+
+    from sqlalchemy import update
+
+    from datalake import estados
+    from datalake.schema import brutos
+
+    url = "/v1/operacao/monitoramento"
+    for papel in ("leitor_a", "robo"):
+        assert cliente.get(url, papel).status_code == 403
+    assert cliente.get(url + "?minimo=0", P).status_code == 422
+    fim = int(time.time()) // 86400 * 86400
+    ids = [cliente.enviar(CAPA, f"conteudo {i}")["id"] for i in range(7)]
+
+    async def preparar() -> None:
+        async with cliente.servicos.db.escrita() as conn:
+            for i, (tempo, estado, versao) in enumerate(
+                [
+                    (-172801, estados.FALHOU, 1),
+                    (-172800, estados.LIMPO, 1),
+                    (-86401, estados.LIMPO, 1),
+                    (-86400, estados.FALHOU, 2),
+                    (-1, estados.LIMPO, 2),
+                    (0, estados.FALHOU, 2),
+                    (-2, estados.RECEBIDO, 2),
+                ]
+            ):
+                await conn.execute(
+                    update(brutos)
+                    .where(brutos.c.id == ids[i])
+                    .values(
+                        recebido_em=fim + tempo,
+                        estado=estado,
+                        script="parser",
+                        script_versao=versao,
+                    )
+                )
+
+    cliente.http.portal.call(preparar)
+    r = cliente.get(url, P, params={"minimo": 2, "aumento_pp": 50}).json()
+    total, v1, v2 = r["grupos"]
+    assert total["anterior"]["total"] == 2 and total["atual"]["percentual"] == 50
+    assert total["situacao"] == "alerta" and total["chave_alerta"]
+    assert v1["situacao"] == v2["situacao"] == "amostra_insuficiente"
+    assert v1["atual"]["percentual"] is None and v2["anterior"]["total"] == 0
+    assert json.loads(_ferramenta(cliente, P, "monitorar_falhas", minimo=2, aumento_pp=50)) == r
+    assert cliente.get(url, P).json()["grupos"][0]["chave_alerta"] is None

@@ -955,3 +955,9 @@ do padrão CNJ ou com dígito inválido. O grupo mostra a falha pendente mais re
 O contrato MCP distingue falha de resultado vazio e o OpenAPI declara Bearer.
 O histórico de anotações identifica divergências entre valores ativos e separa o
 nome informado do papel e da impressão autenticados. [Migração](supervisao.md).
+
+**D-86. Monitoramento de pendências por janela.**
+A primeira entrega calcula taxas sob demanda, em janelas completas, com mínimo de
+observações em ambos os períodos. A fonte mantém seu próprio total para continuar
+comparável após uma troca de parser. A chave identifica o período e o grupo para
+evitar notificações repetidas no consumidor. [Semântica e limites](supervisao.md).

@@ -2429,6 +2429,17 @@ def create_app(
             )
             return dados
 
+    @app.get("/v1/operacao/monitoramento")
+    async def monitoramento(
+        horas: int = Query(24, ge=1, le=168),
+        minimo: int = Query(30, ge=1),
+        aumento_pp: int = Query(5, ge=1, le=100),
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        """Compara duas janelas fechadas. Script nulo indica o total por fonte e tipo."""
+        async with servicos.db.leitura() as conn:
+            return await consultas.monitoramento(conn, horas, minimo, aumento_pp, time.time())
+
     @app.get("/v1/operacao/falhas")
     async def falhas(
         horas: int = Query(24, ge=1, le=720),
