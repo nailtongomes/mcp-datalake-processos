@@ -148,14 +148,42 @@ pode expor o JSON interno. Considere também a retenção dos backups.
 
 A trava cobre decisões e recarga pela API no mesmo processo. Mantenha um único
 publicador e recarregue após atualizar pacotes em disco, antes de decidir. A ingestão
-continua e a amostra não cobre todo o histórico. A gravação do arquivo, a decisão
-e a recarga ainda podem falhar separadamente.
+continua e a amostra não cobre todo o histórico.
+
+## Etapa 4B entregue — homologação e reversão de parser
+
+Use uma instância isolada, um processo publicador, volume próprio e capturas sintéticas.
+A aprovação registra versão, decisão, auditoria e fila na mesma transação. Antes de
+trocar o arquivo, o serviço guarda uma cópia temporária em pacote-local/.publicacao.json.
+Na inicialização, a decisão no banco indica se deve restaurar a cópia. Se houver erro
+de armazenamento, preserve o volume e o banco juntos, corrija o acesso e reinicie
+na mesma versão antes de mudar a imagem. Não apague o diário manualmente. A recuperação
+cobre interrupção do processo. Não garante recuperação de perda física do volume.
+
+### Roteiro de aceite
+
+1. Rode `.venv/bin/pytest -q tests/test_propostas.py tests/test_supervisor.py`.
+   O caso test_reverter_primeira_publicacao_preserva_ficha usa dados sintéticos.
+2. Envie uma proposta com exemplos e aprove como curador. Confira sha_ativo na
+   resposta e avaliacao.reavaliacao.anterior em GET /v1/propostas/{id}.
+3. Simule POST /v1/entidades/{entidade}/reanalisar com `{"aplicar":false}`.
+   Compare os campos com a reclamação. Somente após revisão, em chamada separada,
+   use aplicar=true. Releia a ficha e confira o resultado antes de fechar o sinal.
+4. Como curador, execute POST /v1/propostas/{id}/reverter com
+   `{"motivo":"ensaio de homologação"}`. Confira sha_ativo, reinicie e verifique
+   a biblioteca. SHA nulo significa remoção de um parser sem antecessor.
+   A decisão histórica continua aprovada e avaliacao.reversao registra a ação.
+   A reversão mantém dados já publicados e trabalho em andamento. Simule novamente.
+5. Tente repetir a reversão (409) e usar um token de IA (403). Só a publicação
+   local vigente com histórico da 4B pode ser revertida. Se a imagem já incorporou
+   a versão, publique uma correção com versão maior. Para voltar à imagem anterior
+   resolva qualquer diário pendente e reverta primeiro os scripts que desejar.
+6. Para incorporar a correção ao Git, revise GET /v1/propostas/{id}/codigo, preserve
+   versão e conteúdo e abra PR com entrada sintética e saída esperada. Nunca inclua
+   capturas de clientes. Aguarde qualidade e imagem verdes antes de integrar.
 
 ## Próximas entregas
 
-- [ ] **4B. Ativação e reversão.** Preservar a versão anterior, recuperar falhas de
-  publicação e testar reversão. Separar ativação, simulação e aplicação histórica.
-  Verificar a ficha reclamada e incorporar código e casos anonimizados ao Git.
 - [ ] **5. Monitoramento contínuo.** Comparar janelas por fonte e versão com denominadores
   e volume mínimo, deduplicar alertas e produzir relatório periódico. Medir custo e falsos positivos.
 

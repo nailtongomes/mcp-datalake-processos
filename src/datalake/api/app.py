@@ -2777,33 +2777,18 @@ def create_app(
             raise Conflito("reavaliação bloqueada: " + "; ".join(atual["bloqueios"]))
         if devolvidos and atual["conferencia_com_devolvidos"]["iguais"] != len(devolvidos):
             raise Conflito("reavaliação incompleta dos itens devolvidos")
-        caminho = await asyncio.to_thread(
-            propostas.gravar_no_pacote_local, settings, p["nome"], p["codigo"]
-        )
-        async with servicos.db.escrita() as conn:
-            await propostas.decidir(
-                conn,
-                proposta_id,
-                propostas.APROVADA,
-                ident.impressao,
-                decisao.motivo,
-                reavaliacao=atual,
-            )
-        info = await servicos.recarregar_biblioteca()
-        await _auditar(
-            servicos,
-            ident,
-            "aprovar_proposta",
-            f"proposta:{proposta_id}",
-            {"script": f"{p['nome']}@{p['versao']}", "forcado": False},
-        )
-        return {
-            "id": proposta_id,
-            "estado": propostas.APROVADA,
-            "arquivo": caminho,
-            "reprocessados": info["reprocessados"],
-            "scripts_novos": info["scripts_novos"],
-        }
+        return await servicos.publicar(p, ident.impressao, decisao.motivo, atual)
+
+    @app.post("/v1/propostas/{proposta_id}/reverter", tags=["biblioteca"])
+    async def reverter_proposta(
+        proposta_id: int, corpo: DecisaoIn, ident: Identidade = publicador
+    ) -> dict[str, Any]:
+        """Restaura o parser anterior sem alterar o histórico de dados."""
+        if not corpo.motivo or not corpo.motivo.strip():
+            raise ValueError("informe o motivo da reversão")
+        async with servicos.db.leitura() as conn:
+            p = await propostas.obter(conn, proposta_id)
+        return await servicos.publicar(p, ident.impressao, corpo.motivo, None)
 
     @app.post("/v1/propostas/{proposta_id}/recusar", tags=["biblioteca"])
     async def recusar_proposta(

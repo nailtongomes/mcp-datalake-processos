@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import propostas
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
@@ -16,53 +21,53 @@ from .consulta_sql import ConsultaSql
 from .db import Database, migrate
 from .executor import Executor
 from .pedidos import Sinal
-from .pipeline import Pipeline
+from .pipeline import Conflito, Pipeline
 from .schema import auditoria, scripts
+from .schema import propostas as tabela_propostas
 
 log = logging.getLogger(__name__)
 
 
-async def registrar_scripts(db: Database, bib: Biblioteca) -> list[str]:
+async def registrar_scripts(conn: AsyncConnection, bib: Biblioteca) -> list[str]:
     """Guarda um retrato de cada versão nova (D-08).
 
     A mesma ``VERSAO`` com código diferente é recusada: o registro limpo diz qual script e
     versão o gerou, e essa informação só vale se a versão não mudar de significado depois.
     """
     novos: list[str] = []
-    async with db.escrita() as conn:
-        existentes = {
-            (linha.nome, linha.versao): linha.sha
-            for linha in (
-                await conn.execute(select(scripts.c.nome, scripts.c.versao, scripts.c.sha))
-            ).all()
-        }
-        agora = time.time()
-        for s in bib.scripts.values():
-            sha = existentes.get((s.nome, s.versao))
-            if sha is None:
-                await conn.execute(
-                    insert(scripts).values(
-                        nome=s.nome,
-                        versao=s.versao,
-                        sha=s.sha,
-                        tipo=s.tipo,
-                        pacote=s.pacote,
-                        codigo=s.codigo,
-                        registrado_em=agora,
-                    )
-                )
-                novos.append(f"{s.nome}@{s.versao}")
-            elif sha != s.sha:
-                raise BibliotecaInvalida(
-                    f"script {s.nome}: o código mudou e VERSAO continua {s.versao}; "
-                    "aumente VERSAO para publicar a mudança"
-                )
-        if novos:
+    existentes = {
+        (linha.nome, linha.versao): linha.sha
+        for linha in (
+            await conn.execute(select(scripts.c.nome, scripts.c.versao, scripts.c.sha))
+        ).all()
+    }
+    agora = time.time()
+    for s in bib.scripts.values():
+        sha = existentes.get((s.nome, s.versao))
+        if sha is None:
             await conn.execute(
-                insert(auditoria).values(
-                    quando=agora, quem="sistema", acao="scripts_registrados", detalhes=novos
+                insert(scripts).values(
+                    nome=s.nome,
+                    versao=s.versao,
+                    sha=s.sha,
+                    tipo=s.tipo,
+                    pacote=s.pacote,
+                    codigo=s.codigo,
+                    registrado_em=agora,
                 )
             )
+            novos.append(f"{s.nome}@{s.versao}")
+        elif sha != s.sha:
+            raise BibliotecaInvalida(
+                f"script {s.nome}: o código mudou e VERSAO continua {s.versao}; "
+                "aumente VERSAO para publicar a mudança"
+            )
+    if novos:
+        await conn.execute(
+            insert(auditoria).values(
+                quando=agora, quem="sistema", acao="scripts_registrados", detalhes=novos
+            )
+        )
     return novos
 
 
@@ -84,11 +89,15 @@ class Servicos:
     async def iniciar(self) -> dict[str, Any]:
         if self.settings.auto_migrate:
             await asyncio.to_thread(migrate, self.settings)
+        await self.recuperar_publicacao()
         return await self.recarregar_biblioteca()
 
     async def recarregar_biblioteca(self) -> dict[str, Any]:
+        if self.diario.exists():
+            raise Conflito("reinicie para recuperar a publicação interrompida")
         bib = await asyncio.to_thread(carregar, self.settings.pacotes, self.settings.pacote_local)
-        novos = await registrar_scripts(self.db, bib)
+        async with self.db.escrita() as conn:
+            novos = await registrar_scripts(conn, bib)
         self.biblioteca = bib
         self.pipeline.biblioteca = bib
         recuperados = await self.pipeline.recuperar()
@@ -110,3 +119,137 @@ class Servicos:
     async def fechar(self) -> None:
         self.executor.fechar()
         await self.db.close()
+
+    @property
+    def diario(self) -> Path:
+        return self.settings.pacote_local / ".publicacao.json"
+
+    def _instalar(self, nome: str, codigo: str | None) -> None:
+        if codigo is None:
+            (self.settings.pacote_local / "scripts" / f"{nome}.py").unlink(missing_ok=True)
+        else:
+            propostas.gravar_no_pacote_local(self.settings, nome, codigo)
+
+    async def recuperar_publicacao(self) -> None:
+        """Antes de carregar scripts, confira se a transação chegou ao commit."""
+        if not self.diario.exists():
+            return
+        registro = json.loads(self.diario.read_text(encoding="utf-8"))
+        async with self.db.leitura() as conn:
+            p = await propostas.obter(conn, registro["id"])
+        ativa = p["estado"] == propostas.APROVADA and not p["avaliacao"].get("reversao")
+        if ativa == registro["reverter"]:
+            self._instalar(p["nome"], registro["antes"])
+        self.diario.unlink()
+
+    async def publicar(
+        self, p: dict[str, Any], quem: str, motivo: str | None, revisao: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        if self.diario.exists():
+            raise Conflito("reinicie para recuperar a publicação interrompida")
+        nome, pid = p["nome"], p["id"]
+        local = self.settings.pacote_local
+        caminho = local / "scripts" / f"{nome}.py"
+        anterior = self.biblioteca.scripts.get(nome)
+        avaliacao = p["avaliacao"]
+        reverter = revisao is None
+        if revisao is None:
+            origem = avaliacao.get("reavaliacao", {}).get("anterior")
+            if (
+                p["estado"] != propostas.APROVADA
+                or origem is None
+                or "reversao" in avaliacao
+                or not anterior
+                or anterior.sha != p["sha"]
+                or anterior.caminho != caminho
+            ):
+                raise Conflito(
+                    "a proposta não é a publicação local vigente ou não possui histórico"
+                )
+            codigo = None
+            if origem["local"]:
+                async with self.db.leitura() as conn:
+                    codigo = (
+                        await conn.execute(
+                            select(scripts.c.codigo).where(
+                                scripts.c.nome == nome, scripts.c.sha == origem["sha"]
+                            )
+                        )
+                    ).scalar_one()
+            esperado = origem["sha"]
+        else:
+            revisao["anterior"] = {
+                "sha": anterior.sha if anterior else None,
+                "versao": anterior.versao if anterior else None,
+                "local": bool(anterior and anterior.caminho == caminho),
+            }
+            codigo = p["codigo"]
+            esperado = p["sha"]
+
+        disco = await asyncio.to_thread(carregar, self.settings.pacotes, local)
+        # Uma tentativa interrompida pode deixar apenas a pasta local vazia.
+        if dataclasses.replace(disco, pastas=self.biblioteca.pastas) != self.biblioteca:
+            raise Conflito("biblioteca alterada em disco, recarregue antes de decidir")
+        antes = caminho.read_text(encoding="utf-8") if caminho.exists() else None
+        local.mkdir(parents=True, exist_ok=True)
+        tmp = self.diario.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps({"id": pid, "antes": antes, "reverter": reverter}), encoding="utf-8"
+        )
+        tmp.replace(self.diario)
+        try:
+            self._instalar(nome, codigo)
+            bib = await asyncio.to_thread(carregar, self.settings.pacotes, local)
+            ativo = bib.scripts.get(nome)
+            outros = dict(bib.scripts)
+            outros.pop(nome, None)
+            if anterior:
+                outros[nome] = anterior
+            if (ativo.sha if ativo else None) != esperado or dataclasses.replace(
+                bib, scripts=outros, pastas=disco.pastas
+            ) != disco:
+                raise Conflito("a biblioteca resultante diverge da versão prevista")
+            async with self.db.escrita() as conn:
+                novos = await registrar_scripts(conn, bib)
+                n = 0
+                if revisao is not None:
+                    await propostas.decidir(
+                        conn, pid, propostas.APROVADA, quem, motivo, reavaliacao=revisao
+                    )
+                    n = await self.pipeline.enfileirar_pendentes(conn)
+                else:
+                    avaliacao["reversao"] = {"quando": time.time(), "quem": quem, "motivo": motivo}
+                    await conn.execute(
+                        tabela_propostas.update()
+                        .where(tabela_propostas.c.id == pid)
+                        .values(avaliacao=avaliacao)
+                    )
+                await conn.execute(
+                    insert(auditoria).values(
+                        quando=time.time(),
+                        quem=quem,
+                        acao="reverter_proposta" if reverter else "aprovar_proposta",
+                        alvo=f"proposta:{pid}",
+                        detalhes={
+                            "script": f"{nome}@{p['versao']}",
+                            "forcado": False,
+                            "sha_ativo": esperado,
+                        },
+                    )
+                )
+        except BaseException:
+            await self.recuperar_publicacao()
+            raise
+        self.biblioteca = self.pipeline.biblioteca = bib
+        if n:
+            self.pipeline.acordar.set()
+        self.diario.unlink()
+        return {
+            "id": pid,
+            "estado": propostas.APROVADA,
+            "arquivo": str(caminho),
+            "reprocessados": n,
+            "scripts_novos": novos,
+            "revertida": reverter,
+            "sha_ativo": esperado,
+        }

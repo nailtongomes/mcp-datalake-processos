@@ -363,3 +363,83 @@ def test_exemplos_privados_ate_decisao(cliente: Cliente) -> None:
     assert cliente.post(f"/v1/propostas/{pid}/aprovar").status_code == 200
     a = cliente.http.portal.call(registro)["avaliacao"]
     assert "_entradas" not in a and a["reavaliacao"]["exemplos"]["ok"] == 1
+
+
+def _correcao(cliente: Cliente, versao: int) -> str:
+    s = cliente.servicos.biblioteca.scripts["pje_capa_html"]
+    codigo = s.codigo.replace(f"VERSAO = {s.versao}", f"VERSAO = {versao}")
+    p = cliente.post("/v1/propostas", "ia", json={"nome": s.nome, "codigo": codigo}).json()
+    assert p["aprovavel"], p
+    return f"/v1/propostas/{p['id']}"
+
+
+def test_reverter_local_e_depois_imagem(cliente: Cliente) -> None:
+    serv = cliente.servicos
+    nome = "pje_capa_html"
+    original = serv.biblioteca.scripts[nome]
+    v2 = _correcao(cliente, 2)
+    assert cliente.post(v2 + "/aprovar").status_code == 200
+    segundo = serv.biblioteca.scripts[nome]
+    v3 = _correcao(cliente, 3)
+    assert cliente.post(v3 + "/aprovar").status_code == 200
+    motivo = {"motivo": "ensaio"}
+    assert cliente.post(v3 + "/reverter", "ia", json=motivo).status_code == 403
+    assert cliente.post(v2 + "/reverter", json=motivo).status_code == 409
+    assert cliente.post(v3 + "/reverter", json=motivo).json()["sha_ativo"] == segundo.sha
+    assert cliente.post(v3 + "/reverter", json=motivo).status_code == 409
+    assert cliente.get(v3).json()["avaliacao"]["reversao"]["motivo"] == "ensaio"
+    assert cliente.post(v2 + "/reverter", json=motivo).json()["sha_ativo"] == original.sha
+    assert not segundo.caminho.exists()
+    assert cliente.post("/v1/biblioteca/recarregar").status_code == 200
+    assert serv.pipeline.biblioteca.scripts[nome] == original
+
+
+def test_falha_na_fila_desfaz_publicacao(cliente: Cliente, monkeypatch) -> None:
+    from datalake.pipeline import Conflito
+
+    async def falha(conn):
+        raise Conflito("falha simulada")
+
+    serv = cliente.servicos
+    v2 = _correcao(cliente, 2)
+    with monkeypatch.context() as m:
+        m.setattr(serv.pipeline, "enfileirar_pendentes", falha)
+        assert "falha simulada" in cliente.post(v2 + "/aprovar").text
+    assert cliente.get(v2).json()["estado"] == "avaliada"
+    assert not serv.diario.exists()
+    assert not (serv.settings.pacote_local / "scripts/pje_capa_html.py").exists()
+    assert serv.pipeline.biblioteca.scripts["pje_capa_html"].versao == 1
+    assert cliente.post(v2 + "/aprovar").json()["scripts_novos"] == ["pje_capa_html@2"]
+
+
+def test_recuperacao_antes_e_depois_do_commit(cliente: Cliente) -> None:
+    serv = cliente.servicos
+    v2 = _correcao(cliente, 2)
+    registro = json.dumps({"id": int(v2.split("/")[-1]), "antes": None, "reverter": False})
+    caminho = serv.settings.pacote_local / "scripts/pje_capa_html.py"
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    serv.diario.write_text(registro)
+    caminho.write_text("incompleto")
+    cliente.http.portal.call(serv.recuperar_publicacao)
+    assert not caminho.exists()
+    assert cliente.post(v2 + "/aprovar").status_code == 200
+    serv.diario.write_text(registro)
+    cliente.http.portal.call(serv.recuperar_publicacao)
+    assert caminho.exists() and not serv.diario.exists()
+
+
+def test_reverter_primeira_publicacao_preserva_ficha(cliente: Cliente) -> None:
+    cliente.enviar(CAPA, HTML_NOVO)
+    cliente.processar()
+    corpo = {"nome": "novo", "codigo": SCRIPT_NOVO}
+    pid = cliente.post("/v1/propostas", "ia", json=corpo).json()["id"]
+    url = f"/v1/propostas/{pid}"
+    assert cliente.post(url + "/aprovar").status_code == 200
+    cliente.processar()
+    ficha = f"/v1/entidades/{CNJ}"
+    assert cliente.get(ficha).json()["tipos"] == ["capa"]
+    r = cliente.post(url + "/reverter", json={"motivo": "ensaio"})
+    assert r.status_code == 200 and r.json()["sha_ativo"] is None
+    assert "novo" not in cliente.servicos.biblioteca.scripts
+    assert cliente.post(ficha + "/reanalisar", json={"aplicar": False}).status_code == 200
+    assert cliente.get(ficha).json()["tipos"] == ["capa"]
