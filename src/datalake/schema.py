@@ -97,6 +97,7 @@ limpos = Table(
     Column("publicado_em", Float, nullable=False),
     UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
 )
+Index("ix_limpos_publicado", limpos.c.publicado_em)
 Index("ix_limpos_entidade", limpos.c.entidade, limpos.c.id)
 Index("ix_limpos_tipo", limpos.c.tipo, limpos.c.id)
 
@@ -417,3 +418,25 @@ trilha_sinais = Table(
     Column("dono", String(64)),
 )
 Index("ix_trilha_sinal", trilha_sinais.c.sinal_id, trilha_sinais.c.id)
+
+adaptadores = Table(
+    "adaptadores",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("cliente", String(80), nullable=False),
+    Column("nome", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("codigo", Text, nullable=False),
+    Column("casos", JSON, nullable=False),
+    Column("estado", String(20), nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("anterior", Integer),
+    UniqueConstraint("cliente", "nome", "versao", name="uq_adaptador_versao"),
+)
+relatorios = Table(
+    "relatorios",
+    metadata,
+    Column("destino", String(80), primary_key=True),
+    Column("fim", BigInteger, primary_key=True),
+    Column("dados", JSON, nullable=False),
+)
