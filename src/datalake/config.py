@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
+    plantao_diario: bool = False
     radar_diario: bool = False
     manutencao_intervalo_seconds: int = DIA
     # D-68: antes de sair do banco, o corpo vai para esta pasta (disco, volume do MinIO/S3

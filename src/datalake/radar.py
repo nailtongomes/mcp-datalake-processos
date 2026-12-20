@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados
+from . import estados, plantao
 from .biblioteca import Biblioteca, fixtures
 from .chaves import CNJ_FORMATADO, digito_cnj
 from .consultas import monitoramento
@@ -325,9 +325,13 @@ async def diario(db: Database, agora: float) -> dict[str, Any]:
 
 
 async def agendar(db: Database, parar: asyncio.Event) -> None:
+    processado = None
     while not parar.is_set():
         try:
-            await diario(db, time.time())
+            boletim = await diario(db, time.time())
+            if db.settings.plantao_diario and processado != boletim["fim"]:
+                await plantao.executar(db, boletim, plantao.AUTOR)
+                processado = boletim["fim"]
         except Exception:
             logging.getLogger(__name__).error("falha ao gerar relatório operacional")
         with contextlib.suppress(TimeoutError):

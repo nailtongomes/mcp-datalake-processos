@@ -37,6 +37,7 @@ from .. import (
     eventos,
     pedidos,
     pessoas,
+    plantao,
     propostas,
     radar,
     reanalise,
@@ -263,6 +264,7 @@ class ExemploIn(BaseModel):
 
 
 class PropostaIn(ScriptIn):
+    sinal_id: int | None = Field(None, gt=0)
     grupo_id: int | None = None
     autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
     amostra: int = Field(default=100, ge=1, le=1000)
@@ -655,7 +657,7 @@ def create_app(
         await pilha.enter_async_context(mcp.session_manager.run())
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
-        if tarefas and settings.radar_diario:
+        if tarefas and (settings.radar_diario or settings.plantao_diario):
             rodando.append(asyncio.create_task(radar.agendar(servicos.db, parar)))
         if tarefas and settings.worker_enabled:
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
@@ -2651,6 +2653,7 @@ def create_app(
         devolvidos: dict[int, Any] | None,
         amostra: int,
         exemplos: list[dict[str, Any]] | None = None,
+        sinal_id: int | None = None,
     ) -> dict[str, Any]:
         avaliacao = await _avaliar(script, grupo_id, devolvidos, amostra, exemplos)
         registro = avaliacao.copy()
@@ -2662,6 +2665,19 @@ def create_app(
             }
         async with servicos.db.escrita() as conn:
             pid = await propostas.registrar(conn, script, autor, registro, grupo_id)
+            if sinal_id is not None:
+                ok = avaliacao["aprovavel"]
+                await sinais.atualizar(
+                    conn,
+                    sinal_id,
+                    ident.impressao,
+                    "correcao_proposta" if ok else "diagnosticado",
+                    f"{script.nome}@{script.versao} — "
+                    + ("aguarda revisão" if ok else "avaliação bloqueada"),
+                    grupo_id,
+                    pid,
+                    None,
+                )
         await _auditar(
             servicos,
             ident,
@@ -2734,6 +2750,7 @@ def create_app(
             None,
             corpo.amostra,
             [e.model_dump() for e in corpo.exemplos],
+            sinal_id=corpo.sinal_id,
         )
 
     @app.get("/v1/propostas", tags=["biblioteca"])
@@ -2769,6 +2786,20 @@ def create_app(
             yield ident
 
     publicador = Depends(_publicador)
+
+    @app.get("/v1/operacao/plantao")
+    async def resumo_plantao(
+        limite: int = Query(20, ge=1, le=100), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        """Fila priorizada e decisões pendentes do curador."""
+        async with servicos.db.leitura() as conn:
+            return await plantao.resumo(conn, limite)
+
+    @app.post("/v1/operacao/plantao")
+    async def iniciar_plantao(ident: Identidade = ia) -> dict[str, Any]:
+        """Processa o último fechamento diário uma única vez."""
+        boletim = await radar.diario(servicos.db, time.time())
+        return await plantao.executar(servicos.db, boletim, ident.impressao)
 
     @app.get("/v1/operacao/radar")
     async def ver_radar(
