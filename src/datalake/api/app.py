@@ -560,7 +560,16 @@ class SinalIn(BaseModel):
     )
 
 
+class AndamentoSinalIn(BaseModel):
+    responsavel: str | None = Field(None, min_length=1, max_length=80, pattern=r"\S")
+    fase: Literal["investigando", "diagnosticado", "correcao_proposta", "validacao", "reaberto"]
+    nota: str = Field(min_length=3, max_length=2000, pattern=r"\S")
+    grupo_id: int | None = Field(None, gt=0)
+    proposta_id: int | None = Field(None, gt=0)
+
+
 class ResolucaoSinalIn(BaseModel):
+    resposta_cliente: str | None = Field(None, min_length=3, max_length=2000)
     resolucao: str = Field(min_length=3, max_length=2000)
 
 
@@ -890,6 +899,9 @@ def create_app(
                 chave=corpo.chave,
                 contexto=corpo.contexto,
             )
+            await sinais.registrar_evento(
+                conn, sinal_id, ident.impressao, sinais.ABERTO, dono=ident.dono_sinais
+            )
         cache_telemetria.clear()
         return {"id": sinal_id, "estado": sinais.ABERTO}
 
@@ -902,12 +914,37 @@ def create_app(
         async with servicos.db.leitura() as conn:
             return {"sinais": await sinais.listar(conn, estado, limite)}
 
+    @app.get("/v1/sinais/{sinal_id}")
+    async def historico_sinal(
+        sinal_id: int, ident: Identidade = leitura_operacional("ia", "leitor", "robo")
+    ) -> dict[str, Any]:
+        dono = ident.dono_sinais if ident.papel in ("leitor", "robo") else None
+        async with servicos.db.leitura() as conn:
+            return await sinais.acompanhar(conn, sinal_id, dono)
+
+    @app.post("/v1/sinais/{sinal_id}/andamentos")
+    async def andamento_sinal(
+        sinal_id: int, corpo: AndamentoSinalIn, ident: Identidade = ia
+    ) -> dict[str, str]:
+        async with servicos.db.escrita() as conn:
+            await sinais.atualizar(conn, sinal_id, ident.impressao, **corpo.model_dump())
+        cache_telemetria.clear()
+        return {"estado": sinais.ABERTO, "fase": corpo.fase}
+
     @app.post("/v1/sinais/{sinal_id}/resolver", tags=["telemetria"])
     async def resolver_sinal(
         sinal_id: int, corpo: ResolucaoSinalIn, ident: Identidade = ia
     ) -> dict[str, str]:
         async with servicos.db.escrita() as conn:
             await sinais.resolver(conn, sinal_id, corpo.resolucao)
+            await sinais.registrar_evento(
+                conn,
+                sinal_id,
+                ident.impressao,
+                sinais.RESOLVIDO,
+                corpo.resolucao,
+                corpo.resposta_cliente,
+            )
         await _auditar(servicos, ident, "resolver_sinal", f"sinal:{sinal_id}")
         cache_telemetria.clear()
         return {"estado": sinais.RESOLVIDO}

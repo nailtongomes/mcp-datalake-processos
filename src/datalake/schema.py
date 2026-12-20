@@ -397,3 +397,20 @@ propostas = Table(
     Column("motivo", Text, nullable=True),
 )
 Index("ix_propostas_estado", propostas.c.estado, propostas.c.id)
+
+trilha_sinais = Table(
+    "trilha_sinais",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("sinal_id", Integer, ForeignKey("sinais.id"), nullable=False),
+    Column("quando", Float, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("fase", String(30), nullable=False),
+    Column("nota", Text),
+    Column("resposta", Text),
+    Column("grupo_id", Integer, ForeignKey("grupos.id")),
+    Column("proposta_id", Integer, ForeignKey("propostas.id")),
+    Column("responsavel", String(80)),
+    Column("dono", String(64)),
+)
+Index("ix_trilha_sinal", trilha_sinais.c.sinal_id, trilha_sinais.c.id)
