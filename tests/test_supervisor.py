@@ -69,3 +69,21 @@ def test_somente_leitura(cliente: Cliente) -> None:
     )
     assert "Sem permissão" in _ferramenta(cliente, P, "propor_script", nome="teste", codigo="pass")
     assert "falha na captura" in _ferramenta(cliente, P, "listar_sinais")
+
+
+def test_toda_rota_de_mutacao_recusa_supervisor(cliente: Cliente) -> None:
+    """Uma rota nova também precisa negar acesso antes de validar o corpo."""
+    import re
+
+    from .conftest import cabecalho
+
+    verificadas = set()
+    for caminho, metodos in cliente.http.get("/openapi.json").json()["paths"].items():
+        if not caminho.startswith("/v1/"):
+            continue
+        for metodo in {"put", "patch", "post", "delete"} & metodos.keys():
+            url = re.sub(r"\{[^}]+\}", "1", caminho)
+            r = cliente.http.request(metodo, url, headers=cabecalho(P), json={})
+            assert r.status_code == 403, (metodo, caminho, r.status_code)
+            verificadas.add(caminho)
+    assert {"/v1/propostas", "/v1/brutos", "/v1/visoes"} <= verificadas
