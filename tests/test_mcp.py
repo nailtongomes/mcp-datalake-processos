@@ -175,3 +175,111 @@ def test_curadoria_e_sql_pelo_mcp(cliente: Cliente) -> None:
     assert "processos" in _ferramenta(cliente, "ia", "esquema_sql")
     tabela = _ferramenta(cliente, "curador", "consultar_sql", sql="SELECT cnj FROM processos")
     assert CNJ in tabela, tabela
+
+
+def test_contrato_operacional(cliente: Cliente) -> None:
+    from datalake import __version__
+
+    inicio = _rpc(
+        cliente,
+        "ia",
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "teste", "version": "1"},
+        },
+    ).json()["result"]
+    assert inicio["serverInfo"]["version"] == __version__ != ""
+    for recurso in ("resources", "prompts"):
+        assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
+    for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
+        escrita = t["name"] in {
+            "propor_script",
+            "decidir_proposta",
+            "registrar_diagnostico",
+            "reportar_problema",
+        }
+        assert t["annotations"]["readOnlyHint"] == (not escrita)
+        assert t["annotations"]["destructiveHint"] == (t["name"] == "decidir_proposta")
+    for ferramenta, args in [
+        ("contar_processos", {}),
+        ("ficha_processo", {"numero": CNJ}),
+        ("consultar_script", {"nome": "ausente"}),
+        ("consultar_auditoria", {}),
+        ("contar_processos", {"por": "a,b,c,d"}),
+    ]:
+        r = _rpc(cliente, "ia", "tools/call", {"name": ferramenta, "arguments": args}).json()[
+            "result"
+        ]
+        assert r["isError"] and "next_action" in r["content"][0]["text"], (ferramenta, r)
+        if not args and ferramenta == "contar_processos":
+            assert "tribunal" in r["content"][0]["text"]
+
+
+def test_swagger_bearer(cliente: Cliente) -> None:
+    spec = cliente.http.get("/openapi.json").json()
+    assert spec["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == "bearer"
+    for rota, metodo in [
+        ("/v1/grupos", "get"),
+        ("/v1/anotacoes:lote", "post"),
+        ("/v1/propostas/{proposta_id}/aprovar", "post"),
+    ]:
+        assert {"HTTPBearer": []} in spec["paths"][rota][metodo]["security"]
+    assert cliente.http.get("/v1/grupos").status_code == 401
+    assert cliente.get("/v1/grupos", "ia").status_code == 200
+
+
+def test_anotacoes_em_conflito(cliente: Cliente) -> None:
+    _base(cliente)
+
+    def anotar(papel, nome, valor):
+        item = {
+            "entidade": CNJ,
+            "campo": "risco",
+            "valor": valor,
+            "fonte": papel,
+            "autor_nome": nome,
+        }
+        assert cliente.post("/v1/anotacoes:lote", papel, json={"itens": [item]}).status_code == 200
+
+    anotar("ia", "Agente", "baixo")
+    anotar("curador", "Ana", "alto")
+    url = f"/v1/entidades/{CNJ}/anotacoes"
+    notas = cliente.get(url).json()["anotacoes"]
+    assert {n["autor_nome"] for n in notas} == {"Ana", "Agente"}
+    assert {n["autor_papel"] for n in notas} == {"ia", "curador"}
+    assert all(n["autor"].startswith("token:") and n["divergente"] for n in notas)
+    anotar("ia", "Agente", "alto")
+    assert not any(n["divergente"] for n in cliente.get(url).json()["anotacoes"])
+
+
+def test_etiqueta_aguarda_validacao(cliente: Cliente) -> None:
+    cliente.enviar("tjrn-pje-1g:lote:capa", HTML, etiquetas="teste")
+    cliente.processar()
+    cliente.enviar("tjrn-pje-1g:0807777-00.2024.8.20.0001:capa", HTML + " ", etiquetas="teste")
+    cliente.processar()
+    grupos = cliente.get("/v1/grupos").json()["grupos"]
+    assert grupos
+    for g in grupos:
+        assert g["exemplo"]["erro"] == g["motivo"] + ": " + g["ultimo_erro"]
+    assert cliente.get("/v1/etiquetas").json()["etiquetas"] == []
+    # Simula uma etiqueta criada antes da migração.
+    assert (
+        cliente.post(
+            "/v1/etiquetas", json={"entidades": ["lote"], "etiquetas": ["teste"]}
+        ).status_code
+        == 200
+    )
+    cliente.http.put(
+        "/v1/visoes",
+        json={"cliente": "a", "etiqueta": "teste", "ativa": True},
+        headers=cabecalho("curador"),
+    )
+    assert cliente.get("/v1/carteira", "leitor_a").json()["processos"] == 0
+    assert (
+        cliente.post(
+            "/v1/pedidos:lote", "ia", json={"etiqueta": "teste", "peca": "capa"}
+        ).status_code
+        == 422
+    )

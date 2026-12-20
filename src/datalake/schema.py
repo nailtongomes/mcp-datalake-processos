@@ -36,6 +36,7 @@ conteudos = Table(
 brutos = Table(
     "brutos",
     metadata,
+    Column("rotulos_pendentes", JSON),
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("chave", String(300), nullable=False),
     Column("fonte", String(80), nullable=False),
@@ -228,6 +229,8 @@ resolucoes = Table(
 anotacoes = Table(
     "anotacoes",
     metadata,
+    Column("autor_nome", String(80)),
+    Column("autor_papel", String(20)),
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("entidade", String(200), nullable=False),
     Column("campo", String(80), nullable=False),

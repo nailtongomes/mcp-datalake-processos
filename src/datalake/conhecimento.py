@@ -484,7 +484,14 @@ async def historico_anotacoes(
     if not todas:
         q = q.where(anotacoes.c.substituida_em.is_(None))
     linhas = (await conn.execute(q.order_by(anotacoes.c.campo, anotacoes.c.id.desc()))).all()
-    return [dict(r._mapping) for r in linhas]
+    itens = [dict(r._mapping) for r in linhas]
+    ativos: dict[str, set[str]] = {}
+    for item in itens:
+        if item["substituida_em"] is None:
+            ativos.setdefault(item["campo"], set()).add(comparavel(item["valor"]))
+    for item in itens:
+        item["divergente"] = item["substituida_em"] is None and len(ativos[item["campo"]]) > 1
+    return itens
 
 
 async def localizar(conn: AsyncConnection, sistema: str, id_interno: str) -> str | None:
