@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
@@ -257,6 +257,7 @@ async def bruto(conn: AsyncConnection, bruto_id: int, com_conteudo: bool) -> dic
     if linha is None:
         return None
     item = dict(linha._mapping)
+    item.pop("rotulos_pendentes", None)
     if com_conteudo:
         # Descartado do banco ainda pode estar no arquivo frio (D-68).
         item["conteudo"] = await carregar_corpo(conn, linha.hash_bruto)
@@ -267,13 +268,13 @@ async def listar_grupos(
     conn: AsyncConnection, estado: str | None, limite: int | None = None
 ) -> list[dict[str, Any]]:
     pendentes = (
-        select(brutos.c.grupo_id, func.count().label("itens"), func.min(brutos.c.id).label("ex"))
+        select(brutos.c.grupo_id, func.count().label("itens"))
         .where(brutos.c.estado.in_(estados.PENDENTES))
         .group_by(brutos.c.grupo_id)
         .subquery()
     )
     q = (
-        select(grupos, func.coalesce(pendentes.c.itens, 0).label("itens"), pendentes.c.ex)
+        select(grupos, func.coalesce(pendentes.c.itens, 0).label("itens"))
         .outerjoin(pendentes, pendentes.c.grupo_id == grupos.c.id)
         .order_by(grupos.c.primeiro_visto)
     )
@@ -285,19 +286,23 @@ async def listar_grupos(
     agora = time.time()
     for linha in (await conn.execute(q)).all():
         g = dict(linha._mapping)
-        exemplo_id = g.pop("ex")
+
         g["idade_seconds"] = round(agora - g["primeiro_visto"], 1)
         g["exemplo"] = None
-        if exemplo_id is not None:
+        if g["itens"]:
             ex = (
                 await conn.execute(
-                    select(brutos.c.id, brutos.c.chave, brutos.c.trecho, brutos.c.erro).where(
-                        brutos.c.id == exemplo_id
-                    )
+                    select(brutos.c.id, brutos.c.chave, brutos.c.trecho, brutos.c.erro)
+                    .where(brutos.c.grupo_id == g["id"], brutos.c.estado.in_(estados.PENDENTES))
+                    .order_by(brutos.c.processado_em.desc(), brutos.c.id.desc())
+                    .limit(1)
                 )
             ).first()
             if ex is not None:
                 g["exemplo"] = dict(ex._mapping)
+                if ex.erro:
+                    motivo, _, detalhe = ex.erro.partition(": ")
+                    g.update(motivo=motivo, ultimo_erro=detalhe or None)
         saida.append(g)
     return saida
 
@@ -520,7 +525,11 @@ async def falhas_operacionais(
 ) -> list[dict[str, Any]]:
     """Pendências atuais por grupo e versão registrada na captura."""
     b = brutos.c
-    campos = (b.grupo_id, b.fonte, b.tipo, b.script, b.script_versao, grupos.c.motivo)
+    causa = case(
+        *[(b.erro.startswith(m, autoescape=True), m) for m in estados.MOTIVOS],
+        else_=grupos.c.motivo,
+    ).label("motivo")
+    campos = (b.grupo_id, b.fonte, b.tipo, b.script, b.script_versao, causa)
     q = (
         select(*campos, func.count().label("itens"))
         .select_from(brutos.join(grupos, b.grupo_id == grupos.c.id))
@@ -529,7 +538,7 @@ async def falhas_operacionais(
         .order_by(func.count().desc(), *campos)
         .limit(50)
     )
-    for coluna, valor in ((b.fonte, fonte), (b.script, script), (grupos.c.motivo, motivo)):
+    for coluna, valor in ((b.fonte, fonte), (b.script, script), (causa, motivo)):
         if valor is not None:
             q = q.where(coluna == valor)
     return [dict(r) for r in (await conn.execute(q)).mappings()]

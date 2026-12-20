@@ -247,5 +247,19 @@ async def ingerir(
                         await atender_repetido(conn, bib, anterior, agora)
                 if p.entrada.etiquetas:
                     etiquetas = list(p.entrada.etiquetas)
-                    await etiquetar(conn, [p.chave.entidade], etiquetas, robo or "robo")
+                    alvo = brutos.c.id == gravado["id"]
+                    linha = (
+                        await conn.execute(
+                            select(brutos.c.estado, brutos.c.rotulos_pendentes).where(alvo)
+                        )
+                    ).one()
+                    if linha.estado in estados.TRATADOS:
+                        await etiquetar(conn, [p.chave.entidade], etiquetas, robo or "robo")
+                    else:
+                        rotulos = dict(linha.rotulos_pendentes or {})
+                        for etiqueta in etiquetas:
+                            rotulos.setdefault(etiqueta, robo or "robo")
+                        await conn.execute(
+                            update(brutos).where(alvo).values(rotulos_pendentes=rotulos)
+                        )
     return resultados

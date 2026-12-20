@@ -947,3 +947,11 @@ O diário local permite restaurar o arquivo anterior após interrupção antes d
 O histórico imutável de scripts fornece o código para reverter uma versão local.
 A reversão exige motivo e confere a origem e o SHA vigente. Alterações históricas
 exigem reanálise explícita. Sem migração. [Roteiro de aceite](supervisao.md).
+
+**D-85. Homologação da supervisão (#24).**
+Etiquetas de captura aguardam publicação válida. Etiquetagem explícita continua
+independente. Carteiras e pedidos por etiqueta desconsideram identificadores fora
+do padrão CNJ ou com dígito inválido. O grupo mostra a falha pendente mais recente.
+O contrato MCP distingue falha de resultado vazio e o OpenAPI declara Bearer.
+O histórico de anotações identifica divergências entre valores ativos e separa o
+nome informado do papel e da impressão autenticados. [Migração](supervisao.md).

@@ -214,3 +214,21 @@ A suíte local passou com 278 testes. Depois entraram dois casos adicionais de r
 (proposta legada e isolamento indisponível), com 11 testes de propostas aprovados.
 Ruff e mypy passaram. As 19 fixtures passaram também pelo executor isolado no contêiner
 sem rede. Chromium confirmou o bloqueio no painel para uma fixture quebrada.
+
+## Ajustes da homologação — issue #24
+
+Faça backup e aplique a migração 0004 antes de iniciar a versão (automática com
+auto_migrate). A migração acrescenta colunas opcionais. Não apaga etiquetas antigas.
+Confira etiquetas legadas e remova vínculos incorretos por POST /v1/etiquetas com
+remover=true. Pedidos e carteira filtram CNJs inválidos mesmo antes dessa limpeza.
+Etiquetas de captura aguardam classificação válida, inclusive em reenvios pendentes.
+Antes de voltar à imagem anterior, drene a fila e mantenha as colunas para preservar
+nomes e etiquetas pendentes. A imagem antiga ignora esses campos.
+
+No Swagger use Authorize com o token. No MCP consulte datalake://guias/operacao
+ou o prompt investigar_falha. Verifique isError e siga next_action em erros HTTP.
+Ao enviar /v1/anotacoes:lote, informe autor_nome por item e use fontes distintas
+para IA e humano. Mesma fonte e documento mantêm a regra de substituição.
+Em GET /v1/entidades/{entidade}/anotacoes, divergente marca valores ativos
+discordantes no campo. O nome é declarado, autor_papel e autor vêm do token.
+Não use o nome para autorizar ações. Dados anteriores podem ter nome e papel nulos.

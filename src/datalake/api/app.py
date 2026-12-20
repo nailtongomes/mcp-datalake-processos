@@ -62,7 +62,7 @@ from ..schema import auditoria, entidades, etiquetas, scripts, visoes
 from ..schema import propostas as tabela_propostas
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
-from .auth import Autenticador, Identidade, exigir
+from .auth import Autenticador, Identidade, bearer, exigir
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
 log = logging.getLogger(__name__)
@@ -413,6 +413,7 @@ def _serializar(itens: list[dict[str, Any]], nomes: list[str], formato: str, sep
 
 
 class AnotacaoIn(BaseModel):
+    autor_nome: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"\S")
     entidade: str = Field(max_length=200)
     campo: str = Field(pattern=r"^[a-z][a-z0-9_]{0,79}$", description="ex.: valor_condenacao")
     valor: Any = Field(description="texto, número, booleano, lista ou objeto (até 10 KB)")
@@ -749,7 +750,7 @@ def create_app(
     def leitura_operacional(*papeis: str) -> Any:
         autenticar = exigir(*papeis, "supervisor")
 
-        async def verificar(request: Request) -> Identidade:
+        async def verificar(request: Request, _credencial: object = bearer) -> Identidade:
             ident = await autenticar(request)
             if ident.papel == "supervisor":
                 if request.method != "GET":
@@ -831,7 +832,7 @@ def create_app(
 
     # --- Telemetria e sinais (D-41, D-42) ---------------------------------------------------
 
-    async def _publico_ou_ia(request: Request) -> None:
+    async def _publico_ou_ia(request: Request, _credencial: object = bearer) -> None:
         if not settings.telemetria_publica:
             await exigir("ia", "supervisor")(request)
 
@@ -1686,6 +1687,8 @@ def create_app(
         ``desatualizadas`` os processos cuja ficha mudou depois da exportação: a anotação é
         gravada assim mesmo, mas vale refazer a análise deles (D-60)."""
         registros = [a.registro() for a in corpo.itens]
+        for reg in registros:
+            reg["autor_papel"] = ident.papel
         bases: dict[str, float] = {}
         for a, reg in zip(corpo.itens, registros, strict=True):
             if a.versao_base is not None:
@@ -1808,6 +1811,7 @@ def create_app(
                 itens += [
                     pedidos.Novo(e, corpo.peca, corpo.alvo or "", corpo.sistema, corpo.prioridade)
                     for e in nomes
+                    if CNJ_FORMATADO.fullmatch(e) and not problema_cnj(e)
                 ]
         if not itens:
             if recusados:
@@ -2220,15 +2224,15 @@ def create_app(
             carteira = set(
                 (await conn.execute(conhecimento.entidades_do_cliente(alvo))).scalars()
             ) | set((await conn.execute(conhecimento.entidades_da_visao(alvo))).scalars())
-            contagem = dict(
-                (
-                    await conn.execute(
-                        select(etiquetas.c.etiqueta, func.count())
-                        .where(etiquetas.c.etiqueta.in_(proprias))
-                        .group_by(etiquetas.c.etiqueta)
-                    )
-                ).all()
-            )
+            carteira = {e for e in carteira if CNJ_FORMATADO.fullmatch(e) and not problema_cnj(e)}
+            contagem: dict[str, int] = {}
+            for rotulo, nome in await conn.execute(
+                select(etiquetas.c.etiqueta, etiquetas.c.entidade).where(
+                    etiquetas.c.etiqueta.in_(proprias)
+                )
+            ):
+                if nome in carteira:
+                    contagem[rotulo] = contagem.get(rotulo, 0) + 1
             donos: dict[str, list[str]] = {}
             for c, e in (
                 await conn.execute(

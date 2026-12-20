@@ -305,6 +305,12 @@ async def _publicar(
     automatico: bool,
 ) -> dict[str, Any]:
     assert r.fragmentos is not None
+    if bruto.rotulos_pendentes:
+        for rotulo, autor in bruto.rotulos_pendentes.items():
+            await etiquetar(conn, [bruto.entidade], [rotulo], autor)
+        await conn.execute(
+            update(brutos).where(brutos.c.id == bruto.id).values(rotulos_pendentes=None)
+        )
     resultados: list[dict[str, Any]] = []
     for f in r.fragmentos:
         fonte = fonte_do_fragmento(f, bruto.fonte, bib)
@@ -448,6 +454,7 @@ _COLUNAS_BRUTO = (
     brutos.c.hash_bruto,
     brutos.c.grupo_id,
     brutos.c.tentativas,
+    brutos.c.rotulos_pendentes,
     brutos.c.estado,
 )
 

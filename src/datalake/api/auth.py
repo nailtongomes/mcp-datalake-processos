@@ -9,10 +9,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPBearer
 
 from ..config import Settings, validar_tokens
 
+bearer = Depends(HTTPBearer(auto_error=False))
 log = logging.getLogger(__name__)
 
 
@@ -123,7 +125,7 @@ def ip_de(request: Request) -> str:
 def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
     """Dependência FastAPI. O curador passa em tudo."""
 
-    async def dependencia(request: Request) -> Identidade:
+    async def dependencia(request: Request, _credencial: object = bearer) -> Identidade:
         medidor = request.app.state.medidor
         cabecalho = request.headers.get("authorization", "")
         esquema, _, token = cabecalho.partition(" ")
