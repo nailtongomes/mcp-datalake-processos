@@ -918,3 +918,10 @@ explicitamente e não herda as escritas de ia. A API decide as permissões tamb�
 A auditoria identifica operador e token nas tentativas de leitura operacional. A amostra exige
 grupo e limite de até cinco por chamada. O curador mantém a decisão sobre scripts. Ver
 [plano, ativação e limites](supervisao.md).
+
+**D-81. Histórico de atendimento separado do estado do sinal.**
+Preservamos os contratos da D-42. Uma tabela adicional registra o andamento com autor e
+responsável. Para o cliente, a autorização usa o resumo SHA-256 da entrada completa de
+autenticação na abertura. A impressão curta serve apenas à auditoria. Notas, vínculos e
+resoluções antigas são internos. Só resposta_cliente é explicitamente pública para o autor.
+Ver [fluxo, migração e limites](supervisao.md).

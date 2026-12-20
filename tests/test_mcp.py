@@ -77,6 +77,8 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "documentos_processo",
         "contar_processos",
         "colunas_disponiveis",
+        "acompanhar_sinal",
+        "registrar_diagnostico",
         "reportar_problema",
         "situacao_do_servico",
         "processos_da_pessoa",

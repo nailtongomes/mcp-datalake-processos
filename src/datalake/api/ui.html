@@ -210,7 +210,7 @@ async function supervisionar() {
     lista("Pendências recebidas nas últimas 24 h · até 50 grupos", falhas,
       f => [f.itens + " capturas", f.fonte, f.tipo, f.motivo, f.script || "sem script identificado", "grupo " + f.grupo_id].join(" · "),
       f => api("/v1/pendencias/exportar?limite=1&grupo_id=" + f.grupo_id, {}, true));
-    lista("Sinais abertos (" + resumo.sinais_abertos + ") · últimos 30", sinais, s => "#" + s.id + " · " + s.categoria, s => s.texto);
+    lista("Sinais abertos (" + resumo.sinais_abertos + ") · últimos 30", sinais, s => "#" + s.id + " · " + s.categoria, async s => ({relato:s.texto, ...(await api("/v1/sinais/" + s.id))}));
     lista("Propostas aguardando decisão (" + resumo.propostas_avaliadas + ")", propostas, p => p.nome + " v" + p.versao,
       p => api("/v1/propostas/" + p.id));
     lista("Scripts ativos", scripts, s => s.nome + " v" + s.versao,
@@ -259,7 +259,7 @@ async function iniciar() {
     $("etiquetasConhecidas").innerHTML = etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
-  trocar(painel);
+  if (painel !== "sinais") trocar(painel);
 }
 
 function duracao(s) {
@@ -652,19 +652,57 @@ const OPERACAO = {
     await desenharLista();
   },
 
-  async sinais() {
-    const { sinais } = await api("/v1/sinais?estado=aberto&limite=300");
-    op(sinais.length ? sinais.map((s) => `
-      <div class="grupo"><div><b>#${s.id}</b> <span class="chip">${esc(s.categoria)}</span> <span class="chip">${esc(s.papel)}</span> <span class="apagado">${data(s.criado_em)}</span></div>
-        <div>${esc(s.texto)}</div>${s.entidade ? `<div class="apagado">processo: <a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a></div>` : ""}
-        <div class="filtros" style="margin:6px 0 0"><input size="40" placeholder="o que foi feito" data-resolucao="${s.id}"><button class="mini" data-resolver="${s.id}">Resolver</button></div></div>`).join("")
-      : `<p class="apagado">Nenhum sinal aberto.</p>`);
+  async sinais(estado = "aberto") {
+    const aberto = estado === "aberto";
+    const { sinais } = await api("/v1/sinais?estado=" + estado + "&limite=300");
+    op(`<button id="alternarSinais">Ver ${aberto ? "resolvidos" : "abertos"}</button>` +
+      (sinais.length ? sinais.map(s => `
+      <div class="grupo" data-sinal="${s.id}">
+        <b>#${s.id}</b> <span class="chip">${esc(s.categoria)}</span> <span class="chip">${esc(s.papel)}</span> ${data(s.criado_em)}
+        <div>${esc(s.texto)}</div>${s.entidade ? `<a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a>` : ""}
+        <button class="mini" data-historico>Histórico</button>
+        <div class="filtros">
+          <input data-nota placeholder="Nota interna ou motivo" size="30">
+          ${aberto ? `<button data-fase="investigando">Investigar</button>
+            <button data-fase="diagnosticado">Registrar diagnóstico</button>
+            <button data-fase="validacao">Validar</button>
+            <input data-resposta placeholder="Resposta ao cliente (opcional)" size="32">
+            <button data-fase="resolvido">Resolver</button>` : '<button data-fase="reaberto">Reabrir</button>'}
+        </div>
+      </div>`).join("") : "<p>Nenhum sinal neste estado.</p>"));
+    $("alternarSinais").onclick = () => OPERACAO.sinais(aberto ? "resolvido" : "aberto").catch(erro);
     $("painelOp").onclick = async (ev) => {
-      const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); return; }
-      const id = ev.target.dataset.resolver; if (!id) return;
-      const resolucao = document.querySelector(`[data-resolucao="${id}"]`).value.trim();
-      if (resolucao.length < 3) { erro("escreva o que foi feito (3+ letras)"); return; }
-      try { await enviar(`/v1/sinais/${id}/resolver`, {resolucao}); await OPERACAO.sinais(); contadores(); } catch (e) { erro(e); }
+      const el = ev.target;
+      const bloco = el.closest("[data-sinal]");
+      if (!bloco) return;
+      if (el.dataset.abrir) { ev.preventDefault(); abrir(el.dataset.abrir); return; }
+      const caminho = "/v1/sinais/" + bloco.dataset.sinal;
+      const fase = el.dataset.fase;
+      try {
+        erro();
+        if (fase) {
+          const nota = bloco.querySelector("[data-nota]").value.trim();
+          if (nota.length < 3) return erro("Escreva uma nota interna de pelo menos 3 caracteres.");
+          el.disabled = true;
+          if (fase === "resolvido") {
+            const resposta = bloco.querySelector("[data-resposta]").value.trim();
+            await enviar(caminho + "/resolver", {resolucao:nota, resposta_cliente:resposta || null});
+          } else {
+            await enviar(caminho + "/andamentos", {fase, nota});
+          }
+          if (fase === "resolvido" || fase === "reaberto") {
+            bloco.remove();
+          } else {
+            bloco.querySelector("[data-nota]").value = "";
+          }
+          contadores();
+        } else if (!el.hasAttribute("data-historico")) return;
+        const {historico} = await api(caminho);
+        $("detalhe").innerHTML = "<h3>Histórico #" + bloco.dataset.sinal + "</h3>" +
+          (historico.map(e => `<p><b>${esc(e.fase)}</b> · ${data(e.quando)} · ${esc(e.responsavel || e.autor)}<br>${esc(e.nota)}
+            ${e.resposta ? "<br>Resposta ao cliente: " + esc(e.resposta) : ""}</p>`).join("") || "Sem registros anteriores.");
+      } catch (e) { erro(e); }
+      finally { if (fase) el.disabled = false; }
     };
   },
 

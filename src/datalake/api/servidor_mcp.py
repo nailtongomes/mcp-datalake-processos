@@ -634,6 +634,24 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         return json.dumps(r.json(), ensure_ascii=False) if status == 200 else _erro(r)
 
     @servidor.tool()
+    async def acompanhar_sinal(ctx: Context, sinal_id: int) -> str:
+        """Consulte o histórico pelo protocolo. Leitores e robôs usam o token que abriu o sinal."""
+        return await leitura(ctx, f"/v1/sinais/{sinal_id}")
+
+    @servidor.tool()
+    async def registrar_diagnostico(
+        ctx: Context, sinal_id: int, nota: str, grupo_id: int | None = None
+    ) -> str:
+        """(ia ou curador) Registra diagnóstico interno de um sinal aberto."""
+        status, r = await api.chamar(
+            ctx,
+            "POST",
+            f"/v1/sinais/{sinal_id}/andamentos",
+            json={"fase": "diagnosticado", "nota": nota, "grupo_id": grupo_id},
+        )
+        return r.text if status == 200 else _erro(r)
+
+    @servidor.tool()
     async def reportar_problema(
         ctx: Context,
         categoria: Literal[

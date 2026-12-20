@@ -13,8 +13,8 @@ from typing import Any
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .pipeline import NaoEncontrado
-from .schema import sinais
+from .pipeline import Conflito, NaoEncontrado
+from .schema import grupos, propostas, sinais, trilha_sinais
 
 CATEGORIAS = (
     "dado_errado",  # a ficha diz algo que não bate com o tribunal
@@ -75,3 +75,111 @@ async def resolver(conn: AsyncConnection, sinal_id: int, resolucao: str) -> None
     )
     if not feito.rowcount:
         raise NaoEncontrado("sinal não encontrado ou já resolvido")
+
+
+async def registrar_evento(
+    conn: AsyncConnection,
+    sinal_id: int,
+    autor: str,
+    fase: str,
+    nota: str | None = None,
+    resposta: str | None = None,
+    grupo_id: int | None = None,
+    proposta_id: int | None = None,
+    responsavel: str | None = None,
+    dono: str | None = None,
+) -> None:
+    for tabela, chave in ((grupos, grupo_id), (propostas, proposta_id)):
+        if (
+            chave is not None
+            and await conn.scalar(select(tabela.c.id).where(tabela.c.id == chave)) is None
+        ):
+            raise NaoEncontrado("grupo ou proposta inexistente")
+    await conn.execute(
+        insert(trilha_sinais).values(
+            sinal_id=sinal_id,
+            autor=autor,
+            fase=fase,
+            nota=nota,
+            resposta=resposta,
+            grupo_id=grupo_id,
+            proposta_id=proposta_id,
+            responsavel=responsavel,
+            dono=dono,
+            quando=time.time(),
+        )
+    )
+
+
+async def acompanhar(
+    conn: AsyncConnection, sinal_id: int, dono: str | None = None
+) -> dict[str, Any]:
+    """A projeção do cliente nunca inclui a resolução interna ou a impressão do autor."""
+    t = trilha_sinais.c
+    q = select(sinais.c.estado).where(sinais.c.id == sinal_id)
+    if dono is not None:
+        q = q.where(select(t.id).where(t.sinal_id == sinal_id, t.dono == dono).exists())
+    estado = await conn.scalar(q)
+    if estado is None:
+        raise NaoEncontrado("sinal não encontrado")
+    campos = [t.fase, t.quando, t.resposta]
+    if dono is None:
+        campos.extend([t.autor, t.responsavel, t.nota, t.grupo_id, t.proposta_id])
+    eventos = await conn.execute(
+        select(*campos).where(t.sinal_id == sinal_id).order_by(t.id.desc()).limit(100)
+    )
+    historico = [dict(r) for r in eventos.mappings()]
+    return {"id": sinal_id, "estado": estado, "historico": historico}
+
+
+async def atualizar(
+    conn: AsyncConnection,
+    sinal_id: int,
+    autor: str,
+    fase: str,
+    nota: str,
+    grupo_id: int | None,
+    proposta_id: int | None,
+    responsavel: str | None,
+) -> None:
+    atual = await acompanhar(conn, sinal_id)
+    anterior = atual["historico"][0]["fase"] if atual["historico"] else ABERTO
+    if atual["estado"] == RESOLVIDO:
+        if fase != "reaberto":
+            raise Conflito("reabra o sinal antes de investigar")
+        if not atual["historico"]:
+            legado = (
+                await conn.execute(
+                    select(sinais.c.resolucao, sinais.c.resolvido_em).where(sinais.c.id == sinal_id)
+                )
+            ).one()
+            await conn.execute(
+                insert(trilha_sinais).values(
+                    sinal_id=sinal_id,
+                    autor="legado",
+                    fase=RESOLVIDO,
+                    nota=legado.resolucao,
+                    quando=legado.resolvido_em or time.time(),
+                )
+            )
+        await conn.execute(
+            update(sinais)
+            .where(sinais.c.id == sinal_id)
+            .values(estado=ABERTO, resolucao=None, resolvido_em=None)
+        )
+    elif fase == "reaberto":
+        raise Conflito("sinal já aberto")
+    elif fase == "validacao" and anterior not in ("diagnosticado", "correcao_proposta"):
+        raise Conflito("registre o diagnóstico antes da validação")
+    elif fase == "correcao_proposta" and proposta_id is None:
+        raise ValueError("informe proposta_id")
+    await registrar_evento(
+        conn,
+        sinal_id,
+        autor,
+        fase,
+        nota,
+        grupo_id=grupo_id,
+        proposta_id=proposta_id,
+        responsavel=responsavel or autor,
+    )

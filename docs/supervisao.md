@@ -55,11 +55,41 @@ resolve sinais ou reprocessa. O catálogo MCP é compartilhado e a API autoriza 
 As leituras operacionais registram a tentativa com rota, impressão do token e operador,
 sem copiar o conteúdo da resposta. A auditoria é uma escrita interna.
 
+## Etapa 2 — gestão de problemas (implementada localmente)
+
+- [x] Histórico, responsável por andamento, vínculo com grupo e proposta, diagnóstico,
+  validação, resposta ao cliente e reabertura. Os estados externos continuam aberto/resolvido.
+- [x] Migração aditiva 0003 e teste de upgrade com sinal existente. A versão anterior não
+  reconhece 0003. Antes do deploy faça backup e ensaie a restauração em homologação.
+  O downgrade remove o histórico. Para reverter, pause escritas, preserve o banco novo
+  e restaure o backup compatível com a imagem anterior, conciliando as escritas posteriores.
+- [x] Cobertura de isolamento, validação, reversão transacional e fluxo MCP.
+
+**Cliente ou robô.** Guarde o ID de POST /v1/sinais ou reportar_problema. Consulte
+GET /v1/sinais/{id} ou acompanhar_sinal com o mesmo token e papel. Só aparecem fase,
+data e resposta pública nos últimos 100 eventos, mais recentes primeiro. Outro token,
+inclusive após rotação, recebe 404. Relatos anteriores a 0003 ficam acessíveis apenas
+à equipe porque a impressão curta antiga não comprova titularidade.
+
+**Operação.** Na aba Sinais abra o histórico, registre uma nota interna, valide a correção
+e preencha separadamente a resposta ao cliente. Em resolvidos, reabra com motivo se necessário.
+O supervisor consulta o histórico. A escrita exige ia ou curador. Pelo MCP,
+registrar_diagnostico aceita sinal_id, nota e grupo_id opcional. Pela API, envie por exemplo
+a POST /v1/sinais/{id}/andamentos:
+
+```json
+{"fase":"diagnosticado","nota":"O campo mudou no HTML","responsavel":"plantao"}
+```
+
+Fases aceitas: investigando, diagnosticado, correcao_proposta (exige proposta_id),
+validacao (após diagnóstico ou proposta) e reaberto (apenas para sinal resolvido).
+O responsável padrão é a impressão do token do operador. Os vínculos opcionais grupo_id e
+proposta_id devem existir. POST /v1/sinais/{id}/resolver mantém a resolução interna
+obrigatória no campo resolucao e aceita resposta_cliente opcional. Integrações antigas
+podem continuar resolvendo diretamente. O histórico registra cada ação na mesma transação.
+
 ## Próximas entregas
 
-- [ ] **2. Gestão de problemas.** Evoluir sinais com responsável, diagnóstico, histórico,
-  vínculo a grupo e proposta, validação e reabertura. Manter aberto/resolvido para integrações
-  antigas. Testar que cada cliente acompanha apenas seus relatos, sem detalhes internos.
 - [ ] **3. Correção assistida.** Isolar execução antes de aceitar código de agentes externos
   (D-48). Limitar CPU, memória, rede e concorrência. Exigir nova versão, fixture anonimizada,
   backtest e comparação campo a campo inclusive quando o schema continua válido.
@@ -79,3 +109,13 @@ resumo, histórico e telemetria, os 27 testes de supervisão, MCP e telemetria p
 Ruff, mypy e os 19 casos da biblioteca passaram. No Chromium, com banco temporário,
 validamos login de supervisor, ausência dos controles administrativos e abertura de
 script ativo. Sem implantação ou ensaio de carga em produção.
+
+## Validação local da etapa 2 e critério de integração
+
+O pytest do CI percorre POST, PUT, PATCH e DELETE de /v1 publicados no OpenAPI e exige
+403 para supervisor, inclusive nas novas rotas. Mantenha também testes com chamadas
+válidas pelo MCP. A suíte local passou com 274 testes. Depois de adicionar o caso de
+reabertura de sinal legado, passaram os 13 testes de sinais e go-live. Ruff, mypy e os
+19 casos da biblioteca passaram. Chromium com banco temporário confirmou diagnóstico,
+resolução com resposta e reabertura. Só integrar após os dois jobs do CI remoto
+(qualidade e imagem) passarem para a revisão do PR.

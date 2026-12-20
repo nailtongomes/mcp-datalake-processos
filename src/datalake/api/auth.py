@@ -22,6 +22,8 @@ class Identidade:
     cliente: str | None  # só para leitor: escopo de leitura
     impressao: str  # "token:" + 10 hex do SHA-256, nunca o token
 
+    dono_sinais: str
+
     @property
     def escopo(self) -> str | None:
         """Cliente para filtrar leituras; ``None`` quando vê tudo (ia, curador)."""
@@ -47,7 +49,17 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
         nome, _, cliente = papel.partition("@")
-        tokens.append((token.encode(), Identidade(nome, cliente or None, impressao(token))))
+        tokens.append(
+            (
+                token.encode(),
+                Identidade(
+                    nome,
+                    cliente or None,
+                    impressao(token),
+                    hashlib.sha256(entrada.encode()).hexdigest(),
+                ),
+            )
+        )
     return tokens
 
 
