@@ -206,10 +206,78 @@ Use chave_alerta para reconhecer o mesmo alerta em consultas repetidas. Não há
 envio automático nem persistência de notificações. Para suspender, interrompa
 as consultas. Esta etapa não exige nova migração.
 
+## Etapa 5B entregue — operação assistida (#27)
+
+Faça backup e aplique a migração 0005 antes de atualizar. Ela cria duas tabelas e
+um índice por data de publicação em limpos. Reserve uma janela para o índice em
+bases grandes. Ensaie em cópia isolada com o mesmo volume antes de habilitar a rotina.
+Rode `.venv/bin/pytest tests/test_agente.py tests/test_migrations.py`.
+
+### Plantão pelo MCP
+
+1. Com supervisor, consulte radar_parsers (GET /v1/operacao/radar). falhas_recentes
+   traz até 50 IDs de pendências nas últimas horas, inclusive na janela aberta.
+   alertas compara janelas fechadas. Pendências usam o denominador da etapa 5A.
+   Para preenchimento, cada versão limpa publicada no período conta uma vez.
+   Compara por fonte, tipo e script, indicando as versões presentes. Verifica na
+   raiz partes, movimentos, movimentacoes, classe, assunto, assuntos e valor_causa.
+   Zero é preenchido. Ausência, nulo, texto em branco e coleções vazias não são.
+   O padrão exige 30 publicações em cada janela e queda de 5 pontos percentuais.
+   Falta de volume, ausência total de publicação e campos aninhados podem ocultar falhas.
+2. Use pacote_reparo com nome do script e até três IDs de amostras do alerta
+   (GET /v1/operacao/reparo/{nome}?ids=123). Sem IDs consulta pendências, incluindo
+   casos sem script do mesmo tipo. O pacote inclui o código e as fixtures aprovadas
+   do pacote em disco. Esses artefatos são confiados ao processo de revisão do Git,
+   portanto aceite apenas casos sintéticos. Não execute código retornado no cliente.
+3. O servidor pseudonimiza amostras de produção antes de responder. Usa segredo
+   aleatório por pacote e preserva vínculos de valores iguais no mesmo contexto.
+   Os dados continuam sensíveis. A estrutura, comprimentos e pontuação podem permitir
+   inferências. Chaves, atributos desconhecidos e identificadores mudam, datas podem
+   ser substituídas e verificadores de documentos podem deixar de ser válidos.
+   Corpos indisponíveis ou acima de 100 mil caracteres podem ser omitidos.
+   Revise o exemplo antes de o incorporar ao Git. Nunca substitua por um bruto real.
+4. Com ia, proponha a correção por propor_script, aumentando VERSAO e incluindo
+   exemplos com entrada mascarada e esperado revisado. Confira extrações, regressões
+   e fixtures no detalhe da proposta. Registre diagnóstico no sinal correspondente.
+   O curador decide por decidir_proposta e pode usar reverter_parser com pid e motivo.
+5. Para agendar, configure DATALAKE_RADAR_DIARIO=true e reinicie o serviço.
+   O agendador verifica a cada cinco minutos se falta o boletim do último dia UTC
+   completo. Há um único destino interno, operacao, com chave única por destino e
+   fim da janela. Não envia mensagens externas nem recupera dias anteriores perdidos.
+   resumo_operacional mostra o último fechamento e quantidade de alertas.
+   relatorios_radar (GET /v1/operacao/relatorios) mostra até sete boletins.
+   A limpeza na geração mantém o fechamento atual e até 30 anteriores.
+   Acompanhe duracao_ms e confronte os alertas com incidentes confirmados.
+
+### Formato do cliente
+
+- Com ia, use propor_adaptador (POST /v1/adaptadores) com cliente que tenha visão,
+  nome, versao, codigo Python e casos sintéticos. Cada caso exige entrada e esperado.
+  Exemplo de código e caso para transformar a seção consolidado da ficha em JSON
+
+```json
+{"cliente":"a","nome":"extrato","versao":1,
+ "codigo":"def transformar(ficha): return {'origens': ficha['fontes']}",
+ "casos":[{"entrada":{"fontes":["pje"]},"esperado":{"origens":["pje"]}}]}
+```
+
+- Revise consultar_adaptadores com pid para ver o código e os casos persistidos.
+  A aprovação repete a avaliação isolada com as fixtures da proposta e da linhagem
+  ativa. O curador usa decidir_adaptador com pid, acao (aprovar, recusar ou reverter)
+  e motivo. A reversão restaura a versão anterior ou desativa a primeira versão.
+  Mantenha um único publicador, como na etapa 4.
+- O leitor consulta as versões ativas em GET /v1/adaptadores e chama exportar_ficha
+  com pid e entidade (GET /v1/adaptadores/{pid}/ficha?entidade=...). Somente fichas
+  das visões do cliente são aceitas. Acesso direto a uma chave não basta. A saída
+  é objeto ou lista JSON em dados. Cada transformação usa um novo filho isolado.
+- Para suspender, desative o agendamento, reverta as versões ativas e, se necessário,
+  volte à imagem anterior mantendo o banco e o histórico.
+
 ## Próximas entregas
 
-- [ ] **5B. Automação.** Agendar relatórios, persistir a deduplicação por destino,
-  medir custo em bases representativas e calibrar falsos positivos com o curador.
+- [ ] Medir custo e falsos positivos em homologação representativa, calibrar por fonte
+  e avaliar exportação em lote, CSV e JSONL. O agente externo ainda precisa ser
+  configurado para consultar os boletins. Nenhuma decisão é automática.
 
 Para cada entrega, executar o CI de qualidade, conferir os contratos dos perfis antigos e
 documentar como desativar a mudança. O perfil ia existente continua com as permissões da D-74.

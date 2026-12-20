@@ -22,7 +22,7 @@ def _rpc(cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any
     return cliente.http.post("/mcp", json=corpo, headers=cab)
 
 
-def _ferramenta(cliente: Cliente, papel: str, ferramenta: str, **args: Any) -> str:
+def _ferramenta(cliente: Cliente, papel: str, ferramenta: str, /, **args: Any) -> str:
     r = _rpc(cliente, papel, "tools/call", {"name": ferramenta, "arguments": args})
     assert r.status_code == 200, r.text
     resultado = r.json()["result"]
@@ -70,6 +70,14 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "resumo_operacional",
         "listar_falhas",
         "monitorar_falhas",
+        "radar_parsers",
+        "pacote_reparo",
+        "relatorios_radar",
+        "reverter_parser",
+        "propor_adaptador",
+        "consultar_adaptadores",
+        "decidir_adaptador",
+        "exportar_ficha",
         "listar_sinais",
         "consultar_script",
         "consultar_auditoria",
@@ -200,9 +208,14 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "decidir_proposta",
             "registrar_diagnostico",
             "reportar_problema",
+            "propor_adaptador",
+            "decidir_adaptador",
+            "reverter_parser",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
-        assert t["annotations"]["destructiveHint"] == (t["name"] == "decidir_proposta")
+        assert t["annotations"]["destructiveHint"] == (
+            t["name"] in {"decidir_proposta", "decidir_adaptador", "reverter_parser"}
+        )
     for ferramenta, args in [
         ("contar_processos", {}),
         ("ficha_processo", {"numero": CNJ}),

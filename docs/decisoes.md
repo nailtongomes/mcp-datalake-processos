@@ -961,3 +961,12 @@ A primeira entrega calcula taxas sob demanda, em janelas completas, com mínimo 
 observações em ambos os períodos. A fonte mantém seu próprio total para continuar
 comparável após uma troca de parser. A chave identifica o período e o grupo para
 evitar notificações repetidas no consumidor. [Semântica e limites](supervisao.md).
+
+**D-87. Operação assistida e saídas por cliente (#27).**
+O radar compara publicações limpas para detectar campos que deixam de ser extraídos.
+Boletins internos são opcionais, persistidos por destino e janela. As amostras de
+reparo são pseudonimizadas por pacote. Não se modifica o corpo original.
+Adaptadores recebem apenas a ficha consolidada autorizada por visão. A execução usa
+seccomp-v1 em filho novo por ficha, inclusive no consumo. Proposta e aprovação
+validam casos atuais e anteriores. O curador decide e reverte em transação auditada.
+[Procedimentos, escopo e limites](supervisao.md).

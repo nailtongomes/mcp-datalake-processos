@@ -26,6 +26,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import (
     __version__,
+    adaptadores,
     analises,
     backup,
     conhecimento,
@@ -37,6 +38,7 @@ from .. import (
     pedidos,
     pessoas,
     propostas,
+    radar,
     reanalise,
     receitas,
     sinais,
@@ -58,7 +60,8 @@ from ..ingestao import Entrada, ingerir
 from ..isolamento import AvaliacaoInterrompida, Isolado
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
-from ..schema import auditoria, entidades, etiquetas, scripts, visoes
+from ..schema import adaptadores as tabela_saida
+from ..schema import auditoria, entidades, etiquetas, relatorios, scripts, visoes
 from ..schema import propostas as tabela_propostas
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
@@ -652,6 +655,8 @@ def create_app(
         await pilha.enter_async_context(mcp.session_manager.run())
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
+        if tarefas and settings.radar_diario:
+            rodando.append(asyncio.create_task(radar.agendar(servicos.db, parar)))
         if tarefas and settings.worker_enabled:
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
@@ -2421,6 +2426,13 @@ def create_app(
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             dados = await consultas.resumo(conn, janela_horas * 3600)
+            t = relatorios.c
+            ultimo = await conn.scalar(
+                select(t.dados).where(t.destino == "operacao").order_by(t.fim.desc()).limit(1)
+            )
+            dados["radar"] = (
+                {"fim": ultimo["fim"], "alertas": len(ultimo["alertas"])} if ultimo else None
+            )
             dados["sinais_abertos"] = await conn.scalar(
                 select(func.count()).where(tabela_sinais.c.estado == sinais.ABERTO)
             )
@@ -2757,6 +2769,113 @@ def create_app(
             yield ident
 
     publicador = Depends(_publicador)
+
+    @app.get("/v1/operacao/radar")
+    async def ver_radar(
+        horas: int = Query(24, ge=1, le=168),
+        minimo: int = Query(30, ge=1),
+        queda_pp: int = Query(5, ge=1, le=100),
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await radar.diagnostico(conn, time.time(), horas, minimo, queda_pp)
+
+    @app.get("/v1/operacao/relatorios")
+    async def relatorios_radar(_: Identidade = operacao) -> dict[str, Any]:
+        t = relatorios.c
+        async with servicos.db.leitura() as conn:
+            return {
+                "relatorios": list(
+                    (
+                        await conn.execute(
+                            select(t.dados)
+                            .where(t.destino == "operacao")
+                            .order_by(t.fim.desc())
+                            .limit(7)
+                        )
+                    ).scalars()
+                )
+            }
+
+    @app.get("/v1/operacao/reparo/{nome}")
+    async def reparo(
+        nome: str, ids: list[int] = Query(default=[], max_length=3), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await radar.pacote(conn, servicos.biblioteca, nome, ids)
+
+    vagas_saida = asyncio.Semaphore(2)
+    versoes = tabela_saida.c
+
+    @app.post("/v1/adaptadores")
+    async def propor_saida(corpo: adaptadores.Proposta, ident: Identidade = ia) -> dict[str, Any]:
+        async with vagas_saida:
+            return await adaptadores.propor(servicos.db, corpo, ident.impressao)
+
+    @app.get("/v1/adaptadores")
+    async def listar_saidas(ident: Identidade = consumo) -> dict[str, Any]:
+        q = select(versoes.id, versoes.nome, versoes.versao, versoes.cliente, versoes.estado)
+        if ident.escopo:
+            q = q.where(versoes.cliente == ident.escopo, versoes.estado == "ativa")
+        async with servicos.db.leitura() as conn:
+            return {
+                "adaptadores": [
+                    dict(x)
+                    for x in (
+                        await conn.execute(q.order_by(versoes.id.desc()).limit(200))
+                    ).mappings()
+                ]
+            }
+
+    @app.get("/v1/adaptadores/{pid}")
+    async def detalhe_saida(pid: int, _: Identidade = operacao) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            linha = (
+                (await conn.execute(select(*tabela_saida.c).where(versoes.id == pid)))
+                .mappings()
+                .first()
+            )
+        if not linha:
+            raise NaoEncontrado("adaptador não encontrado")
+        return dict(linha)
+
+    @app.post("/v1/adaptadores/{pid}/decidir")
+    async def decidir_saida(
+        pid: int, corpo: adaptadores.Decisao, ident: Identidade = publicador
+    ) -> dict[str, Any]:
+        async with vagas_saida:
+            return await adaptadores.decidir(servicos.db, pid, corpo, ident.impressao)
+
+    @app.get("/v1/adaptadores/{pid}/ficha")
+    async def exportar_saida(
+        pid: int, entidade: str, ident: Identidade = consumo
+    ) -> dict[str, Any]:
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.leitura() as conn:
+            linha = (
+                await conn.execute(
+                    select(versoes.cliente, versoes.codigo).where(
+                        versoes.id == pid, versoes.estado == "ativa"
+                    )
+                )
+            ).first()
+            if not linha or (ident.escopo is not None and linha.cliente != ident.escopo):
+                raise NaoEncontrado("adaptador não encontrado")
+            if not await conn.scalar(
+                conhecimento.entidades_da_visao(linha.cliente).where(etiquetas.c.entidade == nome)
+            ):
+                raise NaoEncontrado("ficha não encontrada")
+            nota = await consultas.nota_entidade(
+                conn, nome, cliente=linha.cliente, bib=servicos.biblioteca
+            )
+        if not nota.get("consolidado"):
+            raise NaoEncontrado("ficha não encontrada")
+        async with vagas_saida:
+            return {
+                "dados": await adaptadores.transformar(
+                    linha.codigo, nota["consolidado"], settings.script_timeout_seconds
+                )
+            }
 
     @app.post("/v1/propostas/{proposta_id}/aprovar", tags=["biblioteca"])
     async def aprovar_proposta(
