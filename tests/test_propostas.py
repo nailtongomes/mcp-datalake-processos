@@ -77,6 +77,7 @@ def test_exportar_devolver_propor_aprovar(cliente: Cliente) -> None:
     lista = cliente.get("/v1/propostas?estado=avaliada", "ia").json()["propostas"]
     assert [p["id"] for p in lista] == [pid] and lista[0]["aprovavel"] in (True, 1)
     detalhe = cliente.get(f"/v1/propostas/{pid}", "ia").json()
+    assert "_entradas" not in detalhe["avaliacao"]
     assert "codigo" not in detalhe and detalhe["avaliacao"]["script"] == "pje2g_capa_html@1"
     codigo = cliente.get(f"/v1/propostas/{pid}/codigo", "ia")
     assert (
@@ -87,6 +88,8 @@ def test_exportar_devolver_propor_aprovar(cliente: Cliente) -> None:
     ok = cliente.post(f"/v1/propostas/{pid}/aprovar", json={"motivo": "conferido"}).json()
     assert ok["estado"] == "aprovada" and ok["scripts_novos"] == ["pje2g_capa_html@1"]
     assert ok["reprocessados"] == 1
+    revisao = cliente.get(f"/v1/propostas/{pid}").json()["avaliacao"]["reavaliacao"]
+    assert revisao["conferencia_com_devolvidos"]["iguais"] == 1
     assert ok["arquivo"].endswith("pacote-local/scripts/pje2g_capa_html.py")
     cliente.processar()
     _, sobrou = _pendencias(cliente)
@@ -323,3 +326,40 @@ def test_sem_isolamento_nao_usa_executor_de_producao(cliente: Cliente, monkeypat
     assert (
         cliente.post(f"/v1/propostas/{p['id']}/aprovar", json={"forcar": True}).status_code == 409
     )
+
+
+def test_reavaliacao_barra_perda_surgida_depois_da_proposta(cliente: Cliente) -> None:
+    from .test_esteira import HTML
+
+    script = cliente.servicos.biblioteca.scripts["pje_capa_html"]
+    codigo = script.codigo.replace("VERSAO = 1", "VERSAO = 2").replace(
+        '"valor_causa": _valor(', '"valor_causa": None if "layout alternativo" in item else _valor('
+    )
+    p = cliente.post("/v1/propostas", "ia", json={"nome": script.nome, "codigo": codigo}).json()
+    assert p["aprovavel"]
+    cliente.enviar(CAPA, HTML + "<!-- layout alternativo -->")
+    cliente.processar()
+    r = cliente.post(f"/v1/propostas/{p['id']}/aprovar", json={"forcar": True})
+    assert r.status_code == 409 and "perderam campos" in r.json()["detail"]
+    assert cliente.servicos.biblioteca.scripts[script.nome].versao == 1
+    assert cliente.get(f"/v1/propostas/{p['id']}").json()["estado"] == "avaliada"
+    assert cliente.post(f"/v1/propostas/{p['id']}/recusar").status_code == 200
+
+
+def test_exemplos_privados_ate_decisao(cliente: Cliente) -> None:
+    from datalake import propostas
+
+    corpo = {"nome": "novo", "codigo": SCRIPT_NOVO, "exemplos": [{"entrada": HTML_NOVO}]}
+    p = cliente.post("/v1/propostas", "ia", json=corpo).json()
+    assert p["aprovavel"] and "_entradas" not in p
+    pid = p["id"]
+
+    async def registro() -> dict:
+        async with cliente.servicos.db.leitura() as conn:
+            return await propostas.obter(conn, pid, incluir_entradas=True)
+
+    assert "_entradas" in cliente.http.portal.call(registro)["avaliacao"]
+    assert "_entradas" not in cliente.get(f"/v1/propostas/{pid}", "ia").text
+    assert cliente.post(f"/v1/propostas/{pid}/aprovar").status_code == 200
+    a = cliente.http.portal.call(registro)["avaliacao"]
+    assert "_entradas" not in a and a["reavaliacao"]["exemplos"]["ok"] == 1

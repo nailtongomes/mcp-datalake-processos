@@ -933,3 +933,10 @@ recursos. A ausência de isolamento impede a aprovação. O backtest compara tam
 roteamento e a perda de campos em saídas válidas. O curador não pode ignorar bloqueios,
 mesmo usando forcar. Propostas antigas precisam de nova avaliação. Nenhum token ganha
 permissões. [Operação, limites e reversão](supervisao.md).
+
+**D-83. Reavaliar na aprovação.**
+O resultado do envio pode envelhecer enquanto chegam capturas. O curador só publica
+após nova avaliação isolada da proposta com a biblioteca ativa. Uma regressão nova
+impede a gravação mesmo com forcar. O registro aprovado preserva os dois resultados.
+As entradas privadas ficam no JSON da proposta aprovável até a decisão, sem migração.
+Propostas antigas abertas precisam de reenvio. [Limites e reversão](supervisao.md).

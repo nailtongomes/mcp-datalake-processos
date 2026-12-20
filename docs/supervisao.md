@@ -127,11 +127,35 @@ confirme isolamento=seccomp-v1 e os resultados das fixtures antes de habilitar o
 Sem migração nesta etapa. Para suspender, interrompa novos envios e decisões. Se voltar
 à imagem anterior, impeça aprovações até restaurar as proteções.
 
+## Etapa 4A entregue — reavaliação antes de publicar
+
+Reserve a credencial de curador para a decisão humana. Ao aprovar, o serviço confere
+o SHA e a versão, repete a avaliação isolada com a biblioteca em memória, o mesmo
+grupo, tamanho de amostra, exemplos e devoluções aceitas. A amostra é atualizada,
+portanto pode incluir capturas recebidas após a proposta. A aprovação pode levar
+mais 90 segundos de avaliação. Consulte avaliacao.reavaliacao no detalhe após o sucesso.
+
+Se houver regressão, isolamento indisponível ou devolução sem corpo para conferência,
+a API responde 409 antes de gravar o arquivo. A proposta permanece aberta. Em caso
+de avaliação concorrente, tente novamente. Para corrigir código, recuse e reenvie.
+Reenvie também propostas anteriores à 4A. Scripts ativos continuam válidos.
+
+Use exemplos sintéticos. O JSON interno da proposta aprovável mantém as entradas
+até a decisão, inclusive dados devolvidos. A API omite essas entradas. Recuse propostas
+abandonadas para limpar o registro. Antes de voltar à imagem anterior, suspenda envios,
+recuse as propostas abertas nesta versão e desabilite aprovações. A imagem anterior
+pode expor o JSON interno. Considere também a retenção dos backups.
+
+A trava cobre decisões e recarga pela API no mesmo processo. Mantenha um único
+publicador e recarregue após atualizar pacotes em disco, antes de decidir. A ingestão
+continua e a amostra não cobre todo o histórico. A gravação do arquivo, a decisão
+e a recarga ainda podem falhar separadamente.
+
 ## Próximas entregas
 
-- [ ] **4. Publicação segura.** Reavaliar com a biblioteca vigente, bloquear regressões,
-  exigir decisão humana, preservar versão anterior e testar reversão. Separar ativação,
-  simulação e aplicação histórica. Verificar a ficha reclamada e incorporar código e casos ao Git.
+- [ ] **4B. Ativação e reversão.** Preservar a versão anterior, recuperar falhas de
+  publicação e testar reversão. Separar ativação, simulação e aplicação histórica.
+  Verificar a ficha reclamada e incorporar código e casos anonimizados ao Git.
 - [ ] **5. Monitoramento contínuo.** Comparar janelas por fonte e versão com denominadores
   e volume mínimo, deduplicar alertas e produzir relatório periódico. Medir custo e falsos positivos.
 
