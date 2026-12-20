@@ -385,11 +385,20 @@ async def registrar(
     return int(chave[0])
 
 
-async def obter(conn: AsyncConnection, proposta_id: int) -> dict[str, Any]:
+async def obter(
+    conn: AsyncConnection, proposta_id: int, *, incluir_entradas: bool = False
+) -> dict[str, Any]:
     linha = (await conn.execute(select(propostas).where(propostas.c.id == proposta_id))).first()
     if linha is None:
         raise NaoEncontrado("proposta não encontrada")
-    return dict(linha._mapping)
+    item = dict(linha._mapping)
+    if item["estado"] == AVALIADA and "_entradas" not in item["avaliacao"]:
+        item["avaliacao"]["aprovavel"] = False
+        if not item["avaliacao"].get("bloqueios"):
+            item["avaliacao"]["bloqueios"] = ["reenvie a proposta para reavaliação"]
+    if not incluir_entradas:
+        item["avaliacao"].pop("_entradas", None)
+    return item
 
 
 async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, Any]]:
@@ -405,6 +414,7 @@ async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, An
             propostas.c.criado_em,
             propostas.c.decidido_em,
             propostas.c.avaliacao["aprovavel"].label("aprovavel"),
+            propostas.c.avaliacao["_entradas"]["amostra"].as_integer().label("amostra"),
             propostas.c.avaliacao["isolamento"].as_string().label("isolamento"),
         )
         .order_by(propostas.c.id.desc())
@@ -415,7 +425,8 @@ async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, An
     itens = [dict(linha._mapping) for linha in (await conn.execute(consulta)).all()]
     for item in itens:
         isolamento = item.pop("isolamento")
-        if item["estado"] == AVALIADA and isolamento != "seccomp-v1":
+        amostra = item.pop("amostra")
+        if item["estado"] == AVALIADA and (isolamento != "seccomp-v1" or amostra is None):
             item["aprovavel"] = False
     return itens
 
@@ -431,12 +442,27 @@ def gravar_no_pacote_local(settings: Settings, nome: str, codigo: str) -> str:
 
 
 async def decidir(
-    conn: AsyncConnection, proposta_id: int, estado: str, quem: str, motivo: str | None
+    conn: AsyncConnection,
+    proposta_id: int,
+    estado: str,
+    quem: str,
+    motivo: str | None,
+    *,
+    reavaliacao: dict[str, Any] | None = None,
 ) -> None:
+    avaliacao = (await obter(conn, proposta_id))["avaliacao"]
+    if reavaliacao is not None:
+        avaliacao["reavaliacao"] = reavaliacao
     feito = await conn.execute(
         update(propostas)
         .where(propostas.c.id == proposta_id, propostas.c.estado == AVALIADA)
-        .values(estado=estado, decidido_em=time.time(), decidido_por=quem, motivo=motivo)
+        .values(
+            avaliacao=avaliacao,
+            estado=estado,
+            decidido_em=time.time(),
+            decidido_por=quem,
+            motivo=motivo,
+        )
     )
     if not feito.rowcount:
         raise Conflito("a proposta já foi decidida")

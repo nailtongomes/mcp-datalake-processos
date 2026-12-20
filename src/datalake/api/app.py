@@ -2571,10 +2571,8 @@ def create_app(
 
     vaga_avaliacao = asyncio.Lock()
 
-    async def _avaliar_e_registrar(
+    async def _avaliar(
         script: Any,
-        ident: Identidade,
-        autor: str,
         grupo_id: int | None,
         devolvidos: dict[int, Any] | None,
         amostra: int,
@@ -2616,8 +2614,27 @@ def create_app(
                 "exemplos": {},
                 "pendencias": {},
             }
+        return avaliacao
+
+    async def _avaliar_e_registrar(
+        script: Any,
+        ident: Identidade,
+        autor: str,
+        grupo_id: int | None,
+        devolvidos: dict[int, Any] | None,
+        amostra: int,
+        exemplos: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        avaliacao = await _avaliar(script, grupo_id, devolvidos, amostra, exemplos)
+        registro = avaliacao.copy()
+        if avaliacao["aprovavel"]:
+            registro["_entradas"] = {
+                "amostra": amostra,
+                "exemplos": exemplos,
+                "devolvidos": devolvidos,
+            }
         async with servicos.db.escrita() as conn:
-            pid = await propostas.registrar(conn, script, autor, avaliacao, grupo_id)
+            pid = await propostas.registrar(conn, script, autor, registro, grupo_id)
         await _auditar(
             servicos,
             ident,
@@ -2718,14 +2735,22 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{p["nome"]}.py"'},
         )
 
+    trava_publicacao = asyncio.Lock()
+
+    async def _publicador(ident: Identidade = curador) -> AsyncIterator[Identidade]:
+        async with trava_publicacao:
+            yield ident
+
+    publicador = Depends(_publicador)
+
     @app.post("/v1/propostas/{proposta_id}/aprovar", tags=["biblioteca"])
     async def aprovar_proposta(
-        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = curador
+        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = publicador
     ) -> dict[str, Any]:
         """Grava no pacote local e recarrega a biblioteca: vale já, sem build nem deploy."""
         decisao = corpo or DecisaoIn()
         async with servicos.db.leitura() as conn:
-            p = await propostas.obter(conn, proposta_id)
+            p = await propostas.obter(conn, proposta_id, incluir_entradas=True)
         if p["estado"] != propostas.AVALIADA:
             raise Conflito("a proposta já foi decidida")
         if seguranca := p["avaliacao"].get("seguranca"):
@@ -2740,13 +2765,29 @@ def create_app(
                 + " (forcar não remove bloqueios de qualidade)"
             )
         # Releitura: a biblioteca pode ter mudado desde a avaliação (outra versão aprovada).
-        propostas.ler(p["codigo"], p["nome"], servicos.biblioteca)
+        entradas = p["avaliacao"]["_entradas"]
+        script = propostas.ler(p["codigo"], p["nome"], servicos.biblioteca)
+        if script.sha != p["sha"]:
+            raise Conflito("código diferente do avaliado")
+        devolvidos = {int(k): v for k, v in (entradas["devolvidos"] or {}).items()}
+        atual = await _avaliar(
+            script, p["grupo_id"], devolvidos, entradas["amostra"], entradas["exemplos"]
+        )
+        if not atual["aprovavel"]:
+            raise Conflito("reavaliação bloqueada: " + "; ".join(atual["bloqueios"]))
+        if devolvidos and atual["conferencia_com_devolvidos"]["iguais"] != len(devolvidos):
+            raise Conflito("reavaliação incompleta dos itens devolvidos")
         caminho = await asyncio.to_thread(
             propostas.gravar_no_pacote_local, settings, p["nome"], p["codigo"]
         )
         async with servicos.db.escrita() as conn:
             await propostas.decidir(
-                conn, proposta_id, propostas.APROVADA, ident.impressao, decisao.motivo
+                conn,
+                proposta_id,
+                propostas.APROVADA,
+                ident.impressao,
+                decisao.motivo,
+                reavaliacao=atual,
             )
         info = await servicos.recarregar_biblioteca()
         await _auditar(
@@ -2766,7 +2807,7 @@ def create_app(
 
     @app.post("/v1/propostas/{proposta_id}/recusar", tags=["biblioteca"])
     async def recusar_proposta(
-        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = curador
+        proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = publicador
     ) -> dict[str, Any]:
         async with servicos.db.escrita() as conn:
             await propostas.decidir(
@@ -2782,7 +2823,7 @@ def create_app(
     # --- Administração ----------------------------------------------------------------------
 
     @app.post("/v1/biblioteca/recarregar", tags=["biblioteca"])
-    async def recarregar(ident: Identidade = curador) -> dict[str, Any]:
+    async def recarregar(ident: Identidade = publicador) -> dict[str, Any]:
         """Relê os pacotes (depois de um ``git pull``) sem reiniciar."""
         info = await servicos.recarregar_biblioteca()
         await _auditar(servicos, ident, "recarregar_biblioteca", None, info["scripts_novos"])
