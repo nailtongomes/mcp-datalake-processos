@@ -263,7 +263,9 @@ async def bruto(conn: AsyncConnection, bruto_id: int, com_conteudo: bool) -> dic
     return item
 
 
-async def listar_grupos(conn: AsyncConnection, estado: str | None) -> list[dict[str, Any]]:
+async def listar_grupos(
+    conn: AsyncConnection, estado: str | None, limite: int | None = None
+) -> list[dict[str, Any]]:
     pendentes = (
         select(brutos.c.grupo_id, func.count().label("itens"), func.min(brutos.c.id).label("ex"))
         .where(brutos.c.estado.in_(estados.PENDENTES))
@@ -277,6 +279,8 @@ async def listar_grupos(conn: AsyncConnection, estado: str | None) -> list[dict[
     )
     if estado:
         q = q.where(grupos.c.estado == estado)
+    if limite is not None:
+        q = q.order_by(None).order_by(pendentes.c.itens.desc(), grupos.c.id).limit(limite)
     saida = []
     agora = time.time()
     for linha in (await conn.execute(q)).all():
@@ -509,3 +513,23 @@ async def frescor(
             item["pedidos_abertos"] = sorted(set(abertos[nome]))
         saida.append(item)
     return saida
+
+
+async def falhas_operacionais(
+    conn: AsyncConnection, horas: int, fonte: str | None, script: str | None, motivo: str | None
+) -> list[dict[str, Any]]:
+    """Pendências atuais por grupo e versão registrada na captura."""
+    b = brutos.c
+    campos = (b.grupo_id, b.fonte, b.tipo, b.script, b.script_versao, grupos.c.motivo)
+    q = (
+        select(*campos, func.count().label("itens"))
+        .select_from(brutos.join(grupos, b.grupo_id == grupos.c.id))
+        .where(b.estado.in_(estados.PENDENTES), b.recebido_em >= time.time() - horas * 3600)
+        .group_by(*campos)
+        .order_by(func.count().desc(), *campos)
+        .limit(50)
+    )
+    for coluna, valor in ((b.fonte, fonte), (b.script, script), (grupos.c.motivo, motivo)):
+        if valor is not None:
+            q = q.where(coluna == valor)
+    return [dict(r) for r in (await conn.execute(q)).mappings()]

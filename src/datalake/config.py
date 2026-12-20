@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DIA = 86_400
 
-PAPEIS = ("robo", "leitor", "ia", "curador")
+PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor")
 
 
 TOKEN_MINIMO = 24  # secrets.token_urlsafe(32) dá 43
@@ -33,12 +34,19 @@ def problema_token(token: str) -> str | None:
 def validar_tokens(entradas: list[str]) -> None:
     """Formato ``papel:token`` ou ``leitor@cliente:token``; o mesmo token não se repete e não
     pode ser fraco (D-77)."""
+    supervisores: set[str] = set()
     vistos: set[str] = set()
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
         nome = papel.split("@", 1)[0]
         if nome not in PAPEIS or not token:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
+        if nome == "supervisor":
+            if not re.fullmatch(r"supervisor@[a-z0-9_-]{1,48}", papel):
+                raise ValueError("use supervisor@nome com letras minúsculas, números, _ ou -")
+            if papel in supervisores:
+                raise ValueError("supervisor repetido")
+            supervisores.add(papel)
         if nome == "leitor" and "@" not in papel:
             raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
         if motivo := problema_token(token):

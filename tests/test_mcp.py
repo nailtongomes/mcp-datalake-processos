@@ -22,8 +22,8 @@ def _rpc(cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any
     return cliente.http.post("/mcp", json=corpo, headers=cab)
 
 
-def _ferramenta(cliente: Cliente, papel: str, nome: str, **args: Any) -> str:
-    r = _rpc(cliente, papel, "tools/call", {"name": nome, "arguments": args})
+def _ferramenta(cliente: Cliente, papel: str, ferramenta: str, **args: Any) -> str:
+    r = _rpc(cliente, papel, "tools/call", {"name": ferramenta, "arguments": args})
     assert r.status_code == 200, r.text
     resultado = r.json()["result"]
     texto: str = resultado["content"][0]["text"]
@@ -67,6 +67,11 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert "ficha_processo" in r.json()["result"]["instructions"]
     nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
     assert nomes == {
+        "resumo_operacional",
+        "listar_falhas",
+        "listar_sinais",
+        "consultar_script",
+        "consultar_auditoria",
         "buscar_processos",
         "ficha_processo",
         "documentos_processo",

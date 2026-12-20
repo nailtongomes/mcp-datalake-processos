@@ -17,6 +17,7 @@ PACOTE = RAIZ / "pacotes" / "juridico"
 FIXTURES = PACOTE / "fixtures"
 
 TOKENS = {
+    "supervisor": "supervisor-teste-0123456789abcdef",
     "robo": "robo-token-0123456789abcdef",
     "leitor_a": "leitor-a-token-0123456789ab",
     "leitor_b": "leitor-b-token-0123456789ab",
@@ -44,6 +45,7 @@ def settings(tmp_path: Path, pacote: Path) -> Settings:
         data_dir=tmp_path,
         pacotes=[pacote],
         tokens=[
+            f"supervisor@plantao:{TOKENS['supervisor']}",
             f"robo:{TOKENS['robo']}",
             f"leitor@a:{TOKENS['leitor_a']}",
             f"leitor@b:{TOKENS['leitor_b']}",
