@@ -3264,7 +3264,9 @@ def create_app(
         return {"itens": itens}
 
     @app.get("/v1/operacao/grupos/{grupo_id}/reparo")
-    async def preparar_reparo(grupo_id: int, ident: Identidade = operacao) -> dict[str, Any]:
+    async def preparar_reparo(
+        grupo_id: int, inicio: int = Query(0, ge=0), ident: Identidade = operacao
+    ) -> dict[str, Any]:
         """Pacote mascarado de leitura, sem reservar ou alterar o grupo."""
         b = brutos.c
         bib = servicos.biblioteca
@@ -3299,8 +3301,9 @@ def create_app(
                     script=r.script,
                     versao=r.script_versao,
                     motivo=(r.erro or "").partition(":")[0] or None,
-                    conteudo=texto[:16000],
-                    truncado=len(texto) > 16000 or len(corpo or "") > 100000,
+                    conteudo=texto[inicio : inicio + 16000],
+                    proximo_inicio=inicio + 16000 if len(texto) > inicio + 16000 else None,
+                    truncado=len(texto) > inicio + 16000 or texto == "[amostra grande omitida]",
                     disponivel=corpo is not None,
                 )
             )

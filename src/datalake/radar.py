@@ -98,6 +98,15 @@ class Sanitizador:
         return x
 
     def entrada(self, s: str) -> str:
+        from .limpeza_html import limpar_html
+
+        if len(s) <= 2000000 and s.lstrip().startswith("<"):
+            s = limpar_html(s)
+            if len(s) <= 400000:
+                html = _Html(self)
+                html.feed(s)
+                html.close()
+                return "".join(html.saida)
         if len(s) > 100000:
             return "[amostra grande omitida]"
         try:

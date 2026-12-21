@@ -43,7 +43,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 6
+VERSAO = 7
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -108,7 +108,7 @@ def _forma(d):
         return "jusbr_v2"
     if _itens_pdpj(d):
         return "pdpj"
-    if _itens_djen(d):
+    if _vazia(d) or _itens_djen(d):
         return "djen"
     if isinstance(d, dict) and "numero_processo" in d and any(k in d for k in _SECOES):
         return "consolidado"
@@ -119,6 +119,16 @@ def _forma(d):
     if _eh_publicacao(d):
         return "publicacoes"
     return None
+
+
+def _vazia(d):
+    return (
+        isinstance(d, dict)
+        and d.get("status") == "success"
+        and type(d.get("count")) is int
+        and d["count"] == 0
+        and d.get("items") == []
+    )
 
 
 def reconhece(item):
@@ -275,6 +285,10 @@ def _movimentos(numero, movimentos, grau=None, segundos=False):
             "data_hora": data_hora,
             "descricao": descricao,
         }
+        if tipo := _nome(m.get("tipo")):
+            mov["tipo"] = tipo
+        if doc := _texto(m.get("idDocumento") or m.get("id_documento")):
+            mov["id_documento"] = doc
         if grau:
             mov["grau"] = grau
         saida.append(mov)
@@ -508,14 +522,32 @@ def _documentos_pdpj(docs):
                 "tipo": _nome(d.get("tipo")),
                 "data_juntada": d.get("dataHoraJuntada"),
                 "sigilo": sigilo if isinstance(sigilo, str) else None,
-                "mime": arquivo.get("tipo"),
+                "mime": {
+                    "PDF": "application/pdf",
+                    "HTML": "text/html",
+                    "APPLICATION_PDF": "application/pdf",
+                    "TEXT_HTML": "text/html",
+                }.get(arquivo.get("tipo"), arquivo.get("tipo")),
                 "tamanho_bytes": arquivo.get("tamanho"),
                 "tamanho_texto": arquivo.get("tamanhoTexto"),
-                "ids": {"origem": d.get("idOrigem"), "codex": d.get("idCodex")},
+                "ids": {
+                    "pdpj": d.get("id"),
+                    "origem": d.get("idOrigem"),
+                    "codex": d.get("idCodex"),
+                },
                 "links": {"binario": d.get("hrefBinario"), "texto": d.get("hrefTexto")},
             }
         )
     return saida
+
+
+def _grau(t):
+    return _texto((t.get("grau") or {}).get("sigla")) or {
+        "PRIMEIRO_GRAU": "G1",
+        "SEGUNDO_GRAU": "G2",
+        "TURMA_RECURSAL": "TR",
+        "SUPERIOR": "SUP",
+    }.get(t.get("instancia"))
 
 
 def _pdpj(itens):
@@ -536,7 +568,7 @@ def _pdpj(itens):
     # em duas tramitações conta uma vez só, pelo maior número de ocorrências numa delas.
     movimentos, maximo = {}, {}
     for t in tramitacoes:
-        grau = _texto((t.get("grau") or {}).get("sigla")) or None
+        grau = _grau(t)
         bloco = _movimentos(numero, t.get("movimentos"), grau, segundos=True)
         contagem = {}
         for m in bloco["movimentos"] if bloco else []:
@@ -564,7 +596,7 @@ def _pdpj(itens):
             "assuntos": [_nome(a) for a in atual.get("assunto") or []],
             "orgao_julgador": orgao,
             "comarca": comarca or None,
-            "grau": (atual.get("grau") or {}).get("sigla"),
+            "grau": _grau(atual),
             "data_ajuizamento": atual.get("dataHoraAjuizamento"),
             "valor_acao": atual.get("valorAcao"),
             "partes": [_parte_pdpj(p) for p in partes if isinstance(p, dict)],
@@ -572,7 +604,34 @@ def _pdpj(itens):
             # da "foto" que existe nela (D-22).
             "consultado_em": lista[-1]["data_hora"] if lista else None,
         }
-        fragmentos += _da_captura("pdpj", "capa", _capa(dp))
+        capa = _capa(dp)
+        codigo = _texto(_ultimo(atual.get("classe")).get("codigo"))
+        if re.fullmatch(r"\d{1,8}", codigo):
+            capa["classe_codigo"] = codigo
+        for campo, chave in [
+            ("liminar", "tutela_liminar"),
+            ("justicaGratuita", "justica_gratuita"),
+        ]:
+            if isinstance(atual.get(campo), bool):
+                capa[chave] = atual[campo]
+        nivel = atual.get("nivelSigilo", itens[0].get("nivelSigilo"))
+        if type(nivel) is int and nivel >= 0:
+            capa["segredo_justica"] = nivel > 0
+        relacionados = []
+        for rel in atual.get("processosRelacionados") or []:
+            cnj = re.sub(r"\D", "", _texto(rel.get("numeroProcesso")))
+            if len(cnj) == 20:
+                relacionados.append(
+                    {
+                        "numero": f"{cnj[:7]}-{cnj[7:9]}.{cnj[9:13]}."
+                        f"{cnj[13]}.{cnj[14:16]}.{cnj[16:]}",
+                        "tipo_relacao": _nome(rel.get("tipoRelacao")),
+                        "classe": _nome(rel.get("classe")),
+                    }
+                )
+        if relacionados:
+            capa["processos_relacionados"] = relacionados
+        fragmentos += _da_captura("pdpj", "capa", capa)
     if lista:
         fragmentos += _da_captura(
             "pdpj", "movimentacao", {"numero_processo": numero, "movimentos": lista}
@@ -594,6 +653,8 @@ def _da_captura(sugerida, tipo, dados):
 
 
 def extrai(item):
+    if _vazia(json.loads(item)):
+        return {"sem_efeito": True}
     d = json.loads(item)
     forma = _forma(d)
     fragmentos = []
@@ -608,6 +669,33 @@ def extrai(item):
             raise ValueError(f"esperava publicações de um processo, vieram {len(numeros)}")
         numero = numeros.pop() if numeros else None
         fragmentos += _fragmento("djen", "publicacao", _publicacoes(numero, itens))
+        i = itens[0]
+        if (
+            isinstance(d, dict)
+            and "items" in d
+            and numero
+            and i.get("nomeClasse")
+            and i.get("nomeOrgao")
+        ):
+            partes = {
+                (_texto(x.get("nome")), x.get("polo"))
+                for pub in itens
+                for x in pub.get("destinatarios") or []
+                if x.get("nome")
+            }
+            capa = {
+                "numero": numero,
+                "classe": _texto(i["nomeClasse"]),
+                "orgao_julgador": _texto(i["nomeOrgao"]),
+                "tribunal": i.get("siglaTribunal"),
+                "partes": [
+                    _parte({"nome": nome, "polo": {"A": "ATIVO", "P": "PASSIVO"}.get(polo, polo)})
+                    for nome, polo in sorted(partes, key=str)
+                ],
+            }
+            if re.fullmatch(r"\d{1,8}", _texto(i.get("codigoClasse"))):
+                capa["classe_codigo"] = _texto(i["codigoClasse"])
+            fragmentos += _fragmento("djen", "capa", capa)
     elif forma == "consolidado":
         numero = d["numero_processo"]
         tribunal = _ou_nada(d.get("tribunal"))

@@ -77,6 +77,12 @@
               "string",
               "null"
             ]
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "id_documento": {
+            "type": "string"
           }
         }
       }

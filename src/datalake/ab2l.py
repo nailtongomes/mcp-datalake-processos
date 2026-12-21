@@ -46,28 +46,68 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
                     oab=re.sub("^[A-Z]{2}", "", oab),
                     ufOab=uf,
                     envolvimento=p.get("polo", ""),
-                    dadosComplementares=[],
+                    dadosComplementares=[dado("oab", o) for o in a.get("oabs", []) if o != oab],
                 )
             )
+    conhecidos = {
+        o
+        for p in listas.get("partes", [])
+        for a in p.get("advogados") or []
+        for o in (a.get("oabs") or [a.get("oab")])
+    }
+    for pub in listas.get("publicacoes", []):
+        for a in pub.get("advogados") or []:
+            oab = a.get("oab") or ""
+            if oab and oab not in conhecidos:
+                conhecidos.add(oab)
+                advogados.append(
+                    dict(
+                        nome=a["nome"],
+                        parte="",
+                        documento=documento(a),
+                        oab=re.sub("^[A-Z]{2}", "", oab),
+                        ufOab=oab[:2] if oab[:2].isalpha() else "",
+                        envolvimento="",
+                        dadosComplementares=[dado("origem", "publicacao")],
+                    )
+                )
     movs = [
         dict(
             data=m["data_hora"],
             texto=m["descricao"],
-            documento=m.get("documento") or "",
+            documento=m.get("documento") or m.get("id_documento") or "",
             id=m["id"],
             prazo="",
             responsavel="",
-            tipo="",
+            tipo=m.get("tipo") or "",
             dadosComplementares=[dado("grau", m["grau"])] if m.get("grau") else [],
         )
         for m in listas.get("movimentos", [])
     ]
+    if not movs:
+        movs = [
+            dict(
+                data=pub.get("data_disponibilizacao") or "",
+                texto=pub["texto"],
+                documento="",
+                id=pub["id"],
+                prazo="",
+                responsavel="",
+                tipo="Publicação",
+                dadosComplementares=[],
+            )
+            for pub in listas.get("publicacoes", [])
+        ]
     docs = []
 
     def incluir(doc: dict[str, Any], arq: dict[str, Any]) -> None:
         meta = [dado(k, arq[k]) for k in ("sha256", "paginas", "documento", "escopo") if k in arq]
         if doc:
             meta.append(dado("id", doc["id"]))
+            if link := (doc.get("links") or {}).get("texto"):
+                meta.append(dado("hrefTexto", link))
+            if uuid := (doc.get("ids") or {}).get("pdpj"):
+                meta.append(dado("id_pdpj", uuid))
         docs.append(
             dict(
                 url=arq.get("local") or (doc.get("links") or {}).get("binario", ""),
@@ -99,7 +139,9 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
         tipoAcao="",
         classe=valor("classe"),
         dataAjuizamento=data,
-        nivelSigilo=valor("segredo_justica"),
+        nivelSigilo={"True": "1", "False": "0"}.get(
+            valor("segredo_justica"), valor("segredo_justica")
+        ),
         magistrado=valor("magistrado"),
         status=valor("status"),
         numeros=dict(cliente="", cnj=cnj, interno="", adicional=""),
@@ -109,7 +151,7 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
             localidade=valor("comarca"),
             nome=valor("tribunal"),
             vara=valor("orgao_julgador"),
-            uf="",
+            uf=valor("tribunal")[2:] if re.fullmatch("TJ[A-Z]{2}", valor("tribunal")) else "",
         ),
     )
     return [
@@ -126,7 +168,10 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
             classes=[dict(data=data, classe=valor("classe"), motivoAlteracao="")]
             if valor("classe")
             else [],
-            processosVinculados=[],
+            processosVinculados=[
+                dict(numero=r["numero"], tipo=r.get("tipo_relacao", ""), classe=r.get("classe", ""))
+                for r in listas.get("processos_relacionados", [])
+            ],
             dadosComplementares=[dict(**dado("cargo_judicial", valor("cargo_judicial")), data=data)]
             if valor("cargo_judicial")
             else [],

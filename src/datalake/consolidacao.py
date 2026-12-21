@@ -117,6 +117,22 @@ def _unir_lista(atual: list[Any], nova: list[Any]) -> list[Any]:
             continue
         alvo = None
         for x in saida:
+            if (
+                isinstance(x, dict)
+                and x.get("oab")
+                and item.get("oab")
+                and x.get("nome")
+                and comparavel(x["nome"]) == comparavel(item.get("nome"))
+                and re.fullmatch(r"[A-Z]{2}\d+[A-Z]?", x["oab"])
+                and re.fullmatch(r"[A-Z]{2}\d+[A-Z]?", item["oab"])
+                and x["oab"][:2] != item["oab"][:2]
+                and not any(
+                    x.get(k) and item.get(k) and x[k] != item[k] for k in ("cpf", "documento")
+                )
+            ):
+                x["oabs"] = list(dict.fromkeys([x["oab"], *x.get("oabs", []), item["oab"]]))
+                alvo = x
+                break
             if isinstance(x, dict) and _casa(x, item, _IDENTIFICA):
                 alvo = x
                 break
@@ -181,6 +197,43 @@ def _valor_de(r: Registro, campo: Campo) -> tuple[Any, str | None]:
     return melhor
 
 
+def _movimentos_compativeis(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    x, y = normalizar(a["descricao"]), normalizar(b["descricao"])
+    nativos = {"contestacao", "procuracao", "peticao"}
+    return x == y or not (x in nativos and y in nativos)
+
+
+def _referencia_movimento(item: dict[str, Any], sinonimos: dict[str, str]) -> dict[str, Any]:
+    texto = normalizar(item["descricao"])
+    data = item["data_hora"][:16]
+    if re.match(r"^(disponibilizado no dj eletronico|publicado .+) em \d{2} \d{2} \d{4}$", texto):
+        data = "diario"
+    elif texto.startswith("peticao protocolada juntada") or texto in (
+        "contestacao",
+        "procuracao",
+        "peticao",
+    ):
+        data = item["data_hora"][:19]
+        texto = "peticao protocolada juntada"
+    return {**item, "data_hora": data, "descricao": sinonimos.get(texto, texto)}
+
+
+def _equivalente(nome: str, sub: str, a: Any, b: Any) -> bool:
+    if (
+        sub in ("data_hora", "data_juntada")
+        and isinstance(a, str)
+        and isinstance(b, str)
+        and a[:16] == b[:16]
+        and (min(len(a), len(b)) == 16 or a[:19] == b[:19])
+    ):
+        return True
+    if nome == "documentos" and sub == "nome":
+        return comparavel(re.sub(r"(?i)\.(?:html?|pdf)$", "", a)) == comparavel(
+            re.sub(r"(?i)\.(?:html?|pdf)$", "", b)
+        )
+    return comparavel(a) == comparavel(b)
+
+
 def _juntar_listas(
     ordenados: list[Registro], bib: Biblioteca
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None]]:
@@ -188,6 +241,7 @@ def _juntar_listas(
     ordem_lista: dict[str, str | None] = {}
     indices: dict[str, dict[str, dict[str, Any]]] = {}
     por_identidade: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    por_segundo: dict[str, list[dict[str, Any]]] = {}
     for r in ordenados:
         schema = bib.schemas.get(r.tipo)
         if schema is None:
@@ -210,12 +264,7 @@ def _juntar_listas(
                 chaves = _chaves_item(item, regra.chave)
                 ref = item
                 if schema.documento.get("x-minuto"):
-                    texto = normalizar(item["descricao"])
-                    ref = {
-                        **item,
-                        "data_hora": item["data_hora"][:16],
-                        "descricao": schema.documento.get("x-sinonimos", {}).get(texto, texto),
-                    }
+                    ref = _referencia_movimento(item, schema.documento.get("x-sinonimos", {}))
                 atual = next(
                     (
                         indice[k]
@@ -226,11 +275,39 @@ def _juntar_listas(
                 )
                 ident = identidade(ref, unico) if unico else None
                 if schema.documento.get("x-minuto"):
-                    grau = item.get("grau") or ""
-                    ident = f"{ident}|{grau}"
-                    if atual and (atual.get("grau") or "") != grau:
+                    grau = item.get("grau")
+                    if atual and grau and atual.get("grau") and atual["grau"] != grau:
                         atual = None
-                if atual is None and ident is not None:
+                    if atual is None and ident is not None:
+                        possiveis = [
+                            x
+                            for x in idents.get(ident, [])
+                            if r.fonte not in x["fontes"]
+                            and (not grau or not x.get("grau") or x["grau"] == grau)
+                        ]
+                        if len({x.get("grau") for x in possiveis if x.get("grau")}) <= 1:
+                            atual = next(
+                                (x for x in possiveis if _movimentos_compativeis(x, item)), None
+                            )
+                    if atual is None and len(item["data_hora"]) >= 19:
+                        # O eproc acrescenta referências e complementos ao fim do evento.
+                        candidatos = []
+                        for outro in por_segundo.get(item["data_hora"][:19], []):
+                            if r.fonte in outro["fontes"] or (
+                                grau and outro.get("grau") and grau != outro["grau"]
+                            ):
+                                continue
+                            if not any("eproc" in f for f in [r.fonte, *outro["fontes"]]):
+                                continue
+                            curto, longo = sorted(
+                                [normalizar(outro["descricao"]), normalizar(item["descricao"])],
+                                key=len,
+                            )
+                            if len(curto) >= 10 and comparavel(longo).startswith(comparavel(curto)):
+                                candidatos.append(outro)
+                        if len(candidatos) == 1:
+                            atual = candidatos[0]
+                elif atual is None and ident is not None:
                     # Mesmo andamento com id diferente em outra fonte ("Distribuído por
                     # sorteio" e "Distribuido por sorteio."): a n-ésima ocorrência daqui é a
                     # n-ésima de lá; além disso, é outra ocorrência de verdade.
@@ -244,6 +321,8 @@ def _juntar_listas(
                 if atual is None:
                     novo = {**item, "fontes": [r.fonte]}
                     destino.append(novo)
+                    if schema.documento.get("x-minuto"):
+                        por_segundo.setdefault(item["data_hora"][:19], []).append(novo)
                     for k in chaves:
                         indice.setdefault(k, novo)
                     if ident is not None:
@@ -252,13 +331,22 @@ def _juntar_listas(
                 if r.fonte not in atual["fontes"]:
                     atual["fontes"].append(r.fonte)
                 for sub, valor in item.items():
+                    if isinstance(valor, dict) and sub in ("ids", "links"):
+                        atual[sub] = {**valor, **(atual.get(sub) or {})}
+                        continue
                     if _vazio(valor) or isinstance(valor, dict):
                         continue
                     if isinstance(valor, list):
                         atual[sub] = _unir_lista(atual.get(sub) or [], valor)
                     elif _vazio(atual.get(sub)):
                         atual[sub] = valor  # completa o que a fonte prioritária não trouxe
-                    elif comparavel(atual[sub]) != comparavel(valor):
+                    elif not _equivalente(nome, sub, atual[sub], valor):
+                        if (
+                            sub == "descricao"
+                            and normalizar(atual[sub]).startswith("peticao protocolada juntada")
+                            and normalizar(valor) in ("contestacao", "procuracao", "peticao")
+                        ):
+                            valor, atual[sub] = atual[sub], valor
                         variantes = atual.setdefault("divergencias", {}).setdefault(sub, [])
                         if valor not in variantes:
                             variantes.append(valor)
@@ -300,13 +388,19 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
         return []
     m = bib.marcos
     saida = []
-    for item in listas.get(m.lista, []):
+    remessa = False
+    for item in sorted(listas.get(m.lista, []), key=lambda x: str(x.get(m.data) or "")):
         texto = item.get(m.texto)
         if not isinstance(texto, str):
             continue
         forma = normalizar(texto)
         for nome, padrao in m.regras:
-            if padrao.search(forma):
+            retorno = nome == "retorno do 2º grau" and forma == "recebidos os autos" and remessa
+            if padrao.search(forma) or retorno:
+                if nome == "remessa ao 2º grau":
+                    remessa = True
+                elif nome == "retorno do 2º grau":
+                    remessa = False
                 item["marco"] = nome
                 saida.append({"data": item.get(m.data), "marco": nome, "descricao": texto})
                 break
@@ -425,6 +519,7 @@ def _decidir(
     candidatos: list[_Candidato],
     transicoes: list[dict[str, Any]],
     criterio: str,
+    nome: str = "",
 ) -> tuple[list[dict[str, Any]], bool]:
     """Agrupa valores equivalentes e ordena os grupos; diz se sobra dúvida (conflito).
 
@@ -446,8 +541,13 @@ def _decidir(
 
     grupos: dict[str, dict[str, Any]] = {}
     for c in sorted(candidatos, key=lambda c: c.ordem):
+        chave = comparavel(c.valor)
+        if nome in ("comarca", "orgao_julgador"):
+            chave = re.sub(
+                r"^(?:comarca de |juizo d[ao] |cartorio d[ao] )", "", normalizar(c.valor)
+            ).replace(" ", "")
         g = grupos.setdefault(
-            comparavel(c.valor), {"valor": c.valor, "fontes": [], "data": None, "_ordem": c.ordem}
+            chave, {"valor": c.valor, "fontes": [], "data": None, "_ordem": c.ordem}
         )
         if c.fonte not in g["fontes"]:
             g["fontes"].append(c.fonte)
@@ -655,7 +755,7 @@ def consolidar(
     conflitos: list[dict[str, Any]] = []
     for nome, lista in sorted(candidatos.items()):
         criterio = bib.criterios.get(nome, "prioridade")
-        valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio)
+        valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio, nome)
         if nome in principais:
             duvida = False
         escolhido = valores[0]

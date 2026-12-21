@@ -48,7 +48,7 @@
       },
       {
         "marco": "retorno do 2º grau",
-        "padrao": "^recebidos os autos$|^autos devolvidos|baixa dos autos"
+        "padrao": "^autos devolvidos|baixa dos autos"
       },
       {
         "marco": "acórdão",

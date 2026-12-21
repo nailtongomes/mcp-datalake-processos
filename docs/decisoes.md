@@ -1081,3 +1081,34 @@ descoberta de amostras por requisição. O descarte de ruído exige adesão
 explícita por fonte e tipo e mantém auditoria transacional. A vaga única
 para ensaios e a durabilidade do SQLite permanecem inalteradas.
 [Limites, configuração e medições pendentes](versao-041.md)
+
+**D-102. Consolidação de capturas judiciais e diagnóstico de HTML (#49–52).**
+
+O plano é manter o original para auditoria, permitir diagnóstico paginado pelo MCP e
+consolidar fontes complementares sem inflar a contagem de eventos. Implementado no
+pacote jurídico e na projeção AB2L, com exemplos sintéticos na biblioteca e testes de
+integração em `tests/test_fontes_operacao.py`.
+
+- `captura_jusbr_json@7` trata também o envelope DJEN. Um item avulso continua
+  publicando só a comunicação. Esse script e `djen_publicacao_json@4` reconhecem
+  sucesso com count zero e items vazio. A saída explícita `{"sem_efeito": true}`
+  encerra o bruto como sem_mudanca sem publicar registros. OAB da publicação permite
+  encontrar o processo sem inferir quem o advogado representa.
+- Os parsers de captura `eproc_captura_html@2` e `pje_autos_html@2` recebem a
+  projeção de HTML v1 em memória. O alerta de página parcial informa a página
+  observada. A coleta das demais páginas cabe ao robô. Para avançar em amostra
+  mascarada, passe `proximo_inicio` como `inicio` em `preparar_reparo` ou
+  `amostra_pendencia`. O corte vem depois da máscara. A limpeza preserva URLs e
+  handlers com argumentos identificadores. Nunca renderize a projeção como HTML confiável.
+- Um grau ausente pode ser completado. Graus explícitos diferentes continuam separados.
+  Publicações no diário usam descrição e data citada. Eventos do eproc podem ter
+  complementos no mesmo segundo. As variantes ficam na ficha. OAB de outra UF só
+  complementa o mesmo nome dentro da mesma parte, sem conflito de documento.
+- Validação local dos oito anexos em base descartável resultou em 34 movimentos e
+  31 documentos com eproc, 58 e 49 com PJe e 101 movimentos no terceiro processo.
+  O cruzamento JusBR usou dados sintéticos. Nenhum anexo integra o repositório.
+
+**Pendente na implantação.** Conferir scripts locais que também reconheçam esses layouts
+(em especial `djen_captura_json`), comparar uma amostra com o código nativo e retirar
+sobreposições antes de reprocessar. Reavaliar os brutos antigos por lote e acompanhar
+conflitos, contagens e pendências. A mudança de parser não reescreve o histórico sozinha.

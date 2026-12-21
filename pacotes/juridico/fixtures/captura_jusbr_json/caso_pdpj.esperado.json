@@ -51,7 +51,9 @@
             ]
           }
         ],
-        "consultado_em": "2025-06-10T09:00:00"
+        "consultado_em": "2025-06-10T09:00:00",
+        "classe_codigo": "7",
+        "segredo_justica": false
       }
     },
     {

@@ -22,6 +22,9 @@ ROTULOS = {
     "numero": "Número",
     "tribunal": "Tribunal",
     "classe": "Classe",
+    "classe_codigo": "Código da classe",
+    "assuntos": "Assuntos",
+    "aviso_captura": "Captura parcial",
     "orgao_julgador": "Órgão julgador",
     "comarca": "Comarca",
     "grau": "Grau",
@@ -73,6 +76,8 @@ def _valor(campo: str, valor: Any) -> str:
     if campo == "valor_causa" and isinstance(valor, int | float):
         inteiro, centavos = f"{float(valor):,.2f}".split(".")
         return f"R$ {inteiro.replace(',', '.')},{centavos}"
+    if campo == "assuntos" and isinstance(valor, list):
+        return _celula(", ".join(valor))
     return _celula(valor)
 
 
@@ -110,7 +115,8 @@ def _partes(partes: list[dict[str, Any]]) -> list[str]:
         if doc:
             texto += f" ({tipo + ' ' if tipo else ''}{doc})"
         advogados = [
-            a.get("nome", "") + (f" ({a['oab']})" if a.get("oab") else "")
+            a.get("nome", "")
+            + (f" ({', '.join(a.get('oabs') or [a['oab']])})" if a.get("oab") else "")
             for a in p.get("advogados") or []
         ]
         if advogados:

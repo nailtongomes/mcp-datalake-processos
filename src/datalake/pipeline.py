@@ -106,6 +106,8 @@ def validar(
         return Resultado(motivo="sem_schema", erro=f"tipo {tipo!r} sem schema", **base)
     # Higiene antes do schema (D-37): o que se valida e publica é o texto já limpo.
     dados, avisos = higiene.limpar(saida["dados"])
+    if dados == {"sem_efeito": True} and tipo in ("captura", "publicacao"):
+        return Resultado(motivo=None, dados=dados, fragmentos=[], avisos=avisos, **base)
     erros = schema.erros(dados)
     if erros:
         return Resultado(motivo="schema_invalido", erro="; ".join(erros), **base)
@@ -244,6 +246,16 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
         if ident is not None:
             livres.setdefault(ident, []).append(chave_item(item))
     novos = [x for x in novo.get(c.campo) or [] if isinstance(x, dict)]
+    # Migração de captura antiga sem grau para o mesmo id com instância explícita.
+    if schema.documento.get("x-minuto"):
+        for item in novos:
+            chave = chave_item(item)
+            antiga = (item.get(c.id), None)
+            if item.get("grau") and chave not in itens and antiga in itens:
+                itens[chave] = itens.pop(antiga)
+                anterior_id = ident_item(itens[chave])
+                if anterior_id and antiga in livres.get(anterior_id, []):
+                    livres[anterior_id].remove(antiga)
     # Primeiro quem chegou com um id já conhecido: esse id não fica livre para outro casar.
     for item in novos:
         ident = ident_item(item)
@@ -406,7 +418,7 @@ async def _publicar(
     publicados = [x for x in resultados if x["estado"] == estados.LIMPO]
     if publicados:
         estado, limpo_id = estados.LIMPO, publicados[0]["limpo_id"]
-    elif all(x["estado"] == estados.SUPERADO for x in resultados):
+    elif resultados and all(x["estado"] == estados.SUPERADO for x in resultados):
         estado, limpo_id = estados.SUPERADO, None
     else:
         estado = estados.SEM_MUDANCA

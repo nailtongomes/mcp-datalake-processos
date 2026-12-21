@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 router = APIRouter()
 _HOME = Path(__file__).with_name("home.html").read_text(encoding="utf-8")
@@ -45,6 +45,13 @@ Não publique nem reprocese automaticamente.
 """
 
 
+@router.get("/favicon.svg", include_in_schema=False)
+def favicon() -> Response:
+    return Response(
+        Path(__file__).with_name("favicon.svg").read_bytes(), media_type="image/svg+xml"
+    )
+
+
 @router.get("/", include_in_schema=False)
 def inicio() -> HTMLResponse:
     return HTMLResponse(
@@ -53,7 +60,8 @@ def inicio() -> HTMLResponse:
             "Link": '</openapi.json>; rel="service-desc"; type="application/json", '
             '</docs>; rel="service-doc", '
             '</integracoes.json>; rel="alternate"; type="application/json"',
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'; "
+            "style-src 'unsafe-inline'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         },
     )

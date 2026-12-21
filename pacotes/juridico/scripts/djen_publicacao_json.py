@@ -14,7 +14,7 @@ import json
 import re
 
 TIPO = "publicacao"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
@@ -26,8 +26,20 @@ def _itens(item):
     return dados if isinstance(dados, list) else None
 
 
+def _vazia(d):
+    return (
+        isinstance(d, dict)
+        and d.get("status") == "success"
+        and type(d.get("count")) is int
+        and d["count"] == 0
+        and d.get("items") == []
+    )
+
+
 def reconhece(item):
     try:
+        if _vazia(json.loads(item)):
+            return True
         itens = _itens(item)
     except ValueError:
         return False
@@ -49,6 +61,8 @@ def _oab(adv):
 
 
 def extrai(item):
+    if _vazia(json.loads(item)):
+        return {"sem_efeito": True}
     itens = _itens(item)
     numeros = {i["numeroprocessocommascara"] for i in itens}
     if len(numeros) != 1:

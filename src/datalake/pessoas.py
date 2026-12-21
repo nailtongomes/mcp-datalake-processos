@@ -69,6 +69,20 @@ def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, An
                 polo=polo,
                 representa=_curto(p.get("nome")),
             )
+            for outra in a.get("oabs", []):
+                if suplementar := normalizar_oab(outra):
+                    acrescentar(
+                        papel="advogado",
+                        chave=f"oab:{suplementar}",
+                        nome=a.get("nome"),
+                        polo=polo,
+                        representa=_curto(p.get("nome")),
+                    )
+    conhecidos = {v["chave"] for v in linhas.values()}
+    for pub in listas.get("publicacoes", []):
+        for a in pub.get("advogados") or []:
+            if (inscricao := normalizar_oab(a.get("oab"))) and f"oab:{inscricao}" not in conhecidos:
+                acrescentar(papel="advogado", chave=f"oab:{inscricao}", nome=a.get("nome"))
     for b in listas.get("buscas", []):
         # Busca por nome ou lista não é pessoa: fica só a chave forte (de onde veio o processo).
         if chave := chave_pessoa(f"{b.get('por')}:{b.get('valor')}"):
@@ -240,7 +254,10 @@ async def buscar(
                     func.max(vinculos.c.nome).label("nome"),
                     func.count(func.distinct(vinculos.c.entidade)).label("processos"),
                 )
-                .where(vinculos.c.nome_norm == alvo, vinculos.c.papel != "busca")
+                .where(
+                    vinculos.c.nome_norm.in_([alvo, alvo + " s a", alvo + " sa", alvo + " ltda"]),
+                    vinculos.c.papel != "busca",
+                )
                 .group_by(vinculos.c.chave, vinculos.c.papel)
                 .order_by(func.count(func.distinct(vinculos.c.entidade)).desc())
                 .limit(limite),
