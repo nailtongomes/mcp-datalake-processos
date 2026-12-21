@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.5.0](docs/versao-050.md)
+[Notas da versão 0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md)
 
@@ -361,7 +361,13 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
-| `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
+| `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}`; etiqueta `*`: visão geral (D-104) |
+| `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "dias"?}`; renovar mantém o segredo (D-104) |
+| `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
+| `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
+| `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O JSON Schema do cliente; ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas` (D-105) |
+| `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106) |
+| `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"link", "peca"}`: anexa um PDF baixado e atende o pedido (D-106) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | curador | Volta para a prioridade das fontes |
 | `POST /v1/entidades:reconsolidar` | curador | Recalcula entidades com regras antigas (também roda ao recarregar a biblioteca) |

@@ -364,6 +364,7 @@ longa no processo (`asyncio.Event`) em vez de consulta em laço.
 *Atualizado por D-71: o leitor também pede, para a carteira dele.*
 
 **D-36. PDF fica fora da API; a base guarda a referência.**
+*Completado por D-106: a API entrega o que está ao alcance dela; o binário continua fora do banco.*
 Cópia integral e documentos em PDF vão para um armazenamento (MinIO/S3, pasta compartilhada);
 o tipo `arquivo` registra `escopo`, `documento`, `local` (`s3://`, `file://`, `smb://`,
 `http(s)://` sem parâmetro de sessão ou assinatura temporária), `sha256`, páginas e,
@@ -1114,6 +1115,7 @@ sobreposições antes de reprocessar. Reavaliar os brutos antigos por lote e aco
 conflitos, contagens e pendências. A mudança de parser não reescreve o histórico sozinha.
 
 **D-103. Credenciais de carteira com triagem opcional (0.5.0).**
+*Atualizado por D-104: acesso numa chamada, visão geral e pedido direto.*
 
 Complementa D-55, D-71, D-77 e D-78. Mantemos as permissões de tokens configurados
 por ambiente e arquivo. O curador emite credenciais dinâmicas com escopo obrigatório
@@ -1131,3 +1133,57 @@ Operações são auditadas sem gravar o segredo ou a publicação na auditoria.
 Fluxo implantável, testes realizados e verificações pendentes estão nas
 [notas de 0.5.0](versao-050.md). Próximos passos incluem retenção de solicitações e
 avaliação das taxas de recusa e tempo até a captura.
+
+## Cliente como consumidor: acesso, pedido, formato e PDF (0.6.0)
+
+**D-104. Compartilhar é uma chamada; o acesso é por etiqueta ou geral.**
+Substitui, em D-103, o cadastro em duas etapas, "encaminhar não altera etiquetas" e "a
+solicitação é a única escrita". O uso mostrou que dar acesso custava passos demais: associar
+etiqueta, emitir, explicar a conexão, decidir cada pedido e etiquetar à mão.
+
+- `{"cliente": "acme"}` basta: cliente novo ganha a etiqueta `cliente_acme`; cliente existente
+  mantém a visão que tem. Etiqueta diferente da que ele já tem responde 409, porque quase
+  sempre é nome trocado; ampliar continua explícito.
+- **Visão geral** é a visão `*` em `visoes`. Vale para o cliente (todos os tokens dele, também
+  os do ambiente) e sai como qualquer outra visão. Ela abre as fichas, não a curadoria: etiqueta
+  interna, nome de outro cliente, pendência, contato, varredura e fila continuam fora. No código
+  ela é um atributo da carteira (`Carteira.geral`): a consulta que esquecer de olhá-lo mostra
+  menos, nunca mais.
+- **Pedidos** têm três modos por token: `nao` (padrão), `revisar` (a triagem de D-103) e
+  `direto`, em que o pedido vai para a fila de D-35 e o processo ganha a etiqueta do cliente.
+  O modo direto é uma decisão de confiança do curador: quem o tem passa a ver qualquer processo
+  cujo número informe, inclusive um que a base já tinha. Teto por cliente em 24 h
+  (`DATALAKE_SOLICITACOES_DIRETAS_POR_DIA`); acima dele o pedido cai na revisão, não se perde.
+- O pedido é por peça: `dados` (capa e andamentos), `peticao_inicial`, `copia_integral` ou outra
+  do catálogo. O que a base tem há menos de 7 dias volta como `disponivel`, sem ocupar robô.
+- Na revisão, `liberar` põe o processo na carteira junto com o encaminhamento. É opcional na
+  API e no MCP, como antes; no painel vem marcado e à vista.
+- Renovar (`PATCH`) mantém o segredo: trocar validade não pode exigir mexer no sistema do
+  cliente. Token revogado não volta.
+
+Tokens da 0.5.0 seguem iguais: `solicitar` guarda 0 e 1 com o mesmo sentido, e 2 é o direto.
+
+**D-105. Um formato próprio por cliente, declarado em JSON Schema.**
+O cliente cadastra o schema que o sistema dele já usa e recebe a ficha nele com
+`?formato=modelo`, uma a uma ou em lote. Cada propriedade acha a origem pelo nome
+(`numeroProcesso`, `vara`, `autores`) ou por `x-origem`/`x-filtro`. Nada de código nem de
+expressão: o processo da API não executa o que vem de fora (D-08), e `pattern` e `format` são
+ignorados porque regex de terceiro poderia travá-lo.
+
+É um só por cliente, de propósito: dois formatos por sistema viram suporte. Por padrão a chamada
+**ensaia**: mostra de onde sai cada campo, o que ficou sem origem e um exemplo com um processo da
+carteira; só `aplicar=true` grava. Campo obrigatório sem dado sai nulo e vira aviso, nunca um
+valor inventado. O formato é uma vista: não muda a ficha, o consolidado nem o que o cliente
+enxerga. Com a solicitação, é a única escrita de um token compartilhado, e só alcança o dele.
+
+**D-106. A API entrega o PDF que está ao alcance dela.**
+Completa D-36, que deixou "servir o PDF" para quando houvesse consumidor. O binário continua fora
+do banco. `POST /v1/entidades/{cnj}/arquivos` é o atalho para anexar um link: passa pela mesma
+esteira do tipo `arquivo`, então fica versionado e atende o pedido em aberto. Baixar redireciona
+para link `http(s)` e entrega `file://` só de dentro de `DATALAKE_ARQUIVOS_DIR` (caminho
+resolvido, sem `..` nem link simbólico para fora; a pasta não pode conter o banco). `s3://` e
+`smb://` respondem 409 com o local: assinar link pede credencial de armazenamento no serviço, e
+isso espera um caso real. A API nunca busca a URL por conta própria.
+
+Petição inicial baixada como PDF fecha o pedido `peticao_inicial`: o catálogo passa a aceitar,
+para essa peça, um `arquivo` de nome "Petição inicial" (`por_tipo`), além do documento com texto.

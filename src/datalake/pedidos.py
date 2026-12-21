@@ -26,6 +26,7 @@ import asyncio
 import re
 import statistics
 import time
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -163,14 +164,21 @@ def _itens(dados: Any, schema: Schema | None) -> list[dict[str, Any]]:
     return [dados] if isinstance(dados, dict) else []
 
 
+def solto(valor: Any) -> str:
+    """Sem acento, caixa nem espaço sobrando: "PETIÇÃO INICIAL" é "Petição inicial"."""
+    sem = unicodedata.normalize("NFKD", str(valor)).encode("ascii", "ignore").decode()
+    return " ".join(sem.casefold().split())
+
+
 def casa(peca: Peca, alvo: str, tipo: str, dados: Any, schema: Schema | None) -> bool:
     """A captura (um fragmento ``tipo``/``dados``) traz a peça pedida?"""
     if tipo not in peca.tipos:
         return False
-    if not peca.item and not peca.alvo:
+    exigido = peca.exigido(tipo)
+    if not exigido and not peca.alvo:
         return True
     for item in _itens(dados, schema):
-        if any(str(item.get(c)) != v for c, v in peca.item):
+        if any(solto(item.get(c)) != solto(v) for c, v in exigido):
             continue
         if peca.alvo and str(item.get(peca.alvo) or "") != alvo:
             continue
@@ -320,7 +328,9 @@ async def _recentes(
     nomes = sorted({n.entidade for n in novos})
     pecas_usadas = {n.peca for n in novos}
     tipos = sorted({t for p in pecas_usadas for t in bib.pecas[p].tipos})
-    precisa_dados = any(bib.pecas[p].item or bib.pecas[p].alvo for p in pecas_usadas)
+    precisa_dados = any(
+        bib.pecas[p].item or bib.pecas[p].alvo or bib.pecas[p].por_tipo for p in pecas_usadas
+    )
     publicados: dict[str, list[tuple[str, Any]]] = {}
     for i in range(0, len(nomes), LOTE_CONSULTA):
         bloco = nomes[i : i + LOTE_CONSULTA]
@@ -349,7 +359,7 @@ async def _recentes(
     for n in novos:
         peca = bib.pecas[n.peca]
         for tipo, dados in publicados.get(n.entidade, []):
-            if (not peca.item and not peca.alvo and tipo in peca.tipos) or (
+            if (not peca.exigido(tipo) and not peca.alvo and tipo in peca.tipos) or (
                 dados is not None and casa(peca, n.alvo, tipo, dados, bib.schemas.get(tipo))
             ):
                 saida.add((n.entidade, n.peca, n.alvo))

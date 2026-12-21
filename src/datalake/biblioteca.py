@@ -192,6 +192,12 @@ class Peca:
     tipos: tuple[str, ...]
     item: tuple[tuple[str, str], ...] = ()
     alvo: str | None = None
+    # D-106: exigência só de um dos tipos. A petição inicial chega como texto extraído ou como
+    # PDF anexado; no PDF (tipo arquivo) é preciso conferir qual documento é.
+    por_tipo: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+
+    def exigido(self, tipo: str) -> tuple[tuple[str, str], ...]:
+        return self.item + dict(self.por_tipo).get(tipo, ())
 
 
 @dataclass(frozen=True)
@@ -576,20 +582,34 @@ def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
         tipos = regra.get("tipos") if isinstance(regra, dict) else None
         item = regra.get("item", {}) if isinstance(regra, dict) else None
         alvo = regra.get("alvo") if isinstance(regra, dict) else None
+        por_tipo = regra.get("por_tipo", {}) if isinstance(regra, dict) else None
         if (
             not isinstance(regra, dict)
-            or not set(regra) <= {"tipos", "item", "alvo"}
+            or not set(regra) <= {"tipos", "item", "alvo", "por_tipo"}
             or not isinstance(tipos, list)
             or not tipos
             or not all(isinstance(t, str) for t in tipos)
             or not isinstance(item, dict)
             or not all(_CAMPO.match(str(k)) and isinstance(v, str) for k, v in item.items())
             or (alvo is not None and not (isinstance(alvo, str) and _CAMPO.match(alvo)))
+            or not isinstance(por_tipo, dict)
+            or not set(por_tipo) <= set(tipos)
+            or not all(
+                isinstance(r, dict)
+                and all(_CAMPO.match(str(k)) and isinstance(v, str) for k, v in r.items())
+                for r in por_tipo.values()
+            )
         ):
             raise BibliotecaInvalida(
-                f"{onde}: {{tipos: [...], item?: {{campo: valor}}, alvo?: campo}}"
+                f"{onde}: {{tipos: [...], item?: {{campo: valor}}, alvo?: campo, "
+                "por_tipo?: {tipo: {campo: valor}}}"
             )
-        bib.pecas[nome] = Peca(tuple(tipos), tuple(sorted(item.items())), alvo)
+        bib.pecas[nome] = Peca(
+            tuple(tipos),
+            tuple(sorted(item.items())),
+            alvo,
+            tuple((t, tuple(sorted(r.items()))) for t, r in sorted(por_tipo.items())),
+        )
     tribunais = dados.get("tribunais", {})
     if not isinstance(tribunais, dict):
         raise BibliotecaInvalida(f"{config}: pedidos.tribunais: J.TR -> [{{sistema, ...}}]")

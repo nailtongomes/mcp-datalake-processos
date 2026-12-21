@@ -68,6 +68,12 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
     assert nomes == {
         "criar_compartilhamento",
+        "alterar_compartilhamento",
+        "arquivos_processo",
+        "anexar_arquivo",
+        "meu_formato",
+        "definir_formato",
+        "remover_formato",
         "listar_compartilhamentos",
         "revogar_compartilhamento",
         "solicitar_captura",
@@ -232,6 +238,10 @@ def test_contrato_operacional(cliente: Cliente) -> None:
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
             "criar_compartilhamento",
+            "alterar_compartilhamento",
+            "anexar_arquivo",
+            "definir_formato",
+            "remover_formato",
             "revogar_compartilhamento",
             "solicitar_captura",
             "decidir_solicitacao",
@@ -255,6 +265,8 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             t["name"]
             in {
                 "criar_compartilhamento",
+                "alterar_compartilhamento",
+                "remover_formato",
                 "revogar_compartilhamento",
                 "decidir_solicitacao",
                 "resolver_conflito",

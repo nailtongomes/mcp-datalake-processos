@@ -43,7 +43,8 @@ def test_leitura_revogavel(cliente: Cliente) -> None:
         assert cliente.http.post(url, headers=h, json={}).status_code == 403
     ferramentas = rpc(cliente, r, "tools/list").json()["result"]["tools"]
     assert "buscar_processos" in {t["name"] for t in ferramentas}
-    assert all(t["annotations"]["readOnlyHint"] for t in ferramentas)
+    escrevem = {t["name"] for t in ferramentas if not t["annotations"]["readOnlyHint"]}
+    assert escrevem == {"definir_formato", "remover_formato"}  # só o formato dele (D-105)
     assert r["token"] not in cliente.get(URL).text
     assert cliente.post(URL, "ia", json={"cliente": "a"}).status_code == 403
     assert cliente.post(URL, "supervisor", json={"cliente": "a"}).status_code == 403
@@ -103,7 +104,9 @@ def test_validade_e_segredo(cliente: Cliente) -> None:
         assert cliente.post(URL, json={**corpo, **campo}).status_code == 422
     r = cliente.post(URL, json=corpo)
     assert r.status_code == 201 and "no-store" in r.headers["cache-control"]
-    assert cliente.post(URL, json=corpo).status_code == 409
+    # D-104: outro token do mesmo cliente não é conflito; etiqueta trocada é.
+    assert cliente.post(URL, json=corpo).status_code == 201
+    assert cliente.post(URL, json={**corpo, "etiqueta": "outra"}).status_code == 409
 
     async def expirar() -> None:
         async with cliente.servicos.db.escrita() as conn:

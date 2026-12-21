@@ -410,8 +410,14 @@
       },
       "peticao_inicial": {
         "tipos": [
-          "peticao-inicial"
-        ]
+          "peticao-inicial",
+          "arquivo"
+        ],
+        "por_tipo": {
+          "arquivo": {
+            "nome": "Petição inicial"
+          }
+        }
       },
       "documento": {
         "tipos": [
