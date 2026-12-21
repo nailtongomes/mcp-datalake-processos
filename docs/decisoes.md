@@ -1112,3 +1112,22 @@ integração em `tests/test_fontes_operacao.py`.
 (em especial `djen_captura_json`), comparar uma amostra com o código nativo e retirar
 sobreposições antes de reprocessar. Reavaliar os brutos antigos por lote e acompanhar
 conflitos, contagens e pendências. A mudança de parser não reescreve o histórico sozinha.
+
+**D-103. Credenciais de carteira com triagem opcional (0.5.0).**
+
+Complementa D-55, D-71, D-77 e D-78. Mantemos as permissões de tokens configurados
+por ambiente e arquivo. O curador emite credenciais dinâmicas com escopo obrigatório
+de cliente, validade e revogação individual. Guardamos SHA-256 do segredo aleatório
+de 256 bits. API e MCP verificam o mesmo cadastro em cada chamada. A lista explícita
+de leituras evita conceder novos endpoints por acidente. Contatos e varreduras de
+pessoas compartilhadas ficam fora desse acesso. O painel exige autenticação válida
+antes de exibir dados ou iniciar consultas de trabalho.
+
+A solicitação opcional é a única escrita dessas credenciais. A migração 0008 separa
+solicitação de cliente e pedido de robô. Encaminhar exige IA ou curador, não altera
+etiquetas e reaproveita a fila D-35. A resposta DJEN é evidência para triagem.
+Operações são auditadas sem gravar o segredo ou a publicação na auditoria.
+
+Fluxo implantável, testes realizados e verificações pendentes estão nas
+[notas de 0.5.0](versao-050.md). Próximos passos incluem retenção de solicitações e
+avaliação das taxas de recusa e tempo até a captura.

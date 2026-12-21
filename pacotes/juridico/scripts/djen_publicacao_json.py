@@ -14,13 +14,16 @@ import json
 import re
 
 TIPO = "publicacao"
-VERSAO = 4
+VERSAO = 5
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
 
-def _itens(item):
-    dados = json.loads(item)
+_TAGS = re.compile(r"<[^<>]+>")
+_OAB = re.compile(r"[A-Z]{2}[0-9]{1,7}[A-Z]?")
+
+
+def _itens(dados):
     if isinstance(dados, dict):
         dados = dados.get("items") if "items" in dados else [dados]
     return dados if isinstance(dados, list) else None
@@ -38,9 +41,10 @@ def _vazia(d):
 
 def reconhece(item):
     try:
-        if _vazia(json.loads(item)):
+        dados = json.loads(item)
+        if _vazia(dados):
             return True
-        itens = _itens(item)
+        itens = _itens(dados)
     except ValueError:
         return False
     return bool(itens) and all(
@@ -51,19 +55,23 @@ def reconhece(item):
 
 def _texto(valor):
     # O DJEN entrega o texto com HTML simples; para o registro limpo, só o texto.
-    sem_tags = re.sub(r"<[^>]+>", " ", valor or "")
+    sem_tags = _TAGS.sub(" ", valor or "")
     return " ".join(sem_tags.split())
 
 
 def _oab(adv):
     numero, uf = adv.get("numero_oab"), adv.get("uf_oab")
-    return f"{uf}{numero}".upper() if numero and uf else None
+    if not numero or not uf:
+        return None
+    texto = str(uf).strip().upper() + re.sub(r"[.\s-]", "", str(numero).upper())
+    return texto if _OAB.fullmatch(texto) else None
 
 
 def extrai(item):
-    if _vazia(json.loads(item)):
+    dados = json.loads(item)
+    if _vazia(dados):
         return {"sem_efeito": True}
-    itens = _itens(item)
+    itens = _itens(dados)
     numeros = {i["numeroprocessocommascara"] for i in itens}
     if len(numeros) != 1:
         raise ValueError(f"esperava um processo, vieram {len(numeros)}")

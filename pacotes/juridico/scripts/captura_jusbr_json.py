@@ -43,7 +43,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 7
+VERSAO = 8
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -66,7 +66,7 @@ _VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
 _CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
 _OAB = re.compile(r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(\d[\d.]{2,9}\d)")
 _TRUNCADO = "[TRUNCADO PELO PIPELINE"
-_TAGS = re.compile(r"<[^>]+>")
+_TAGS = re.compile(r"<[^<>]+>")
 
 
 def _eh_pdpj(x):
@@ -653,9 +653,9 @@ def _da_captura(sugerida, tipo, dados):
 
 
 def extrai(item):
-    if _vazia(json.loads(item)):
-        return {"sem_efeito": True}
     d = json.loads(item)
+    if _vazia(d):
+        return {"sem_efeito": True}
     forma = _forma(d)
     fragmentos = []
     if forma == "jusbr_v2":

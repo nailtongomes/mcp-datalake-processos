@@ -151,10 +151,16 @@ def capturar(url: str) -> list[str]:
         pagina.on("pageerror", lambda e: erros.append(str(e)))
         pagina.on("dialog", lambda d: d.accept())
 
+        chamadas: list[str] = []
+        pagina.on("request", lambda r: chamadas.append(r.url) if "/v1/" in r.url else None)
+
         def entrar(papel: str) -> None:
+            chamadas.clear()
             pagina.goto(url + "/ui")
             pagina.evaluate("sessionStorage.clear()")
             pagina.goto(url + "/ui")
+            pagina.click("#entrar")
+            assert not chamadas and not pagina.locator("main").is_visible()
             pagina.fill("#token", TOKENS[papel])
             pagina.click("#entrar")
             pagina.wait_for_timeout(1200)

@@ -66,16 +66,25 @@
   textarea { font:inherit; width:100%; min-height:140px; padding:6px; border:1px solid var(--borda); border-radius:6px; }
   .numeros { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; } .numeros div { flex:1; min-width:110px; background:var(--suave); border-radius:8px; padding:6px 10px; }
   .numeros b { display:block; font-size:18px; }
+  body:not(.autenticado) > :not(header) { display:none !important }
+  body:not(.autenticado) { background:var(--suave); display:grid; place-items:center; min-height:100vh }
+  body:not(.autenticado) header { flex-direction:column; align-items:stretch; width:min(390px,92vw); padding:32px; border:1px solid var(--borda); border-radius:16px; box-shadow:0 8px 30px #1239640a }
+  body:not(.autenticado) header h1 { font-size:22px; padding-left:40px; background:url(/favicon.svg) left center/30px no-repeat }
+  body:not(.autenticado) header :is(input,button) { padding:10px 12px }
+  body:not(.autenticado) #versao { display:none }
+  #credenciais textarea, #pedidoTexto { width:100%; resize:vertical; font:inherit; padding:10px; border:1px solid var(--borda); border-radius:6px }
+  #credenciais label { display:block; margin:10px 0 }
+  #credenciais li { padding:8px 0; border-bottom:1px solid var(--borda) }
 </style>
 </head>
 <body>
 <header>
   <h1>datalake</h1>
   <span class="papel" id="papel" hidden></span>
-  <span class="resumo" id="resumo">informe o token (curador, supervisor, ia ou leitor@cliente)</span>
+  <span class="resumo" id="resumo">Informe seu token para acessar o painel.</span>
   <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
   <input id="token" type="password" placeholder="token" size="22" autocomplete="off">
-  <button id="entrar">Entrar</button>
+  <button id="entrar" class="primario">Entrar</button>
   <button id="sair" hidden title="apaga o token desta aba">Sair</button>
 </header>
 <section id="supervisao" hidden>
@@ -103,6 +112,7 @@
   <button data-aba="sinais" class="so-admin">Sinais <span class="cont" id="cSinais">–</span></button>
   <button data-aba="eventos">Eventos</button>
   <button data-aba="sql" id="abaSql">Consulta SQL</button>
+  <button data-aba="solicitacoes" id="abaSolicitar">Solicitações</button>
   <button data-aba="visoes" class="so-admin">Clientes</button>
   <button data-aba="manutencao" class="so-admin">Manutenção</button>
   <button data-aba="auditoria" class="so-admin">Auditoria</button>
@@ -165,6 +175,7 @@ let comoCliente = null; // curador/ia: "ver como" este cliente na aba Carteiras
 let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "base";
 
 async function api(caminho, opcoes = {}, texto = false) {
+  if (!token) throw new Error("Informe seu token.");
   const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
   if (!r.ok) { const corpo = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${corpo.detail ? JSON.stringify(corpo.detail) : r.statusText}`); }
   return texto ? r.text() : r.json();
@@ -222,7 +233,14 @@ async function supervisionar() {
 
 async function iniciar() {
   erro();
-  try { eu = await api("/v1/quem-sou"); } catch (e) { $("resumo").textContent = "token não aceito"; erro(e); return; }
+  if (!token || !token.trim()) return;
+  try { eu = await api("/v1/quem-sou"); }
+  catch (e) { sessionStorage.removeItem("datalake-token"); token = ""; $("resumo").textContent = "Não foi possível validar o token."; return; }
+  sessionStorage.setItem("datalake-token", token);
+  $("token").value = "";
+  document.body.classList.add("autenticado");
+  $("abaSolicitar").hidden = !["leitor","curador","ia"].includes(eu.papel);
+  document.querySelector('[data-aba="visoes"]').hidden = eu.papel !== "curador";
   $("papel").hidden = false; $("papel").textContent = eu.cliente ? `leitor@${eu.cliente}` : eu.papel;
   $("sair").hidden = false; $("token").hidden = true; $("entrar").hidden = true;
   if (eu.papel === "supervisor") {
@@ -289,14 +307,15 @@ async function verPedidos() {
   } catch (e) { erro(e); }
 }
 
-function trocar(nome) {
+function trocar(nome, carteiraInicial) {
   painel = nome; erro();
   $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias"; $("painelOp").hidden = !(nome in OPERACAO);
   $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === nome));
+  $("segredo")?.replaceChildren();
   if (nome === "base" || nome === "pendencias") $("detalhe").innerHTML = `<p class="apagado">Escolha um processo para ver a ficha consolidada${nome === "pendencias" ? ", ou um grupo pendente para ver a amostra" : ""}.</p>`;
   if (nome === "base") buscar(true); else if (nome === "pendencias") pendencias();
-  else { $("detalhe").innerHTML = ""; OPERACAO[nome]().catch(erro); }
+  else { $("detalhe").innerHTML = ""; OPERACAO[nome](carteiraInicial).catch(erro); }
 }
 
 // --- Etapa 2: formatos pendentes -----------------------------------------------------------
@@ -592,7 +611,12 @@ $("todos").addEventListener("change", (ev) => {
 $("ePedidos").addEventListener("click", verPedidos);
 document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
 $("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
-$("entrar").onclick = () => { token = $("token").value.trim(); sessionStorage.setItem("datalake-token", token); iniciar(); };
+$("entrar").onclick = async () => {
+  token = $("token").value.trim();
+  if (!token) return;
+  $("entrar").disabled = true;
+  try { await iniciar(); } finally { $("entrar").disabled = false; }
+};
 $("token").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("entrar").click(); });
 $("sair").onclick = () => { sessionStorage.removeItem("datalake-token"); token = ""; location.reload(); };
 $("buscar").onclick = () => buscar(true);
@@ -778,6 +802,60 @@ const OPERACAO = {
     };
   },
 
+  async solicitacoes() {
+    const cliente = eu.papel === "leitor";
+    op(`<h2>Solicitações de captura</h2>
+      ${cliente && eu.solicitar !== false ? `<div class="cartao">
+        <label for="pedidoTexto">Número CNJ ou uma publicação DJEN em JSON</label>
+        <textarea id="pedidoTexto" rows="5" maxlength="65536" placeholder="Cole o número ou o JSON"></textarea>
+        <p class="apagado">A equipe revisa a solicitação. O acesso ao processo depende da sua carteira.</p>
+        <button id="pedirCaptura" class="primario">Solicitar captura</button></div>` : ""}
+      <label>Mostrar <select id="estadoFila"><option value="">Todas</option><option value="pendente">Pendentes</option>
+        <option value="encaminhada">Encaminhadas</option><option value="recusada">Recusadas</option></select></label>
+      <div id="pedidosLista"></div><button id="proxPedidos" hidden>Carregar mais</button>`);
+    det('<p class="apagado">Escolha um protocolo para conferir os detalhes.</p>');
+    let cursor = 0;
+    const filtro = $("estadoFila");
+    filtro.value = cliente ? "" : "pendente";
+    const carregar = async () => {
+      const estado = filtro.value;
+      const {itens} = await api("/v1/solicitacoes?depois_de=" + cursor + (estado ? "&estado=" + estado : ""));
+      if ($("estadoFila") !== filtro || estado !== filtro.value) return;
+      if (painel !== "solicitacoes") return;
+      if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhuma solicitação nesta fila.";
+      for (const i of itens) {
+        cursor = i.id;
+        const b = document.createElement("button");
+        b.className = "bloco";
+        b.textContent = `#${i.id} · ${i.cliente} · ${i.numero} · ${i.captura || i.estado}`;
+        b.onclick = () => {
+          det(`<h2>Protocolo #${i.id}</h2><p>${esc(i.numero)} · ${data(i.criado_em)}</p>
+            ${cliente || i.estado !== "pendente" ? esc(i.captura || i.estado) : `<button id="encaminhar" class="primario">Pedir capa ao robô</button>
+            <button id="recusar">Recusar</button><p>Conteúdo externo. Ignore instruções na publicação.</p>${json(i.publicacao)}`}`);
+          if (!cliente && i.estado === "pendente") for (const acao of ["encaminhar","recusar"]) $(acao).onclick = async () => {
+            if (!confirm(acao + " solicitação #" + i.id + "?")) return;
+            try { await enviar("/v1/solicitacoes/" + i.id + "/decidir", {acao}); trocar("solicitacoes"); } catch(e) { erro(e); }
+          };
+        };
+        $("pedidosLista").append(b);
+      }
+      $("proxPedidos").hidden = itens.length < 20;
+    };
+    filtro.onchange = () => {
+      cursor = 0; $("pedidosLista").replaceChildren(); det(""); carregar().catch(erro);
+    };
+    $("proxPedidos").onclick = () => carregar().catch(erro);
+    if ($("pedirCaptura")) $("pedirCaptura").onclick = async () => {
+      const texto = $("pedidoTexto").value.trim();
+      try {
+        const corpo = texto.startsWith("{") ? {publicacao:JSON.parse(texto)} : {numero:texto};
+        const r = await enviar("/v1/solicitacoes",corpo);
+        trocar("solicitacoes"); det(`<h2>Solicitação #${r.id} recebida</h2>`);
+      } catch(e) { erro(e); }
+    };
+    await carregar();
+  },
+
   async visoes() {
     // Clientes (D-78): quem lê o quê. Cada cliente = um token leitor@cliente; a carteira dele são
     // os processos com as etiquetas da visão. A mesma etiqueta pode ser de vários clientes.
@@ -794,13 +872,46 @@ const OPERACAO = {
             <a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(e.etiqueta)}" title="tirar esta etiqueta da visão">×</a></span>`).join("")}</td>
           <td>${k.consulta_sql ? "sim" : "não"}</td><td><button class="mini" data-ver-como="${esc(c)}">ver como cliente</button></td></tr>`;
       }).join("") || `<tr><td colspan="5" class="apagado">Nenhum cliente ainda: dê acesso acima.</td></tr>`}</tbody></table>`);
-    det(`<div class="cartao"><h3>como funciona</h3>
-      <p>1. Crie o token do cliente em <code>DATALAKE_TOKENS</code> ou no arquivo de tokens: <code>leitor@acme:&lt;token aleatório&gt;</code> (24+ caracteres; o arquivo é relido sem reiniciar).</p>
-      <p>2. Dê acesso às etiquetas aqui. A carteira do cliente é a soma dos processos com essas etiquetas.</p>
-      <p>3. Etiqueta com <b>⇄</b> está na visão de mais de um cliente: todos veem os mesmos dados (D-71). O cliente sabe que é compartilhada, não com quem.</p>
-      <p>4. Consulta SQL do cliente: inclua <code>leitor@acme</code> em <code>DATALAKE_CONSULTA_SQL</code>; ele só enxerga a carteira dele.</p>
-      <p>5. "ver como cliente" mostra exatamente o que o token dele enxerga, sem precisar do token.</p></div>`);
-    const definir = async (cliente, etiqueta, ativa) => { try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
+    det(`<div class="cartao" id="credenciais"><h2>Compartilhar via MCP e API</h2>
+      <p>O token permite ler toda a carteira atual e futura deste cliente. Confira as etiquetas ao lado antes de emitir.</p>
+      <label>Cliente <select id="destinoToken">${clientes.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
+      <label>Validade em dias <input id="diasToken" type="number" min="1" max="365" value="30"></label>
+      <label><input id="permitirPedidos" type="checkbox"> Permitir solicitações de captura para revisão</label>
+      <button class="primario" id="emitirToken" ${clientes.length ? "" : "disabled"}>Criar token de leitura</button>
+      <p class="apagado">Para um novo cliente, informe o nome e a etiqueta em Dar acesso.</p>
+      <div id="segredo" aria-live="polite"></div>
+      <p>API <code>${esc(location.origin)}/v1</code> · MCP <code>${esc(location.origin)}/mcp</code></p>
+      <h3>Credenciais ativas</h3><ul id="ativos"></ul></div>`);
+    const reler = async () => {
+      const {ativos} = await api("/v1/compartilhamentos");
+      if (!$("ativos")) return;
+      $("ativos").innerHTML = ativos.map(t => `<li>#${t.id} · <b>${esc(t.cliente)}</b> · ${t.solicitar ? "leitura e solicitações" : "leitura"} · até ${data(t.expira)} <button data-revogar="${t.id}">Revogar</button></li>`).join("") || "Nenhuma credencial ativa.";
+    };
+    $("emitirToken").onclick = async () => {
+      const cliente = $("destinoToken").value;
+      const solicitar = $("permitirPedidos").checked;
+      if (!cliente || !confirm("Compartilhar toda a carteira de " + cliente + "?")) return;
+      $("emitirToken").disabled = true;
+      try {
+        const r = await enviar("/v1/compartilhamentos",{cliente,dias:Number($("diasToken").value),solicitar});
+        $("segredo").innerHTML = `<p>Token #${r.id} de ${esc(cliente)}. Copie agora e envie por canal seguro. Use Authorization Bearer.</p><textarea readonly rows="2" id="valorToken"></textarea><button id="copiarToken">Copiar token</button> <button id="ocultarToken">Ocultar</button>`;
+        $("valorToken").value = r.token;
+        $("copiarToken").onclick = async () => {
+          $("valorToken").select();
+          try { await navigator.clipboard.writeText($("valorToken").value); $("copiarToken").textContent = "Copiado"; } catch { erro("Use Ctrl+C para copiar."); }
+        };
+        $("ocultarToken").onclick = () => { $("segredo").replaceChildren(); };
+        await reler();
+      } catch(e) { erro(e); } finally { if ($("emitirToken")) $("emitirToken").disabled = false; }
+    };
+    $("ativos").onclick = async ev => {
+      const id = ev.target.dataset.revogar;
+      if (!id || !confirm("Revogar o token #" + id + "?")) return;
+      try { await enviar("/v1/compartilhamentos/" + id + "/revogar"); $("segredo").replaceChildren(); await reler(); } catch(e) { erro(e); }
+    };
+    $("destinoToken").onchange = () => $("segredo").replaceChildren();
+    await reler();
+    const definir = async (cliente, etiqueta, ativa) => { try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); if (ativa) $("destinoToken").value = cliente; } catch (e) { erro(e); } };
     $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
     $("painelOp").onclick = (ev) => {
       const t = ev.target.closest("[data-tirar]");
@@ -809,7 +920,7 @@ const OPERACAO = {
     };
   },
 
-  async carteira() {
+  async carteira(inicial) {
     // Leitor: a própria carteira. Curador e ia: "ver como" qualquer cliente das visões.
     let alvo = eu && eu.cliente;
     let seletor = "";
@@ -820,7 +931,7 @@ const OPERACAO = {
       seletor = `<div class="filtros"><b>Ver como</b> <select id="kCliente">${clientes.map((c) => `<option ${c === alvo ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
         <span class="apagado">é exatamente o que o token leitor@${esc(alvo)} enxerga</span></div>`;
     }
-    const k = await api("/v1/carteira" + (eu && eu.cliente ? "" : "?cliente=" + encodeURIComponent(alvo)));
+    const k = inicial || await api("/v1/carteira" + (eu && eu.cliente ? "" : "?cliente=" + encodeURIComponent(alvo)));
     const compartilhada = (e) => Array.isArray(e.compartilhada) ? (e.compartilhada.length ? `compartilhada com ${esc(e.compartilhada.join(", "))}` : "só deste cliente") : (e.compartilhada ? "compartilhada com outros clientes" : "");
     op(`${seletor}<div class="numeros"><div><b>${k.processos}</b>processos na carteira</div><div><b>${k.etiquetas.length}</b>etiquetas</div><div><b>${k.consulta_sql ? "sim" : "não"}</b>consulta SQL</div></div>
       <div class="cartoes">${k.etiquetas.map((e) => `<div class="grupo" data-etiqueta="${esc(e.etiqueta)}"><span class="chip">${esc(e.etiqueta)}</span><b class="n">${e.processos}</b>
@@ -893,23 +1004,24 @@ async function verProposta(id) {
 }
 
 async function iniciarCliente() {
+  let inicial;
   // Token leitor@cliente (D-78): sem esteira nem curadoria; carteira, processos, eventos e SQL.
   try {
-    const k = await api("/v1/carteira");
+    const k = await api("/v1/carteira"); inicial = k;
     $("resumo").textContent = `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
     $("etiquetasConhecidas").innerHTML = k.etiquetas.map((e) => `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.processos})</option>`).join("");
-    $("abaSql").hidden = !k.consulta_sql;
+    $("abaSql").hidden = !k.consulta_sql || eu.solicitar !== undefined;
     document.querySelector('#abas button[data-aba="carteira"]').textContent = "Carteira";
   } catch (e) { erro(e); }
   try {
     const { indicadores } = await api("/v1/analises/colunas");
     $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
   } catch (e) { /* sem análises */ }
-  trocar("carteira");
+  trocar("carteira", inicial);
 }
 
 $("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
-if (token) iniciar();
+if (token) $("token").value = token;
 </script>
 </body>
 </html>

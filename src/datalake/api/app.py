@@ -697,7 +697,7 @@ def create_app(
     app.include_router(portal_router)
     app.state.servicos = servicos
     app.state.settings = settings
-    app.state.autenticador = Autenticador(settings)
+    app.state.autenticador = Autenticador(settings, servicos.db)
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
     cache_telemetria: dict[str, Any] = {}
@@ -825,6 +825,10 @@ def create_app(
     ia = Depends(exigir("ia"))
     curador = Depends(exigir())
 
+    from .compartilhar import registrar
+
+    registrar(app, servicos)
+
     # --- Saúde ----------------------------------------------------------------------------
 
     @app.get("/health", tags=["saúde"])
@@ -860,6 +864,14 @@ def create_app(
                 "nome": ident.cliente,
                 "cliente": None,
                 "token": ident.impressao,
+            }
+        if ident.compartilhado:
+            return {
+                "papel": "leitor",
+                "cliente": ident.cliente,
+                "token": ident.impressao,
+                "solicitar": ident.solicitar,
+                "expira_em": ident.expira_em,
             }
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
@@ -1320,6 +1332,11 @@ def create_app(
         andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
         varredura. Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
         tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
+        if ident.compartilhado:
+            privados = {"contato_novo", "varredura"}
+            if privados.intersection(tipos):
+                raise HTTPException(403, "somente eventos de processo")
+            tipos = tipos or [t for t in eventos.TIPOS if t not in privados]
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
         async with servicos.db.leitura() as conn:
@@ -2403,9 +2420,8 @@ def create_app(
             "cliente": alvo,
             "processos": len(carteira),
             "etiquetas": itens,
-            "consulta_sql": consulta_sql.permitido(
-                f"leitor@{alvo}", "leitor", settings.consulta_sql
-            ),
+            "consulta_sql": not ident.compartilhado
+            and consulta_sql.permitido(f"leitor@{alvo}", "leitor", settings.consulta_sql),
         }
 
     @app.get("/v1/visoes", tags=["organização"])
