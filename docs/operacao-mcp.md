@@ -59,7 +59,7 @@ O teste roda em isolamento sobre o original retido, compara com o parser
 registrado e simula a consolidação sem publicar. A consulta ao catálogo
 continua disponível após a retenção. Se faltar o original, a versão anterior
 necessária ou se a ficha mudar, é preciso validar uma nova referência.
-A verificação é explícita e não roda automaticamente na aprovação.
+A verificação automática roda na proposta e novamente antes da aprovação.
 
 ## Curadoria
 

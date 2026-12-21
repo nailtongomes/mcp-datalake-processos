@@ -2543,6 +2543,35 @@ def create_app(
 
     # --- Pendências (IA, n8n, curador) ----------------------------------------------------
 
+    @app.get("/v1/operacao/saude-parsers")
+    async def saude_parsers(_: Identidade = operacao) -> dict[str, Any]:
+        b = brutos.c
+        falhas = func.count().filter(b.estado == "falhou")
+        q = (
+            select(
+                b.script,
+                b.script_versao,
+                func.count().label("total"),
+                falhas.label("falhas"),
+                func.max(b.processado_em).label("ultima"),
+            )
+            .where(
+                b.script.is_not(None),
+                b.processado_em >= time.time() - 86400,
+                b.historico == 0,
+                b.estado.in_(("limpo", "superado", "sem_mudanca", "falhou")),
+            )
+            .group_by(b.script, b.script_versao)
+            .order_by(falhas.desc(), b.script, b.script_versao)
+        )
+        async with servicos.db.leitura() as conn:
+            return {
+                "itens": [
+                    dict(x, sucesso_pct=round(100 * (1 - x["falhas"] / x["total"]), 1))
+                    for x in (await conn.execute(q)).mappings()
+                ]
+            }
+
     @app.get("/v1/operacao/resumo")
     async def resumo_operacional(
         janela_horas: int = Query(24, ge=1, le=720), _: Identidade = operacao
@@ -2769,6 +2798,55 @@ def create_app(
                             amostra=amostra,
                             exemplos=exemplos,
                         )
+                        async with servicos.db.leitura() as conn:
+                            refs = tabela_referencias.c
+                            ids = (
+                                (
+                                    await conn.execute(
+                                        select(refs.id)
+                                        .where(
+                                            refs.script == script.nome,
+                                            refs.amostra["arquivada"].as_boolean().is_not(True),
+                                        )
+                                        .order_by(refs.id)
+                                    )
+                                )
+                                .scalars()
+                                .all()
+                            )
+                            falhas = []
+                            for rid in ids:
+                                try:
+                                    teste = await reparo.testar_parser(
+                                        conn,
+                                        servicos.biblioteca,
+                                        reparo.Parser(
+                                            nome=script.nome,
+                                            codigo=script.codigo,
+                                            referencia_id=rid,
+                                            bruto_id=None,
+                                            entrada=None,
+                                        ),
+                                        settings.script_timeout_seconds,
+                                    )
+                                    if not all(
+                                        teste[k]
+                                        for k in ("valido", "extracao_igual", "consolidado_igual")
+                                    ):
+                                        falhas.append(
+                                            {
+                                                "id": rid,
+                                                "motivo": "extração ou consolidado divergente",
+                                            }
+                                        )
+                                except (ValueError, LookupError) as exc:
+                                    falhas.append({"id": rid, "motivo": str(exc)[:180]})
+                            avaliacao["referencias"] = {"total": len(ids), "falhas": falhas}
+                            if falhas:
+                                avaliacao["aprovavel"] = False
+                                avaliacao["bloqueios"].append(
+                                    f"{len(falhas)} referência(s) divergentes ou indisponíveis"
+                                )
                 except (AvaliacaoInterrompida, TimeoutError):
                     bloqueios.append("avaliação interrompida: confira seccomp, tempo e memória")
                 finally:
@@ -3039,6 +3117,30 @@ def create_app(
                 )
             )
         return {"id": rid}
+
+    @app.post("/v1/referencias/{id}/arquivar")
+    async def arquivar_referencia(
+        id: int, corpo: DescarteIn, ident: Identidade = curador
+    ) -> dict[str, bool]:
+        if len(corpo.motivo.strip()) < 3:
+            raise ValueError("informe motivo")
+        async with servicos.db.escrita() as conn:
+            ref = await referencias.obter(conn, id)
+            await conn.execute(
+                tabela_referencias.update()
+                .where(tabela_referencias.c.id == id)
+                .values(amostra={**ref["amostra"], "arquivada": True})
+            )
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=ident.impressao,
+                    acao="arquivar_referencia",
+                    alvo=str(id),
+                    detalhes={"motivo": corpo.motivo},
+                )
+            )
+        return {"arquivada": True}
 
     @app.get("/v1/referencias")
     async def listar_referencias(
