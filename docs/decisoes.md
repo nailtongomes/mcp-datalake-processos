@@ -1059,3 +1059,12 @@ rotas fixas na origem informada, recusa redirecionamentos e só grava com
 o comando enviar. O exemplo cobre o transporte MCP HTTP sem estado desta
 instância. Fica pendente validar o caminho público no proxy da implantação.
 [Guia executável](integracao.md)
+
+**D-99. Capacidades do token atual.**
+A descoberta autenticada por MCP e HTTP relaciona ferramentas às dependências
+de autorização da API. A inicialização indexa os perfis fixos. A consulta
+reavalia as condições de SQL, telemetria e amostras. A resposta é privada,
+sem cache ou identificação do cliente. A lista geral do MCP continua disponível.
+A suíte exige uma entrada para cada ferramenta e verifica os nomes das rotas.
+Ao criar variantes ou restrições por argumento, atualizar o mapa e os testes.
+[Guia de conexão](integracao.md)
