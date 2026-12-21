@@ -81,6 +81,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "monitorar_falhas",
         "abrir_plantao",
         "resumo_plantao",
+        "diagnostico_operacional",
         "radar_parsers",
         "pacote_reparo",
         "relatorios_radar",

@@ -1034,3 +1034,11 @@ por página, fora da conexão e do loop assíncrono. A política de retenção
 e a validação obrigatória continuam iguais. Falta medir a latência em
 volumes remotos com muitas referências fora do banco.
 [Guia de triagem](operacao-mcp.md#o-original-ainda-está-disponível)
+
+**D-96. Diagnóstico operacional unificado.**
+A leitura reúne o resumo do plantão e os grupos com capturas pendentes.
+A prioridade protege a identidade do processo antes de considerar volume.
+O último motivo orienta a investigação sem incluir erros livres ou corpos.
+A consulta não abre sinais nem executa ações. A correlação automática de
+relatos com grupos permanece fora do escopo porque podem se sobrepor.
+[Guia de diagnóstico](operacao-mcp.md#diagnóstico-operacional-em-uma-consulta)
