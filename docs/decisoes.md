@@ -1051,3 +1051,11 @@ em `/ui`. A preparação por grupo reutiliza a máscara e o catálogo de
 referências e mantém as permissões operacionais. Não publica código.
 Após a atualização da instância, verificar o encaminhamento das novas
 rotas no proxy HTTPS. [Guia](operacao-mcp.md#preparar-um-reparo-por-grupo)
+
+**D-98. Cliente de integração para agentes e softwares.**
+O catálogo, a homepage e o guia de agentes apontam para o mesmo arquivo
+Python testado na suíte. A descoberta não envia o token. O cliente usa
+rotas fixas na origem informada, recusa redirecionamentos e só grava com
+o comando enviar. O exemplo cobre o transporte MCP HTTP sem estado desta
+instância. Fica pendente validar o caminho público no proxy da implantação.
+[Guia executável](integracao.md)

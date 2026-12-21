@@ -23,6 +23,15 @@ Use Authorization: Bearer <token> no cabeçalho. Nunca envie o token na URL.
 - [Documentação interativa](/docs)
 - [Identidade e permissões](/v1/quem-sou) com autenticação
 
+## Guia executável
+
+- [Cliente Python 3.12 com httpx](/integrar.py)
+
+Baixe e revise o arquivo antes de executar. Use `uv run integrar.py URL`
+para descobrir rotas sem autenticação. Com DATALAKE_TOKEN no ambiente,
+acrescente identidade, ferramentas ou consultar CNJ. Apenas enviar ARQUIVO
+grava uma captura. Use somente uma origem confiável.
+
 ## MCP
 
 Conecte um cliente MCP por Streamable HTTP em /mcp, sem barra final.
@@ -67,5 +76,15 @@ def integracoes() -> dict[str, Any]:
             "identidade": "/v1/quem-sou",
         },
         "guia": "/llms.txt",
+        "cliente_python": "/integrar.py",
         "painel": "/ui",
     }
+
+
+@router.get("/integrar.py", response_class=PlainTextResponse, tags=["descoberta"])
+def cliente_python() -> PlainTextResponse:
+    """Exemplo autônomo para baixar e revisar antes de executar."""
+    return PlainTextResponse(
+        Path(__file__).with_name("integrar.py").read_text(encoding="utf-8"),
+        headers={"Content-Disposition": 'attachment; filename="integrar.py"'},
+    )
