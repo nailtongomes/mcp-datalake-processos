@@ -276,6 +276,12 @@ class Biblioteca:
     tribunais: dict[str, list[RotaSistema]] = field(default_factory=dict)  # "J.TR" -> sistemas
     sistemas: dict[str, dict[str, str]] = field(default_factory=dict)  # sistema -> {login}
 
+    # Uma biblioteca nova é instalada a cada recarga.
+    catalogo_json: bytes | None = field(default=None, init=False, compare=False, repr=False)
+    schemas_json: dict[str, bytes] = field(
+        default_factory=dict, init=False, compare=False, repr=False
+    )
+
     @property
     def regras_sha(self) -> str:
         """Muda quando muda o que a visão consolidada lê: reconsolidar as entidades (D-20)."""

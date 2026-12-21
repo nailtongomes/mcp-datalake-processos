@@ -934,12 +934,39 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def inspecionar_captura(
-        ctx: Context, entidade: str, bruto_id: int | None = None, sanitizar: bool = True
+        ctx: Context,
+        entidade: str,
+        bruto_id: int | None = None,
+        sanitizar: bool = True,
+        secoes: list[str] | None = None,
+        limite_texto: int | None = None,
     ) -> str | CallToolResult:
-        """Bruto, parser histórico, fragmentos e conflitos. Original auditado (IA/curador)."""
-        return await leitura(
+        """Diagnóstico, erros e próximos passos. Selecione qualidade, origem, campos,
+        conflitos ou capturas. Limite textos entre 40 e 50000 caracteres por valor.
+        Original auditado (IA/curador)."""
+        if limite_texto is not None and not 40 <= limite_texto <= 50000:
+            return _falha("Limite inválido", "Use 40 a 50000.")
+        resposta = await leitura(
             ctx, "/v1/operacao/capturas/" + _cnj(entidade), bruto_id=bruto_id, sanitizar=sanitizar
         )
+        if not isinstance(resposta, str) or (secoes is None and limite_texto is None):
+            return resposta
+        dados = json.loads(resposta)
+        if secoes is not None:
+            if not secoes or set(secoes) - dados.keys():
+                return _falha("Seções inválidas", "Use " + ", ".join(dados))
+            dados = {k: v for k, v in dados.items() if k in secoes or k == "sanitizado"}
+
+        def reduzir(v: Any) -> Any:
+            if isinstance(v, dict):
+                return {k: reduzir(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [reduzir(x) for x in v]
+            if isinstance(v, str) and limite_texto and len(v) > limite_texto:
+                return v[: limite_texto - 1] + "…"
+            return v
+
+        return json.dumps(reduzir(dados), ensure_ascii=False, separators=(",", ":"))
 
     async def postar(ctx: Context, url: str, **dados: Any) -> str | CallToolResult:
         status, r = await api.chamar(ctx, "POST", url, json=dados)
