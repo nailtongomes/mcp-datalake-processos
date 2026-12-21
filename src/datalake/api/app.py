@@ -29,6 +29,7 @@ from .. import (
     ab2l,
     adaptadores,
     analises,
+    arquivo_frio,
     backup,
     conhecimento,
     consulta_sql,
@@ -65,7 +66,7 @@ from ..isolamento import AvaliacaoInterrompida, Isolado
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado, carregar_corpo
 from ..schema import adaptadores as tabela_saida
-from ..schema import auditoria, brutos, entidades, etiquetas, relatorios, scripts, visoes
+from ..schema import auditoria, brutos, conteudos, entidades, etiquetas, relatorios, scripts, visoes
 from ..schema import propostas as tabela_propostas
 from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
@@ -3178,12 +3179,14 @@ def create_app(
             t.script,
             t.versao,
             t.criado_em,
+            brutos.c.hash_bruto,
+            conteudos.c.hash.is_not(None).label("no_banco"),
             arquivo.label("arquivada"),
             mudou.label("ficha_alterada"),
         ).select_from(
-            tabela_referencias.outerjoin(brutos, brutos.c.id == t.bruto_id).outerjoin(
-                entidades, entidades.c.entidade == brutos.c.entidade
-            )
+            tabela_referencias.outerjoin(brutos, brutos.c.id == t.bruto_id)
+            .outerjoin(conteudos, conteudos.c.hash == brutos.c.hash_bruto)
+            .outerjoin(entidades, entidades.c.entidade == brutos.c.entidade)
         )
         if script is not None:
             q = q.where(t.script == script)
@@ -3197,12 +3200,19 @@ def create_app(
         if antes_de is not None:
             q = q.where(t.id < antes_de)
         async with servicos.db.leitura() as conn:
-            return {
-                "itens": [
-                    dict(x)
-                    for x in (await conn.execute(q.order_by(t.id.desc()).limit(100))).mappings()
-                ]
-            }
+            linhas = (await conn.execute(q.order_by(t.id.desc()).limit(100))).mappings().all()
+        hashes = {r["hash_bruto"] for r in linhas if not r["no_banco"] and r["hash_bruto"]}
+        base = servicos.settings.arquivo_frio
+        frios = (
+            await asyncio.to_thread(arquivo_frio.origens, base, hashes) if base and hashes else {}
+        )
+        itens = []
+        for linha in linhas:
+            item = dict(linha)
+            h = item.pop("hash_bruto")
+            item["origem_corpo"] = "banco" if item.pop("no_banco") else frios.get(h, "ausente")
+            itens.append(item)
+        return {"itens": itens}
 
     @app.get("/v1/referencias/{id}")
     async def consultar_referencia(id: int, _: Identidade = operacao) -> dict[str, Any]:

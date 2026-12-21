@@ -40,13 +40,39 @@ def guardar(base: Path, hash_: str, corpo: bytes, compressao: str) -> None:
     os.replace(temporario, destino)
 
 
-def ler(base: Path, hash_: str) -> tuple[bytes, str] | None:
-    if not _HASH.match(hash_):
+def localizar(base: Path, hash_: str) -> Path | None:
+    if not _HASH.fullmatch(hash_):
         return None
-    pasta = base / hash_[:2]
-    if not pasta.is_dir():
+    try:
+        for arquivo in (base / hash_[:2]).iterdir():
+            if (
+                arquivo.name.startswith(hash_ + ".")
+                and arquivo.suffix != ".tmp"
+                and arquivo.is_file()
+            ):
+                return arquivo
+    except (FileNotFoundError, NotADirectoryError):
         return None
-    for arquivo in pasta.glob(f"{hash_}.*"):
-        if arquivo.suffix != ".tmp":
-            return arquivo.read_bytes(), arquivo.suffix.lstrip(".")
     return None
+
+
+def ler(base: Path, hash_: str) -> tuple[bytes, str] | None:
+    arquivo = localizar(base, hash_)
+    if arquivo is None:
+        return None
+    return arquivo.read_bytes(), arquivo.suffix.lstrip(".")
+
+
+def origens(base: Path, hashes: set[str]) -> dict[str, str]:
+    """Sonda somente metadados, uma vez por hash da página."""
+    try:
+        base.stat()
+    except OSError:
+        return dict.fromkeys(hashes, "indeterminado")
+    resultado = {}
+    for h in hashes:
+        try:
+            resultado[h] = "arquivo_frio" if localizar(base, h) else "ausente"
+        except OSError:
+            resultado[h] = "indeterminado"
+    return resultado

@@ -96,3 +96,35 @@ def test_triagem_referencias(cliente: Cliente, pacote: Path, arquivar: bool) -> 
     assert not cliente.get(url + "?ficha_alterada=false").json()["itens"]
     assert not cliente.get(f"{url}?antes_de={rid}").json()["itens"]
     assert cliente.get(url).json()["itens"] == [dict(item, arquivada=arquivar, ficha_alterada=True)]
+
+
+@pytest.mark.parametrize("frio", [False, True])
+def test_retencao_referencias(cliente: Cliente, pacote: Path, tmp_path: Path, frio: bool) -> None:
+    settings = cliente.servicos.settings
+    settings.retencao_bruto_seconds = 0
+    settings.arquivo_frio = tmp_path / "frio" if frio else None
+    _script(pacote, 1, True)
+    cliente.post("/v1/biblioteca/recarregar")
+    bid = cliente.enviar(CHAVE, _captura(), motor="robo-teste")["id"]
+    cliente.processar()
+    rid = cliente.post(f"/v1/referencias/{bid}").json()["id"]
+    item = cliente.get("/v1/referencias", "supervisor").json()["itens"][0]
+    assert item["origem_corpo"] == "banco"
+    assert not {"hash_bruto", "no_banco", "amostra"} & item.keys()
+    assert cliente.post("/v1/manutencao").json()["corpos_apagados"] == 1
+    itens = json.loads(_ferramenta(cliente, "ia", "listar_referencias"))["itens"]
+    assert itens == [dict(item, origem_corpo="arquivo_frio" if frio else "ausente")]
+    assert cliente.get(f"/v1/referencias/{rid}", "ia").json()["amostra"]["sanitizado"]
+
+
+def test_arquivo_indisponivel_e_temporario(tmp_path: Path) -> None:
+    from datalake import arquivo_frio
+
+    h = "a" * 64
+    base = tmp_path / "frio"
+    assert arquivo_frio.origens(base, {h}) == {h: "indeterminado"}
+    pasta = base / h[:2]
+    pasta.mkdir(parents=True)
+    (pasta / f"{h}.zlib.tmp").touch()
+    assert arquivo_frio.origens(base, {h}) == {h: "ausente"}
+    assert arquivo_frio.ler(base, h) is None
