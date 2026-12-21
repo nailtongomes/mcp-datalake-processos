@@ -101,6 +101,11 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "consultar_sql",
         "pendencias",
         "amostra_pendencia",
+        "inspecionar_captura",
+        "reprocessar_grupo",
+        "reanalisar_processo",
+        "testar_script",
+        "testar_adaptador",
         "propor_script",
         "propostas_de_script",
         "decidir_proposta",
@@ -214,10 +219,19 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "propor_adaptador",
             "decidir_adaptador",
             "reverter_parser",
+            "reprocessar_grupo",
+            "reanalisar_processo",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
         assert t["annotations"]["destructiveHint"] == (
-            t["name"] in {"decidir_proposta", "decidir_adaptador", "reverter_parser"}
+            t["name"]
+            in {
+                "decidir_proposta",
+                "decidir_adaptador",
+                "reverter_parser",
+                "reprocessar_grupo",
+                "reanalisar_processo",
+            }
         )
     for ferramenta, args in [
         ("contar_processos", {}),

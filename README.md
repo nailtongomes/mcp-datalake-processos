@@ -1,5 +1,7 @@
 # datalake
 
+[Guia de reparo local com IA via MCP](docs/reparo-local.md)
+
 Esteira de limpeza que aprende: **entra bruto, sai limpo e confiável, e cada falha vira um
 script melhor.**
 
@@ -274,12 +276,13 @@ com `nome`; `dados` é o pacote com os dados completos que você coletou (D-61, 
 # pacotes/juridico/scripts/pje_capa_html.py
 TIPO = "capa"
 VERSAO = 1
-FORMATOS = ("html",)               # opcional
-MOTORES = ("tjrn-pje-1g",)         # opcional: preferido quando o robô sugere esse motor
-PRIORIDADE = 0                     # opcional: desempate
+FORMATOS = ("html",)  # opcional
+MOTORES = ("tjrn-pje-1g",)  # opcional: preferido quando o robô sugere esse motor
+PRIORIDADE = 0  # opcional: desempate
+
 
 def reconhece(item: str) -> bool: ...
-def extrai(item: str) -> dict: ...   # validado pelo schema do tipo
+def extrai(item: str) -> dict: ...  # validado pelo schema do tipo
 ```
 
 Ao lado, `fixtures/pje_capa_html/<caso>.html` e `<caso>.esperado.json`. Os scripts podem usar a
@@ -368,8 +371,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
 | `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
-| `POST /v1/entidades/{entidade}/reanalisar` | ia | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
-| `POST /v1/reanalises:lote` | ia | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `aplicar` e `limite` (até 200) |
+| `POST /v1/entidades/{entidade}/reanalisar` | ia simula, curador aplica | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
+| `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `aplicar` e `limite` (até 200) |
 | `GET /v1/qualidade/defasadas?script=` | ia | Entidades cuja versão vigente veio de versão velha de script |
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
@@ -482,7 +485,7 @@ no serviço, iguais para todos os scripts:
 curl -H "Authorization: Bearer $IA" localhost:8000/v1/qualidade/defasadas
 curl -X POST -H "Authorization: Bearer $IA" localhost:8000/v1/entidades/<cnj>/reanalisar
 # aplicar em todas as defasadas
-curl -X POST -H "Authorization: Bearer $IA" -d '{"defasadas": true, "aplicar": true}' \
+curl -X POST -H "Authorization: Bearer $CURADOR" -H "Content-Type: application/json" -d '{"defasadas": true, "aplicar": true}' \
      localhost:8000/v1/reanalises:lote
 # antes do commit: a versão nova do script piora alguma captura real? (sai com 1 se piorar)
 uv run datalake backtest caminho/do/script_novo.py --amostra 500

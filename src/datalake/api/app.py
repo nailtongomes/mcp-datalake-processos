@@ -42,6 +42,7 @@ from .. import (
     radar,
     reanalise,
     receitas,
+    reparo,
     sinais,
     telemetria,
 )
@@ -276,6 +277,7 @@ class PropostaIn(ScriptIn):
 
 
 class DecisaoIn(BaseModel):
+    reprocessar_pendentes: bool = True
     motivo: str | None = Field(default=None, max_length=500)
     forcar: bool = False  # compatibilidade: não remove bloqueios
 
@@ -2313,12 +2315,16 @@ def create_app(
 
     @app.post("/v1/entidades/{entidade}/reanalisar", tags=["qualidade"])
     async def reanalisar(
-        entidade: str, corpo: ReanaliseIn | None = None, ident: Identidade = ia
+        request: Request, entidade: str, corpo: ReanaliseIn | None = None, ident: Identidade = ia
     ) -> dict[str, Any]:
         """Refaz a ficha com os scripts e regras atuais sobre as capturas guardadas (D-39).
 
         Sem ``aplicar``: simulação, devolve a diferença por chave e não grava nada."""
+        if "aplicar" in request.query_params:
+            raise ValueError("envie aplicar no corpo JSON")
         aplicar = bool(corpo and corpo.aplicar)
+        if aplicar and ident.papel != "curador":
+            raise HTTPException(403, "somente o curador pode aplicar reanálise")
         return await reanalise.reanalisar(
             servicos.db,
             servicos.biblioteca,
@@ -2329,8 +2335,14 @@ def create_app(
         )
 
     @app.post("/v1/reanalises:lote", tags=["qualidade"])
-    async def reanalisar_lote(corpo: ReanaliseLoteIn, ident: Identidade = ia) -> dict[str, Any]:
+    async def reanalisar_lote(
+        request: Request, corpo: ReanaliseLoteIn, ident: Identidade = ia
+    ) -> dict[str, Any]:
         """Várias entidades de uma vez: uma lista, ou as defasadas (de um script ou de todos)."""
+        if "aplicar" in request.query_params:
+            raise ValueError("envie aplicar no corpo JSON")
+        if corpo.aplicar and ident.papel != "curador":
+            raise HTTPException(403, "somente o curador pode aplicar reanálise")
         alvos = list(corpo.entidades)
         if corpo.defasadas or corpo.script:
             d = await reanalise.defasadas(
@@ -2524,8 +2536,10 @@ def create_app(
         }
 
     @app.post("/v1/grupos/{grupo_id}/reprocessar", tags=["pendências"])
-    async def reprocessar(grupo_id: int, ident: Identidade = curador) -> dict[str, int]:
-        n = await servicos.pipeline.reprocessar_pendentes(grupo_id)
+    async def reprocessar(
+        grupo_id: int, limite: int | None = Query(None, ge=1, le=5000), ident: Identidade = curador
+    ) -> dict[str, int]:
+        n = await servicos.pipeline.reprocessar_pendentes(grupo_id, limite)
         await _auditar(servicos, ident, "reprocessar", f"grupo:{grupo_id}", {"itens": n})
         return {"reprocessados": n}
 
@@ -2566,12 +2580,17 @@ def create_app(
         motivo: str | None = Query(None, max_length=40),
         depois_de: int = Query(0, ge=0),
         limite: int = Query(200, ge=1, le=2000),
+        sanitizar: bool | None = None,
         ident: Identidade = operacao,
     ) -> StreamingResponse:
         """Pendências com o conteúdo, em JSONL (uma por linha). Pagine com ``depois_de`` = o
         último ``bruto_id`` recebido. A primeira linha traz o schema de cada tipo exportado."""
         if ident.papel == "supervisor" and (grupo_id is None or limite > 5):
             raise HTTPException(403, "supervisor precisa de grupo_id e limite até 5")
+        if ident.papel == "supervisor":
+            if sanitizar is False:
+                raise HTTPException(403, "supervisor recebe somente amostra mascarada")
+            sanitizar = True
         itens = await propostas.exportar(
             servicos.db,
             tipo=tipo,
@@ -2580,6 +2599,21 @@ def create_app(
             depois_de=depois_de,
             limite=limite,
         )
+        if sanitizar:
+            filtro = radar.Sanitizador()
+            itens = [
+                {
+                    "bruto_id": i["bruto_id"],
+                    "tipo": i["tipo"],
+                    "formato": i["formato"],
+                    "conteudo": await asyncio.to_thread(filtro.entrada, i["conteudo"] or ""),
+                }
+                for i in itens
+            ]
+        else:
+            await _auditar(
+                servicos, ident, "exportar_originais", None, {"ids": [i["bruto_id"] for i in itens]}
+            )
         tipos = sorted({i["tipo"] for i in itens})
         cabecalho = {
             "_schemas": {
@@ -2829,14 +2863,108 @@ def create_app(
             }
 
     @app.get("/v1/operacao/reparo/{nome}")
-    async def reparo(
-        nome: str, ids: list[int] = Query(default=[], max_length=3), _: Identidade = operacao
+    async def pacote_reparo(
+        nome: str,
+        ids: list[int] = Query(default=[], max_length=3),
+        bruto_id: int | None = Query(None, gt=0),
+        entidade: str | None = Query(None, min_length=1),
+        _: Identidade = operacao,
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
-            return await radar.pacote(conn, servicos.biblioteca, nome, ids)
+            if ids and bruto_id is not None:
+                raise ValueError("use ids ou bruto_id")
+            return await radar.pacote(
+                conn,
+                servicos.biblioteca,
+                nome,
+                [bruto_id] if bruto_id else ids,
+                normalizar_entidade(entidade) if entidade else None,
+            )
 
     vagas_saida = asyncio.Semaphore(2)
     versoes = tabela_saida.c
+
+    @app.get("/v1/operacao/capturas/{entidade}")
+    async def inspecionar_captura(
+        entidade: str,
+        bruto_id: int | None = Query(None, gt=0),
+        sanitizar: bool = True,
+        ident: Identidade = operacao,
+    ) -> dict[str, Any]:
+        if not sanitizar and ident.papel == "supervisor":
+            raise HTTPException(403, "supervisor recebe somente amostra mascarada")
+        async with servicos.db.leitura() as conn:
+            resultado = await reparo.inspecionar(
+                conn, servicos.biblioteca, entidade, bruto_id, sanitizar
+            )
+        if not sanitizar:
+            await _auditar(
+                servicos,
+                ident,
+                "inspecionar_original",
+                None,
+                {"ids": [c["bruto_id"] for c in resultado["capturas"]]},
+            )
+        return resultado
+
+    @app.post("/v1/testes/script")
+    async def testar_script(corpo: reparo.Parser, ident: Identidade = ia) -> dict[str, Any]:
+        if corpo.bruto_id:
+            await _auditar(servicos, ident, "testar_script", f"bruto:{corpo.bruto_id}")
+        async with vaga_avaliacao, servicos.db.leitura() as conn:
+            return await reparo.testar_parser(
+                conn, servicos.biblioteca, corpo, settings.script_timeout_seconds
+            )
+
+    @app.post("/v1/testes/adaptador")
+    async def testar_adaptador(corpo: reparo.Saida, ident: Identidade = ia) -> dict[str, Any]:
+        if corpo.entidade:
+            await _auditar(servicos, ident, "testar_adaptador", corpo.cliente)
+        async with vagas_saida, servicos.db.leitura() as conn:
+            return await reparo.testar_saida(conn, corpo, settings.script_timeout_seconds)
+
+    async def _por_nome(
+        nome: str, cliente: str | None, ident: Identidade, alvos: list[str]
+    ) -> dict[str, Any]:
+        dono = ident.escopo or cliente
+        if not dono:
+            raise ValueError("informe cliente")
+        if cliente and cliente != dono:
+            raise NaoEncontrado("adaptador não encontrado")
+        nomes = [normalizar_entidade(e) for e in alvos]
+        async with servicos.db.leitura() as conn:
+            ativo = (
+                await conn.execute(
+                    select(versoes.id, versoes.versao, versoes.codigo).where(
+                        versoes.cliente == dono, versoes.nome == nome, versoes.estado == "ativa"
+                    )
+                )
+            ).first()
+            if not ativo:
+                raise NaoEncontrado("adaptador não encontrado")
+            fichas = await reparo.fichas(conn, dono, nomes)
+        resultados = {}
+        try:
+            async with asyncio.timeout(90):
+                for chave, ficha in fichas.items():
+                    async with vagas_saida:
+                        resultados[chave] = await adaptadores.transformar(
+                            ativo.codigo, ficha, settings.script_timeout_seconds
+                        )
+        except TimeoutError as exc:
+            raise Conflito("tempo do lote excedido, reduza o número de fichas") from exc
+        return dict(
+            id=ativo.id,
+            versao=ativo.versao,
+            itens=[dict(entidade=e, dados=resultados[e]) for e in nomes],
+        )
+
+    @app.post("/v1/adaptadores/{nome}:lote")
+    async def lote_saida(
+        nome: str, corpo: reparo.Lote, cliente: str | None = None, ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        """Até 25 fichas autorizadas, na ordem pedida, com uma única versão ativa."""
+        return await _por_nome(nome, cliente, ident, corpo.entidades)
 
     @app.post("/v1/adaptadores")
     async def propor_saida(corpo: adaptadores.Proposta, ident: Identidade = ia) -> dict[str, Any]:
@@ -2879,14 +3007,17 @@ def create_app(
 
     @app.get("/v1/adaptadores/{pid}/ficha")
     async def exportar_saida(
-        pid: int, entidade: str, ident: Identidade = consumo
+        pid: str, entidade: str, cliente: str | None = None, ident: Identidade = consumo
     ) -> dict[str, Any]:
+        if not pid.isdecimal():
+            lote = await _por_nome(pid, cliente, ident, [entidade])
+            return {"id": lote["id"], "versao": lote["versao"], "dados": lote["itens"][0]["dados"]}
         nome = normalizar_entidade(entidade)
         async with servicos.db.leitura() as conn:
             linha = (
                 await conn.execute(
                     select(versoes.cliente, versoes.codigo).where(
-                        versoes.id == pid, versoes.estado == "ativa"
+                        versoes.id == int(pid), versoes.estado == "ativa"
                     )
                 )
             ).first()
@@ -2942,7 +3073,9 @@ def create_app(
             raise Conflito("reavaliação bloqueada: " + "; ".join(atual["bloqueios"]))
         if devolvidos and atual["conferencia_com_devolvidos"]["iguais"] != len(devolvidos):
             raise Conflito("reavaliação incompleta dos itens devolvidos")
-        return await servicos.publicar(p, ident.impressao, decisao.motivo, atual)
+        return await servicos.publicar(
+            p, ident.impressao, decisao.motivo, atual, reprocessar=decisao.reprocessar_pendentes
+        )
 
     @app.post("/v1/propostas/{proposta_id}/reverter", tags=["biblioteca"])
     async def reverter_proposta(

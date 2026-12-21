@@ -382,3 +382,10 @@ Calibrar prioridades com a equipe, medir custo da consulta com a fila real e
 avaliar distribuição de trabalho entre agentes. A deduplicação se aplica à
 triagem diária. Para evitar duas propostas concorrentes para o mesmo sinal,
 mantenha um agente proponente por fila até implementar reserva de investigação.
+
+## Reparo local na versão 0.2.0
+
+Implementados o alerta de cobertura por fragmento, a inspeção de capturas,
+os testes isolados e a retomada por grupo. Consulte o [roteiro MCP](reparo-local.md).
+Falta validar com uma carteira piloto, comparar os alertas com mudanças reais
+de volume e revisar amostras mascaradas antes de ampliar o uso.

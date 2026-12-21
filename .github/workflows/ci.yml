@@ -23,7 +23,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run ruff format --check src tests pacotes examples
+      - run: uv run ruff format --check .
       - run: uv run ruff check src tests pacotes examples
       - run: uv run mypy
       # Biblioteca: contrato dos scripts, schemas e todos os casos aprovados (D-07).

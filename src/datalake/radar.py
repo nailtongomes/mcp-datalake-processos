@@ -23,35 +23,15 @@ from .pipeline import NaoEncontrado, carregar_corpo
 from .schema import brutos, limpos, relatorios
 
 CAMPOS = ("partes", "movimentos", "movimentacoes", "classe", "assunto", "assuntos", "valor_causa")
-CHAVES = set(CAMPOS) | set(
-    [
-        "nome",
-        "numero",
-        "cpf",
-        "cnpj",
-        "oab",
-        "telefone",
-        "email",
-        "endereco",
-        "polo",
-        "data",
-        "descricao",
-        "texto",
-        "id",
-        "tipo",
-        "processo",
-        "numero_processo",
-        "orgao_julgador",
-        "advogado",
-        "advogados",
-        "documentos",
-        "autor",
-        "reu",
-        "itens",
-        "dados",
-        "publicacoes",
-    ]
-)
+
+
+def estrutural(s: str) -> bool:
+    """Identificadores técnicos, sem documentos, sequências numéricas longas ou contatos."""
+    return bool(
+        re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9-]{0,79}", s)
+        and not re.search(r"\d{4}|^[a-zA-Z]{2}\d{3}", s)
+        and not re.fullmatch(r"[A-Z][a-z]{2,}|[A-Z]{3,}", s)
+    )
 
 
 ROTULOS = {
@@ -102,7 +82,7 @@ class Sanitizador:
 
     def objeto(self, x: Any) -> Any:
         if isinstance(x, dict):
-            return {k if k in CHAVES else self.texto(k): self.objeto(v) for k, v in x.items()}
+            return {k if estrutural(k) else self.texto(k): self.objeto(v) for k, v in x.items()}
         if isinstance(x, list):
             return [self.objeto(v) for v in x]
         if isinstance(x, str):
@@ -137,46 +117,34 @@ class _Html(HTMLParser):
         self.saida: list[str] = []
 
     def tag(self, t: str) -> str:
-        return (
-            t
-            if t
-            in [
-                "html",
-                "head",
-                "title",
-                "body",
-                "p",
-                "span",
-                "section",
-                "article",
-                "div",
-                "b",
-                "strong",
-                "table",
-                "tr",
-                "thead",
-                "tbody",
-                "td",
-                "th",
-                "ul",
-                "li",
-                "a",
-                "input",
-                "label",
-                "br",
-                "h1",
-                "h2",
-            ]
-            else "div"
-        )
+        return t if estrutural(t) else "div"
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        campos = "".join(
-            f' {k}="{v if k == "class" and v in SELETORES else self.mascara.texto(v)}"'
-            for k, v in attrs
-            if k in ("id", "class", "name", "value") and v
-        )
-        self.saida.append(f"<{self.tag(tag)}{campos}>")
+        campos = []
+        for k, v in attrs:
+            if (
+                not v
+                or not estrutural(k)
+                or (
+                    k not in ("class", "id", "name", "value", "role", "type")
+                    and not k.startswith(("data-", "aria-"))
+                )
+            ):
+                continue
+            seletor = k in ("class", "id", "name", "role", "type") or k in (
+                "data-testid",
+                "data-field",
+            )
+            valor = (
+                " ".join(
+                    x if estrutural(x) or x in SELETORES else self.mascara.texto(x)
+                    for x in v.split()
+                )
+                if seletor and (k == "class" or len(v.split()) == 1)
+                else self.mascara.texto(v)
+            )
+            campos.append(f' {k}="{valor}"')
+        self.saida.append(f"<{self.tag(tag)}{''.join(campos)}>")
 
     def handle_endtag(self, tag: str) -> None:
         self.saida.append(f"</{self.tag(tag)}>")
@@ -223,13 +191,16 @@ async def diagnostico(
         .order_by(limpo.publicado_em.desc())
     )
     grupos: dict[tuple[Any, ...], Any] = {}
+    volumes: dict[tuple[str, str], list[set[int]]] = {}
     async for linha in await conn.stream(q):
         chave = (linha.fonte, linha.tipo, linha.script)
         j = int(linha.publicado_em >= r["divisao"])
+        volumes.setdefault((linha.fonte, linha.script), [set(), set()])[j].add(linha.bruto_id)
         g = grupos.setdefault(
             chave,
             [{"n": 0, "versoes": set(), "campos": {}}, {"n": 0, "versoes": set(), "campos": {}}],
         )[j]
+        g.setdefault("ids", set()).add(linha.bruto_id)
         g["n"] += 1
         g["versoes"].add(linha.script_versao)
         for campo in CAMPOS:
@@ -239,6 +210,31 @@ async def diagnostico(
             elif len(c[1]) < 3:
                 c[1].append(linha.bruto_id)
     for (fonte, tipo, script), (a, b) in grupos.items():
+        antes, depois = volumes[fonte, script]
+        x, y = len(a.get("ids", ())), len(b.get("ids", ()))
+        if (
+            x >= minimo
+            and len(depois) >= minimo
+            and 100 * (x * len(depois) - y * len(antes)) >= queda * len(antes) * len(depois)
+        ):
+            faltantes = depois - b.get("ids", set())
+            alertas.append(
+                dict(
+                    fonte=fonte,
+                    tipo=tipo,
+                    script=script,
+                    motivo="cobertura_fragmento",
+                    anterior=dict(
+                        total=len(antes), presentes=x, percentual=round(100 * x / len(antes), 2)
+                    ),
+                    atual=dict(
+                        total=len(depois), presentes=y, percentual=round(100 * y / len(depois), 2)
+                    ),
+                    afetados=len(faltantes),
+                    amostras=sorted(faltantes, reverse=True)[:3],
+                    chave_alerta=[r["fim"], horas, fonte, tipo, script, "fragmento"],
+                )
+            )
         if min(a["n"], b["n"]) < minimo:
             continue
         for campo in CAMPOS:
@@ -276,7 +272,7 @@ async def diagnostico(
 
 
 async def pacote(
-    conn: AsyncConnection, bib: Biblioteca, nome: str, ids: list[int]
+    conn: AsyncConnection, bib: Biblioteca, nome: str, ids: list[int], entidade: str | None = None
 ) -> dict[str, Any]:
     s = bib.scripts.get(nome)
     if not s:
@@ -285,7 +281,12 @@ async def pacote(
     q = select(b.id, b.hash_bruto, b.estado).where(
         (b.script == nome) | ((b.estado == estados.SEM_SCRIPT) & (b.tipo == s.tipo))
     )
-    q = q.where(b.id.in_(ids)) if ids else q.where(b.estado.in_(estados.PENDENTES))
+    if ids:
+        q = q.where(b.id.in_(ids))
+    if entidade:
+        q = q.where(b.entidade == entidade)
+    if not ids and not entidade:
+        q = q.where(b.estado.in_(estados.PENDENTES))
     amostras = []
     filtro = Sanitizador()
     for linha in await conn.execute(q.order_by(b.id.desc()).limit(3)):

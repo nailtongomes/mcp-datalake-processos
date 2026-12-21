@@ -394,7 +394,7 @@ curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application
 ## `replay` — Script corrigido: refazer o que já foi publicado
 
 - Simular um processo: `POST /v1/entidades/{cnj}/reanalisar` (sem corpo: só a diferença).
-  Aplicar: `{"aplicar": true}`.
+  Aplicar (somente curador, inclusive em lote): `{"aplicar": true}`.
 - Em lote, tudo que veio de versão velha de um script:
   `POST /v1/reanalises:lote` com `{"script": "captura_jusbr_json", "aplicar": true}`
   (até 200 por chamada; repita até não sobrar defasada: `GET /v1/qualidade/defasadas`).

@@ -978,3 +978,12 @@ atualiza a evidência sem apagar o diagnóstico anterior. Propostas de parser po
 informar sinal_id para registrar o vínculo atomicamente. O resumo separa trabalho
 de investigação e decisões de curadoria. O agendamento de inferência fica no
 cliente MCP. [Configuração e limites](supervisao.md).
+
+**D-89. Reparo local e autorização de escrita (0.2.0).**
+
+O agente pode recuperar evidências e testar código isoladamente antes de
+propor mudanças. Para proteger publicações existentes, apenas o curador pode
+aplicar reanálises, inclusive em lote. Automações que usavam IA para aplicar
+devem separar simulação e decisão. A aprovação preserva a fila automática
+por padrão e permite optar por um grupo específico em uma segunda chamada.
+Veja o [roteiro de reparo](reparo-local.md).
