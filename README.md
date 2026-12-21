@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.4.0](docs/versao-040.md)
+[Notas da versão 0.4.1](docs/versao-041.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md)
 

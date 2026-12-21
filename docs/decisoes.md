@@ -1073,3 +1073,11 @@ Ao criar variantes ou restrições por argumento, atualizar o mapa e os testes.
 O CI passa a verificar o portal, a cópia do cliente Python e a separação
 entre proposta e aprovação na imagem. O cache público de telemetria fica
 restrito ao modo público. [Resultados, escopo e atualização](versao-040.md)
+
+**D-101. Controle de profundidade e triagem sob carga (#47, 0.4.1).**
+A entrada JSON é verificada iterativamente antes do parser recursivo.
+O MCP valida o tamanho da lista antes da chamada HTTP e restringe a
+descoberta de amostras por requisição. O descarte de ruído exige adesão
+explícita por fonte e tipo e mantém auditoria transacional. A vaga única
+para ensaios e a durabilidade do SQLite permanecem inalteradas.
+[Limites, configuração e medições pendentes](versao-041.md)

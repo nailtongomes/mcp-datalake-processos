@@ -191,6 +191,11 @@ def test_amostras(temporario: Cliente, tmp_path: Path, monkeypatch: pytest.Monke
     for papel in ["primeiro", "segundo"]:
         monkeypatch.setitem(TOKENS, papel, papel + "-segredo-0123456789abcdef")
     _gravar(arquivo, "amostras:" + TOKENS["primeiro"])
+    ferramentas = _rpc(c, "primeiro", "tools/list", {}).json()["result"]["tools"]
+    permitidas = c.get("/v1/capacidades", "primeiro").json()["ferramentas"]
+    assert sorted(t["name"] for t in ferramentas) == permitidas
+    assert "amostras_recentes" in permitidas and "buscar_processos" not in permitidas
+    assert len(_rpc(c, "ia", "tools/list", {}).json()["result"]["tools"]) > len(permitidas)
     assert c.get("/v1/entidades", "primeiro").status_code == 403
     for q in ["?dias=3", "?limite=2", "?limite=0"]:
         assert c.get(url + q, "primeiro").status_code == 422

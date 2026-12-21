@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados
+from . import estados, profundidade
 from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
@@ -99,6 +99,10 @@ def preparar(
         entrada.metadados = {**(entrada.metadados or {}), "truncado_de_bytes": truncado_de}
     else:
         texto = corpo.decode("utf-8")
+    if (entrada.formato == "json" or texto.lstrip()[:1] in ("{", "[")) and profundidade.excessiva(
+        corpo
+    ):
+        raise ItemInvalido(profundidade.MENSAGEM)
     formato = entrada.formato or detectar(texto)
     digest = hash_bruto(corpo)
     chave_cache = (digest, formato)
