@@ -12,11 +12,38 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer
+from sqlalchemy import select
 
 from ..config import Settings, validar_tokens
+from ..db import Database
+from ..schema import compartilhamentos
 
 bearer = Depends(HTTPBearer(auto_error=False))
 log = logging.getLogger(__name__)
+
+
+# D-103. Uma nova rota de leitor não passa a expor dados a credenciais externas
+# até ser verificada quanto ao escopo de carteira.
+LEITURAS_COMPARTILHADAS = frozenset(
+    {
+        "quem_sou",
+        "minhas_capacidades",
+        "ver_carteira",
+        "listar_entidades",
+        "entidade",
+        "ficha_ab2l",
+        "documentos",
+        "ver_eventos",
+        "contagem",
+        "colunas",
+        "tabela",
+        "exportar_fichas",
+        "buscar_pessoas",
+        "ver_pessoa",
+        "processos_da_pessoa",
+        "listar_solicitacoes",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +54,9 @@ class Identidade:
 
     dono_sinais: str
     expira_em: int | None = None
+
+    compartilhado: bool = False
+    solicitar: bool = True
 
     @property
     def escopo(self) -> str | None:
@@ -75,7 +105,8 @@ class Autenticador:
     anterior e o erro vai para o log e para ``erro_arquivo`` (telemetria de quem opera).
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, db: Database | None = None) -> None:
+        self.db = db
         self._ambiente = list(settings.tokens)
         self._arquivo = settings.tokens_arquivo
         self._marca: tuple[int, int] | None = None
@@ -111,6 +142,26 @@ class Autenticador:
         self.erro_arquivo = None
         log.info("tokens recarregados: %d", len(self._tokens))
 
+    async def autenticar(self, token: str) -> Identidade | None:
+        fixa = self.identificar(token)
+        if fixa or not self.db or not token.startswith("dlr_") or len(token) != 47:
+            return fixa
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        t = compartilhamentos.c
+        async with self.db.leitura() as conn:
+            r = (
+                await conn.execute(
+                    select(t.cliente, t.expira, t.solicitar).where(
+                        t.digest == digest, t.revogado == 0, t.expira > time.time()
+                    )
+                )
+            ).first()
+        if not r or not r.cliente:
+            return None
+        return Identidade(
+            "leitor", r.cliente, impressao(token), digest, r.expira, True, bool(r.solicitar)
+        )
+
     def identificar(self, token: str) -> Identidade | None:
         self.recarregar()  # um stat por requisição: microssegundos
         recebido = token.encode()
@@ -141,10 +192,16 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if esquema.lower() != "bearer" or not token:
             raise HTTPException(401, "envie Authorization: Bearer <token>")
         autenticador: Autenticador = request.app.state.autenticador
-        ident = autenticador.identificar(token.strip())
+        ident = await autenticador.autenticar(token.strip())
         if ident is None:
             medidor.falha_autenticacao(ip_de(request))
             raise HTTPException(401, "token inválido")
+        if ident.compartilhado:
+            rota = request.scope["endpoint"].__name__
+            leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
+            pedido = request.method == "POST" and ident.solicitar and rota == "solicitar_captura"
+            if not (leitura or pedido):
+                raise HTTPException(403, "fora do compartilhamento")
         if ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.

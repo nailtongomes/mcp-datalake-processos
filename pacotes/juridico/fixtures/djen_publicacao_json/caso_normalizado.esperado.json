@@ -1,0 +1,24 @@
+{
+  "numero_processo": "0801234-12.2024.8.20.0001",
+  "publicacoes": [
+    {
+      "id": "t35671a7ddc9a112d",
+      "id_origem": "123",
+      "data_disponibilizacao": "2025-02-01",
+      "tribunal": "TJRN",
+      "orgao": null,
+      "tipo_comunicacao": null,
+      "tipo_documento": null,
+      "classe": null,
+      "texto": "Intimação de teste.",
+      "destinatarios": [],
+      "advogados": [
+        {
+          "nome": "Ana Exemplo",
+          "oab": "RN12345A"
+        }
+      ],
+      "link": null
+    }
+  ]
+}

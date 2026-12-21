@@ -1,0 +1,22 @@
+{
+  "status": "success",
+  "count": 1,
+  "items": [
+    {
+      "id": 123,
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "texto": "<b>Intimação</b>   de teste.",
+      "data_disponibilizacao": "2025-02-01",
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "Ana Exemplo",
+            "uf_oab": " rn ",
+            "numero_oab": "12.345-a"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -457,3 +457,25 @@ referencias = Table(
     Column("criado_em", Float, nullable=False),
     Column("amostra", JSON, nullable=False),
 )
+compartilhamentos = Table(
+    "compartilhamentos",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("digest", String(64), nullable=False, unique=True),
+    Column("cliente", String(80), nullable=False),
+    Column("solicitar", Integer, nullable=False),
+    Column("expira", Integer, nullable=False),
+    Column("revogado", Integer, nullable=False),
+)
+solicitacoes = Table(
+    "solicitacoes",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("cliente", String(80), nullable=False),
+    Column("numero", String(25), nullable=False),
+    Column("publicacao", JSON),
+    Column("estado", String(20), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("pedido_id", Integer),
+    Column("aberta", String(120), unique=True),
+)

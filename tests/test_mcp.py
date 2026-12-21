@@ -67,6 +67,12 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert "ficha_processo" in r.json()["result"]["instructions"]
     nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
     assert nomes == {
+        "criar_compartilhamento",
+        "listar_compartilhamentos",
+        "revogar_compartilhamento",
+        "solicitar_captura",
+        "listar_solicitacoes",
+        "decidir_solicitacao",
         "acompanhar_lote",
         "minhas_capacidades",
         "falhas_similares",
@@ -225,6 +231,10 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
+            "criar_compartilhamento",
+            "revogar_compartilhamento",
+            "solicitar_captura",
+            "decidir_solicitacao",
             "ingerir_bruto",
             "salvar_referencia",
             "resolver_conflito",
@@ -244,6 +254,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert t["annotations"]["destructiveHint"] == (
             t["name"]
             in {
+                "criar_compartilhamento",
+                "revogar_compartilhamento",
+                "decidir_solicitacao",
                 "resolver_conflito",
                 "descartar_pendencia",
                 "decidir_proposta",

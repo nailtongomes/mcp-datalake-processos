@@ -8,10 +8,16 @@ from fastapi.routing import APIRoute
 
 from .. import consulta_sql
 from ..config import Settings
-from .auth import Identidade
+from .auth import LEITURAS_COMPARTILHADAS, Identidade
 
 # Uma ferramenta pode ter variantes com permissões diferentes (lista e detalhe).
 ROTAS = {
+    "criar_compartilhamento": ("criar_compartilhamento",),
+    "listar_compartilhamentos": ("listar_compartilhamentos",),
+    "revogar_compartilhamento": ("revogar_compartilhamento",),
+    "solicitar_captura": ("solicitar_captura",),
+    "listar_solicitacoes": ("listar_solicitacoes",),
+    "decidir_solicitacao": ("decidir_solicitacao",),
     "abrir_plantao": ("iniciar_plantao",),
     "acompanhar_lote": ("acompanhar_lote",),
     "acompanhar_sinal": ("historico_sinal",),
@@ -119,6 +125,11 @@ def catalogo(
         limites["consultar_adaptadores"] = {"pid": None}
     if papel in ("leitor", "robo"):
         limites["acompanhar_sinal"] = {"somente_proprios": True}
+    if ident.compartilhado:
+        permitidas.intersection_update(LEITURAS_COMPARTILHADAS)
+        if ident.solicitar:
+            permitidas.add("solicitar_captura")
+        limites = {"o_que_mudou": {"somente_processos": True}}
     nomes = sorted(nome for nome, rotas in ROTAS.items() if permitidas.intersection(rotas))
     return {
         "papel": papel,
