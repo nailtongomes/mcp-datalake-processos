@@ -1,5 +1,7 @@
 # datalake
 
+[Notas da versão 0.4.0](docs/versao-040.md)
+
 [Guia executável de integração para agentes e softwares](docs/integracao.md)
 
 **Para agentes e integrações** — Abra `/` na instância do serviço.
