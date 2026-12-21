@@ -1,0 +1,77 @@
+# Da pasta local à ficha validada · 0.3.0
+
+## Importar
+
+Para um arquivo, peça ao agente “Leia a captura local e use `ingerir_bruto`
+com a chave fonte:entidade:tipo e o conteúdo. Para acervo, informe a data
+original com fuso em `capturado_em` e use `historico=true`. Guarde o ID
+retornado. Depois que a fila processar, consulte `pendencias` e
+`inspecionar_captura` para verificar o resultado.”
+
+Robô, IA e curador podem enviar. O robô não tem as permissões de diagnóstico
+da IA. A data histórica é obrigatória e não pode ser futura. O servidor
+recebe o conteúdo, sem acessar a pasta da máquina do agente.
+
+Para centenas de arquivos, salve um manifesto JSONL na raiz da pasta. Use
+uma linha por arquivo UTF-8 e caminhos relativos dentro da pasta.
+
+```json
+{"chave":"tjrn-pje-1g:0801234-12.2024.8.20.0001:capa","arquivo":"capas/consulta.html","capturado_em":"2024-05-01T14:30:00-03:00"}
+```
+
+Configure `DATALAKE_INGESTAO_TOKEN` por um gerenciador de segredos e execute
+
+```sh
+datalake ingerir acervo/manifesto.jsonl --url https://seu-dominio --historico --lote 10
+```
+
+Para misturar arquivos recentes e antigos, omita a opção global e marque
+`historico` em cada linha antiga. A CLI envia blocos de até 500 itens para
+`POST /v1/brutos:lote`. Ajuste o tamanho ao limite de bytes do servidor.
+Cada resultado sai em uma linha. Se um bloco falhar, confira os IDs já
+recebidos antes de retomar. Pela API envie `conteudo` em lugar de `arquivo`.
+O mesmo contrato vale para `POST /v1/brutos`. A rota de corpo cru aceita
+os dois parâmetros temporais na query.
+
+O recebimento fica registrado para auditoria. A carga histórica não gera
+eventos de negócio nem atende pedidos atuais. Falhas permanecem na fila
+para reparo, fora do radar de mudanças recentes. A reanálise ordena as
+capturas pela data original, com o recebimento como alternativa. Nos campos
+por recência, a data extraída do fato tem precedência. Na comparação com
+acervo, a data de captura desempata fontes sem data do fato.
+
+## Criar e verificar referências
+
+1. Confira a ficha, as fontes e o ID da captura vigente. Com curador, use
+   `salvar_referencia(bruto_id=...)`. O catálogo armazena cópias mascaradas do
+   bruto e do consolidado com o nome e a versão do parser. Revise antes de compartilhar.
+2. Com IA, use `listar_referencias` com filtros opcionais `fonte`, `tipo` e
+   `formato`. Para a página seguinte passe o último ID em `antes_de`. Abra
+   `consultar_referencia(id=...)` para examinar o par.
+3. Use `historico_script(nome=..., versao=1, comparar_com=2)` para obter o
+   código da primeira versão e as diferenças até a segunda. Só o nome lista as versões.
+4. Execute `testar_script(nome=..., codigo=..., referencia_id=...)` para
+   cada caso relevante. Confira `valido`, `extracao_igual` e `consolidado_igual`.
+   Uma extração diferente pode produzir a mesma ficha. Revise cada diferença
+   antes de seguir o [fluxo de proposta e reprocessamento](reparo-local.md).
+
+O teste roda em isolamento sobre o original retido, compara com o parser
+registrado e simula a consolidação sem publicar. A consulta ao catálogo
+continua disponível após a retenção. Se faltar o original, a versão anterior
+necessária ou se a ficha mudar, é preciso validar uma nova referência.
+A verificação é explícita e não roda automaticamente na aprovação.
+
+## Curadoria
+
+Somente o curador pode usar `descartar_pendencia` com motivo e um único
+alvo, `bruto_id` ou `grupo_id`. O descarte registra IDs e motivo na auditoria,
+preserva o bruto conforme a retenção e pula itens reservados. Confira o grupo
+antes de descartar. Para divergências, use `resolver_conflito` com `entidade`,
+`campo`, `valor` e `motivo`. A decisão mantém os registros das fontes.
+
+## Atualização
+
+A migração 0006 adiciona o catálogo e os campos temporais. Faça backup antes
+da atualização. Automações que resolviam ou desfaziam conflitos via API com
+token de IA precisam mover a decisão para a sessão de curador. Ainda falta
+medir volume, retenção e tempo de processamento com um acervo real controlado.

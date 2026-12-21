@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import adaptadores, conhecimento, consultas, propostas, radar, reanalise
+from . import adaptadores, conhecimento, consultas, propostas, radar, reanalise, referencias
 from .biblioteca import Biblioteca, script_de_codigo
 from .chaves import normalizar_entidade
 from .isolamento import AvaliacaoInterrompida, Isolado
@@ -22,6 +22,7 @@ class Ensaio(BaseModel):
 
 
 class Parser(Ensaio):
+    referencia_id: int | None = Field(None, gt=0)
     bruto_id: int | None = Field(None, gt=0)
     entrada: str | None = Field(None, min_length=1, max_length=2000000)
 
@@ -47,6 +48,7 @@ async def inspecionar(
         b.id,
         b.fonte,
         b.capturado_em,
+        b.historico,
         b.recebido_em,
         b.hash_bruto,
         b.estado,
@@ -105,6 +107,7 @@ async def inspecionar(
                 bruto_id=row.id,
                 fonte=row.fonte,
                 capturado_em=row.capturado_em,
+                historico=bool(row.historico),
                 recebido_em=row.recebido_em,
                 estado=row.estado,
                 grupo_id=row.grupo_id,
@@ -148,6 +151,12 @@ async def testar_parser(
 ) -> dict[str, Any]:
     conferir(corpo.codigo)
     script = script_de_codigo(corpo.codigo, corpo.nome, "ensaio")
+    ref = None
+    if corpo.referencia_id is not None:
+        if corpo.entrada is not None or corpo.bruto_id is not None:
+            raise ValueError("use apenas referencia_id")
+        ref = await referencias.obter(conn, corpo.referencia_id)
+        corpo = corpo.model_copy(update={"bruto_id": ref["bruto_id"]})
     texto = corpo.entrada
     if (texto is None) == (corpo.bruto_id is None):
         raise ValueError("informe entrada ou bruto_id")
@@ -183,9 +192,22 @@ async def testar_parser(
         finally:
             await filho.fechar()
 
+    if ref:
+        candidatos = [reanalise._candidato(await referencias.original(conn, ref))]
     antes = await executar(candidatos)
     depois = await executar([reanalise._candidato(script)])
     r = validar(bib.schemas, script.tipo, depois, entidade, entrada=texto)
+    if ref:
+        igual = bool(r.fragmentos) and await referencias.comparar(conn, bib, ref, r.fragmentos)
+        return dict(
+            isolamento="seccomp-v1",
+            referencia_id=ref["id"],
+            valido=r.motivo is None,
+            motivo=r.motivo,
+            extracao_igual=antes.get("status") == "ok"
+            and antes.get("dados") == depois.get("dados"),
+            consolidado_igual=igual,
+        )
     return dict(
         isolamento="seccomp-v1",
         valido=r.motivo is None,

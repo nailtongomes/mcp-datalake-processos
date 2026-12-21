@@ -320,10 +320,69 @@ def _smoke(args: argparse.Namespace) -> int:
     return 0 if all(p.ok for p in passos) else 1
 
 
+def _ingerir(args: argparse.Namespace) -> int:
+    """Envia manifesto JSONL em blocos, sem carregar toda a pasta em memória."""
+    from itertools import islice
+
+    import httpx
+
+    from .api.app import BrutoIn
+
+    token = os.getenv("DATALAKE_INGESTAO_TOKEN")
+    if not token or not 1 <= args.lote <= 500:
+        print("Defina DATALAKE_INGESTAO_TOKEN e lote de 1 a 500.", file=sys.stderr)
+        return 2
+    falha = False
+    linha = 0
+    try:
+        with (
+            args.manifesto.open(encoding="utf-8") as arquivo,
+            httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=120) as cliente,
+        ):
+            while bloco := list(islice(arquivo, args.lote)):
+                itens = []
+                for texto in bloco:
+                    linha += 1
+                    item = json.loads(texto)
+                    if not isinstance(item, dict):
+                        raise ValueError("esperava objeto JSON")
+                    if "arquivo" in item:
+                        if "conteudo" in item:
+                            raise ValueError("use arquivo ou conteudo")
+                        pasta = args.manifesto.resolve().parent
+                        caminho = (pasta / item.pop("arquivo")).resolve()
+                        if not caminho.is_relative_to(pasta) or not caminho.is_file():
+                            raise ValueError("arquivo fora da pasta")
+                        item["conteudo"] = caminho.read_text(encoding="utf-8")
+                    if args.historico:
+                        item["historico"] = True
+                    itens.append(
+                        BrutoIn.model_validate(item).model_dump(mode="json", exclude_none=True)
+                    )
+                r = cliente.post(args.url.rstrip("/") + "/v1/brutos:lote", json={"itens": itens})
+                r.raise_for_status()
+                for resultado in r.json()["resultados"]:
+                    print(json.dumps(resultado, ensure_ascii=False))
+                    falha |= resultado["status"] == "invalido"
+    except (ValueError, TypeError, OSError, httpx.HTTPError, KeyError) as exc:
+        print(
+            f"Falha até a linha {linha}: {type(exc).__name__}. Confira manifesto, URL e token.",
+            file=sys.stderr,
+        )
+        return 2
+    return int(falha)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
     sub = parser.add_subparsers(dest="comando", required=True)
+    ing = sub.add_parser("ingerir", help="envia arquivos de um manifesto JSONL pela API")
+    ing.add_argument("manifesto", type=Path)
+    ing.add_argument("--url", required=True)
+    ing.add_argument("--lote", type=int, default=10)
+    ing.add_argument("--historico", action="store_true")
+    ing.set_defaults(func=_ingerir)
     sub.add_parser("serve", help="sobe a API e o worker").set_defaults(func=_serve)
     sub.add_parser("migrate", help="aplica as migrations").set_defaults(func=_migrate)
     sub.add_parser("manutencao", help="aplica a retenção dos brutos").set_defaults(func=_manutencao)

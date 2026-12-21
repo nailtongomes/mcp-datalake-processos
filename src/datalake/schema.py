@@ -36,6 +36,7 @@ conteudos = Table(
 brutos = Table(
     "brutos",
     metadata,
+    Column("historico", Integer, nullable=False, server_default="0"),
     Column("rotulos_pendentes", JSON),
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("chave", String(300), nullable=False),
@@ -94,6 +95,7 @@ limpos = Table(
     Column("script_versao", Integer, nullable=False),
     Column("script_sha", String(64), nullable=True),
     Column("bruto_id", Integer, ForeignKey("brutos.id"), nullable=False),
+    Column("referencia_em", Float),
     Column("publicado_em", Float, nullable=False),
     UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
 )
@@ -439,4 +441,18 @@ relatorios = Table(
     Column("destino", String(80), primary_key=True),
     Column("fim", BigInteger, primary_key=True),
     Column("dados", JSON, nullable=False),
+)
+
+referencias = Table(
+    "referencias",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("bruto_id", Integer, nullable=False),
+    Column("fonte", String(80), nullable=False),
+    Column("tipo", String(80), nullable=False),
+    Column("formato", String(8), nullable=False),
+    Column("script", String(120), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("amostra", JSON, nullable=False),
 )

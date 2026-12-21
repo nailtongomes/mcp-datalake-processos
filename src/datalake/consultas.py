@@ -33,6 +33,7 @@ def _ref_bruto(linha: Any) -> dict[str, Any]:
         "origem": linha.origem,
         "trecho": linha.trecho,
         "capturado_em": linha.capturado_em,
+        "historico": bool(linha.historico),
         "corpo_disponivel": linha.corpo_descartado_em is None,
     }
 
@@ -55,6 +56,7 @@ _COLS_LIMPO = (
     brutos.c.origem,
     brutos.c.trecho,
     brutos.c.capturado_em,
+    brutos.c.historico,
     brutos.c.corpo_descartado_em,
 )
 
@@ -563,6 +565,7 @@ async def monitoramento(
             func.sum(case((b.estado.in_(estados.PENDENTES), 1), else_=0)).label("falhas"),
         )
         .where(
+            b.historico == 0,
             b.recebido_em >= inicio,
             b.recebido_em < fim,
             b.estado.in_((*estados.PENDENTES, *estados.TRATADOS)),

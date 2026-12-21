@@ -1003,3 +1003,12 @@ O papel amostras tem cota compartilhada por janela, baseada na auditoria.
 A rotação não reinicia a cota. Como exceção à D-55, falha no arquivo de tokens
 bloqueia o papel amostras. Consulte o [guia de operação](diagnostico-ab2l.md)
 para limites, revogação e validação antes da implantação.
+
+**D-92. Acervo, referências e curadoria (0.3.0, #35).**
+
+O recebimento e a data de captura são independentes. A importação histórica
+explícita preserva a cronologia sem alimentar a trilha recente da D-66.
+O catálogo guarda o par mascarado e a versão do script. Ensaios usam o
+original enquanto a retenção permitir. A decisão de conflitos e sua reversão
+passam a exigir curador, inclusive na API. O descarte e sua auditoria ocorrem
+na mesma transação. [Guia de operação](operacao-mcp.md).

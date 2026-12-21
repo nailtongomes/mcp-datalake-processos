@@ -116,7 +116,7 @@ def test_conflito_entre_fontes_e_resolucao(cliente: Cliente) -> None:
 
     r = cliente.post(
         f"/v1/entidades/{CNJ_SOLTO}/resolucoes",
-        "ia",
+        "curador",
         json={"campo": "valor_causa", "valor": 6000.0, "motivo": "petição corrigida"},
     )
     assert r.status_code == 200, r.text
@@ -138,14 +138,14 @@ def test_conflito_entre_fontes_e_resolucao(cliente: Cliente) -> None:
     assert (
         cliente.http.delete(
             f"/v1/entidades/{CNJ_SOLTO}/resolucoes/valor_causa",
-            headers={"Authorization": "Bearer ia-token-0123456789abcdefgh"},
+            headers={"Authorization": "Bearer curador-token-0123456789abcd"},
         ).status_code
         == 200
     )
     assert _nota(cliente, CNJ_SOLTO)["consolidado"]["campos"]["valor_causa"]["fonte"] == "jusbr"
 
     campo_inexistente = cliente.post(
-        f"/v1/entidades/{CNJ_SOLTO}/resolucoes", "ia", json={"campo": "xyz", "valor": 1}
+        f"/v1/entidades/{CNJ_SOLTO}/resolucoes", "curador", json={"campo": "xyz", "valor": 1}
     )
     assert campo_inexistente.status_code == 422
 

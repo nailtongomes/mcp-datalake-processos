@@ -43,6 +43,7 @@ from .. import (
     radar,
     reanalise,
     receitas,
+    referencias,
     reparo,
     sinais,
     telemetria,
@@ -66,6 +67,7 @@ from ..pipeline import Conflito, NaoEncontrado, carregar_corpo
 from ..schema import adaptadores as tabela_saida
 from ..schema import auditoria, brutos, entidades, etiquetas, relatorios, scripts, visoes
 from ..schema import propostas as tabela_propostas
+from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, bearer, exigir
@@ -122,10 +124,17 @@ class BrutoIn(BaseModel):
         description='etiquetas da entidade (D-21, D-45): lista ou "cliente_x;novo_processo"',
     )
     metadados: dict[str, Any] | None = None
+    historico: bool = False
     capturado_em: datetime | None = None
 
     @model_validator(mode="after")
     def _montar_chave(self) -> BrutoIn:
+        if self.historico and (
+            not self.capturado_em
+            or self.capturado_em.utcoffset() is None
+            or self.capturado_em.timestamp() > time.time()
+        ):
+            raise ValueError("carga histórica exige capturado_em passado com fuso")
         partes = (self.fonte, self.entidade, self.tipo)
         if self.chave is None:
             if not all(partes):
@@ -994,6 +1003,7 @@ def create_app(
             linhas = await conn.execute(
                 select(b.id, b.fonte, b.tipo, b.formato, b.recebido_em, b.hash_bruto)
                 .where(
+                    b.historico == 0,
                     b.recebido_em.between(agora - dias * 86400, agora),
                     b.corpo_descartado_em.is_(None),
                     b.tamanho <= 500000,
@@ -1057,6 +1067,8 @@ def create_app(
         entidade: str,
         tipo: str,
         request: Request,
+        historico: bool = False,
+        capturado_em: datetime | None = None,
         origem: str | None = Query(None, max_length=2000),
         motor: str | None = Query(None, pattern=_TEXTO_CURTO),
         etiquetas: str | None = Query(None, max_length=2000, description='"a;b;c"'),
@@ -1090,6 +1102,8 @@ def create_app(
                 entidade=entidade,
                 tipo=tipo,
                 conteudo=conteudo,
+                historico=historico,
+                capturado_em=capturado_em,
                 origem=origem,
                 motor=motor,
                 formato=formato,  # type: ignore[arg-type]
@@ -2373,7 +2387,9 @@ def create_app(
         return corpo.model_dump()
 
     @app.post("/v1/entidades/{entidade}/resolucoes", tags=["organização"])
-    async def resolver(entidade: str, corpo: ResolucaoIn, ident: Identidade = ia) -> dict[str, Any]:
+    async def resolver(
+        entidade: str, corpo: ResolucaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
         """Decide um conflito: o valor passa a valer na visão consolidada. Fontes não mudam."""
         nome = normalizar_entidade(entidade)
         async with servicos.db.escrita() as conn:
@@ -2390,7 +2406,7 @@ def create_app(
         return r
 
     @app.delete("/v1/entidades/{entidade}/resolucoes/{campo}", tags=["organização"])
-    async def desfazer(entidade: str, campo: str, ident: Identidade = ia) -> dict[str, str]:
+    async def desfazer(entidade: str, campo: str, ident: Identidade = curador) -> dict[str, str]:
         nome = normalizar_entidade(entidade)
         async with servicos.db.escrita() as conn:
             await conhecimento.desfazer_resolucao(conn, servicos.biblioteca, nome, campo)
@@ -2651,8 +2667,7 @@ def create_app(
     async def descartar(
         bruto_id: int, corpo: DescarteIn, ident: Identidade = curador
     ) -> dict[str, str]:
-        await servicos.pipeline.descartar(bruto_id, corpo.motivo)
-        await _auditar(servicos, ident, "descartar", f"bruto:{bruto_id}", {"motivo": corpo.motivo})
+        await servicos.pipeline.descartar(bruto_id, corpo.motivo, ident.impressao)
         return {"estado": estados.DESCARTADO}
 
     # --- Pendências processadas por fora e propostas de script (D-48) ------------------------
@@ -2991,8 +3006,70 @@ def create_app(
             )
         return resultado
 
+    @app.get("/v1/historico-scripts/{nome}")
+    async def historico_script(
+        nome: str,
+        versao: int | None = None,
+        comparar_com: int | None = None,
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await referencias.historico(conn, nome, versao, comparar_com)
+
+    @app.post("/v1/referencias/{bruto_id}")
+    async def salvar_referencia(bruto_id: int, ident: Identidade = curador) -> dict[str, int]:
+        async with servicos.db.escrita() as conn:
+            rid = await referencias.salvar(conn, bruto_id)
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=ident.impressao,
+                    acao="salvar_referencia",
+                    alvo=str(rid),
+                    detalhes={"bruto_id": bruto_id},
+                )
+            )
+        return {"id": rid}
+
+    @app.get("/v1/referencias")
+    async def listar_referencias(
+        fonte: str | None = None,
+        tipo: str | None = None,
+        formato: str | None = None,
+        antes_de: int | None = None,
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        t = tabela_referencias.c
+        q = select(t.id, t.fonte, t.tipo, t.formato, t.script, t.versao, t.criado_em)
+        for coluna, valor in ((t.fonte, fonte), (t.tipo, tipo), (t.formato, formato)):
+            if valor is not None:
+                q = q.where(coluna == valor)
+        if antes_de is not None:
+            q = q.where(t.id < antes_de)
+        async with servicos.db.leitura() as conn:
+            return {
+                "itens": [
+                    dict(x)
+                    for x in (await conn.execute(q.order_by(t.id.desc()).limit(100))).mappings()
+                ]
+            }
+
+    @app.get("/v1/referencias/{id}")
+    async def consultar_referencia(id: int, _: Identidade = operacao) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await referencias.obter(conn, id)
+
+    @app.post("/v1/grupos/{grupo_id}/descartar")
+    async def descartar_grupo(
+        grupo_id: int, corpo: DescarteIn, ident: Identidade = curador
+    ) -> dict[str, int]:
+        n = await servicos.pipeline.descartar(None, corpo.motivo, ident.impressao, grupo_id)
+        return {"descartados": n}
+
     @app.post("/v1/testes/script")
     async def testar_script(corpo: reparo.Parser, ident: Identidade = ia) -> dict[str, Any]:
+        if corpo.referencia_id:
+            await _auditar(servicos, ident, "testar_referencia", str(corpo.referencia_id))
         if corpo.bruto_id:
             await _auditar(servicos, ident, "testar_script", f"bruto:{corpo.bruto_id}")
         async with vaga_avaliacao, servicos.db.leitura() as conn:
