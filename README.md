@@ -1,5 +1,7 @@
 # datalake
 
+[Guia executável de integração para agentes e softwares](docs/integracao.md)
+
 **Para agentes e integrações** — Abra `/` na instância do serviço.
 Leia `/llms.txt` ou consulte `/integracoes.json` para descobrir os caminhos
 de conexão. O contrato HTTP está em `/openapi.json` e a documentação em
