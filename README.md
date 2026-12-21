@@ -1,5 +1,12 @@
 # datalake
 
+**Para agentes e integrações** — Abra `/` na instância do serviço.
+Leia `/llms.txt` ou consulte `/integracoes.json` para descobrir os caminhos
+de conexão. O contrato HTTP está em `/openapi.json` e a documentação em
+`/docs`. Configure o cliente MCP com Streamable HTTP em `/mcp` e envie o
+token no cabeçalho `Authorization: Bearer <token>`. Use HTTPS em produção.
+O painel continua em `/ui`.
+
 [Guia de reparo local com IA via MCP](docs/reparo-local.md)
 [Diagnóstico, amostras temporárias e saída AB2L](docs/diagnostico-ab2l.md)
 [Carga histórica, curadoria e regressão via MCP](docs/operacao-mcp.md)

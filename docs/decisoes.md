@@ -1042,3 +1042,12 @@ O último motivo orienta a investigação sem incluir erros livres ou corpos.
 A consulta não abre sinais nem executa ações. A correlação automática de
 relatos com grupos permanece fora do escopo porque podem se sobrepor.
 [Guia de diagnóstico](operacao-mcp.md#diagnóstico-operacional-em-uma-consulta)
+
+**D-97. Descoberta pública e preparação de reparos.**
+A raiz do serviço oferece navegação, links HTTP de descoberta, guia de
+agentes e catálogo estático próprio com URIs relativas à origem. A página
+não recebe credenciais nem consulta dados de produção. O painel permanece
+em `/ui`. A preparação por grupo reutiliza a máscara e o catálogo de
+referências e mantém as permissões operacionais. Não publica código.
+Após a atualização da instância, verificar o encaminhamento das novas
+rotas no proxy HTTPS. [Guia](operacao-mcp.md#preparar-um-reparo-por-grupo)

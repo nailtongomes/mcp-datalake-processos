@@ -40,7 +40,7 @@
 <header>
   <h1>datalake de processos</h1>
   <span id="estado" class="estado">…</span>
-  <nav><a href="docs.html?doc=README.md">Documentação</a><a href="docs.html?doc=melhoria.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></nav>
+  <nav><a id="portal" hidden>Integrações MCP e API</a><a href="docs.html?doc=README.md">Documentação</a><a href="docs.html?doc=melhoria.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></nav>
 </header>
 <main>
   <p class="aviso" id="origem">Carregando a telemetria pública…</p>
@@ -78,6 +78,11 @@ async function urlDoServico() {
 async function carregar() {
   const url = await urlDoServico();
   $("url").value = url;
+  $("portal").hidden = true;
+  if (/^https:\/\//i.test(url)) {
+    $("portal").href = url + "/";
+    $("portal").hidden = false;
+  }
   if (!url) { $("origem").textContent = "Informe abaixo a URL pública do serviço (ou configure a variável DATALAKE_URL_PUBLICA no repositório)."; return; }
   let t;
   try {
