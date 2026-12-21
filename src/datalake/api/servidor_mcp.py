@@ -1100,7 +1100,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ficha_alterada: bool | None = None,
     ) -> str | CallToolResult:
         """Catálogo sem conteúdo. Use script, arquivada=false e ficha_alterada=true para
-        localizar referências ativas com ficha divergente. Pagine pelo último ID em antes_de."""
+        localizar referências ativas com ficha divergente. Confira origem_corpo antes do
+        ensaio (banco ou arquivo_frio). Se ausente, solicite nova captura. Se indeterminado,
+        verifique o armazenamento. Pagine pelo último ID em antes_de."""
         return await leitura(
             ctx,
             "/v1/referencias",

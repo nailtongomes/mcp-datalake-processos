@@ -1026,3 +1026,11 @@ amostras e mantém referências antigas sem marca de arquivo como ativas.
 A triagem é informativa. Proposta e aprovação continuam executando as
 validações. Fica para uma próxima etapa sinalizar a disponibilidade do
 corpo original após a retenção. [Uso no MCP](operacao-mcp.md#antes-de-propor-uma-versão-do-parser).
+
+**D-95. Localização do original na triagem de referências.**
+Implementada a indicação de origem na API e no MCP. O catálogo verifica
+presença no banco na mesma consulta e procura cada hash restante uma vez
+por página, fora da conexão e do loop assíncrono. A política de retenção
+e a validação obrigatória continuam iguais. Falta medir a latência em
+volumes remotos com muitas referências fora do banco.
+[Guia de triagem](operacao-mcp.md#o-original-ainda-está-disponível)

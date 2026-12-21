@@ -91,3 +91,19 @@ compara a assinatura salva com a atual. Uma divergência pode decorrer de
 outra captura do processo. Consulte o par mascarado com `consultar_referencia`
 e confira a ficha atual antes de solicitar nova curadoria. Uma assinatura
 igual não garante que o corpo original ainda esteja disponível para ensaio.
+
+### O original ainda está disponível?
+
+Confira `origem_corpo` em cada item de `listar_referencias` ou
+`GET /v1/referencias` antes de chamar `testar_script`.
+
+| Valor | Próximo passo |
+| --- | --- |
+| `banco` | Teste com o ID da referência. |
+| `arquivo_frio` | Use o mesmo teste. O serviço busca o original no arquivo frio. |
+| `ausente` | Consulte o par mascarado para diagnóstico e solicite nova captura para validar o parser. |
+| `indeterminado` | Confira a montagem e as permissões do arquivo frio e repita a consulta. |
+
+A listagem verifica metadados sem ler o corpo. A localização pode mudar
+até o teste e não garante integridade. Uma referência ativa sem original
+continua protegendo a aprovação. Encaminhe a substituição ao curador.
