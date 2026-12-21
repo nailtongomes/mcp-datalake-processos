@@ -1,3 +1,4 @@
+import json
 import time
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from datalake.api.auth import Autenticador
 from datalake.config import Settings, validar_tokens
 
 from .conftest import Cliente
+from .test_mcp import _ferramenta
 from .test_qualidade import CHAVE, CNJ, _captura, _script
 
 
@@ -60,3 +62,37 @@ def test_impacto_saude(cliente: Cliente, pacote: Path) -> None:
     url = "/v1/operacao/saude-parsers"
     assert cliente.get(url, "leitor_a").status_code == 403
     assert cliente.get(url, "ia").json()["itens"][0]["sucesso_pct"] == 100
+
+
+@pytest.mark.parametrize("arquivar", [True, False])
+def test_triagem_referencias(cliente: Cliente, pacote: Path, arquivar: bool) -> None:
+    _script(pacote, 1, True)
+    cliente.post("/v1/biblioteca/recarregar")
+    bid = cliente.enviar(CHAVE, _captura(), motor="robo-teste")["id"]
+    cliente.processar()
+    url = "/v1/referencias"
+    rid = cliente.post(f"{url}/{bid}").json()["id"]
+    assert cliente.get(url, "leitor_a").status_code == 403
+    item = cliente.get(url, "supervisor").json()["itens"][0]
+    assert item["arquivada"] is False and item["ficha_alterada"] is False
+    assert "amostra" not in item and CNJ not in str(item)
+    assert not cliente.get(url + "?script=outro").json()["itens"]
+    if arquivar:
+        cliente.post(f"{url}/{rid}/arquivar", json={"motivo": "substituída"})
+    cliente.enviar(CHAVE, _captura(classe="EXECUÇÃO"), motor="robo-teste")
+    cliente.processar()
+    for estado in (True, False):
+        lista = json.loads(
+            _ferramenta(
+                cliente,
+                "ia",
+                "listar_referencias",
+                script=item["script"],
+                arquivada=estado,
+                ficha_alterada=True,
+            )
+        )
+        assert [i["id"] for i in lista["itens"]] == ([rid] if estado == arquivar else [])
+    assert not cliente.get(url + "?ficha_alterada=false").json()["itens"]
+    assert not cliente.get(f"{url}?antes_de={rid}").json()["itens"]
+    assert cliente.get(url).json()["itens"] == [dict(item, arquivada=arquivar, ficha_alterada=True)]

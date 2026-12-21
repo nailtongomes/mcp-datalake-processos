@@ -1018,3 +1018,11 @@ A semelhança estrutural orienta a triagem sem combinar filas. O cache de
 conteúdo termina com o lote. Referências ativas protegem mudanças de parser
 na proposta e na aprovação. Restrinja o acesso aos comparativos, que podem
 conter dados pessoais. [Plano, resultados e limites](versao-031.md).
+
+**D-94. Triagem de referências antes de propor um parser.**
+O catálogo da API e do MCP filtra por script, arquivamento e mudança da
+ficha antes da paginação. A consulta compara assinaturas sem devolver
+amostras e mantém referências antigas sem marca de arquivo como ativas.
+A triagem é informativa. Proposta e aprovação continuam executando as
+validações. Fica para uma próxima etapa sinalizar a disponibilidade do
+corpo original após a retenção. [Uso no MCP](operacao-mcp.md#antes-de-propor-uma-versão-do-parser).
