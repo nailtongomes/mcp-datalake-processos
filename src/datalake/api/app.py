@@ -3162,10 +3162,35 @@ def create_app(
         tipo: str | None = None,
         formato: str | None = None,
         antes_de: int | None = None,
+        script: str | None = None,
+        arquivada: bool | None = None,
+        ficha_alterada: bool | None = None,
         _: Identidade = operacao,
     ) -> dict[str, Any]:
         t = tabela_referencias.c
-        q = select(t.id, t.fonte, t.tipo, t.formato, t.script, t.versao, t.criado_em)
+        arquivo = t.amostra["arquivada"].as_boolean().is_(True)
+        mudou = entidades.c.consolidado_sha.is_distinct_from(t.amostra["assinatura"].as_string())
+        q = select(
+            t.id,
+            t.fonte,
+            t.tipo,
+            t.formato,
+            t.script,
+            t.versao,
+            t.criado_em,
+            arquivo.label("arquivada"),
+            mudou.label("ficha_alterada"),
+        ).select_from(
+            tabela_referencias.outerjoin(brutos, brutos.c.id == t.bruto_id).outerjoin(
+                entidades, entidades.c.entidade == brutos.c.entidade
+            )
+        )
+        if script is not None:
+            q = q.where(t.script == script)
+        if arquivada is not None:
+            q = q.where(arquivo if arquivada else ~arquivo)
+        if ficha_alterada is not None:
+            q = q.where(mudou if ficha_alterada else ~mudou)
         for coluna, valor in ((t.fonte, fonte), (t.tipo, tipo), (t.formato, formato)):
             if valor is not None:
                 q = q.where(coluna == valor)

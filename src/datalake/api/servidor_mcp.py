@@ -1095,10 +1095,22 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         tipo: str | None = None,
         formato: str | None = None,
         antes_de: int | None = None,
+        script: str | None = None,
+        arquivada: bool | None = None,
+        ficha_alterada: bool | None = None,
     ) -> str | CallToolResult:
-        """Catálogo curado por fonte, tipo e formato. Pagine com o último ID em antes_de."""
+        """Catálogo sem conteúdo. Use script, arquivada=false e ficha_alterada=true para
+        localizar referências ativas com ficha divergente. Pagine pelo último ID em antes_de."""
         return await leitura(
-            ctx, "/v1/referencias", fonte=fonte, tipo=tipo, formato=formato, antes_de=antes_de
+            ctx,
+            "/v1/referencias",
+            script=script,
+            arquivada=arquivada,
+            ficha_alterada=ficha_alterada,
+            fonte=fonte,
+            tipo=tipo,
+            formato=formato,
+            antes_de=antes_de,
         )
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)

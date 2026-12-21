@@ -75,3 +75,19 @@ A migração 0006 adiciona o catálogo e os campos temporais. Faça backup antes
 da atualização. Automações que resolviam ou desfaziam conflitos via API com
 token de IA precisam mover a decisão para a sessão de curador. Ainda falta
 medir volume, retenção e tempo de processamento com um acervo real controlado.
+
+## Antes de propor uma versão do parser
+
+Para encontrar referências ativas cuja ficha mudou desde a curadoria, use
+`listar_referencias(script="meu_parser", arquivada=false, ficha_alterada=true)`.
+Na API, a consulta equivalente é
+`GET /v1/referencias?script=meu_parser&arquivada=false&ficha_alterada=true`.
+Use o nome exato do script. A consulta inclui todas as suas versões.
+Para continuar depois de 100 itens, passe o último ID em `antes_de`.
+
+Sem filtros, a lista continua incluindo arquivadas. A marca `arquivada` indica
+que a referência está fora da validação automática. O campo `ficha_alterada`
+compara a assinatura salva com a atual. Uma divergência pode decorrer de
+outra captura do processo. Consulte o par mascarado com `consultar_referencia`
+e confira a ficha atual antes de solicitar nova curadoria. Uma assinatura
+igual não garante que o corpo original ainda esteja disponível para ensaio.
