@@ -36,6 +36,7 @@ Cada processo tem uma ficha: capa, partes, andamentos, publicações, documentos
 (citação, contestação, sentença, trânsito...). Os dados vêm de robôs e de scripts
 determinísticos; quando as fontes divergem, a ficha mostra o conflito em vez de escolher.
 
+Consulte minhas_capacidades antes de escolher ferramentas e respeite as restrições do token.
 Como usar:
 1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta).
 2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa.
@@ -511,6 +512,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         params = {k: v for k, v in filtros.items() if v is not None}
         status, r = await api.chamar(ctx, "GET", caminho, params=params)
         return r.text if status == 200 else _erro(r)
+
+    @servidor.tool(annotations=leitura_segura, structured_output=False)
+    async def minhas_capacidades(ctx: Context) -> str | CallToolResult:
+        """Consulte primeiro. Lista ferramentas e restrições do token atual sem executá-las."""
+        return await leitura(ctx, "/v1/capacidades")
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def amostras_recentes(

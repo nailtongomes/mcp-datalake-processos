@@ -29,13 +29,14 @@ Use Authorization: Bearer <token> no cabeçalho. Nunca envie o token na URL.
 
 Baixe e revise o arquivo antes de executar. Use `uv run integrar.py URL`
 para descobrir rotas sem autenticação. Com DATALAKE_TOKEN no ambiente,
-acrescente identidade, ferramentas ou consultar CNJ. Apenas enviar ARQUIVO
+acrescente capacidades, identidade, ferramentas ou consultar CNJ. Apenas enviar ARQUIVO
 grava uma captura. Use somente uma origem confiável.
 
 ## MCP
 
 Conecte um cliente MCP por Streamable HTTP em /mcp, sem barra final.
-Use initialize e tools/list pelo cliente. A lista não concede permissões.
+Use initialize e tools/list pelo cliente. Consulte minhas_capacidades
+para filtrar as ferramentas pelo token e conferir restrições de argumentos.
 Leitores podem usar buscar_processos no seu escopo.
 Com perfil operacional, comece por diagnostico_operacional e use
 preparar_reparo(grupo_id) para investigar capturas mascaradas.
@@ -75,6 +76,7 @@ def integracoes() -> dict[str, Any]:
             "cabecalho": "Authorization",
             "identidade": "/v1/quem-sou",
         },
+        "capacidades": "/v1/capacidades",
         "guia": "/llms.txt",
         "cliente_python": "/integrar.py",
         "painel": "/ui",

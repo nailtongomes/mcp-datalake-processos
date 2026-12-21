@@ -27,6 +27,8 @@ def executar(http: httpx.Client, comando: str, valor: str | None, token: str) ->
     if not token or not token.isascii() or not token.isprintable():
         raise ErroGuia("Configure DATALAKE_TOKEN no ambiente.")
     headers = {"Authorization": f"Bearer {token}"}
+    if comando == "capacidades":
+        return dict(http.get("/v1/capacidades", headers=headers).raise_for_status().json())
     if comando == "identidade":
         info = http.get("/v1/quem-sou", headers=headers).raise_for_status().json()
         return {"papel": info["papel"]}
@@ -85,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("url", help="Origem HTTPS ou HTTP local")
     sub = parser.add_subparsers(dest="comando")
     sub.add_parser("descobrir", help="Lista rotas públicas e autenticadas sem usar token")
+    sub.add_parser("capacidades", help="Ferramentas e restrições do token atual")
     sub.add_parser("identidade", help="Confere o perfil autenticado")
     sub.add_parser("ferramentas", help="Negocia MCP e lista ferramentas sem executá-las")
     sub.add_parser("consultar", help="Resume uma ficha sem imprimir dados pessoais").add_argument(

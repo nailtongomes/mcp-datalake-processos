@@ -30,13 +30,33 @@ interativo, use leitura oculta para evitar gravar o token no histórico.
 ```bash
 read -rs -p "Token do Datalake " DATALAKE_TOKEN
 export DATALAKE_TOKEN
+uv run integrar.py "$URL" capacidades
 uv run integrar.py "$URL" identidade
 uv run integrar.py "$URL" ferramentas
 ```
 
-O cliente negocia a sessão MCP e lista as ferramentas anunciadas pelo
-servidor. Cada chamada continua sujeita às permissões do perfil. Com um
-token de leitor, consulte um processo da sua carteira pelo número CNJ.
+Comece por `capacidades`. O comando usa `GET /v1/capacidades` com Bearer.
+No MCP, chame `minhas_capacidades()` sem argumentos para obter o mesmo JSON.
+O comando `ferramentas` usa `tools/list` e mostra tudo que o servidor anuncia.
+Use os nomes de `ferramentas` **da resposta de capacidades** para selecionar
+quais ferramentas oferecer ao agente. Leia também `restricoes`.
+
+- `papel` identifica o perfil. `escopo_cliente` indica leitura limitada à carteira.
+- Para o leitor, `nome: null` em `consultar_script` e `pid: null` em
+  `consultar_adaptadores` orientam a omitir esses argumentos e listar apenas.
+- `somente_proprios` limita o acompanhamento aos protocolos do mesmo titular.
+- Para o supervisor, mantenha `sanitizar` verdadeiro nas amostras e inspeções.
+  Para IA, use `aplicar=false` em `reanalisar_processo`.
+- Tokens de amostras recebem a janela e o limite configurados. `expira_em`
+  indica o instante Unix em segundos ou null quando não há expiração.
+  Esse perfil usa `capacidades` e não tem acesso a `identidade`.
+
+O catálogo reflete as permissões do token no momento da consulta. Não o
+compartilhe entre sessões. A API continua verificando cada chamada, inclusive
+a visibilidade dos registros, cotas e estado dos recursos. Em caso de 403,
+atualize o catálogo antes de escolher outra ação.
+
+Com um token de leitor, consulte um processo da sua carteira pelo número CNJ.
 
 ```bash
 uv run integrar.py "$URL" consultar 0801234-12.2024.8.20.0001

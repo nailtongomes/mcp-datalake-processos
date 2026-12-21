@@ -132,6 +132,8 @@ def ip_de(request: Request) -> str:
 def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
     """Dependência FastAPI. O curador passa em tudo."""
 
+    autorizados = frozenset((*papeis, "curador"))
+
     async def dependencia(request: Request, _credencial: object = bearer) -> Identidade:
         medidor = request.app.state.medidor
         cabecalho = request.headers.get("authorization", "")
@@ -143,7 +145,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if ident is None:
             medidor.falha_autenticacao(ip_de(request))
             raise HTTPException(401, "token inválido")
-        if ident.papel != "curador" and ident.papel not in papeis:
+        if ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
         n = medidor.consumo(ident, ip_de(request))
@@ -157,4 +159,5 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             )
         return ident
 
+    dependencia.__dict__["perfis_autorizados"] = autorizados
     return dependencia

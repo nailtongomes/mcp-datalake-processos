@@ -68,6 +68,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
     assert nomes == {
         "acompanhar_lote",
+        "minhas_capacidades",
         "falhas_similares",
         "ingerir_bruto",
         "descartar_pendencia",

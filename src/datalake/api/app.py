@@ -71,6 +71,7 @@ from ..schema import propostas as tabela_propostas
 from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
+from . import capacidades
 from .auth import Autenticador, Identidade, bearer, exigir
 from .portal import router as portal_router
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -772,8 +773,9 @@ def create_app(
     def leitura_operacional(*papeis: str) -> Any:
         autenticar = exigir(*papeis, "supervisor")
 
-        async def verificar(request: Request, _credencial: object = bearer) -> Identidade:
-            ident = await autenticar(request)
+        async def verificar(
+            request: Request, ident: Identidade = Depends(autenticar)
+        ) -> Identidade:
             if ident.papel == "supervisor":
                 if request.method != "GET":
                     raise HTTPException(403, "somente leitura")
@@ -816,6 +818,16 @@ def create_app(
         pronto = atual == alvo and bool(servicos.biblioteca.scripts or servicos.biblioteca.schemas)
         corpo = {"status": "ready" if pronto else "not_ready", "migracao": atual, "alvo": alvo}
         return JSONResponse(corpo, status_code=200 if pronto else 503)
+
+    @app.get("/v1/capacidades", tags=["saúde"])
+    async def minhas_capacidades(
+        response: Response,
+        ident: Identidade = Depends(exigir("robo", "leitor", "ia", "supervisor", "amostras")),
+    ) -> dict[str, Any]:
+        """Ferramentas MCP do token atual, sujeitas ao escopo e às condições de cada recurso."""
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Vary"] = "Authorization"
+        return capacidades.catalogo(ident, settings, indice_perfis)
 
     @app.get("/v1/quem-sou", tags=["saúde"])
     async def quem_sou(
@@ -3541,4 +3553,5 @@ def create_app(
             linhas = (await conn.execute(consulta)).all()
         return {"itens": [dict(linha._mapping) for linha in linhas]}
 
+    indice_perfis = capacidades.indexar(app)
     return app
