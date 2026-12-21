@@ -31,4 +31,27 @@ Para limitar o token de amostras a duas horas, use o instante Unix obtido
 com `date -d '+2 hours' +%s` no [formato temporário](diagnostico-ab2l.md).
 A expiração é verificada por requisição e não renova na reinicialização.
 
-Restam os itens de desempenho e lotes (3, 6, 7 e 12).
+## Lotes e desempenho
+
+Itens 3, 6, 7 e 12 implementados. Guarde os IDs válidos de `resultados` da
+ingestão e consulte `acompanhar_lote(ids=[10,11,10])` ou
+`GET /v1/operacao/lote?ids=10&ids=11&ids=10`. A contagem segue as posições,
+inclusive repetidas. Divida consultas maiores que 500 IDs. Investigue retidos
+com `falhas_similares` ou `GET /v1/operacao/falhas-similares`. São até 50
+famílias por volume pendente, com tipo, formato e assinatura iguais em grupos
+distintos. Confira exemplos de cada fonte antes de propor o mesmo reparo.
+
+A preparação reutiliza assinatura e prévia dentro do lote. A listagem de grupos
+busca exemplos em blocos de até 500. A migração 0007 adiciona o índice
+`ix_brutos_modo`. Faça backup e reserve tempo para criação em bases grandes.
+
+### Medições locais sintéticas
+
+- Preparar 200 entradas HTML iguais de 100 divs, sem banco, melhor de cinco
+  execuções, passou de 47,67 ms para 1,35 ms.
+- SQLite em memória com uma captura comum seguida de 10 mil históricas da
+  mesma chave. Ler ID e hash da última comum 100 vezes, melhor de três séries,
+  passou de 133,58 ms com índice por chave e ID para 0,13 ms com o novo índice.
+
+São casos favoráveis. Falta medir latência com a distribuição real de conteúdos,
+tempo da migração e custo de escrita do índice no ambiente de destino.

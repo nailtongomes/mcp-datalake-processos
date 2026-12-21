@@ -1012,3 +1012,9 @@ O catálogo guarda o par mascarado e a versão do script. Ensaios usam o
 original enquanto a retenção permitir. A decisão de conflitos e sua reversão
 passam a exigir curador, inclusive na API. O descarte e sua auditoria ocorrem
 na mesma transação. [Guia de operação](operacao-mcp.md).
+
+**D-93. Diagnóstico e lotes (0.3.1).**
+A semelhança estrutural orienta a triagem sem combinar filas. O cache de
+conteúdo termina com o lote. Referências ativas protegem mudanças de parser
+na proposta e na aprovação. Restrinja o acesso aos comparativos, que podem
+conter dados pessoais. [Plano, resultados e limites](versao-031.md).
