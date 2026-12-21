@@ -41,6 +41,12 @@ def validar_tokens(entradas: list[str]) -> None:
         nome = papel.split("@", 1)[0]
         if nome not in PAPEIS or not token:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
+        if (
+            nome == "amostras"
+            and papel != "amostras"
+            and not re.fullmatch(r"amostras@[0-9]{10,11}", papel)
+        ):
+            raise ValueError("use amostras ou amostras@timestamp Unix de expiração")
         if nome == "supervisor":
             if not re.fullmatch(r"supervisor@[a-z0-9_-]{1,48}", papel):
                 raise ValueError("use supervisor@nome com letras minúsculas, números, _ ou -")

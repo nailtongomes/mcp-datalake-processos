@@ -46,7 +46,7 @@ Valores de consulta acima dos limites recebem HTTP 422.
 Para rotacionar, substitua o segredo na linha e salve o arquivo. Para revogar,
 remova a linha. O serviço relê o arquivo a cada mudança sem reiniciar. Confira
 que o token antigo recebe 401. Se o arquivo estiver inválido ou inacessível, o
-acesso de amostras é bloqueado até regularização. Não há expiração automática.
+acesso de amostras é bloqueado até regularização. Para expirar automaticamente, use `amostras@<segundos Unix da expiração>:<segredo>`. A forma antiga permanece válida até revogação.
 
 ## Regras e implantação
 

@@ -25,10 +25,11 @@ from typing import Any
 from sqlalchemy import and_, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados
+from . import conhecimento, estados
 from .biblioteca import Biblioteca, Candidato, Schema, Script
 from .chaves import normalizar_entidade, parse_chave
 from .conhecimento import EXTERNO, atualizar_entidade
+from .consolidacao import Registro, consolidar
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
@@ -225,6 +226,29 @@ async def reanalisar(
         "chaves": chaves,
         "pecas_para_recapturar": pecas,
     }
+    if a_gravar:
+        async with db.leitura() as conn:
+            regs = {r.chave: r for r in await conhecimento.registros_atuais(conn, entidade)}
+            decisoes = await conhecimento._resolucoes(conn, entidade)
+            notas = await conhecimento.anotacoes_atuais(conn, entidade)
+            antes = consolidar(list(regs.values()), bib, decisoes, notas)
+            for chave, acc, _ in a_gravar:
+                regs[chave] = Registro(
+                    chave,
+                    acc.fonte,
+                    acc.tipo,
+                    acc.dados,
+                    acc.instante,
+                    historico=bool(regs.get(chave) and regs[chave].historico),
+                )
+            depois = consolidar(list(regs.values()), bib, decisoes, notas)
+            saida["impacto"] = comparar_campos(antes, depois)
+            saida["alteracoes"] = {}
+            for secao in ("campos", "listas"):
+                for k in sorted(antes[secao].keys() | depois[secao].keys()):
+                    a, b = antes[secao].get(k), depois[secao].get(k)
+                    if a != b:
+                        saida["alteracoes"][f"{secao}.{k}"] = {"antes": a, "depois": b}
     if aplicar:
         saida["aplicado"] = True
         saida["gravadas"] = await _gravar(db, bib, entidade, a_gravar, capturas, quem, saida)

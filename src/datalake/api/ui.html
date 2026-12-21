@@ -622,10 +622,13 @@ async function contadores() {
 
 const OPERACAO = {
   async saude() {
+    const parsers = await api("/v1/operacao/saude-parsers");
     const t = await api("/v1/telemetria");
     const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
     op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc(t.estado)}</span>
         <button class="mini" data-op="saude">atualizar</button></div>
+      <h3>Saúde dos parsers · últimas 24 horas</h3>
+      ${parsers.itens.length ? parsers.itens.map(p => `<div class="grupo"><b>${esc(p.script)}@${esc(p.script_versao)}</b> · ${esc(p.falhas)} falhas em ${esc(p.total)} · ${esc(p.sucesso_pct)}% de sucesso<div class="apagado">Última execução ${esc(new Date(p.ultima*1000).toLocaleString("pt-BR"))}</div></div>`).join("") : "<p>Sem execuções recentes.</p>"}
       ${t.melhorias.length ? t.melhorias.map((m, i) => `
         <div class="grupo gravidade-${esc(m.gravidade)}" data-melhoria="${i}" style="cursor:pointer">
           <div><b>${esc(m.titulo)}</b> <span class="chip">${esc(m.gravidade)}</span> <span class="chip">${esc(m.codigo)}</span></div>

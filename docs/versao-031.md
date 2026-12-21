@@ -15,5 +15,20 @@ a resposta passou de 7.495 caracteres para 118 ao selecionar apenas qualidade.
 O cache de catálogo e schemas guarda JSON serializado por biblioteca e é
 substituído com ela. A autorização continua sendo verificada por requisição.
 
-Próximos passos previstos são regressão e segurança (2, 9, 10, 11), seguidos
-de desempenho e lotes (3, 6, 7, 12).
+## Proteção de mudanças
+
+Implementados os itens 2, 9, 10 e 11. Uma proposta e sua aprovação testam as
+referências ativas do mesmo nome de script. Divergência de extração ou de
+consolidação e referência indisponível impedem publicação. O tempo total de
+avaliação continua limitado a 90 segundos. Para substituir um caso obsoleto,
+valide outro e use como curador `POST /v1/referencias/{id}/arquivar` com
+`{"motivo":"captura substituída"}`. O registro e a auditoria permanecem.
+
+Antes de aplicar, confira `impacto` e `alteracoes` na reanálise. Os valores
+antes e depois podem conter dados pessoais. A aba Saúde classifica as versões
+por falhas nas últimas 24 horas, excluindo acervo e itens sem parser.
+Para limitar o token de amostras a duas horas, use o instante Unix obtido
+com `date -d '+2 hours' +%s` no [formato temporário](diagnostico-ab2l.md).
+A expiração é verificada por requisição e não renova na reinicialização.
+
+Restam os itens de desempenho e lotes (3, 6, 7 e 12).
