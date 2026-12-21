@@ -1,0 +1,63 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "classe": "Procedimento comum",
+        "partes": [
+          {
+            "nome": "Empresa Éxemplo S.A.",
+            "polo": "ativo",
+            "advogados": [
+              {
+                "nome": "Ana Exemplo",
+                "oab": "RN12345"
+              }
+            ]
+          }
+        ],
+        "processos_relacionados": [
+          {
+            "numero": "1000001-52.2026.8.19.0001",
+            "tipo_relacao": "Conexão",
+            "classe": "Agravo"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "0ac4194d02da7e1a72a6181dc8c2da06a362566407ff5e4e84606c3f44c0a5c8",
+            "data_hora": "2025-01-10T12:10:02",
+            "descricao": "CONTESTAÇÃO"
+          },
+          {
+            "id": "17bbc90cb58fdfaf3cd2c4373b5104f5d18455a5eb6465a31940f5de68961b84",
+            "data_hora": "2025-01-10T12:00:00",
+            "descricao": "Recebidos os autos"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "documentos": [
+          {
+            "tipo": "Certidão",
+            "id": "123",
+            "nome": "Certidão",
+            "mime": "text/html",
+            "data_juntada": "2025-01-10T12:10:02"
+          }
+        ]
+      }
+    }
+  ]
+}

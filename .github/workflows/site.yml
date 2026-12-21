@@ -33,6 +33,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r site/. _site/
+          cp src/datalake/api/favicon.svg _site/
           cp README.md _site/README.md
           cp docs/*.md _site/
           uv run --no-dev datalake openapi > _site/openapi.json

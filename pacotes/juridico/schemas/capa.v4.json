@@ -91,7 +91,15 @@
     "prioridades": "prioridades",
     "magistrado": "magistrado",
     "cargo_judicial": "cargo_judicial",
-    "assuntos": "assuntos"
+    "assuntos": "assuntos",
+    "status": "status",
+    "aviso_captura": "aviso_captura",
+    "processos_relacionados": {
+      "caminho": "processos_relacionados",
+      "chave": [
+        "numero"
+      ]
+    }
   },
   "properties": {
     "numero": {
@@ -294,6 +302,33 @@
       "type": "object",
       "additionalProperties": {
         "type": "object"
+      }
+    },
+    "status": {
+      "type": "string"
+    },
+    "aviso_captura": {
+      "type": "string"
+    },
+    "processos_relacionados": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "numero"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "numero": {
+            "type": "string"
+          },
+          "classe": {
+            "type": "string"
+          },
+          "tipo_relacao": {
+            "type": "string"
+          }
+        }
       }
     }
   },

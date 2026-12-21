@@ -24,6 +24,7 @@ from types import ModuleType
 from typing import Any
 
 from .biblioteca import Candidato
+from .limpeza_html import limpar_html
 
 _MEMORIA_BYTES = 512 * 1024 * 1024
 _cache: dict[str, ModuleType] = {}
@@ -120,6 +121,7 @@ def _erro(exc: BaseException) -> str:
 
 def classificar(item: str, candidatos: list[dict[str, Any]]) -> dict[str, Any]:
     """Roda no processo filho. Devolve só tipos simples (JSON)."""
+    item = limpar_html(item)
     reconheceram: list[dict[str, Any]] = []
     for c in candidatos:
         try:
