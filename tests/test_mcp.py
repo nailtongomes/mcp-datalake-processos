@@ -113,6 +113,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "consultar_sql",
         "pendencias",
         "amostra_pendencia",
+        "preparar_reparo",
         "inspecionar_captura",
         "reprocessar_grupo",
         "reanalisar_processo",

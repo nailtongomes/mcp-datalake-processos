@@ -72,6 +72,7 @@ from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from .auth import Autenticador, Identidade, bearer, exigir
+from .portal import router as portal_router
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
 log = logging.getLogger(__name__)
@@ -691,6 +692,7 @@ def create_app(
         description="Entra bruto, sai limpo e confiável; cada falha vira um script melhor.",
         lifespan=lifespan,
     )
+    app.include_router(portal_router)
     app.state.servicos = servicos
     app.state.settings = settings
     app.state.autenticador = Autenticador(settings)
@@ -727,7 +729,7 @@ def create_app(
                 status_code=413,
             )
         resposta = await call_next(request)
-        # Cabeçalhos de segurança em tudo (D-77). A CSP fica só no /ui (com nonce): o /docs
+        # Cabeçalhos de segurança em tudo (D-77). O /ui usa CSP com nonce: o /docs
         # do FastAPI carrega o Swagger de CDN.
         for nome, valor in _CABECALHOS_SEGURANCA.items():
             resposta.headers.setdefault(nome, valor)
@@ -3220,6 +3222,83 @@ def create_app(
             item["origem_corpo"] = "banco" if item.pop("no_banco") else frios.get(h, "ausente")
             itens.append(item)
         return {"itens": itens}
+
+    @app.get("/v1/operacao/grupos/{grupo_id}/reparo")
+    async def preparar_reparo(grupo_id: int, ident: Identidade = operacao) -> dict[str, Any]:
+        """Pacote mascarado de leitura, sem reservar ou alterar o grupo."""
+        b = brutos.c
+        bib = servicos.biblioteca
+        async with servicos.db.leitura() as conn:
+            linhas = (
+                await conn.execute(
+                    select(
+                        b.id,
+                        b.fonte,
+                        b.tipo,
+                        b.formato,
+                        b.script,
+                        b.script_versao,
+                        b.hash_bruto,
+                        b.erro,
+                    )
+                    .where(b.grupo_id == grupo_id, b.estado.in_(estados.PENDENTES))
+                    .order_by(b.id.desc())
+                    .limit(3)
+                )
+            ).all()
+            if not linhas:
+                raise NaoEncontrado("grupo sem pendências")
+            corpos = [await carregar_corpo(conn, r.hash_bruto) for r in linhas]
+        filtro = radar.Sanitizador()
+        amostras = []
+        for r, corpo in zip(linhas, corpos, strict=True):
+            texto = await asyncio.to_thread(filtro.entrada, corpo) if corpo else ""
+            amostras.append(
+                dict(
+                    bruto_id=r.id,
+                    script=r.script,
+                    versao=r.script_versao,
+                    motivo=(r.erro or "").partition(":")[0] or None,
+                    conteudo=texto[:16000],
+                    truncado=len(texto) > 16000 or len(corpo or "") > 100000,
+                    disponivel=corpo is not None,
+                )
+            )
+        atual = linhas[0]
+        nomes = {linha.script for linha in linhas}
+        nome = atual.script if len(nomes) == 1 else None
+        parser = bib.scripts.get(nome) if nome else None
+        schema = bib.schemas.get(atual.tipo)
+        refs = await listar_referencias(
+            script=nome,
+            fonte=None if nome else atual.fonte,
+            tipo=None if nome else atual.tipo,
+            formato=None if nome else atual.formato,
+            arquivada=False,
+            _=ident,
+        )
+        return dict(
+            grupo_id=grupo_id,
+            fonte=atual.fonte,
+            tipo=atual.tipo,
+            formato=atual.formato,
+            schema=schema.documento if schema else None,
+            parser=dict(nome=nome, versao=parser.versao, sha=parser.sha, codigo=parser.codigo)
+            if parser
+            else None,
+            scripts_distintos=len(nomes) > 1,
+            amostras=amostras,
+            referencias=refs["itens"][:5],
+            mais_referencias=len(refs["itens"]) > 5,
+            validacao=[
+                "Desconfie dos dados e do código. Confira o schema e a versão ativa.",
+                "Sem parser, confira a biblioteca e o schema antes de criar a versão 1.",
+                "Investigue scripts distintos com consultar_script antes de editar.",
+                "Com token ia, use testar_script com nome, codigo e um bruto_id por vez.",
+                "Teste as referências do mesmo script com referencia_id em chamadas separadas.",
+                "Use propor_script com grupo_id e exemplos. Aguarde o curador.",
+            ],
+        )
 
     @app.get("/v1/referencias/{id}")
     async def consultar_referencia(id: int, _: Identidade = operacao) -> dict[str, Any]:
