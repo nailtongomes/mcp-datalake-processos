@@ -17,7 +17,6 @@ import json
 import multiprocessing
 import os
 import sys
-import traceback
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict
@@ -111,8 +110,11 @@ def _modulo(nome: str, sha: str, codigo: str) -> ModuleType:
 
 
 def _erro(exc: BaseException) -> str:
-    ultimo = traceback.extract_tb(exc.__traceback__)[-1:] if exc.__traceback__ else []
-    onde = f" (linha {ultimo[0].lineno})" if ultimo else ""
+    # Não consultar linecache (abre arquivos, proibido pelo seccomp).
+    quadro = exc.__traceback__
+    while quadro and quadro.tb_next:
+        quadro = quadro.tb_next
+    onde = f" (linha {quadro.tb_lineno})" if quadro else ""
     return f"{type(exc).__name__}: {exc}{onde}"[:2000]
 
 

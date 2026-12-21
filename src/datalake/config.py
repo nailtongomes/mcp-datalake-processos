@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DIA = 86_400
 
-PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor")
+PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor", "amostras")
 
 
 TOKEN_MINIMO = 24  # secrets.token_urlsafe(32) dá 43
@@ -85,6 +85,8 @@ class Settings(BaseSettings):
     # Arquivo com uma entrada por linha (mesmo formato; # comenta). Relido quando muda, sem
     # reiniciar (D-55): somado aos tokens do ambiente. Arquivo inválido mantém a lista anterior.
     tokens_arquivo: Path | None = None
+    amostras_dias: int = Field(default=2, ge=1, le=7)
+    amostras_limite: int = Field(default=10, ge=1, le=50)
     # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
     # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
     limite_por_minuto: int = 600  # D-77: ligado por padrão; 0 = só observar (D-55)

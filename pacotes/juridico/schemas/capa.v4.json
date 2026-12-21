@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Capa do processo",
+  "description": "Dados de identificação do processo. v2: tribunal, comarca, grau e tipo_documento; documento de parte de preferência só com dígitos. v3: código da classe, data de autuação, competência, cargo judicial e as marcas da capa do PJe (segredo de justiça, justiça gratuita, tutela/liminar, prioridades), que pesam no risco e no acesso (segredo: o robô não vai conseguir ler).",
+  "type": "object",
+  "additionalProperties": false,
+  "x-volatil": [
+    "consultado_em"
+  ],
+  "x-plausivel": {
+    "data_distribuicao": {
+      "data": [
+        "1900-01-01",
+        "hoje+1"
+      ]
+    },
+    "data_autuacao": {
+      "data": [
+        "1900-01-01",
+        "hoje+1"
+      ]
+    },
+    "valor_causa": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    },
+    "partes[].nome": {
+      "nao_em": [
+        "polo ativo",
+        "polo passivo",
+        "parte",
+        "partes",
+        "nome",
+        "advogado",
+        "advogados",
+        "representante",
+        "terceiro interessado",
+        "autor",
+        "réu",
+        "reu",
+        "requerente",
+        "requerido"
+      ]
+    },
+    "partes[].advogados[].nome": {
+      "nao_em": [
+        "polo ativo",
+        "polo passivo",
+        "parte",
+        "partes",
+        "nome",
+        "advogado",
+        "advogados",
+        "representante",
+        "terceiro interessado",
+        "autor",
+        "réu",
+        "reu",
+        "requerente",
+        "requerido"
+      ]
+    }
+  },
+  "x-entidade": {
+    "numero": "numero",
+    "tribunal": "tribunal",
+    "classe": {
+      "caminho": "classe",
+      "data": "consultado_em"
+    },
+    "orgao_julgador": "orgao_julgador",
+    "comarca": "comarca",
+    "grau": "grau",
+    "data_distribuicao": "data_distribuicao",
+    "valor_causa": "valor_causa",
+    "partes": {
+      "caminho": "partes",
+      "chave": [
+        "documento",
+        "nome"
+      ]
+    },
+    "classe_codigo": "classe_codigo",
+    "data_autuacao": "data_autuacao",
+    "competencia": "competencia",
+    "segredo_justica": "segredo_justica",
+    "justica_gratuita": "justica_gratuita",
+    "tutela_liminar": "tutela_liminar",
+    "prioridades": "prioridades",
+    "magistrado": "magistrado",
+    "cargo_judicial": "cargo_judicial",
+    "assuntos": "assuntos"
+  },
+  "properties": {
+    "numero": {
+      "type": "string",
+      "format": "cnj"
+    },
+    "tribunal": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z0-9]{2,10}$"
+    },
+    "classe": {
+      "type": "string",
+      "minLength": 2,
+      "not": {
+        "pattern": "(?i)^(erro( |$)|sessão expirada|sessao expirada|acesso negado)"
+      }
+    },
+    "assuntos": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 2
+      }
+    },
+    "orgao_julgador": {
+      "type": "string",
+      "minLength": 2
+    },
+    "comarca": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "grau": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "data_distribuicao": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "valor_causa": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "partes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "polo",
+          "nome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "polo": {
+            "enum": [
+              "ativo",
+              "passivo",
+              "outros"
+            ]
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2
+          },
+          "papel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_documento": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              null
+            ]
+          },
+          "advogados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "nome"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "minLength": 2
+                },
+                "oab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^([A-Z]{2})?[0-9]{1,7}[A-Z]?$"
+                },
+                "uf": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                "uf_oab": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                "ufOab": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "consultado_em": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "classe_codigo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{1,8}$"
+    },
+    "data_autuacao": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "competencia": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cargo_judicial": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "segredo_justica": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "justica_gratuita": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "tutela_liminar": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "prioridades": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 2
+      }
+    },
+    "magistrado": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outras_instancias": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    }
+  },
+  "x-acumular": true,
+  "x-instancia": "grau",
+  "x-por-instancia": [
+    "classe",
+    "orgao_julgador",
+    "classe_codigo",
+    "magistrado",
+    "cargo_judicial",
+    "competencia"
+  ],
+  "x-advogados": true,
+  "anyOf": [
+    {
+      "required": [
+        "classe"
+      ]
+    },
+    {
+      "required": [
+        "tribunal",
+        "assuntos"
+      ],
+      "properties": {
+        "assuntos": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "orgao_julgador",
+        "partes"
+      ],
+      "properties": {
+        "partes": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "x-ruido-html": [
+    "sessão expirada",
+    "sessao expirada",
+    "sua sessão expirou",
+    "acesso negado",
+    "erro interno do servidor",
+    "internal server error",
+    "service unavailable",
+    "bad gateway"
+  ]
+}

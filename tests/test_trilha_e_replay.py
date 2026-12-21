@@ -71,7 +71,7 @@ def test_trilha_conta_o_que_mudou_sem_baixar_a_ficha(cliente: Cliente) -> None:
     assert ("pessoa_entrou", "oab:RN12345") in tipos
     cursor = max(e["id"] for e in _eventos(cliente))
 
-    # Nova captura: valor mudou, andamento novo, advogado trocou.
+    # Nova captura: valor mudou, andamento novo, novo advogado informado, sem baixa explícita.
     nova = _capa(A, oab="RN 777")
     nova["valor_acao"] = 2500
     nova["movimentos"].append({"dataHora": "2024-05-02T10:00:00", "descricao": "Conclusos"})
@@ -88,7 +88,6 @@ def test_trilha_conta_o_que_mudou_sem_baixar_a_ficha(cliente: Cliente) -> None:
     assert itens["novos"] == 1 and itens["ultimo"] == "Conclusos"
     assert {(e["tipo"], e["pessoa"]) for e in novos if "pessoa" in e["tipo"]} == {
         ("pessoa_entrou", "oab:RN777"),
-        ("pessoa_saiu", "oab:RN12345"),
     }
     # Reenvio idêntico não gera evento.
     cliente.enviar(f"jusbr:{A}:captura", nova)

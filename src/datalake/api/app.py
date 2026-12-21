@@ -26,6 +26,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import (
     __version__,
+    ab2l,
     adaptadores,
     analises,
     backup,
@@ -61,9 +62,9 @@ from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..isolamento import AvaliacaoInterrompida, Isolado
 from ..manutencao import descartar_corpos
-from ..pipeline import Conflito, NaoEncontrado
+from ..pipeline import Conflito, NaoEncontrado, carregar_corpo
 from ..schema import adaptadores as tabela_saida
-from ..schema import auditoria, entidades, etiquetas, relatorios, scripts, visoes
+from ..schema import auditoria, brutos, entidades, etiquetas, relatorios, scripts, visoes
 from ..schema import propostas as tabela_propostas
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
@@ -961,6 +962,89 @@ def create_app(
         return {"estado": sinais.RESOLVIDO}
 
     # --- Robôs ----------------------------------------------------------------------------
+
+    @app.get("/v1/amostras")
+    async def amostras_recentes(
+        dias: int = Query(1, ge=1),
+        limite: int = Query(1, ge=1),
+        sanitizar: bool = True,
+        ident: Identidade = Depends(exigir("amostras")),
+    ) -> dict[str, Any]:
+        """Acesso temporário de diagnóstico, sem paginação ou pesquisa por pessoa."""
+        if ident.papel != "amostras":
+            raise HTTPException(403, "use um token dedicado de amostras")
+        if dias > settings.amostras_dias or limite > settings.amostras_limite:
+            raise HTTPException(422, "janela ou quantidade acima do limite configurado")
+        agora = time.time()
+        b = brutos.c
+        acao = "amostra_recente"
+        async with servicos.db.escrita() as conn:
+            usados = set(
+                (
+                    await conn.execute(
+                        select(auditoria.c.alvo)
+                        .distinct()
+                        .where(
+                            auditoria.c.acao == acao,
+                            auditoria.c.quando >= agora - settings.amostras_dias * 86400,
+                        )
+                    )
+                ).scalars()
+            )
+            linhas = await conn.execute(
+                select(b.id, b.fonte, b.tipo, b.formato, b.recebido_em, b.hash_bruto)
+                .where(
+                    b.recebido_em.between(agora - dias * 86400, agora),
+                    b.corpo_descartado_em.is_(None),
+                    b.tamanho <= 500000,
+                )
+                .order_by(b.recebido_em.desc(), b.id.desc())
+                .limit(limite)
+            )
+            itens = []
+            for r in linhas:
+                alvo = str(r.id)
+                if alvo not in usados and len(usados) >= settings.amostras_limite:
+                    continue
+                itens.append(r)
+                usados.add(alvo)
+                await conn.execute(
+                    insert(auditoria).values(
+                        quando=agora,
+                        quem=ident.impressao,
+                        acao=acao,
+                        alvo=alvo,
+                        detalhes={"sanitizar": sanitizar},
+                    )
+                )
+        resultado = []
+        mascara = radar.Sanitizador()
+        async with servicos.db.leitura() as conn:
+            for r in itens:
+                texto = await carregar_corpo(conn, r.hash_bruto)
+                if texto is not None:
+                    resultado.append(
+                        dict(
+                            id=r.id,
+                            fonte=r.fonte,
+                            tipo=r.tipo,
+                            formato=r.formato,
+                            recebido_em=r.recebido_em,
+                            conteudo=mascara.entrada(texto) if sanitizar else texto,
+                        )
+                    )
+        return dict(amostras=resultado, sanitizar=sanitizar)
+
+    @app.get("/v1/entidades/{entidade}/ab2l")
+    async def ficha_ab2l(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.leitura() as conn:
+            nota = await consultas.nota_entidade(
+                conn, nome, cliente=ident.escopo, bib=servicos.biblioteca
+            )
+        if not nota.get("consolidado"):
+            raise NaoEncontrado("ficha não encontrada")
+        return {"dados": ab2l.exportar(nome, nota["consolidado"])}
 
     @app.post("/v1/brutos", status_code=202, tags=["robôs"])
     async def enviar(item: BrutoIn, ident: Identidade = navegador) -> dict[str, Any]:

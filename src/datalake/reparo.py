@@ -185,7 +185,7 @@ async def testar_parser(
 
     antes = await executar(candidatos)
     depois = await executar([reanalise._candidato(script)])
-    r = validar(bib.schemas, script.tipo, depois, entidade)
+    r = validar(bib.schemas, script.tipo, depois, entidade, entrada=texto)
     return dict(
         isolamento="seccomp-v1",
         valido=r.motivo is None,

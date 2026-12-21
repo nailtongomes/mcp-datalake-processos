@@ -498,9 +498,9 @@ function desenhar(nota) {
   const acessos = (listas.acessos || []).map((a) => `<div class="campo"><div><b>${esc(a.sistema)}</b>${a.grau ? " · " + esc(a.grau) : ""}</div>
       <div>${a.id_interno ? "id " + esc(a.id_interno) : ""} ${a.url && /^https?:\/\//i.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.url)}</a>` : esc(a.url || "")}</div></div>`).join("");
   const marcos = (c.marcos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data).slice(0, 10))}</div><div><span class="chip">${esc(m.marco)}</span> ${esc(m.descricao)}</div></div>`).join("");
-  const movs = (listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data_hora))}</div><div>${m.marco ? `<span class="chip">${esc(m.marco)}</span> ` : ""}${esc(m.descricao)}</div></div>`).join("");
+  const movs = (listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data_hora))} ${esc(m.grau || "")}${m.documento ? " · doc. " + esc(m.documento) : ""}</div><div>${m.marco ? `<span class="chip">${esc(m.marco)}</span> ` : ""}${esc(m.descricao)}</div></div>`).join("");
   const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
-  const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${d.tem_texto === false ? " · sem texto (OCR)" : ""}${d.ids ? " · ids " + esc(Object.entries(d.ids).map(([k, v]) => k + " " + v).join(", ")) : ""}</span></div></div>`).join("");
+  const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${(d.arquivos || []).map(a => " · " + esc(a.escopo) + (a.paginas ? " (" + esc(a.paginas) + " pág.)" : "")).join("")}${d.tem_texto === false ? " · sem texto (OCR)" : ""}${d.ids ? " · ids " + esc(Object.entries(d.ids).map(([k, v]) => k + " " + v).join(", ")) : ""}</span></div></div>`).join("");
   const regs = nota.registros.map((r) => `<details data-chave="${esc(r.chave)}"><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span>
       ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
   const pend = nota.pendentes && Object.keys(nota.pendentes).length ? Object.entries(nota.pendentes).map(([k, n]) => `${esc(k)} (${n})`).join(", ") : "";
@@ -508,9 +508,12 @@ function desenhar(nota) {
     <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
     <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}
       ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
-      <br><button class="mini" data-ficha="1">ficha em Markdown</button></p>
+      <br><button class="mini" data-ficha="1">ficha em Markdown</button>
+      <button class="mini" data-ab2l="1">Exportar AB2L</button>
+      <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button></p>
     <div id="ficha"></div>
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
+    ${Object.entries(c.instancias || {}).map(([grau, fontes]) => `<div class="cartao"><h3>Instância ${esc(grau)}</h3>${Object.entries(fontes).map(([fonte, dados]) => `<div class="campo"><b>${esc(fonte)}</b><div>${esc([dados.classe, dados.orgao_julgador, dados.magistrado].filter(Boolean).join(" · "))}</div></div>`).join("")}</div>`).join("")}
     ${fin ? `<div class="cartao"><h3>Financeiro (cada valor com a origem)</h3>${fin}</div>` : ""}
     ${anots ? `<div class="cartao"><h3>Anotações de fora</h3>${anots}</div>` : ""}
     ${acessos ? `<div class="cartao"><h3>Onde acessar</h3>${acessos}</div>` : ""}
@@ -544,6 +547,17 @@ $("detalhe").addEventListener("click", async (ev) => {
   if (!atual) return;
   ev.preventDefault();
   try {
+    if (b.dataset.ab2l || b.dataset.inspecao) {
+      const alvo = atual;
+      const id = encodeURIComponent(alvo);
+      const saida = await api(b.dataset.ab2l ? `/v1/entidades/${id}/ab2l` : `/v1/operacao/capturas/${id}?sanitizar=true`);
+      if (atual !== alvo) return;
+      const texto = JSON.stringify(b.dataset.ab2l ? saida.dados : saida, null, 2);
+      $("ficha").innerHTML = `<div class="cartao"><h3>${b.dataset.ab2l ? "AB2L · processo-v2" : "Capturas e parsers · revise antes de compartilhar"} <button class="mini" data-copiar="1">copiar JSON</button></h3><pre class="texto"></pre></div>`;
+      $("ficha").querySelector("pre").textContent = texto;
+      $("ficha").dataset.md = texto;
+      return;
+    }
     if (b.dataset.ficha) {
       const md = await api(`/v1/entidades/${encodeURIComponent(atual)}?formato=md`, {}, true);
       $("ficha").innerHTML = `<div class="cartao"><h3>Ficha (Markdown) <button class="mini" data-copiar="1">copiar</button></h3><div class="texto" style="max-height:none">${esc(md)}</div></div>`;

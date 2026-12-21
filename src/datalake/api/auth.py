@@ -114,6 +114,8 @@ class Autenticador:
         achado = None
         for valor, ident in self._tokens:  # percorre todos: tempo constante
             if hmac.compare_digest(valor, recebido):
+                if ident.papel == "amostras" and self.erro_arquivo:
+                    return None
                 achado = ident
         return achado
 

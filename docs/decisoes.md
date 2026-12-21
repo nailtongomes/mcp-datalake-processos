@@ -987,3 +987,19 @@ aplicar reanálises, inclusive em lote. Automações que usavam IA para aplicar
 devem separar simulação e decisão. A aprovação preserva a fila automática
 por padrão e permite optar por um grupo específico em uma segunda chamada.
 Veja o [roteiro de reparo](reparo-local.md).
+
+**D-90. Consulta parcial e projeção AB2L (#33).**
+
+A capa v4 estende a acumulação da D-19 a campos não vazios e vínculos.
+Para a trilha da D-66, omissão de pessoa em captura parcial deixa de indicar saída.
+A comparação entre fontes da D-51 usa minuto, grau e sinônimos declarados no
+pacote para andamentos. O grau delimita classe e órgão. O adaptador padrão
+projeta o consolidado sem substituir os adaptadores por cliente. O isolamento
+continua fechado durante o relato de exceções, que usa o número da linha em memória.
+
+**D-91. Acesso temporário a amostras (#33).**
+
+O papel amostras tem cota compartilhada por janela, baseada na auditoria.
+A rotação não reinicia a cota. Como exceção à D-55, falha no arquivo de tokens
+bloqueia o papel amostras. Consulte o [guia de operação](diagnostico-ab2l.md)
+para limites, revogação e validação antes da implantação.

@@ -184,7 +184,7 @@ def test_regra_invalida_e_recusada(regra: dict[str, object]) -> None:
 
 
 def test_schema_com_regra_invalida_nao_carrega(cliente: Cliente, pacote: Path) -> None:
-    caminho = pacote / "schemas" / "capa.v3.json"
+    caminho = pacote / "schemas" / "capa.v4.json"
     doc = json.loads(caminho.read_text(encoding="utf-8"))
     doc["x-plausivel"]["valor_causa"] = {"numero": "muito"}
     caminho.write_text(json.dumps(doc), encoding="utf-8")
@@ -340,7 +340,7 @@ def test_reanalise_nao_mexe_em_chave_sem_corpo_e_sugere_recaptura(
 def test_reanalise_descarta_captura_que_agora_e_lixo(cliente: Cliente, pacote: Path) -> None:
     """Regra nova de plausibilidade: a captura ruim antiga sai da ficha na reanálise."""
     _script(pacote, 1, corrigido=True)
-    caminho = pacote / "schemas" / "capa.v3.json"
+    caminho = pacote / "schemas" / "capa.v4.json"
     original = caminho.read_text(encoding="utf-8")
     sem_regra = json.loads(original)
     del sem_regra["x-plausivel"]["partes[].nome"]
@@ -350,7 +350,10 @@ def test_reanalise_descarta_captura_que_agora_e_lixo(cliente: Cliente, pacote: P
     cliente.processar()
     cliente.enviar(CHAVE, json.dumps(_captura(autor="Polo ativo")), motor="robo-teste")
     cliente.processar()
-    assert _capa(cliente)["partes"] == [{"polo": "ativo", "nome": "Polo ativo"}]
+    assert _capa(cliente)["partes"] == [
+        {"polo": "ativo", "nome": "Polo ativo"},
+        {"polo": "ativo", "nome": "FULANA DE TAL"},
+    ]
 
     caminho.write_text(original, encoding="utf-8")  # a regra volta
     cliente.post("/v1/biblioteca/recarregar")

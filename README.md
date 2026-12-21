@@ -1,6 +1,7 @@
 # datalake
 
 [Guia de reparo local com IA via MCP](docs/reparo-local.md)
+[Diagnóstico, amostras temporárias e saída AB2L](docs/diagnostico-ab2l.md)
 
 Esteira de limpeza que aprende: **entra bruto, sai limpo e confiável, e cada falha vira um
 script melhor.**

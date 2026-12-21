@@ -152,7 +152,7 @@ async def reanalisar(
         if c.texto is None:
             continue
         execucao = await executor.executar(c.texto, bib.candidatos(c.tipo, c.formato, c.motor))
-        c.resultado = validar(bib.schemas, c.tipo, execucao, entidade)
+        c.resultado = validar(bib.schemas, c.tipo, execucao, entidade, entrada=c.texto)
 
     # 2. Refaz cada chave do zero, na ordem das capturas.
     novos: dict[str, _Acumulado] = {}
@@ -165,7 +165,7 @@ async def reanalisar(
             fonte = fonte_do_fragmento(f, fonte_bruto, bib)
             chave = parse_chave(f"{fonte}:{entidade}:{f.tipo}").texto
             acc = novos.setdefault(chave, _Acumulado(f.tipo, fonte, f.schema))
-            if f.schema.colecao is not None:
+            if f.schema.colecao is not None or f.schema.documento.get("x-acumular"):
                 acc.dados = _mesclar(acc.dados or {}, f.dados, f.schema)
             else:
                 acc.dados = f.dados
@@ -459,9 +459,13 @@ async def backtest(
             novos = proposta.candidatos(candidato.tipo, b.formato, b.motor)
         if anteriores:
             execucao = await (referencia or executor).executar(texto, anteriores)
-            r_base = validar(bib.schemas, candidato.tipo, execucao, b.entidade)
+            r_base = validar(bib.schemas, candidato.tipo, execucao, b.entidade, entrada=texto)
         r_cand = validar(
-            bib.schemas, candidato.tipo, await executor.executar(texto, novos), b.entidade
+            bib.schemas,
+            candidato.tipo,
+            await executor.executar(texto, novos),
+            b.entidade,
+            entrada=texto,
         )
         situacao = _situacao(r_base, r_cand)
         diferencas = None
