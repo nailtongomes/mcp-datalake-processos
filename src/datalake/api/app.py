@@ -734,6 +734,8 @@ def create_app(
         # do FastAPI carrega o Swagger de CDN.
         for nome, valor in _CABECALHOS_SEGURANCA.items():
             resposta.headers.setdefault(nome, valor)
+        if "authorization" in request.headers:
+            resposta.headers.setdefault("Cache-Control", "private, no-store")
         rota = request.scope.get("route")
         caminho = getattr(rota, "path", None) or "(sem rota)"
         medidor.registrar(
@@ -881,7 +883,10 @@ def create_app(
         cache_telemetria.update(em=agora, retrato=retrato)
         return dict(retrato)
 
-    _CORS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=30"}
+    def _cabecalhos_telemetria() -> dict[str, str]:
+        if settings.telemetria_publica:
+            return {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=30"}
+        return {"Cache-Control": "private, no-store", "Vary": "Authorization"}
 
     @app.get("/v1/telemetria", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
     async def ver_telemetria(
@@ -894,7 +899,7 @@ def create_app(
         """
         retrato = await _retrato()
         status = 503 if falhar and retrato["estado"] == "critico" else 200
-        return JSONResponse(retrato, status_code=status, headers=_CORS)
+        return JSONResponse(retrato, status_code=status, headers=_cabecalhos_telemetria())
 
     @app.get("/v1/telemetria/consumo", tags=["telemetria"])
     async def ver_consumo(_: Identidade = ia) -> dict[str, Any]:
@@ -916,7 +921,9 @@ def create_app(
     async def ver_telemetria_md() -> PlainTextResponse:
         """O mesmo retrato em Markdown curto: o formato para um agente ler de uma vez."""
         texto = telemetria.markdown(await _retrato())
-        return PlainTextResponse(texto, media_type="text/markdown; charset=utf-8", headers=_CORS)
+        return PlainTextResponse(
+            texto, media_type="text/markdown; charset=utf-8", headers=_cabecalhos_telemetria()
+        )
 
     @app.post("/v1/sinais", status_code=201, tags=["telemetria"])
     async def registrar_sinal(

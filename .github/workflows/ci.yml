@@ -58,6 +58,20 @@ jobs:
             -H 'Authorization: Bearer token-de-teste-0123456789abcdef' \
             -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q buscar_processos
+          # Assegura que o pacote instalado inclui o portal e o cliente da release.
+          curl -fsS localhost:8080/ > /tmp/datalake-home.html
+          grep -q '/integracoes.json' /tmp/datalake-home.html
+          curl -fsS localhost:8080/integrar.py | cmp - src/datalake/api/integrar.py
+          docker exec -e DATALAKE_TOKEN=token-de-teste-0123456789abcdef datalake-ci \
+            python -m datalake.api.integrar http://127.0.0.1:8080 capacidades > /tmp/capacidades.json
+          python - <<'PYTHON'
+          import json
+          with open("/tmp/capacidades.json") as arquivo:
+              perfil = json.load(arquivo)
+          assert perfil["papel"] == "ia"
+          assert "preparar_reparo" in perfil["ferramentas"]
+          assert "decidir_proposta" not in perfil["ferramentas"]
+          PYTHON
           # O mesmo smoke que o atualizar.sh roda na VPS (D-77), dentro do contêiner.
           docker exec datalake-ci datalake smoke
       - name: log do contêiner

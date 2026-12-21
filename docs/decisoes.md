@@ -1068,3 +1068,8 @@ sem cache ou identificação do cliente. A lista geral do MCP continua disponív
 A suíte exige uma entrada para cada ferramenta e verifica os nomes das rotas.
 Ao criar variantes ou restrições por argumento, atualizar o mapa e os testes.
 [Guia de conexão](integracao.md)
+
+**D-100. Consolidação da 0.4.0.**
+O CI passa a verificar o portal, a cópia do cliente Python e a separação
+entre proposta e aprovação na imagem. O cache público de telemetria fica
+restrito ao modo público. [Resultados, escopo e atualização](versao-040.md)
