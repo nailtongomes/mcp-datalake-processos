@@ -4,8 +4,8 @@ Formas: ``{"escopo": "integral", "local": "s3://autos/1000.pdf", "sha256": "..."
 "paginas": 312, "texto": "..."}``, uma lista delas ou ``{"numero_processo", "arquivos": [...]}``.
 Para um documento: ``{"escopo": "documento", "documento": "<id do documento>", ...}``.
 
-O ``id`` do item é ``integral`` ou ``doc:<documento>``: a cópia integral nova substitui a
-anterior; cada documento tem o seu. ``local`` aceita ``s3://``, ``file://``, ``smb://`` e
+O ``id`` do item é ``integral`` ou ``doc:<documento>``: a esteira preserva o histórico de
+referências anteriores. ``local`` aceita ``s3://``, ``file://``, ``smb://`` e
 ``http(s)://``; em link http(s) os parâmetros de sessão e de assinatura temporária são
 removidos (expiram e são credencial): prefira o caminho no armazenamento. O texto extraído é
 opcional e cortado em 200 mil caracteres.
@@ -22,7 +22,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "arquivo"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("json",)
 
 _ESQUEMAS = ("s3", "file", "smb", "http", "https")
@@ -40,7 +40,8 @@ def _itens(d):
         numero, d = d.get("numero_processo"), d["arquivos"]
     itens = d if isinstance(d, list) else [d]
     ok = itens and all(
-        isinstance(i, dict) and (i.get("local") or i.get("url")) and i.get("escopo") for i in itens
+        isinstance(i, dict) and (i.get("local") or i.get("uri") or i.get("url")) and i.get("escopo")
+        for i in itens
     )
     return (numero, itens) if ok else (None, None)
 
@@ -85,7 +86,7 @@ def extrai(item):
     numero, itens = _itens(json.loads(item))
     if itens is None:
         raise ValueError("esperava escopo e local (ou url)")
-    saida = {}
+    saida = []
     for i in itens:
         escopo = _texto(i["escopo"]).lower()
         if escopo not in ("integral", "documento", "dados"):
@@ -103,7 +104,13 @@ def extrai(item):
             ident = "dados:" + _slug(nome.lower()) if nome else "dados"
         else:
             ident = "doc:" + _slug(documento or nome.lower())
-        arquivo = {"id": ident[:160], "escopo": escopo, "local": _local(i.get("local") or i["url"])}
+        arquivo = {
+            "id": ident[:160],
+            "escopo": escopo,
+            "local": _local(i.get("local") or i.get("uri") or i["url"]),
+        }
+        if "indice" in i:
+            arquivo["indice"] = i["indice"]
         if sha:
             arquivo["sha256"] = sha
         if documento:
@@ -118,8 +125,8 @@ def extrai(item):
                 arquivo[campo] = valor
         if texto := str(i.get("texto") or "").strip():
             arquivo["texto"] = texto[:200000]
-        saida[arquivo["id"]] = arquivo
-    resultado = {"arquivos": sorted(saida.values(), key=lambda a: a["id"])}
+        saida.append(arquivo)
+    resultado = {"arquivos": sorted(saida, key=lambda a: a["id"])}
     if numero:
         resultado = {"numero_processo": _texto(numero), **resultado}
     return resultado

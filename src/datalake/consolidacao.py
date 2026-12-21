@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any
 
 from .biblioteca import Biblioteca, Campo, Indicadores, ler_caminho
@@ -121,7 +122,9 @@ def _unir_lista(atual: list[Any], nova: list[Any]) -> list[Any]:
             saida.append(dict(item))
             continue
         for k, v in item.items():
-            if not _vazio(v) and _vazio(alvo.get(k)):
+            if isinstance(v, list):
+                alvo[k] = _unir_lista(alvo.get(k) or [], v)
+            elif not _vazio(v) and _vazio(alvo.get(k)):
                 alvo[k] = v
     return saida
 
@@ -142,7 +145,14 @@ class _Ordem:
     def __call__(self, r: Registro) -> tuple[bool, int, str, float]:
         # Script antes de agente externo (D-24); fonte da lista primeiro; desconhecidas depois,
         # por nome; empate: a mais recente.
-        return (r.externo, self.posicao.get(r.fonte, len(self.posicao)), r.fonte, -r.publicado_em)
+        return (
+            r.externo,
+            next(
+                (i for f, i in self.posicao.items() if fnmatchcase(r.fonte, f)), len(self.posicao)
+            ),
+            r.fonte,
+            -r.publicado_em,
+        )
 
 
 @dataclass
@@ -196,6 +206,14 @@ def _juntar_listas(
                 if not isinstance(item, dict):
                     continue
                 chaves = _chaves_item(item, regra.chave)
+                ref = item
+                if schema.documento.get("x-minuto"):
+                    texto = normalizar(item["descricao"])
+                    ref = {
+                        **item,
+                        "data_hora": item["data_hora"][:16],
+                        "descricao": schema.documento.get("x-sinonimos", {}).get(texto, texto),
+                    }
                 atual = next(
                     (
                         indice[k]
@@ -204,7 +222,12 @@ def _juntar_listas(
                     ),
                     None,
                 )
-                ident = identidade(item, unico) if unico else None
+                ident = identidade(ref, unico) if unico else None
+                if schema.documento.get("x-minuto"):
+                    grau = item.get("grau") or ""
+                    ident = f"{ident}|{grau}"
+                    if atual and (atual.get("grau") or "") != grau:
+                        atual = None
                 if atual is None and ident is not None:
                     # Mesmo andamento com id diferente em outra fonte ("Distribuído por
                     # sorteio" e "Distribuido por sorteio."): a n-ésima ocorrência daqui é a
@@ -553,6 +576,34 @@ def consolidar(
     listas, _ = _juntar_listas(ordenados, bib)
     if bib.provisorias:
         listas = _sem_provisorias(listas, bib.provisorias)
+    instancias: dict[str, dict[str, Any]] = {}
+    principais: dict[str, str] = {}
+    for r in ordenados:
+        if not (schema := bib.schemas.get(r.tipo)):
+            continue
+        if (eixo := schema.documento.get("x-instancia")) and (grau := r.dados.get(eixo)):
+            principais.setdefault(eixo, grau)
+            for g, info in {**r.dados.get("outras_instancias", {}), grau: r.dados}.items():
+                instancias.setdefault(g, {})[r.fonte] = {
+                    k: info[k] for k in schema.documento["x-por-instancia"] if k in info
+                }
+    for schema in bib.schemas.values():
+        if (destino := schema.documento.get("x-vincular")) and schema.colecao:
+            docs = {str(d["id"]): d for d in listas.get(destino, [])}
+            for arq in listas.get(schema.colecao.campo, []):
+                ids = {str(arq["documento"])} if arq.get("documento") else set()
+                ids.update(
+                    str(i.get("documento") or i.get("id"))
+                    for i in arq.get("indice", [])
+                    if i.get("documento") or i.get("id")
+                )
+                # O índice completo e o histórico ficam uma só vez na lista de arquivos.
+                referencia = {
+                    k: v for k, v in arq.items() if k not in ("indice", "historico", "divergencias")
+                }
+                for identificador in ids:
+                    if doc := docs.get(identificador):
+                        doc.setdefault("arquivos", []).append(referencia)
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
     indicadores = _indicadores(listas, bib.indicadores)
@@ -564,6 +615,13 @@ def consolidar(
         if schema is None:
             continue
         for nome, campo in schema.campos.items():
+            if (
+                (eixo := schema.documento.get("x-instancia"))
+                and nome in schema.documento["x-por-instancia"]
+                and r.dados.get(eixo)
+                and r.dados[eixo] != principais[eixo]
+            ):
+                continue
             valor, data = _valor_de(r, campo)
             if not _vazio(valor):
                 candidatos.setdefault(nome, []).append(_Candidato(valor, r.fonte, data, i))
@@ -585,6 +643,8 @@ def consolidar(
     for nome, lista in sorted(candidatos.items()):
         criterio = bib.criterios.get(nome, "prioridade")
         valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio)
+        if nome in principais:
+            duvida = False
         escolhido = valores[0]
         saida: dict[str, Any] = {
             "valor": escolhido["valor"],
@@ -635,6 +695,7 @@ def consolidar(
     fontes = sorted({r.fonte for r in registros})
     notas = _anotacoes(anotacoes or [])
     return {
+        **({"instancias": instancias} if instancias else {}),
         "fontes": fontes,
         "campos": campos,
         "conflitos": conflitos,

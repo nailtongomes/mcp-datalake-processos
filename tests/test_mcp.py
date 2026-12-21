@@ -80,6 +80,8 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "consultar_adaptadores",
         "decidir_adaptador",
         "exportar_ficha",
+        "exportar_ab2l",
+        "amostras_recentes",
         "listar_sinais",
         "consultar_script",
         "consultar_auditoria",

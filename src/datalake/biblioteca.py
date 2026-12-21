@@ -284,7 +284,20 @@ class Biblioteca:
             "provisorias": sorted(self.provisorias),
             "pacotes": self.regras_pacote,
             "tipos": {
-                t: [s.documento.get("x-entidade"), s.documento.get("x-colecao")]
+                t: {
+                    k: v
+                    for k, v in s.documento.items()
+                    if k
+                    in (
+                        "x-entidade",
+                        "x-colecao",
+                        "x-minuto",
+                        "x-sinonimos",
+                        "x-instancia",
+                        "x-por-instancia",
+                        "x-vincular",
+                    )
+                }
                 for t, s in sorted(self.schemas.items())
             },
         }

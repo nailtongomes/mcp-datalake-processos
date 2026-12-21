@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +19,7 @@ from . import arquivo_frio, estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
-from .consolidacao import identidade
+from .consolidacao import _unir_lista, identidade
 from .db import Database
 from .executor import Executor
 from .hashing import hash_limpo
@@ -73,7 +74,12 @@ def chave_grupo(fonte: str, tipo: str, formato: str, assinatura: str) -> str:
 
 
 def validar(
-    schemas: dict[str, Schema], tipo: str, saida: dict[str, Any], entidade: str | None = None
+    schemas: dict[str, Schema],
+    tipo: str,
+    saida: dict[str, Any],
+    entidade: str | None = None,
+    *,
+    entrada: str | None = None,
 ) -> Resultado:
     """Valida a saída de um script (ou de um agente externo) contra o schema do tipo.
 
@@ -134,6 +140,26 @@ def validar(
     # Plausibilidade (D-38): lixo que passa no schema vai para a quarentena.
     implausiveis: list[str] = []
     for f in fragmentos:
+        mensagens = f.schema.documento.get("x-ruido-html")
+        if mensagens and entrada and len(entrada) <= 4096 and entrada.lstrip().startswith("<"):
+            # Não descartar HTML pequeno válido só pelo tamanho.
+            visivel = " ".join(re.sub(r"<[^>]*>", " ", entrada).casefold().split())
+            if any(msg in visivel for msg in mensagens):
+                return Resultado(
+                    motivo="implausivel", erro="página curta de erro ou sessão expirada", **base
+                )
+        if f.schema.documento.get("x-advogados"):
+            if "outras_instancias" in f.dados:
+                return Resultado(
+                    motivo="schema_invalido",
+                    erro="outras_instancias é reservado à consolidação",
+                    **base,
+                )
+            for parte in f.dados.get("partes", []):
+                for adv in parte.get("advogados", []):
+                    uf = adv.get("uf") or adv.get("uf_oab") or adv.get("ufOab")
+                    if uf and (adv.get("oab") or "")[:1].isdigit():
+                        adv["oab"] = uf + adv["oab"]
         v = plausibilidade.verificar(f.dados, f.schema.plausivel)
         prefixo = f"{f.tipo}: " if schema.desmembra else ""
         implausiveis.extend(prefixo + e for e in v.erros)
@@ -175,32 +201,71 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
     anterior ("Distribuído por sorteio" e "Distribuido por sorteio.", no mesmo segundo) completa
     o anterior em vez de duplicar. A n-ésima ocorrência casa com a n-ésima: o mesmo andamento
     duas vezes no mesmo segundo continua valendo duas."""
+    if schema.documento.get("x-acumular"):
+        eixo = schema.documento.get("x-instancia")
+        outras = dict(anterior.get("outras_instancias", {}))
+        if eixo and anterior.get(eixo) and novo.get(eixo) and anterior[eixo] != novo[eixo]:
+            outras[anterior[eixo]] = {k: v for k, v in anterior.items() if k != "outras_instancias"}
+            anterior = {**anterior, **outras.pop(novo[eixo], {})}
+            for k in schema.documento["x-por-instancia"]:
+                if anterior.get(eixo) != novo[eixo]:
+                    anterior.pop(k, None)
+        resultado = dict(anterior)
+        if outras:
+            resultado["outras_instancias"] = outras
+        for campo, valor in novo.items():
+            if isinstance(valor, list):
+                resultado[campo] = _unir_lista(valor, anterior.get(campo) or [])
+            elif not _vazio(valor) or campo not in anterior:
+                resultado[campo] = valor
+        return resultado
     assert schema.colecao is not None
     c = schema.colecao
+
+    def chave_item(item: dict[str, Any]) -> Any:
+        return (
+            (item.get(c.id), item.get("grau"))
+            if schema.documento.get("x-minuto")
+            else item.get(c.id)
+        )
+
+    def ident_item(item: dict[str, Any]) -> str | None:
+        ident = identidade(item, c.unico) if c.unico else None
+        if ident and schema.documento.get("x-minuto"):
+            return f"{ident}|{item.get('grau') or ''}"
+        return ident
+
     itens: dict[Any, Any] = {}
     livres: dict[str, list[Any]] = {}  # identidade -> ids anteriores ainda não casados
     for item in anterior.get(c.campo) or []:
-        itens[item.get(c.id)] = dict(item)
-        ident = identidade(item, c.unico) if c.unico else None
+        itens[chave_item(item)] = dict(item)
+        ident = ident_item(item)
         if ident is not None:
-            livres.setdefault(ident, []).append(item.get(c.id))
+            livres.setdefault(ident, []).append(chave_item(item))
     novos = [x for x in novo.get(c.campo) or [] if isinstance(x, dict)]
     # Primeiro quem chegou com um id já conhecido: esse id não fica livre para outro casar.
     for item in novos:
-        ident = identidade(item, c.unico) if c.unico else None
-        if ident is not None and item.get(c.id) in livres.get(ident, []):
-            livres[ident].remove(item.get(c.id))
+        ident = ident_item(item)
+        if ident is not None and chave_item(item) in livres.get(ident, []):
+            livres[ident].remove(chave_item(item))
     for item in novos:
-        chave = item.get(c.id)
-        ident = identidade(item, c.unico) if c.unico else None
+        chave = chave_item(item)
+        ident = ident_item(item)
         if ident is not None and chave not in itens and livres.get(ident):
             chave = livres[ident].pop(0)
         # Mesmo id: a captura mais nova completa a anterior, mas vazio não apaga o que se sabia.
         # Sem isso, uma fonte pobre e uma rica se alternariam criando versões sem fim.
         atual = itens.get(chave, {})
         completo = {**atual, **{k: v for k, v in item.items() if not _vazio(v)}}
+        if (
+            atual
+            and schema.documento.get("x-vincular")
+            and any(atual.get(k) != item.get(k) for k in ("sha256", "local", "gerado_em", "indice"))
+        ):
+            anterior_arquivo = {k: v for k, v in atual.items() if k not in ("texto", "historico")}
+            completo = {**item, "historico": [*atual.get("historico", []), anterior_arquivo]}
         if atual:
-            completo[c.id] = chave  # o id que já circulou continua valendo
+            completo[c.id] = atual[c.id]  # o id que já circulou continua valendo
         itens[chave] = completo
     lista = sorted(
         itens.values(),
@@ -256,6 +321,8 @@ async def _publicar_fragmento(
         # Reprocesso de uma captura antiga depois que uma mais nova já foi publicada: não
         # pode voltar no tempo.
         return estados.SUPERADO, None
+    elif ultimo is not None and f.schema.documento.get("x-acumular"):
+        dados = _mesclar(ultimo.dados, dados, f.schema)
     hl = hash_limpo(dados, f.schema.volateis)
     if ultimo is not None and ultimo.hash_limpo == hl:
         return estados.SEM_MUDANCA, ultimo.id
@@ -526,7 +593,7 @@ class Pipeline:
                         .values(estado=estados.RECEBIDO, tentativas=brutos.c.tentativas - 1)
                     )
                 return
-            r = validar(self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade)
+            r = validar(self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto)
         agora = time.time()
         atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": tentativas})
         async with self.db.escrita() as conn:
@@ -653,7 +720,9 @@ class Pipeline:
         """Recebe o resultado de um agente externo e publica, se passar no schema."""
         async with self.db.escrita() as conn:
             bruto = (
-                await conn.execute(select(*_COLUNAS_BRUTO).where(brutos.c.id == bruto_id))
+                await conn.execute(
+                    select(*_COLUNAS_BRUTO, brutos.c.tamanho).where(brutos.c.id == bruto_id)
+                )
             ).first()
             if bruto is None:
                 raise NaoEncontrado("bruto não encontrado")
@@ -664,7 +733,13 @@ class Pipeline:
                 raise Conflito(f"tipo {bruto.tipo!r} não tem schema; publique o schema antes")
             saida = {"status": "ok", "script": f"{EXTERNO}{autor}", "versao": 0, "sha": None}
             r = validar(
-                self.biblioteca.schemas, bruto.tipo, {**saida, "dados": dados}, bruto.entidade
+                self.biblioteca.schemas,
+                bruto.tipo,
+                {**saida, "dados": dados},
+                bruto.entidade,
+                entrada=await carregar_corpo(conn, bruto.hash_bruto)
+                if bruto.tamanho <= 16384
+                else None,
             )
             if r.motivo is not None:
                 raise ValueError(
@@ -713,7 +788,15 @@ class Pipeline:
                     )
                     continue
                 saida = {"status": "ok", "script": script, "versao": 0, "sha": None, "dados": dados}
-                r = validar(self.biblioteca.schemas, tipo, saida, p.chave.entidade)
+                r = validar(
+                    self.biblioteca.schemas,
+                    tipo,
+                    saida,
+                    p.chave.entidade,
+                    entrada=p.corpo.decode("utf-8", errors="replace")
+                    if len(p.corpo) <= 16384
+                    else None,
+                )
                 if r.motivo is not None:
                     resultados.append(
                         {

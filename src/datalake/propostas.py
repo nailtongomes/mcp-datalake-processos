@@ -61,7 +61,7 @@ async def rodar_fixtures(bib: Biblioteca, executor: Executor | Isolado) -> list[
             texto,
             bib.candidatos(script.tipo, fx.formato, script.motores[0] if script.motores else None),
         )
-        r = validar(bib.schemas, script.tipo, saida)
+        r = validar(bib.schemas, script.tipo, saida, entrada=texto)
         erro = None
         if r.motivo is not None:
             erro = f"{r.motivo}: {r.erro}"
@@ -185,7 +185,13 @@ async def _exemplos(
         if saida.get("status") != "ok":
             falhas.append({"exemplo": i, "erro": f"{saida.get('status')}: {erro}"[:500]})
             continue
-        r = validar(bib.schemas, script.tipo, saida, ex.get("entidade"))
+        r = validar(
+            bib.schemas,
+            script.tipo,
+            saida,
+            ex.get("entidade"),
+            entrada=str(ex.get("entrada") or ""),
+        )
         if r.motivo is not None:
             falhas.append({"exemplo": i, "erro": f"{r.motivo}: {r.erro}"[:500]})
         elif ex.get("esperado") is not None and r.dados != ex["esperado"]:
@@ -242,7 +248,11 @@ async def avaliar(
         if texto is None:
             continue
         r = validar(
-            bib.schemas, script.tipo, await executor.executar(texto, [candidato]), b.entidade
+            bib.schemas,
+            script.tipo,
+            await executor.executar(texto, [candidato]),
+            b.entidade,
+            entrada=texto,
         )
         chave = "resolve" if r.motivo is None else r.motivo
         pendencias[chave] = pendencias.get(chave, 0) + 1
@@ -269,7 +279,11 @@ async def avaliar(
             if texto is None:
                 continue
             r = validar(
-                bib.schemas, script.tipo, await executor.executar(texto, [candidato]), b.entidade
+                bib.schemas,
+                script.tipo,
+                await executor.executar(texto, [candidato]),
+                b.entidade,
+                entrada=texto,
             )
             esperado = validar(
                 bib.schemas,
