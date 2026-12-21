@@ -143,7 +143,13 @@ class Servicos:
         self.diario.unlink()
 
     async def publicar(
-        self, p: dict[str, Any], quem: str, motivo: str | None, revisao: dict[str, Any] | None
+        self,
+        p: dict[str, Any],
+        quem: str,
+        motivo: str | None,
+        revisao: dict[str, Any] | None,
+        *,
+        reprocessar: bool = True,
     ) -> dict[str, Any]:
         if self.diario.exists():
             raise Conflito("reinicie para recuperar a publicação interrompida")
@@ -216,7 +222,8 @@ class Servicos:
                     await propostas.decidir(
                         conn, pid, propostas.APROVADA, quem, motivo, reavaliacao=revisao
                     )
-                    n = await self.pipeline.enfileirar_pendentes(conn)
+                    if reprocessar:
+                        n = await self.pipeline.enfileirar_pendentes(conn)
                 else:
                     avaliacao["reversao"] = {"quando": time.time(), "quem": quem, "motivo": motivo}
                     await conn.execute(

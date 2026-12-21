@@ -21,7 +21,7 @@ def agrupar(boletim: dict[str, Any]) -> list[dict[str, Any]]:
             chave, dict(fonte=chave[0], tipo=chave[1], fim=boletim["fim"], impacto=0, indicios=[])
         )
         # Não somar total, versões e campos, que podem contar a mesma captura.
-        volume = a["afetados"] if a["motivo"] == "preenchimento" else a["atual"]["falhas"]
+        volume = a["afetados"] if a["motivo"] != "pendencias" else a["atual"]["falhas"]
         g["impacto"] = max(g["impacto"], volume)
         ids = (
             a.get("amostras")
@@ -43,7 +43,7 @@ def agrupar(boletim: dict[str, Any]) -> list[dict[str, Any]]:
                 ids=ids,
             )
         )
-        if a["motivo"] == "preenchimento" or a["atual"]["percentual"] >= 50:
+        if a["motivo"] != "pendencias" or a["atual"]["percentual"] >= 50:
             g["urgente"] = True
     return list(grupos.values())
 

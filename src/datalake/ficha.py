@@ -359,8 +359,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
         linhas += [
             "## Origem dos dados",
             "",
-            "| Chave | Versão | Publicado | Por |",
-            "|---|---|---|---|",
+            "| Chave | Versão | Publicado | Por | bruto_id | Capturado em |",
+            "|---|---|---|---|---|---|",
         ]
         for r in registros:
             publicado = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r["publicado_em"]))
@@ -368,7 +368,17 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             por = str(script.get("nome") or "?")
             if script.get("versao"):
                 por += f" v{script['versao']}"
-            linhas.append(f"| `{r['chave']}` | {r['versao']} | {publicado} | {_celula(por)} |")
+            bruto = r.get("bruto") or {}
+            instante = bruto.get("capturado_em")
+            quando = (
+                time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(instante))
+                if instante is not None
+                else "sem data"
+            )
+            linhas.append(
+                f"| `{r['chave']}` | {r['versao']} | {publicado} | {_celula(por)} | "
+                f"{bruto.get('id', '')} | {quando} |"
+            )
         linhas.append("")
     return _limitar("\n".join(linhas).rstrip(), nota["entidade"]) + "\n"
 

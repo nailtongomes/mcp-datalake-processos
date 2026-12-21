@@ -300,7 +300,7 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
     # Simular não grava nada.
     assert _capa(cliente)["classe"] == "1ª Vara Cível"
 
-    ap = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia", json={"aplicar": True}).json()
+    ap = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "curador", json={"aplicar": True}).json()
     assert ap["aplicado"] is True and ap["gravadas"] == 2
     assert _capa(cliente)["classe"] == "PROCEDIMENTO COMUM CÍVEL"
     assert _movimentos(cliente) == [M1, M2]
@@ -308,7 +308,9 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
     assert nota["consolidado"]["campos"]["classe"]["valor"] == "PROCEDIMENTO COMUM CÍVEL"
 
     # Idempotente: de novo, nada muda; e a entidade deixa de estar defasada.
-    de_novo = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia", json={"aplicar": True}).json()
+    de_novo = cliente.post(
+        f"/v1/entidades/{CNJ}/reanalisar", "curador", json={"aplicar": True}
+    ).json()
     assert de_novo["resumo"]["igual"] == 2 and de_novo["gravadas"] == 0
     assert cliente.get("/v1/qualidade/defasadas", "ia").json()["total"] == 0
     acoes = [a["acao"] for a in cliente.get("/v1/auditoria").json()["itens"]]
@@ -327,7 +329,7 @@ def test_reanalise_nao_mexe_em_chave_sem_corpo_e_sugere_recaptura(
     _script(pacote, 2, corrigido=True)
     cliente.post("/v1/biblioteca/recarregar")
 
-    r = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia", json={"aplicar": True}).json()
+    r = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "curador", json={"aplicar": True}).json()
     assert r["capturas"]["sem_corpo"] == 1
     assert {x["situacao"] for x in r["chaves"]} == {"incompleta"}
     assert r["gravadas"] == 0
@@ -352,7 +354,7 @@ def test_reanalise_descarta_captura_que_agora_e_lixo(cliente: Cliente, pacote: P
 
     caminho.write_text(original, encoding="utf-8")  # a regra volta
     cliente.post("/v1/biblioteca/recarregar")
-    r = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia", json={"aplicar": True}).json()
+    r = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "curador", json={"aplicar": True}).json()
     assert r["capturas"]["falharam"][0]["motivo"] == "implausivel"
     assert _capa(cliente)["partes"] == [{"polo": "ativo", "nome": "FULANA DE TAL"}]
 
@@ -367,7 +369,7 @@ def test_reanalise_em_lote_pelas_defasadas(cliente: Cliente, pacote: Path) -> No
     r = cliente.post("/v1/reanalises:lote", "ia", json={"defasadas": True}).json()
     assert r["aplicado"] is False and r["entidades"] == 1 and r["resumo"]["muda"] == 2
     r = cliente.post(
-        "/v1/reanalises:lote", "ia", json={"script": "robo_teste_json", "aplicar": True}
+        "/v1/reanalises:lote", "curador", json={"script": "robo_teste_json", "aplicar": True}
     )
     assert r.json()["itens"][0]["gravadas"] == 2
     assert cliente.post("/v1/reanalises:lote", "ia", json={}).status_code == 422
@@ -449,7 +451,7 @@ def test_reanalise_sem_mudanca_de_script_nao_inventa_diferenca(cliente: Cliente)
     cliente.enviar(f"n8n:{cnj}:captura", consolidado)
     cliente.enviar(f"djen:{cnj}:captura", soltas)
     cliente.processar()
-    r = cliente.post(f"/v1/entidades/{cnj}/reanalisar", "ia", json={"aplicar": True}).json()
+    r = cliente.post(f"/v1/entidades/{cnj}/reanalisar", "curador", json={"aplicar": True}).json()
     assert r["capturas"]["reexecutadas"] == 2 and not r["capturas"]["falharam"]
     assert r["resumo"]["igual"] == len(r["chaves"]) >= 4
     assert r["gravadas"] == 0

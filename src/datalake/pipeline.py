@@ -567,16 +567,20 @@ class Pipeline:
 
     # --- Reprocesso e ações sobre pendências ------------------------------------------------
 
-    async def reprocessar_pendentes(self, grupo_id: int | None = None) -> int:
+    async def reprocessar_pendentes(
+        self, grupo_id: int | None = None, limite: int | None = None
+    ) -> int:
         """Pendentes voltam para a fila (D-14). Itens reservados por um agente ficam de fora."""
         async with self.db.escrita() as conn:
-            n = await self.enfileirar_pendentes(conn, grupo_id)
+            n = await self.enfileirar_pendentes(conn, grupo_id, limite)
         if n:
             self.acordar.set()
         return n
 
     @staticmethod
-    async def enfileirar_pendentes(conn: AsyncConnection, grupo_id: int | None = None) -> int:
+    async def enfileirar_pendentes(
+        conn: AsyncConnection, grupo_id: int | None = None, limite: int | None = None
+    ) -> int:
         agora = time.time()
         condicoes = [
             brutos.c.estado.in_(estados.PENDENTES),
@@ -584,6 +588,9 @@ class Pipeline:
         ]
         if grupo_id is not None:
             condicoes.append(brutos.c.grupo_id == grupo_id)
+        if limite is not None:
+            ids = select(brutos.c.id).where(*condicoes).order_by(brutos.c.id).limit(limite)
+            condicoes = [brutos.c.id.in_(ids)]
         res = await conn.execute(
             update(brutos).where(and_(*condicoes)).values(estado=estados.RECEBIDO)
         )
