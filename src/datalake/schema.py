@@ -70,6 +70,7 @@ brutos = Table(
     Column("robo", String(40), nullable=True),
 )
 Index("ix_brutos_chave", brutos.c.chave, brutos.c.id)
+Index("ix_brutos_modo", brutos.c.chave, brutos.c.historico, brutos.c.id)
 Index("ix_brutos_estado", brutos.c.estado, brutos.c.id)
 Index("ix_brutos_entidade", brutos.c.entidade)
 Index("ix_brutos_grupo", brutos.c.grupo_id, brutos.c.estado)

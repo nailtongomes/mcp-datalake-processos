@@ -1106,6 +1106,16 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         """Lê o par mascarado. Teste com testar_script(referencia_id=id) antes de propor."""
         return await leitura(ctx, f"/v1/referencias/{id}")
 
+    @servidor.tool(annotations=leitura_segura, structured_output=False)
+    async def acompanhar_lote(ctx: Context, ids: list[int]) -> str | CallToolResult:
+        """Consulte até 500 IDs retornados pela ingestão. Confira retidos e ausentes."""
+        return await leitura(ctx, "/v1/operacao/lote", ids=ids)
+
+    @servidor.tool(annotations=leitura_segura, structured_output=False)
+    async def falhas_similares(ctx: Context) -> str | CallToolResult:
+        """Até 50 formatos pendentes comuns entre fontes. Valide amostras de cada grupo."""
+        return await leitura(ctx, "/v1/operacao/falhas-similares")
+
     return servidor
 
 

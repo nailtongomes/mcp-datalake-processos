@@ -2543,6 +2543,20 @@ def create_app(
 
     # --- Pendências (IA, n8n, curador) ----------------------------------------------------
 
+    @app.get("/v1/operacao/lote")
+    async def acompanhar_lote(
+        ids: list[int] = Query(min_length=1, max_length=500), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        if any(i < 1 or i > 2**63 - 1 for i in ids):
+            raise ValueError("IDs inválidos")
+        async with servicos.db.leitura() as conn:
+            return await consultas.acompanhar_lote(conn, ids)
+
+    @app.get("/v1/operacao/falhas-similares")
+    async def falhas_similares(_: Identidade = operacao) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await consultas.falhas_similares(conn)
+
     @app.get("/v1/operacao/saude-parsers")
     async def saude_parsers(_: Identidade = operacao) -> dict[str, Any]:
         b = brutos.c

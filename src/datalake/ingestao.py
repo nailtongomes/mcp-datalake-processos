@@ -60,7 +60,11 @@ class Preparado:
     truncado_de: int | None = None  # bytes originais, quando o texto passou do limite
 
 
-def preparar(entrada: Entrada, settings: Settings) -> Preparado:
+def preparar(
+    entrada: Entrada,
+    settings: Settings,
+    cache: dict[tuple[str, str], tuple[str, str]] | None = None,
+) -> Preparado:
     """Parte de CPU (hash, parse do HTML): roda fora do loop e fora do lock de escrita."""
     if entrada.historico and (
         entrada.capturado_em is None
@@ -96,14 +100,21 @@ def preparar(entrada: Entrada, settings: Settings) -> Preparado:
     else:
         texto = corpo.decode("utf-8")
     formato = entrada.formato or detectar(texto)
+    digest = hash_bruto(corpo)
+    chave_cache = (digest, formato)
+    resumo = cache.get(chave_cache) if cache is not None else None
+    if resumo is None:
+        resumo = (assinatura(texto, formato), trecho(texto, formato, settings.trecho_chars))
+        if cache is not None:
+            cache[chave_cache] = resumo
     return Preparado(
         chave=chave,
         entrada=entrada,
         corpo=corpo,
         formato=formato,
-        hash=hash_bruto(corpo),
-        assinatura=assinatura(texto, formato),
-        trecho=trecho(texto, formato, settings.trecho_chars),
+        hash=digest,
+        assinatura=resumo[0],
+        trecho=resumo[1],
         etiquetas_ignoradas=ignoradas,
         truncado_de=truncado_de,
     )
@@ -222,9 +233,10 @@ async def ingerir(
 
     def preparar_todos() -> list[Preparado | str]:
         saida: list[Preparado | str] = []
+        cache: dict[tuple[str, str], tuple[str, str]] = {}
         for entrada in entradas:
             try:
-                saida.append(preparar(entrada, settings))
+                saida.append(preparar(entrada, settings, cache))
             except ValueError as exc:
                 saida.append(str(exc))
         return saida

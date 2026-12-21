@@ -286,25 +286,38 @@ async def listar_grupos(
         q = q.order_by(None).order_by(pendentes.c.itens.desc(), grupos.c.id).limit(limite)
     saida = []
     agora = time.time()
-    for linha in (await conn.execute(q)).all():
+    # Uma consulta para a página e outra para os exemplos, sem uma ida ao banco por grupo.
+    linhas = (await conn.execute(q)).all()
+    ids = [x.id for x in linhas if x.itens]
+    exemplos = {}
+    b = brutos.c
+    for inicio in range(0, len(ids), 500):
+        exemplo = (
+            select(b.id)
+            .where(b.grupo_id == grupos.c.id, b.estado.in_(estados.PENDENTES))
+            .order_by(b.processado_em.desc(), b.id.desc())
+            .limit(1)
+            .correlate(grupos)
+            .scalar_subquery()
+        )
+        consulta = select(b.id, b.chave, b.trecho, b.erro, b.grupo_id).where(
+            b.id.in_(
+                select(exemplo)
+                .select_from(grupos)
+                .where(grupos.c.id.in_(ids[inicio : inicio + 500]))
+            )
+        )
+        exemplos.update({x.grupo_id: x for x in await conn.execute(consulta)})
+    for linha in linhas:
         g = dict(linha._mapping)
-
         g["idade_seconds"] = round(agora - g["primeiro_visto"], 1)
+        ex = exemplos.get(linha.id)
         g["exemplo"] = None
-        if g["itens"]:
-            ex = (
-                await conn.execute(
-                    select(brutos.c.id, brutos.c.chave, brutos.c.trecho, brutos.c.erro)
-                    .where(brutos.c.grupo_id == g["id"], brutos.c.estado.in_(estados.PENDENTES))
-                    .order_by(brutos.c.processado_em.desc(), brutos.c.id.desc())
-                    .limit(1)
-                )
-            ).first()
-            if ex is not None:
-                g["exemplo"] = dict(ex._mapping)
-                if ex.erro:
-                    motivo, _, detalhe = ex.erro.partition(": ")
-                    g.update(motivo=motivo, ultimo_erro=detalhe or None)
+        if ex:
+            g["exemplo"] = dict(id=ex.id, chave=ex.chave, trecho=ex.trecho, erro=ex.erro)
+            if ex.erro:
+                motivo, _, detalhe = ex.erro.partition(": ")
+                g.update(motivo=motivo, ultimo_erro=detalhe or None)
         saida.append(g)
     return saida
 
@@ -620,3 +633,65 @@ async def monitoramento(
         "aumento_pp": aumento_pp,
         "grupos": linhas,
     }
+
+
+async def acompanhar_lote(conn: AsyncConnection, ids: list[int]) -> dict[str, Any]:
+    b = brutos.c
+    linhas = await conn.execute(select(b.id, b.estado, b.grupo_id).where(b.id.in_(ids)))
+    itens = {r.id: dict(r._mapping) for r in linhas}
+    contagem = dict(processados=0, retidos=0, descartados=0, aguardando=0, ausentes=0)
+    for id in ids:
+        if id not in itens:
+            contagem["ausentes"] += 1
+        elif itens[id]["estado"] in estados.TRATADOS:
+            contagem["processados"] += 1
+        elif itens[id]["estado"] in estados.PENDENTES:
+            contagem["retidos"] += 1
+        elif itens[id]["estado"] == estados.DESCARTADO:
+            contagem["descartados"] += 1
+        else:
+            contagem["aguardando"] += 1
+    return dict(
+        total=len(ids),
+        contagem=contagem,
+        itens=[itens.get(id, {"id": id, "estado": "ausente"}) for id in ids],
+    )
+
+
+async def falhas_similares(conn: AsyncConnection) -> dict[str, Any]:
+    b = brutos.c
+    campos = (b.tipo, b.formato, b.assinatura)
+    # Agrega assinaturas estruturais sem ler os corpos nem juntar filas de clientes.
+    familias = (
+        select(*campos, func.count().label("volume"))
+        .where(b.estado.in_(estados.PENDENTES))
+        .group_by(*campos)
+        .having(func.count(func.distinct(b.grupo_id)) > 1)
+        .order_by(func.count().desc(), *campos)
+        .limit(50)
+        .subquery()
+    )
+    g = grupos.c
+    q = (
+        select(g.tipo, g.formato, g.assinatura, g.id, g.fonte, familias.c.volume)
+        .select_from(
+            grupos.join(
+                familias,
+                and_(
+                    g.tipo == familias.c.tipo,
+                    g.formato == familias.c.formato,
+                    g.assinatura == familias.c.assinatura,
+                ),
+            )
+        )
+        .where(g.id.in_(select(b.grupo_id).where(b.estado.in_(estados.PENDENTES))))
+        .order_by(familias.c.volume.desc(), g.id)
+    )
+    saida: dict[Any, Any] = {}
+    for r in await conn.execute(q):
+        familia = saida.setdefault(
+            (r.tipo, r.formato, r.assinatura),
+            dict(tipo=r.tipo, formato=r.formato, itens=r.volume, grupos=[]),
+        )
+        familia["grupos"].append(dict(id=r.id, fonte=r.fonte))
+    return {"familias": list(saida.values())}
