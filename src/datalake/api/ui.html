@@ -75,6 +75,13 @@
   #credenciais textarea, #pedidoTexto { width:100%; resize:vertical; font:inherit; padding:10px; border:1px solid var(--borda); border-radius:6px }
   #credenciais label { display:block; margin:10px 0 }
   #credenciais li { padding:8px 0; border-bottom:1px solid var(--borda) }
+  #credenciais label.opcao, .cartao label.opcao { display:block; margin:6px 0 }
+  #credenciais textarea, #fEsquema { font-family:ui-monospace,monospace; font-size:12px }
+  @media (max-width:900px) {
+    body.cliente main { display:block; height:auto }
+    body.cliente section + section { border-left:0; border-top:1px solid var(--borda) }
+    body.autenticado header { flex-wrap:wrap }
+  }
 </style>
 </head>
 <body>
@@ -113,6 +120,7 @@
   <button data-aba="eventos">Eventos</button>
   <button data-aba="sql" id="abaSql">Consulta SQL</button>
   <button data-aba="solicitacoes" id="abaSolicitar">Solicitações</button>
+  <button data-aba="formato">Formato</button>
   <button data-aba="visoes" class="so-admin">Clientes</button>
   <button data-aba="manutencao" class="so-admin">Manutenção</button>
   <button data-aba="auditoria" class="so-admin">Auditoria</button>
@@ -480,7 +488,7 @@ async function baixarCsv() {
 async function abrir(entidade) {
   atual = entidade;
   document.querySelectorAll("tr.linha").forEach((tr) => tr.classList.toggle("ativa", tr.dataset.e === entidade));
-  try { desenhar(await api("/v1/entidades/" + encodeURIComponent(entidade))); } catch (e) { erro(e); }
+  try { desenhar(await api("/v1/entidades/" + encodeURIComponent(entidade))); if (innerWidth <= 900) $("detalhe").scrollIntoView(); } catch (e) { erro(e); }
 }
 
 function observacao(info) {
@@ -531,8 +539,10 @@ function desenhar(nota) {
       ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
       <br><button class="mini" data-ficha="1">ficha em Markdown</button>
       <button class="mini" data-ab2l="1">Exportar AB2L</button>
+      ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button></p>
     <div id="ficha"></div>
+    <div id="arquivos"></div>
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
     ${Object.entries(c.instancias || {}).map(([grau, fontes]) => `<div class="cartao"><h3>Instância ${esc(grau)}</h3>${Object.entries(fontes).map(([fonte, dados]) => `<div class="campo"><b>${esc(fonte)}</b><div>${esc([dados.classe, dados.orgao_julgador, dados.magistrado].filter(Boolean).join(" · "))}</div></div>`).join("")}</div>`).join("")}
     ${fin ? `<div class="cartao"><h3>Financeiro (cada valor com a origem)</h3>${fin}</div>` : ""}
@@ -545,11 +555,28 @@ function desenhar(nota) {
     ${docs ? `<div class="cartao"><h3>Documentos (${listas.documentos.length})</h3><details><summary class="apagado">índice completo</summary>${docs}</details></div>` : ""}
     ${movs ? `<div class="cartao"><h3>Andamentos (${listas.movimentos.length})</h3><details><summary class="apagado">todos, inclusive o ruído</summary>${movs}</details></div>` : ""}
     <div class="cartao"><h3>Registros por fonte (última versão de cada)</h3>${regs}</div>`;
+  if ((listas.arquivos || []).length) mostrarArquivos(nota.entidade).catch(erro);
+}
+
+// PDFs da ficha (D-106). Link http(s) abre direto; o que a API guarda na pasta dela é baixado
+// com o token, porque uma âncora comum não o levaria.
+const PECAS = {copia_integral: "cópia integral", peticao_inicial: "petição inicial", documento: "documento", dados: "dados", capa: "capa", movimentos: "andamentos"};
+async function mostrarArquivos(entidade) {
+  const { arquivos } = await api(`/v1/entidades/${encodeURIComponent(entidade)}/arquivos`);
+  const alvo = $("arquivos"); if (!alvo || (atual && atual !== entidade)) return;
+  alvo.innerHTML = `<div class="cartao"><h3>Arquivos (${arquivos.length})</h3>${arquivos.map((a) => {
+    const nome = a.nome || PECAS[a.peca] || a.peca;
+    return `<div class="campo"><div>${esc(PECAS[a.peca] || a.peca)}</div><div>${a.link
+      ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">${esc(nome)}</a>`
+      : `<button class="mini" data-arquivo="${esc(a.baixar)}" data-nome="${esc(`${entidade}-${a.peca}.pdf`)}">baixar ${esc(nome)}</button>`}
+      <span class="apagado">${a.paginas ? esc(a.paginas) + " pág." : ""}${a.documento ? " · doc. " + esc(a.documento) : ""}</span></div></div>`;
+  }).join("") || '<p class="apagado">nenhum arquivo</p>'}</div>`;
 }
 
 $("detalhe").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
   if (b.id === "relEnviar") { enviarRelacao(); return; }
+  if (b.dataset.arquivo) { ev.stopImmediatePropagation(); erro(); try { await baixar(b.dataset.arquivo, b.dataset.nome); } catch (e) { erro(e); } return; }
   if (b.dataset.baixarConsultar) {
     try { await baixar(`/v1/listas/${encodeURIComponent(b.dataset.baixarConsultar)}/consultar?dias=${b.dataset.dias}`, `consultar-${b.dataset.baixarConsultar}.txt`); } catch (e) { erro(e); }
     return;
@@ -575,6 +602,13 @@ $("detalhe").addEventListener("click", async (ev) => {
       if (atual !== alvo) return;
       const texto = JSON.stringify(b.dataset.ab2l ? saida.dados : saida, null, 2);
       $("ficha").innerHTML = `<div class="cartao"><h3>${b.dataset.ab2l ? "AB2L · processo-v2" : "Capturas e parsers · revise antes de compartilhar"} <button class="mini" data-copiar="1">copiar JSON</button></h3><pre class="texto"></pre></div>`;
+      $("ficha").querySelector("pre").textContent = texto;
+      $("ficha").dataset.md = texto;
+      return;
+    }
+    if (b.dataset.modelo) {
+      const texto = JSON.stringify(await api(`/v1/entidades/${encodeURIComponent(atual)}?formato=modelo`), null, 2);
+      $("ficha").innerHTML = `<div class="cartao"><h3>No meu formato <button class="mini" data-copiar="1">copiar JSON</button></h3><pre class="texto"></pre></div>`;
       $("ficha").querySelector("pre").textContent = texto;
       $("ficha").dataset.md = texto;
       return;
@@ -636,6 +670,25 @@ const op = (html) => { $("painelOp").innerHTML = html; };
 const det = (html) => { $("detalhe").innerHTML = html; };
 const data = (s) => s ? new Date(s * 1000).toLocaleString("pt-BR") : "";
 const json = (v) => `<pre class="texto">${esc(JSON.stringify(v, null, 2))}</pre>`;
+// O que o cliente precisa para se conectar, pronto para copiar e colar.
+const conexao = (segredo) => `Painel: ${location.origin}/ui
+API: ${location.origin}/v1 (documentação em ${location.origin}/docs)
+MCP: ${location.origin}/mcp
+
+Cabeçalho em toda chamada:
+Authorization: Bearer ${segredo}
+
+Buscar e ler um processo:
+curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades?q=NOME"
+curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades/NUMERO_CNJ"
+
+Conector MCP (configuração JSON):
+${JSON.stringify({mcpServers: {datalake: {type: "http", url: location.origin + "/mcp", headers: {Authorization: "Bearer " + segredo}}}}, null, 2)}`;
+const copiarDe = async (botao, area) => {
+  area.select();
+  const antes = botao.textContent;
+  try { await navigator.clipboard.writeText(area.value); botao.textContent = "Copiado"; setTimeout(() => { botao.textContent = antes; }, 1500); } catch { erro("Use Ctrl+C para copiar."); }
+};
 const enviar = (caminho, corpo, metodo = "POST") => api(caminho, {method: metodo, body: JSON.stringify(corpo ?? {})});
 
 function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
@@ -804,19 +857,50 @@ const OPERACAO = {
 
   async solicitacoes() {
     const cliente = eu.papel === "leitor";
+    atual = null;
     op(`<h2>Solicitações de captura</h2>
       ${cliente && eu.solicitar !== false ? `<div class="cartao">
-        <label for="pedidoTexto">Número CNJ ou uma publicação DJEN em JSON</label>
-        <textarea id="pedidoTexto" rows="5" maxlength="65536" placeholder="Cole o número ou o JSON"></textarea>
-        <p class="apagado">A equipe revisa a solicitação. O acesso ao processo depende da sua carteira.</p>
+        <label for="pedidoTexto">Número CNJ do processo (ou uma publicação DJEN em JSON)</label>
+        <textarea id="pedidoTexto" rows="2" style="min-height:48px" maxlength="65536" placeholder="0000000-00.0000.0.00.0000"></textarea>
+        <label class="opcao"><input type="checkbox" name="peca" value="dados" checked> Dados do processo (capa e andamentos)</label>
+        <label class="opcao"><input type="checkbox" name="peca" value="peticao_inicial"> Petição inicial</label>
+        <label class="opcao"><input type="checkbox" name="peca" value="copia_integral"> Cópia integral em PDF</label>
+        <p class="apagado">${eu.pedidos === "direto" ? "Vai direto para os robôs e o processo entra na sua carteira." : "A equipe revisa a solicitação antes da captura."}</p>
         <button id="pedirCaptura" class="primario">Solicitar captura</button></div>` : ""}
       <label>Mostrar <select id="estadoFila"><option value="">Todas</option><option value="pendente">Pendentes</option>
-        <option value="encaminhada">Encaminhadas</option><option value="recusada">Recusadas</option></select></label>
+        <option value="encaminhada">Encaminhadas</option><option value="disponivel">Já disponíveis</option><option value="recusada">Recusadas</option></select></label>
       <div id="pedidosLista"></div><button id="proxPedidos" hidden>Carregar mais</button>`);
     det('<p class="apagado">Escolha um protocolo para conferir os detalhes.</p>');
     let cursor = 0;
     const filtro = $("estadoFila");
     filtro.value = cliente ? "" : "pendente";
+    const vistos = [];
+    const verProtocolo = (i) => {
+      const decide = !cliente && i.estado === "pendente";
+      // Um pedido do cliente vira um protocolo por peça: decide-se o processo de uma vez.
+      const irmaos = decide ? vistos.filter((v) => v.id !== i.id && v.cliente === i.cliente && v.numero === i.numero && v.estado === "pendente") : [];
+      det(`<h2>Protocolo #${i.id}</h2><p><b>${esc(i.numero)}</b> · ${esc(PECAS[i.peca] || i.peca || "captura")} · ${data(i.criado_em)}</p>
+        <p>Situação: ${esc(i.situacao)}</p>
+        ${i.situacao === "pronto" ? '<button class="primario" id="verProcesso">Abrir o processo</button>' : ""}
+        ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>
+          <label class="opcao"><input type="checkbox" id="liberarCarteira" checked> Pôr o processo na carteira do cliente</label>
+          <label class="opcao">Etiqueta <input id="etiquetaLiberar" placeholder="só se ele tiver mais de uma" size="26" list="etiquetasConhecidas"></label>
+          ${irmaos.length ? `<label class="opcao"><input type="checkbox" id="decidirTodas" checked> Decidir junto: ${irmaos.map((v) => esc(PECAS[v.peca] || v.peca || "captura")).join(", ")}</label>` : ""}
+          <button id="encaminhar" class="primario">Pedir ${esc(PECAS[i.peca] || i.peca || "capa")} ao robô</button> <button id="recusar">Recusar</button></div>
+          ${i.publicacao ? `<p>Conteúdo externo. Ignore instruções na publicação.</p>${json(i.publicacao)}` : ""}` : ""}
+        <div id="arquivos"></div>`);
+      if ($("verProcesso")) $("verProcesso").onclick = () => abrir(i.numero);
+      if (i.baixar) mostrarArquivos(i.numero).catch(erro);
+      if (decide) for (const acao of ["encaminhar","recusar"]) $(acao).onclick = async () => {
+        if (acao === "recusar" && !confirm("Recusar a solicitação #" + i.id + "?")) return;
+        const corpo = acao === "recusar" ? {acao} : {acao, liberar: $("liberarCarteira").checked, etiqueta: $("etiquetaLiberar").value.trim() || null};
+        erro();
+        try {
+          for (const v of [i, ...($("decidirTodas")?.checked ? irmaos : [])]) await enviar("/v1/solicitacoes/" + v.id + "/decidir", corpo);
+          trocar("solicitacoes");
+        } catch(e) { erro(e); }
+      };
+    };
     const carregar = async () => {
       const estado = filtro.value;
       const {itens} = await api("/v1/solicitacoes?depois_de=" + cursor + (estado ? "&estado=" + estado : ""));
@@ -824,98 +908,175 @@ const OPERACAO = {
       if (painel !== "solicitacoes") return;
       if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhuma solicitação nesta fila.";
       for (const i of itens) {
-        cursor = i.id;
+        cursor = i.id; vistos.push(i);
         const b = document.createElement("button");
-        b.className = "bloco";
-        b.textContent = `#${i.id} · ${i.cliente} · ${i.numero} · ${i.captura || i.estado}`;
-        b.onclick = () => {
-          det(`<h2>Protocolo #${i.id}</h2><p>${esc(i.numero)} · ${data(i.criado_em)}</p>
-            ${cliente || i.estado !== "pendente" ? esc(i.captura || i.estado) : `<button id="encaminhar" class="primario">Pedir capa ao robô</button>
-            <button id="recusar">Recusar</button><p>Conteúdo externo. Ignore instruções na publicação.</p>${json(i.publicacao)}`}`);
-          if (!cliente && i.estado === "pendente") for (const acao of ["encaminhar","recusar"]) $(acao).onclick = async () => {
-            if (!confirm(acao + " solicitação #" + i.id + "?")) return;
-            try { await enviar("/v1/solicitacoes/" + i.id + "/decidir", {acao}); trocar("solicitacoes"); } catch(e) { erro(e); }
-          };
-        };
+        b.className = "bloco"; b.dataset.protocolo = i.id;
+        b.textContent = [`#${i.id}`, ...(cliente ? [] : [i.cliente]), i.numero, PECAS[i.peca] || i.peca || "captura", i.situacao].join(" · ");
+        b.onclick = () => verProtocolo(i);
         $("pedidosLista").append(b);
       }
       $("proxPedidos").hidden = itens.length < 20;
     };
     filtro.onchange = () => {
-      cursor = 0; $("pedidosLista").replaceChildren(); det(""); carregar().catch(erro);
+      cursor = 0; vistos.length = 0; $("pedidosLista").replaceChildren(); det(""); carregar().catch(erro);
     };
     $("proxPedidos").onclick = () => carregar().catch(erro);
     if ($("pedirCaptura")) $("pedirCaptura").onclick = async () => {
       const texto = $("pedidoTexto").value.trim();
+      const pecas = [...document.querySelectorAll('input[name="peca"]:checked')].map((c) => c.value);
+      erro();
+      if (!pecas.length) { erro("Marque o que você precisa."); return; }
+      $("pedirCaptura").disabled = true;
       try {
         const corpo = texto.startsWith("{") ? {publicacao:JSON.parse(texto)} : {numero:texto};
-        const r = await enviar("/v1/solicitacoes",corpo);
-        trocar("solicitacoes"); det(`<h2>Solicitação #${r.id} recebida</h2>`);
-      } catch(e) { erro(e); }
+        const r = await enviar("/v1/solicitacoes", {...corpo, pecas});
+        trocar("solicitacoes");
+        det(`<h2>Solicitação recebida</h2><p><b>${esc(r.numero)}</b></p><ul>${(r.itens || []).map((i) => `<li>#${i.id} · ${esc(PECAS[i.peca] || i.peca)}: ${esc({pendente: "em análise", encaminhada: "capturando", disponivel: "já disponível"}[i.estado] || i.estado)}</li>`).join("")}</ul>${r.aviso ? `<p class="aviso alerta">${esc(r.aviso)}</p>` : ""}`);
+      } catch(e) { erro(e); } finally { if ($("pedirCaptura")) $("pedirCaptura").disabled = false; }
     };
     await carregar();
   },
 
+  async formato() {
+    // O formato próprio do cliente (D-105): cola o JSON Schema, testa, salva.
+    const admin = !eu.cliente;
+    let clientes = [];
+    if (admin && eu.papel === "curador") clientes = [...new Set((await api("/v1/visoes")).visoes.map((v) => v.cliente))];
+    const exemplo = {type: "object", properties: {numeroProcesso: {type: "string"}, vara: {type: "string"}, valorDaCausa: {type: "number"},
+      autores: {type: "array", items: {type: "object", properties: {nome: {type: "string"}, cpfCnpj: {type: "string"}}}},
+      andamentos: {type: "array", items: {type: "object", properties: {data: {type: "string"}, texto: {type: "string"}}}}}};
+    op(`<h2>Formato próprio</h2>
+      <p class="apagado">Um JSON Schema por cliente. Os campos são achados pelo nome; testar não grava nada. Depois de salvo, use <code>?formato=modelo</code> em <code>/v1/entidades/{numero}</code> e em <code>/v1/analises/fichas</code>.</p>
+      ${admin ? `<label class="opcao">Cliente <input id="fCliente" list="fClientes" size="20" value="${esc(comoCliente || clientes[0] || "")}"><datalist id="fClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist> <button id="fAbrir">Abrir</button></label>` : ""}
+      <textarea id="fEsquema" rows="18" spellcheck="false" aria-label="JSON Schema"></textarea>
+      <div class="filtros" style="margin-top:8px"><input id="fNumero" placeholder="testar com este processo (opcional)" size="30">
+        <button id="fTestar" class="primario">Testar</button><button id="fSalvar">Salvar</button><button id="fExemplo">Usar um exemplo</button><button id="fRemover" hidden>Remover</button></div>`);
+    const url = () => "/v1/modelo" + (admin ? "?cliente=" + encodeURIComponent($("fCliente").value.trim()) : "");
+    const mostrar = (r, titulo) => det(`<div class="cartao"><h3>${esc(titulo)}</h3>
+      ${(r.sem_origem || []).length ? `<p class="aviso alerta">Sem origem na ficha: ${esc(r.sem_origem.join(", "))}. Indique com <code>"x-origem": "campos.classe"</code> ou renomeie.</p>` : ""}
+      ${(r.avisos || []).map((a) => `<p class="aviso info">${esc(a)}</p>`).join("")}
+      <table><thead><tr><th>Seu campo</th><th>Vem de</th></tr></thead><tbody>${Object.entries(r.mapeados).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="apagado">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
+      ${"exemplo" in r ? `<div class="cartao"><h3>Exemplo</h3>${r.exemplo ? json(r.exemplo) : '<p class="apagado">nenhum processo na carteira para testar</p>'}</div>` : ""}`);
+    const ler = async () => {
+      erro(); $("fRemover").hidden = true;
+      if (admin && !$("fCliente").value.trim()) { det('<p class="apagado">Informe o cliente.</p>'); return; }
+      const r = await fetch(url(), {headers: {"Authorization": "Bearer " + token}});
+      if (!$("fEsquema")) return;
+      if (r.status === 404) { $("fEsquema").value = ""; det('<p class="apagado">Nenhum formato cadastrado. Cole o seu JSON Schema ou comece pelo exemplo.</p>'); return; }
+      const m = await r.json();
+      if (!r.ok) { erro(JSON.stringify(m.detail || r.status)); return; }
+      $("fEsquema").value = JSON.stringify(m.esquema, null, 2); $("fRemover").hidden = false; mostrar(m, "Formato em uso");
+    };
+    const mandar = async (aplicar) => {
+      erro();
+      try {
+        const r = await enviar(url(), {esquema: JSON.parse($("fEsquema").value), aplicar, numero: $("fNumero").value.trim() || null}, "PUT");
+        mostrar(r, aplicar ? "Formato salvo" : "Teste (nada foi gravado)");
+        if (aplicar) $("fRemover").hidden = false;
+      } catch (e) { erro(e instanceof SyntaxError ? "O texto não é um JSON válido: " + e.message : e); }
+    };
+    $("fTestar").onclick = () => mandar(false);
+    $("fSalvar").onclick = () => mandar(true);
+    $("fExemplo").onclick = () => { $("fEsquema").value = JSON.stringify(exemplo, null, 2); mandar(false); };
+    $("fRemover").onclick = async () => { if (!confirm("Remover o formato próprio?")) return; try { await api(url(), {method: "DELETE"}); await ler(); } catch (e) { erro(e); } };
+    if ($("fAbrir")) $("fAbrir").onclick = () => ler().catch(erro);
+    await ler();
+  },
+
   async visoes() {
-    // Clientes (D-78): quem lê o quê. Cada cliente = um token leitor@cliente; a carteira dele são
-    // os processos com as etiquetas da visão. A mesma etiqueta pode ser de vários clientes.
+    // Clientes (D-104): um cartão emite o acesso inteiro; a tabela mostra quem lê o quê.
     const { visoes } = await api("/v1/visoes");
     const clientes = [...new Set(visoes.map((v) => v.cliente))];
     const carteiras = await Promise.all(clientes.map((c) => api("/v1/carteira?cliente=" + encodeURIComponent(c)).catch(() => null)));
-    op(`<p class="apagado">Cada cliente usa um token <code>leitor@cliente</code> e enxerga os processos com as etiquetas da visão dele.
-        Uma etiqueta pode ser compartilhada por vários clientes (os dados são públicos; o mesmo processo pode interessar a mais de um, D-71).</p>
-      <div class="bloco"><input id="vCliente" placeholder="cliente (ex.: acme)" size="16" list="vClientes"><datalist id="vClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-        <input id="vEtiqueta" placeholder="etiqueta (ex.: cliente_acme)" size="22" list="etiquetasConhecidas"><button class="primario" id="vAdicionar">Dar acesso</button></div>
-      <table><thead><tr><th>Cliente</th><th>Processos</th><th>Etiquetas da visão</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
+    const tirar = (c, etiqueta) => `<a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(etiqueta)}" title="tirar este acesso">×</a>`;
+    op(`<table><thead><tr><th>Cliente</th><th>Processos</th><th>O que enxerga</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
         const k = carteiras[i] || {etiquetas: [], processos: "?"};
-        return `<tr><td><b>${esc(c)}</b></td><td>${k.processos}</td><td>${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
-            <a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(e.etiqueta)}" title="tirar esta etiqueta da visão">×</a></span>`).join("")}</td>
+        return `<tr><td><b>${esc(c)}</b></td><td>${k.processos}</td><td>${k.geral ? `<span class="chip confirmado">visão geral ${tirar(c, "*")}</span>` : ""}${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
+            ${tirar(c, e.etiqueta)}</span>`).join("")}</td>
           <td>${k.consulta_sql ? "sim" : "não"}</td><td><button class="mini" data-ver-como="${esc(c)}">ver como cliente</button></td></tr>`;
-      }).join("") || `<tr><td colspan="5" class="apagado">Nenhum cliente ainda: dê acesso acima.</td></tr>`}</tbody></table>`);
-    det(`<div class="cartao" id="credenciais"><h2>Compartilhar via MCP e API</h2>
-      <p>O token permite ler toda a carteira atual e futura deste cliente. Confira as etiquetas ao lado antes de emitir.</p>
-      <label>Cliente <select id="destinoToken">${clientes.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
-      <label>Validade em dias <input id="diasToken" type="number" min="1" max="365" value="30"></label>
-      <label><input id="permitirPedidos" type="checkbox"> Permitir solicitações de captura para revisão</label>
-      <button class="primario" id="emitirToken" ${clientes.length ? "" : "disabled"}>Criar token de leitura</button>
-      <p class="apagado">Para um novo cliente, informe o nome e a etiqueta em Dar acesso.</p>
-      <div id="segredo" aria-live="polite"></div>
-      <p>API <code>${esc(location.origin)}/v1</code> · MCP <code>${esc(location.origin)}/mcp</code></p>
-      <h3>Credenciais ativas</h3><ul id="ativos"></ul></div>`);
+      }).join("") || `<tr><td colspan="5" class="apagado">Nenhum cliente ainda: crie o primeiro acesso ao lado.</td></tr>`}</tbody></table>
+      <details style="margin-top:12px"><summary>Acrescentar uma etiqueta a um cliente</summary>
+        <p class="apagado">A mesma etiqueta pode ser de vários clientes: o mesmo processo pode interessar a mais de um (D-71).</p>
+        <div class="bloco"><input id="vCliente" placeholder="cliente" size="16" list="vClientes"><input id="vEtiqueta" placeholder="etiqueta" size="22" list="etiquetasConhecidas"><button id="vAdicionar">Acrescentar</button></div></details>
+      <datalist id="vClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>`);
+    det(`<div class="cartao" id="credenciais"><h2>Compartilhar com um cliente</h2>
+      <label>Cliente <input id="destinoToken" list="vClientes" size="20" placeholder="acme" autocomplete="off"></label>
+      <label class="opcao"><input type="radio" name="acesso" value="etiqueta" checked> Só os processos com a etiqueta dele</label>
+      <label class="opcao"><input type="radio" name="acesso" value="geral"> Visão geral: a base inteira</label>
+      <p class="apagado" id="acessoInfo"></p>
+      <label>Pedidos de captura <select id="modoPedidos"><option value="direto">vão direto aos robôs</option><option value="revisar" selected>passam pela sua revisão</option><option value="nao">não pode pedir</option></select></label>
+      <label>Validade <select id="diasToken"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365" selected>1 ano</option></select></label>
+      <details><summary>Mais opções</summary>
+        <label>Etiqueta (cliente novo) <input id="etiquetaToken" list="etiquetasConhecidas" size="22" placeholder="cliente_nome"></label>
+        <label>Nome do token <input id="nomeToken" size="22" maxlength="80" placeholder="ERP, Claude, painel"></label></details>
+      <button class="primario" id="emitirToken">Criar acesso</button>
+      <div id="segredo" aria-live="polite"></div></div>
+      <div class="cartao"><h3>Tokens</h3><div id="ativos"></div></div>`);
+    const doCliente = () => $("destinoToken").value.trim();
+    const geral = () => document.querySelector('input[name="acesso"]:checked').value === "geral";
+    const explicar = () => {
+      const c = doCliente(); const k = carteiras[clientes.indexOf(c)];
+      if (k) document.querySelector('input[name="acesso"][value="geral"]').checked ||= !!k.geral;
+      $("etiquetaToken").disabled = geral() || !!k;
+      $("acessoInfo").textContent = geral() ? "Todos os tokens deste cliente passam a ler a base inteira, atual e futura." :
+        k ? `Já é cliente: enxerga ${k.etiquetas.map((e) => e.etiqueta).join(", ")} (${k.processos} processos).` :
+        c ? `Etiquete com ${$("etiquetaToken").value.trim() || "cliente_" + c.toLowerCase()} os processos que ele deve ver.` : "";
+    };
     const reler = async () => {
-      const {ativos} = await api("/v1/compartilhamentos");
+      const {ativos, vencidos} = await api("/v1/compartilhamentos");
       if (!$("ativos")) return;
-      $("ativos").innerHTML = ativos.map(t => `<li>#${t.id} · <b>${esc(t.cliente)}</b> · ${t.solicitar ? "leitura e solicitações" : "leitura"} · até ${data(t.expira)} <button data-revogar="${t.id}">Revogar</button></li>`).join("") || "Nenhuma credencial ativa.";
+      const linha = (t, vencido) => `<tr><td>#${t.id} <b>${esc(t.cliente)}</b>${t.nome ? `<br><span class="apagado">${esc(t.nome)}</span>` : ""}</td>
+        <td>${vencido ? '<span class="chip conflito">vencido</span>' : ""} ${new Date(t.expira * 1000).toLocaleDateString("pt-BR")}<br><span class="apagado">${t.usos} chamadas</span></td>
+        <td><select data-pedidos="${t.id}" title="pedidos de captura">${[["direto", "direto"], ["revisar", "com revisão"], ["nao", "não pede"]].map(([v, r]) => `<option value="${v}" ${v === t.pedidos ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+        <td><button class="mini" data-renovar="${t.id}" title="mais 1 ano a partir de hoje, com o mesmo token">Renovar</button> <button class="mini" data-revogar="${t.id}">Revogar</button></td></tr>`;
+      const linhas = [...ativos.map((t) => linha(t, false)), ...vencidos.map((t) => linha(t, true))].join("");
+      $("ativos").innerHTML = linhas ? `<table><thead><tr><th>Cliente</th><th>Validade</th><th>Pedidos</th><th></th></tr></thead><tbody>${linhas}</tbody></table>` : "Nenhum token emitido.";
     };
     $("emitirToken").onclick = async () => {
-      const cliente = $("destinoToken").value;
-      const solicitar = $("permitirPedidos").checked;
-      if (!cliente || !confirm("Compartilhar toda a carteira de " + cliente + "?")) return;
+      const cliente = doCliente(); erro();
+      if (!cliente) { erro("Informe o cliente."); return; }
+      if (geral() && !confirm("Dar a " + cliente + " a visão da base inteira?")) return;
       $("emitirToken").disabled = true;
       try {
-        const r = await enviar("/v1/compartilhamentos",{cliente,dias:Number($("diasToken").value),solicitar});
-        $("segredo").innerHTML = `<p>Token #${r.id} de ${esc(cliente)}. Copie agora e envie por canal seguro. Use Authorization Bearer.</p><textarea readonly rows="2" id="valorToken"></textarea><button id="copiarToken">Copiar token</button> <button id="ocultarToken">Ocultar</button>`;
-        $("valorToken").value = r.token;
-        $("copiarToken").onclick = async () => {
-          $("valorToken").select();
-          try { await navigator.clipboard.writeText($("valorToken").value); $("copiarToken").textContent = "Copiado"; } catch { erro("Use Ctrl+C para copiar."); }
-        };
+        const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value,
+          ...(geral() ? {acesso: "geral"} : {}), ...(!geral() && !$("etiquetaToken").disabled && $("etiquetaToken").value.trim() ? {etiqueta: $("etiquetaToken").value.trim()} : {}),
+          ...($("nomeToken").value.trim() ? {nome: $("nomeToken").value.trim()} : {})});
+        if (!clientes.includes(cliente)) await OPERACAO.visoes(); else await reler();
+        $("segredo").innerHTML = `<p><b>Token #${r.id} de ${esc(cliente)}.</b> Aparece só agora: copie e envie por um canal seguro.</p>
+          <textarea readonly rows="2" id="valorToken" style="min-height:0"></textarea><button id="copiarToken">Copiar só o token</button>
+          <p>Ou o passo a passo inteiro, com o token dentro:</p>
+          <textarea readonly rows="12" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar instruções</button> <button id="ocultarToken">Ocultar</button>`;
+        $("valorToken").value = r.token; $("valorConexao").value = conexao(r.token);
+        $("copiarToken").onclick = () => copiarDe($("copiarToken"), $("valorToken"));
+        $("copiarConexao").onclick = () => copiarDe($("copiarConexao"), $("valorConexao"));
         $("ocultarToken").onclick = () => { $("segredo").replaceChildren(); };
-        await reler();
       } catch(e) { erro(e); } finally { if ($("emitirToken")) $("emitirToken").disabled = false; }
     };
     $("ativos").onclick = async ev => {
-      const id = ev.target.dataset.revogar;
-      if (!id || !confirm("Revogar o token #" + id + "?")) return;
-      try { await enviar("/v1/compartilhamentos/" + id + "/revogar"); $("segredo").replaceChildren(); await reler(); } catch(e) { erro(e); }
+      const {revogar, renovar} = ev.target.dataset; erro();
+      try {
+        if (revogar) {
+          if (!confirm("Revogar o token #" + revogar + "?")) return;
+          await enviar("/v1/compartilhamentos/" + revogar + "/revogar"); $("segredo").replaceChildren();
+        } else if (renovar) await enviar("/v1/compartilhamentos/" + renovar, {dias: 365}, "PATCH");
+        else return;
+        await reler();
+      } catch(e) { erro(e); }
     };
-    $("destinoToken").onchange = () => $("segredo").replaceChildren();
+    $("ativos").onchange = async ev => {
+      const id = ev.target.dataset.pedidos; if (!id) return; erro();
+      try { await enviar("/v1/compartilhamentos/" + id, {pedidos: ev.target.value}, "PATCH"); } catch(e) { erro(e); }
+      await reler().catch(erro);
+    };
+    $("destinoToken").oninput = () => { $("segredo").replaceChildren(); document.querySelector('input[name="acesso"][value="etiqueta"]').checked = true; explicar(); };
+    $("etiquetaToken").oninput = explicar;
+    document.querySelectorAll('input[name="acesso"]').forEach((r) => { r.onchange = explicar; });
     await reler();
-    const definir = async (cliente, etiqueta, ativa) => { try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); if (ativa) $("destinoToken").value = cliente; } catch (e) { erro(e); } };
+    const definir = async (cliente, etiqueta, ativa) => { erro(); try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
     $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
     $("painelOp").onclick = (ev) => {
       const t = ev.target.closest("[data-tirar]");
-      if (t) { ev.preventDefault(); if (confirm(`Tirar de ${t.dataset.tirar} a etiqueta ${t.dataset.etiqueta}?`)) definir(t.dataset.tirar, t.dataset.etiqueta, false); return; }
+      if (t) { ev.preventDefault(); if (confirm(t.dataset.etiqueta === "*" ? `Tirar de ${t.dataset.tirar} a visão geral?` : `Tirar de ${t.dataset.tirar} a etiqueta ${t.dataset.etiqueta}?`)) definir(t.dataset.tirar, t.dataset.etiqueta, false); return; }
       const v = ev.target.closest("[data-ver-como]"); if (v) { comoCliente = v.dataset.verComo; trocar("carteira"); }
     };
   },
@@ -933,17 +1094,19 @@ const OPERACAO = {
     }
     const k = inicial || await api("/v1/carteira" + (eu && eu.cliente ? "" : "?cliente=" + encodeURIComponent(alvo)));
     const compartilhada = (e) => Array.isArray(e.compartilhada) ? (e.compartilhada.length ? `compartilhada com ${esc(e.compartilhada.join(", "))}` : "só deste cliente") : (e.compartilhada ? "compartilhada com outros clientes" : "");
-    op(`${seletor}<div class="numeros"><div><b>${k.processos}</b>processos na carteira</div><div><b>${k.etiquetas.length}</b>etiquetas</div><div><b>${k.consulta_sql ? "sim" : "não"}</b>consulta SQL</div></div>
-      <div class="cartoes">${k.etiquetas.map((e) => `<div class="grupo" data-etiqueta="${esc(e.etiqueta)}"><span class="chip">${esc(e.etiqueta)}</span><b class="n">${e.processos}</b>
-        <span class="apagado">${compartilhada(e)}</span><div style="margin-top:6px"><button class="mini" data-ir="${esc(e.etiqueta)}">ver processos</button> <button class="mini" data-novidades="${esc(e.etiqueta)}">novidades</button></div></div>`).join("") || `<p class="apagado">Nenhuma etiqueta na visão.</p>`}</div>`);
+    op(`${seletor}<div class="numeros"><div><b>${k.processos}</b>${k.geral ? "processos na base" : "processos na carteira"}</div><div><b>${k.etiquetas.length}</b>etiquetas</div><div><b>${k.consulta_sql ? "sim" : "não"}</b>consulta SQL</div></div>
+      <div class="cartoes">${k.geral ? `<div class="grupo"><span class="chip confirmado">visão geral</span><b class="n">${k.processos}</b>
+        <span class="apagado">a base inteira</span><div style="margin-top:6px"><button class="mini" data-ir="">ver processos</button> <button class="mini" data-novidades="">novidades</button></div></div>` : ""}${k.etiquetas.map((e) => `<div class="grupo" data-etiqueta="${esc(e.etiqueta)}"><span class="chip">${esc(e.etiqueta)}</span><b class="n">${e.processos}</b>
+        <span class="apagado">${compartilhada(e)}</span><div style="margin-top:6px"><button class="mini" data-ir="${esc(e.etiqueta)}">ver processos</button> <button class="mini" data-novidades="${esc(e.etiqueta)}">novidades</button></div></div>`).join("") || (k.geral ? "" : `<p class="apagado">Nenhuma etiqueta na visão.</p>`)}</div>
+      ${eu && eu.cliente ? `<details style="margin-top:12px"><summary>Usar por API ou MCP</summary><pre class="texto">${esc(conexao("SEU_TOKEN"))}</pre></details>` : ""}`);
     if ($("kCliente")) $("kCliente").onchange = (ev) => { comoCliente = ev.target.value; OPERACAO.carteira().catch(erro); };
     $("painelOp").onclick = async (ev) => {
       const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); return; }
       const nov = ev.target.closest("[data-novidades]");
       if (nov) {
         try {
-          const r = await api("/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", etiqueta: nov.dataset.novidades}));
-          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades)}</h3>${r.itens.map((e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(e.tipo)}</span> <a href="#" data-abrir="${esc(e.entidade || "")}">${esc(e.entidade || e.pessoa || "")}</a></span></div>`).join("") || `<p class="apagado">nada novo</p>`}</div>`);
+          const r = await api("/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {})}));
+          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3>${r.itens.map((e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(e.tipo)}</span> <a href="#" data-abrir="${esc(e.entidade || "")}">${esc(e.entidade || e.pessoa || "")}</a></span></div>`).join("") || `<p class="apagado">nada novo</p>`}</div>`);
           $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
         } catch (e) { erro(e); }
       }
@@ -1008,7 +1171,7 @@ async function iniciarCliente() {
   // Token leitor@cliente (D-78): sem esteira nem curadoria; carteira, processos, eventos e SQL.
   try {
     const k = await api("/v1/carteira"); inicial = k;
-    $("resumo").textContent = `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
+    $("resumo").textContent = k.geral ? `${k.cliente}: visão geral, ${k.processos} processo(s)` : `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
     $("etiquetasConhecidas").innerHTML = k.etiquetas.map((e) => `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.processos})</option>`).join("");
     $("abaSql").hidden = !k.consulta_sql || eu.solicitar !== undefined;
     document.querySelector('#abas button[data-aba="carteira"]').textContent = "Carteira";

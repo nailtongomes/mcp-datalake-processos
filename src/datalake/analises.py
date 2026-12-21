@@ -41,6 +41,7 @@ from .conhecimento import (
     etiquetas_do_cliente,
     normalizar_etiqueta,
     separar_etiquetas,
+    ve_tudo,
 )
 from .consolidacao import normalizar, sem_acento
 from .db import Database
@@ -184,7 +185,7 @@ class Filtro:
                 entidades.c.entidade.in_(entidades_com(chave=chave, polo=self.polo))
             )
         consulta = self._recortes(consulta)
-        if cliente is not None:
+        if cliente is not None and not ve_tudo(cliente):
             visiveis = (
                 entidades_da_visao(cliente)
                 if inteiras

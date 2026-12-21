@@ -37,6 +37,7 @@ from .. import (
     contatos,
     estados,
     eventos,
+    modelos,
     pedidos,
     pessoas,
     plantao,
@@ -818,16 +819,17 @@ def create_app(
         return Depends(verificar)
 
     operacao = leitura_operacional("ia")
-    consumo = leitura_operacional("ia", "leitor")
+    consulta = leitura_operacional("ia", "leitor")
     robo = Depends(exigir("robo"))
     navegador = Depends(exigir("robo", "ia"))  # o robô consulta onde ir (D-31)
     leitor = Depends(exigir("leitor", "ia"))
     ia = Depends(exigir("ia"))
     curador = Depends(exigir())
 
-    from .compartilhar import registrar
+    from . import compartilhar, consumo
 
-    registrar(app, servicos)
+    compartilhar.registrar(app, servicos)
+    consumo.registrar(app, servicos)
 
     # --- Saúde ----------------------------------------------------------------------------
 
@@ -869,8 +871,10 @@ def create_app(
             return {
                 "papel": "leitor",
                 "cliente": ident.cliente,
+                "geral": ident.geral,
                 "token": ident.impressao,
                 "solicitar": ident.solicitar,
+                "pedidos": ident.pedidos,
                 "expira_em": ident.expira_em,
             }
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
@@ -1098,7 +1102,7 @@ def create_app(
                     )
         return dict(amostras=resultado, sanitizar=sanitizar)
 
-    @app.get("/v1/entidades/{entidade}/ab2l")
+    @app.get("/v1/entidades/{entidade:path}/ab2l")
     async def ficha_ab2l(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
         nome = normalizar_entidade(entidade)
         async with servicos.db.leitura() as conn:
@@ -1516,7 +1520,7 @@ def create_app(
         filtro: FiltroQuery,
         depois_de: str | None = None,
         limite: int = Query(50, ge=1, le=500),
-        ident: Identidade = consumo,
+        ident: Identidade = consulta,
     ) -> dict[str, Any]:
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
         async with servicos.db.leitura() as conn:
@@ -1715,7 +1719,7 @@ def create_app(
         await _auditar(servicos, ident, "eliminar_contatos", alvo, {"apagados": n})
         return {"chave": alvo, "apagados": n}
 
-    @app.get("/v1/entidades/{entidade}/documentos", tags=["navegação"])
+    @app.get("/v1/entidades/{entidade:path}/documentos", tags=["navegação"])
     async def documentos(
         entidade: str,
         tipo: str | None = Query(None, max_length=100, description="parte do tipo: sentença"),
@@ -1755,7 +1759,7 @@ def create_app(
             raise NaoEncontrado("nenhum processo com este id neste sistema")
         return {"entidade": nome, "acessos": (c or {}).get("listas", {}).get("acessos", [])}
 
-    @app.get("/v1/entidades/{entidade}/anotacoes", tags=["anotações"])
+    @app.get("/v1/entidades/{entidade:path}/anotacoes", tags=["anotações"])
     async def anotacoes_da_entidade(
         entidade: str,
         historico: bool = Query(False, description="inclui as substituídas"),
@@ -1769,14 +1773,24 @@ def create_app(
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
-        formato: Literal["json", "md"] = Query(
-            "json", description="md: ficha objetiva em Markdown, para pessoas e agentes de IA"
+        formato: Literal["json", "md", "modelo"] = Query(
+            "json",
+            description="md: ficha objetiva em Markdown, para pessoas e agentes de IA; modelo: "
+            "no JSON Schema que o cliente cadastrou em /v1/modelo (D-105)",
         ),
-        ident: Identidade = consumo,
+        cliente: str | None = Query(
+            None, pattern=_TEXTO_CURTO, description="ia e curador, com formato=modelo"
+        ),
+        ident: Identidade = consulta,
     ) -> dict[str, Any] | PlainTextResponse | JSONResponse:
         """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte.
         Sem ficha publicada, 404 (com ``pendentes``, se houver captura esperando script)."""
         async with servicos.db.leitura() as conn:
+            pronto = (
+                await consumo.modelo_de(conn, servicos.biblioteca, ident, cliente)
+                if formato == "modelo"
+                else None
+            )
             nota = await consultas.nota_entidade(
                 conn,
                 normalizar_entidade(entidade),
@@ -1790,6 +1804,9 @@ def create_app(
             if nota.get("pendentes"):
                 corpo_404["pendentes"] = nota["pendentes"]
             return JSONResponse(corpo_404, status_code=404)
+        if pronto is not None:
+            dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])
+            return JSONResponse(dados, headers={"X-Datalake-Avisos": str(len(avisos))})
         if formato == "md":
             return PlainTextResponse(ficha_markdown(nota), media_type="text/markdown")
         return nota
@@ -1899,7 +1916,12 @@ def create_app(
         bib = servicos.biblioteca
         return {
             "pecas": {
-                n: {"tipos": list(p.tipos), "item": dict(p.item), "alvo": p.alvo}
+                n: {
+                    "tipos": list(p.tipos),
+                    "item": dict(p.item),
+                    "alvo": p.alvo,
+                    **({"por_tipo": {t: dict(i) for t, i in p.por_tipo}} if p.por_tipo else {}),
+                }
                 for n, p in sorted(bib.pecas.items())
             },
             "tribunais": {
@@ -1909,7 +1931,7 @@ def create_app(
             "sistemas": dict(sorted(bib.sistemas.items())),
         }
 
-    async def _carteira_do_leitor(corpo: PedidosIn, ident: Identidade) -> str:
+    async def _carteira_do_leitor(corpo: PedidosIn, ident: Identidade) -> str | None:
         """Leitor pede para a própria carteira (D-71): os processos ganham a etiqueta de uma
         visão dele e, quando capturados, aparecem para ele. Outro software que pedir o mesmo
         processo não gera captura nova: o pedido em aberto não duplica."""
@@ -1918,6 +1940,8 @@ def create_app(
             raise ValueError(f"leitor: até {LEITOR_MAX_PEDIDOS} pedidos por chamada")
         async with servicos.db.leitura() as conn:
             minhas = sorted(await conhecimento.etiquetas_do_cliente(conn, ident.escopo))
+        if ident.geral and not (corpo.carteira or corpo.etiqueta):
+            minhas = [conhecimento.GERAL]  # vê a base inteira: não precisa etiquetar (D-104)
         if not minhas:
             raise ValueError("este leitor não tem visão: peça ao curador uma etiqueta de carteira")
         rotulo = conhecimento.normalizar_etiqueta(corpo.carteira) if corpo.carteira else None
@@ -1933,7 +1957,7 @@ def create_app(
         for i in corpo.itens:
             if i.prioridade is not None:
                 i.prioridade = min(i.prioridade, LEITOR_PRIORIDADE_MAX)
-        return rotulo
+        return None if rotulo == conhecimento.GERAL else rotulo
 
     @app.post("/v1/pedidos:lote", tags=["pedidos"])
     async def pedir(
@@ -2145,8 +2169,10 @@ def create_app(
     @app.get("/v1/analises/fichas", tags=["análises"], response_model=None)
     async def exportar_fichas(
         filtro: FiltroQuery,
-        formato: Literal["jsonl", "md"] = Query(
-            "jsonl", description="jsonl: consolidado inteiro por linha; md: fichas para IA"
+        formato: Literal["jsonl", "md", "modelo"] = Query(
+            "jsonl",
+            description="jsonl: consolidado inteiro por linha; md: fichas para IA; modelo: uma "
+            "linha por processo no JSON Schema do cliente (D-105)",
         ),
         depois_de: str | None = Query(None, description="retomar após esta entidade"),
         limite_entidades: int | None = Query(
@@ -2163,6 +2189,10 @@ def create_app(
         - ``md``: as fichas objetivas em sequência, prontas para colar num modelo (cada uma
           até 30 mil caracteres, D-54). Use filtro estreito: 50 fichas já são muitos tokens."""
         filtro.validar()
+        pronto = None
+        if formato == "modelo":
+            async with servicos.db.leitura() as conn:
+                pronto = await consumo.modelo_de(conn, servicos.biblioteca, ident, None)
         if formato == "md":
             if limite_entidades is not None and limite_entidades > 500:
                 raise ValueError("md: até 500 fichas por chamada (retome com depois_de)")
@@ -2171,6 +2201,9 @@ def create_app(
         await _auditar(servicos, ident, "fichas", formato, {"filtro": _sem_vazios(filtro)})
 
         def linha(item: dict[str, Any]) -> str:
+            if pronto is not None:
+                dados, _ = modelos.aplicar(pronto, item["entidade"], item["consolidado"] or {})
+                return json.dumps(dados, ensure_ascii=False) + "\n"
             if formato == "jsonl":
                 return json.dumps(item, ensure_ascii=False) + "\n"
             nota = {k: item[k] for k in ("entidade", "fontes", "etiquetas", "consolidado")}
@@ -2189,9 +2222,9 @@ def create_app(
             if z:
                 yield z.fim()
 
-        extensao = "jsonl" if formato == "jsonl" else "md"
+        extensao = "md" if formato == "md" else "jsonl"
         nome = f"fichas-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.{extensao}"
-        tipo_midia = "application/x-ndjson" if formato == "jsonl" else "text/markdown"
+        tipo_midia = "text/markdown" if formato == "md" else "application/x-ndjson"
         return StreamingResponse(
             corpo(),
             media_type="application/gzip" if gzip else tipo_midia,
@@ -2387,6 +2420,7 @@ def create_app(
             raise ValueError("informe ?cliente= (a carteira de qual cliente)")
         admin = ident.escopo is None
         async with servicos.db.leitura() as conn:
+            alvo = await conhecimento.carteira_de(conn, alvo)
             proprias = sorted(await conhecimento.etiquetas_do_cliente(conn, alvo))
             carteira = set(
                 (await conn.execute(conhecimento.entidades_do_cliente(alvo))).scalars()
@@ -2418,6 +2452,7 @@ def create_app(
             itens.append(item)
         return {
             "cliente": alvo,
+            "geral": alvo.geral,
             "processos": len(carteira),
             "etiquetas": itens,
             "consulta_sql": not ident.compartilhado
@@ -2445,7 +2480,7 @@ def create_app(
         await _auditar(servicos, ident, "visao", corpo.cliente, corpo.model_dump())
         return corpo.model_dump()
 
-    @app.post("/v1/entidades/{entidade}/resolucoes", tags=["organização"])
+    @app.post("/v1/entidades/{entidade:path}/resolucoes", tags=["organização"])
     async def resolver(
         entidade: str, corpo: ResolucaoIn, ident: Identidade = curador
     ) -> dict[str, Any]:
@@ -2464,7 +2499,7 @@ def create_app(
         await _auditar(servicos, ident, "resolver", f"{nome}#{corpo.campo}", corpo.model_dump())
         return r
 
-    @app.delete("/v1/entidades/{entidade}/resolucoes/{campo}", tags=["organização"])
+    @app.delete("/v1/entidades/{entidade:path}/resolucoes/{campo}", tags=["organização"])
     async def desfazer(entidade: str, campo: str, ident: Identidade = curador) -> dict[str, str]:
         nome = normalizar_entidade(entidade)
         async with servicos.db.escrita() as conn:
@@ -2472,7 +2507,7 @@ def create_app(
         await _auditar(servicos, ident, "desfazer_resolucao", f"{nome}#{campo}")
         return {"entidade": nome, "campo": campo}
 
-    @app.post("/v1/entidades/{entidade}/reanalisar", tags=["qualidade"])
+    @app.post("/v1/entidades/{entidade:path}/reanalisar", tags=["qualidade"])
     async def reanalisar(
         request: Request, entidade: str, corpo: ReanaliseIn | None = None, ident: Identidade = ia
     ) -> dict[str, Any]:
@@ -2563,7 +2598,7 @@ def create_app(
         return {"chave": texto, "versoes": itens}
 
     @app.get("/v1/biblioteca", tags=["biblioteca"])
-    async def biblioteca(_: Identidade = consumo) -> Response:
+    async def biblioteca(_: Identidade = consulta) -> Response:
         bib = servicos.biblioteca
         if bib.catalogo_json is not None:
             return Response(bib.catalogo_json, media_type="application/json")
@@ -2591,7 +2626,7 @@ def create_app(
         return resposta
 
     @app.get("/v1/tipos/{tipo}/schema", tags=["biblioteca"])
-    async def schema_tipo(tipo: str, _: Identidade = consumo) -> Response:
+    async def schema_tipo(tipo: str, _: Identidade = consulta) -> Response:
         bib = servicos.biblioteca
         schema = bib.schemas.get(tipo)
         if schema is None:
@@ -3444,7 +3479,7 @@ def create_app(
             return await adaptadores.propor(servicos.db, corpo, ident.impressao)
 
     @app.get("/v1/adaptadores")
-    async def listar_saidas(ident: Identidade = consumo) -> dict[str, Any]:
+    async def listar_saidas(ident: Identidade = consulta) -> dict[str, Any]:
         q = select(versoes.id, versoes.nome, versoes.versao, versoes.cliente, versoes.estado)
         if ident.escopo:
             q = q.where(versoes.cliente == ident.escopo, versoes.estado == "ativa")
@@ -3479,7 +3514,7 @@ def create_app(
 
     @app.get("/v1/adaptadores/{pid}/ficha")
     async def exportar_saida(
-        pid: str, entidade: str, cliente: str | None = None, ident: Identidade = consumo
+        pid: str, entidade: str, cliente: str | None = None, ident: Identidade = consulta
     ) -> dict[str, Any]:
         if not pid.isdecimal():
             lote = await _por_nome(pid, cliente, ident, [entidade])
@@ -3495,13 +3530,10 @@ def create_app(
             ).first()
             if not linha or (ident.escopo is not None and linha.cliente != ident.escopo):
                 raise NaoEncontrado("adaptador não encontrado")
-            if not await conn.scalar(
-                conhecimento.entidades_da_visao(linha.cliente).where(etiquetas.c.entidade == nome)
-            ):
+            dono = await conhecimento.carteira_de(conn, linha.cliente)
+            if not await conhecimento.na_visao(conn, nome, dono):
                 raise NaoEncontrado("ficha não encontrada")
-            nota = await consultas.nota_entidade(
-                conn, nome, cliente=linha.cliente, bib=servicos.biblioteca
-            )
+            nota = await consultas.nota_entidade(conn, nome, cliente=dono, bib=servicos.biblioteca)
         if not nota.get("consolidado"):
             raise NaoEncontrado("ficha não encontrada")
         async with vagas_saida:

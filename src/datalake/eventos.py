@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import and_, delete, desc, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .conhecimento import entidades_da_visao, entidades_do_cliente
+from .conhecimento import entidades_da_visao, entidades_do_cliente, ve_tudo
 from .schema import etiquetas, eventos, vinculos
 
 TIPOS = (
@@ -206,7 +206,7 @@ async def listar(
                 select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == etiqueta)
             )
         )
-    if cliente is not None:
+    if cliente is not None and not ve_tudo(cliente):
         q = q.where(_escopo(cliente))
     q = q.order_by(desc(eventos.c.id) if recentes_primeiro else eventos.c.id).limit(limite)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]

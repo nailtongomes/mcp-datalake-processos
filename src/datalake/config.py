@@ -116,6 +116,13 @@ class Settings(BaseSettings):
     # Reserva de um bloco de pendências para tratamento externo (IA, n8n): D-12.
     reserva_externa_seconds: int = 30 * 60
 
+    # --- Clientes (D-104, D-106) --------------------------------------------
+    # Solicitações diretas por cliente em 24 h; o que passar disso vai para a revisão.
+    solicitacoes_diretas_por_dia: int = Field(default=100, ge=0)
+    # Pasta (volume montado) de onde a API pode servir os PDFs citados como file://. Sem ela,
+    # só link http(s) é entregue pela rota de download.
+    arquivos_dir: Path | None = None
+
     # --- Pedidos aos robôs (D-35) -------------------------------------------
     pedidos_reserva_seconds: int = 15 * 60  # o worker tem esse prazo para capturar ou responder
     pedidos_max_tentativas: int = 3  # erros e reservas vencidas; depois, "falhou"
@@ -172,6 +179,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validar_configuracao(self) -> Settings:
         validar_tokens(self.tokens)
+        banco = self.arquivo_banco
+        pasta = self.arquivos_dir
+        if pasta and banco and banco.resolve().is_relative_to(pasta.resolve()):
+            raise ValueError("arquivos_dir é só dos PDFs: não pode conter o banco de dados")
         for regra in self.descartar_ruido_html:
             if not re.fullmatch(r"[^:,\s*]+:[^:,\s*]+", regra):
                 raise ValueError("descartar_ruido_html exige pares fonte:tipo")

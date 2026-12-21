@@ -1,0 +1,280 @@
+"""O que o cliente usa além da ficha: o formato dele (D-105) e os PDFs (D-106)."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import quote, unquote, urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from .. import conhecimento, consultas, modelos
+from ..analises import Filtro
+from ..biblioteca import Biblioteca
+from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..ingestao import Entrada, ingerir
+from ..pedidos import solto
+from ..pipeline import NaoEncontrado
+from ..schema import auditoria, entidades
+from ..servicos import Servicos
+from .auth import Identidade, exigir
+
+CLIENTE = r"^[A-Za-z0-9._@-]{1,80}$"
+INICIAL = "Petição inicial"
+
+
+class ModeloIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    esquema: dict[str, Any] = Field(description="o JSON Schema do cliente")
+    aplicar: bool = Field(default=False, description="false só ensaia: nada é gravado")
+    numero: str | None = Field(default=None, max_length=200, description="processo do ensaio")
+
+
+class AnexoIn(BaseModel):
+    """Um PDF já baixado e guardado fora da API: aqui vai só o endereço (D-36)."""
+
+    model_config = ConfigDict(extra="forbid")
+    link: str = Field(max_length=2000, pattern=r"^(https?|s3|file|smb)://\S+$")
+    peca: Literal["copia_integral", "peticao_inicial", "documento"] = "documento"
+    nome: str | None = Field(default=None, max_length=300)
+    documento: str | None = Field(default=None, max_length=120, description="id no sistema")
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+    paginas: int | None = Field(default=None, ge=0)
+    texto: str | None = Field(default=None, max_length=200_000, description="texto extraído")
+    fonte: str = Field(default="anexo", pattern=r"^[a-z0-9][a-z0-9._-]{0,79}$")
+    etiquetas: str = Field(default="", max_length=2000)
+
+
+def _dono(ident: Identidade, cliente: str | None) -> str:
+    """O leitor mexe só no próprio formato; ia e curador dizem de qual cliente."""
+    if ident.escopo is not None:
+        return ident.escopo
+    if not cliente:
+        raise ValueError("informe ?cliente= (o formato de qual cliente)")
+    return cliente
+
+
+async def modelo_de(
+    conn: AsyncConnection, bib: Biblioteca, ident: Identidade, cliente: str | None
+) -> modelos.Modelo:
+    guardado = await modelos.ler(conn, _dono(ident, cliente))
+    if guardado is None:
+        raise NaoEncontrado("nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo")
+    return modelos.preparar(guardado["esquema"], bib)
+
+
+def _arquivos(consolidado: dict[str, Any] | None) -> list[dict[str, Any]]:
+    itens = ((consolidado or {}).get("listas") or {}).get("arquivos") or []
+    return [i for i in itens if isinstance(i, dict) and i.get("id") and i.get("local")]
+
+
+def _peca(arquivo: dict[str, Any]) -> str:
+    if arquivo.get("escopo") == "integral":
+        return "copia_integral"
+    if solto(arquivo.get("nome")) == solto(INICIAL):
+        return "peticao_inicial"
+    return "documento" if arquivo.get("escopo") == "documento" else "dados"
+
+
+def _na_pasta(local: str, pasta: Path | None) -> Path | None:
+    """O arquivo de um ``file://``, só se estiver dentro da pasta liberada (sem ``..`` nem
+    link simbólico para fora)."""
+    if pasta is None:
+        return None
+    try:
+        alvo = Path(unquote(urlsplit(local).path)).resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    return alvo if alvo.is_file() and alvo.is_relative_to(pasta.resolve()) else None
+
+
+def registrar(app: FastAPI, servicos: Servicos) -> None:
+    db = servicos.db
+    leitor = Depends(exigir("leitor", "ia"))
+    pasta = servicos.settings.arquivos_dir
+
+    async def auditar(ident: Identidade, acao: str, alvo: str, detalhes: Any = None) -> None:
+        async with db.escrita() as conn:
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=ident.impressao,
+                    acao=acao,
+                    alvo=alvo,
+                    detalhes=detalhes,
+                )
+            )
+
+    # --- Formato do cliente ---------------------------------------------------------------
+
+    @app.get("/v1/modelo", tags=["consumo"])
+    async def ver_modelo(
+        cliente: str | None = Query(None, pattern=CLIENTE), ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        """O JSON Schema cadastrado e de onde sai cada propriedade dele."""
+        dono = _dono(ident, cliente)
+        async with db.leitura() as conn:
+            guardado = await modelos.ler(conn, dono)
+        if guardado is None:
+            raise NaoEncontrado("nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo")
+        m = modelos.preparar(guardado["esquema"], servicos.biblioteca)
+        return {"cliente": dono, **guardado, "mapeados": m.mapeados, "sem_origem": m.sem_origem}
+
+    @app.put("/v1/modelo", tags=["consumo"])
+    async def definir_modelo(
+        corpo: ModeloIn,
+        cliente: str | None = Query(None, pattern=CLIENTE),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Ensaia (padrão) ou grava, com ``aplicar=true``, o único formato próprio do cliente.
+
+        A resposta mostra de onde sai cada propriedade, as que ficaram ``sem_origem`` e um
+        ``exemplo`` com um processo da carteira. Depois de gravar, use ``?formato=modelo`` em
+        ``/v1/entidades/{numero}`` e ``/v1/analises/fichas``."""
+        dono = _dono(ident, cliente)
+        m = modelos.preparar(corpo.esquema, servicos.biblioteca)
+        if not m.mapeados:
+            raise ValueError("nenhuma propriedade achou origem na ficha: use x-origem")
+        e = entidades.c
+        async with db.leitura() as conn:
+            carteira = await conhecimento.carteira_de(conn, dono)
+            q = Filtro().aplicar(select(e.entidade, e.consolidado), carteira)
+            if corpo.numero:
+                q = q.where(e.entidade == normalizar_entidade(corpo.numero))
+            linha = (await conn.execute(q.order_by(e.atualizado_em.desc()).limit(1))).first()
+        if corpo.numero and linha is None:
+            raise NaoEncontrado("nada publicado para esta entidade")
+        exemplo: dict[str, Any] | None = None
+        avisos: list[str] = []
+        if linha is not None:
+            exemplo, avisos = modelos.aplicar(m, linha.entidade, linha.consolidado)
+        if corpo.aplicar:
+            async with db.escrita() as conn:
+                await modelos.gravar(conn, dono, corpo.esquema, ident.impressao)
+            await auditar(ident, "definir_modelo", dono, {"propriedades": len(m.mapeados)})
+        return {
+            "gravado": corpo.aplicar,
+            "mapeados": m.mapeados,
+            "sem_origem": m.sem_origem,
+            "avisos": avisos,
+            "exemplo": exemplo,
+        }
+
+    @app.delete("/v1/modelo", tags=["consumo"])
+    async def remover_modelo(
+        cliente: str | None = Query(None, pattern=CLIENTE), ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        dono = _dono(ident, cliente)
+        async with db.escrita() as conn:
+            removido = await modelos.remover(conn, dono)
+        if not removido:
+            raise NaoEncontrado("nenhum formato cadastrado")
+        await auditar(ident, "remover_modelo", dono)
+        return {"removido": dono}
+
+    # --- PDFs e outros arquivos da ficha ----------------------------------------------------
+
+    async def ficha(entidade: str, ident: Identidade) -> tuple[str, list[dict[str, Any]]]:
+        nome = normalizar_entidade(entidade)
+        async with db.leitura() as conn:
+            ve = ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo)
+            c = await consultas.consolidado(conn, nome) if ve else None
+        if c is None:
+            raise NaoEncontrado("nada publicado para esta entidade")
+        return nome, _arquivos(c)
+
+    @app.get("/v1/entidades/{entidade:path}/arquivos", tags=["consumo"])
+    async def listar_arquivos(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
+        """Cópia integral, petição inicial e outros PDFs anexados à ficha, com ``baixar``."""
+        nome, itens = await ficha(entidade, ident)
+        base = f"/v1/entidades/{quote(nome, safe='')}/arquivos/"
+        campos = ("id", "nome", "documento", "paginas", "tamanho", "mime", "sha256")
+        return {
+            "entidade": nome,
+            "arquivos": [
+                {
+                    **{c: a[c] for c in campos if a.get(c) is not None},
+                    "peca": _peca(a),
+                    "baixar": base + quote(a["id"], safe=":"),
+                    # Atalho para navegador, que não manda o token numa âncora comum.
+                    **(
+                        {"link": a["local"]}
+                        if urlsplit(str(a["local"])).scheme in ("http", "https")
+                        else {}
+                    ),
+                }
+                for a in itens
+            ],
+        }
+
+    @app.get(
+        "/v1/entidades/{entidade:path}/arquivos/{arquivo:path}",
+        tags=["consumo"],
+        response_model=None,
+    )
+    async def baixar_arquivo(entidade: str, arquivo: str, ident: Identidade = leitor) -> Response:
+        """O arquivo pelo ``id`` ou pela peça (``copia_integral``, ``peticao_inicial``).
+
+        Link http(s): redireciona. ``file://`` dentro da pasta liberada
+        (``DATALAKE_ARQUIVOS_DIR``): entrega o conteúdo. Outro armazenamento: 409, com o local."""
+        nome, itens = await ficha(entidade, ident)
+        achado = next((a for a in itens if a["id"] == arquivo), None) or next(
+            (a for a in itens if _peca(a) == arquivo and arquivo != "documento"), None
+        )
+        if achado is None:
+            raise NaoEncontrado("a ficha não tem este arquivo; dá para pedir em /v1/solicitacoes")
+        local = str(achado["local"])
+        if urlsplit(local).scheme in ("http", "https"):
+            return RedirectResponse(local, status_code=302)
+        caminho = (
+            await asyncio.to_thread(_na_pasta, local, pasta)
+            if local.startswith("file://")
+            else None
+        )
+        if caminho is None:
+            raise HTTPException(409, f"guardado fora do alcance da API, em {local}")
+        rotulo = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{nome}-{_peca(achado)}") + caminho.suffix
+        return FileResponse(caminho, filename=rotulo, media_type=achado.get("mime"))
+
+    @app.post("/v1/entidades/{entidade:path}/arquivos", status_code=202, tags=["robôs"])
+    async def anexar_arquivo(
+        entidade: str, corpo: AnexoIn, ident: Identidade = Depends(exigir("robo", "ia"))
+    ) -> dict[str, Any]:
+        """Anexa à ficha o link de um PDF baixado e atende quem pediu a peça.
+
+        Atalho para a receita ``links``: passa pela mesma esteira (``arquivo_json``)."""
+        nome = normalizar_entidade(entidade)
+        if CNJ_FORMATADO.match(nome) and (motivo := problema_cnj(nome)):
+            raise ValueError(motivo)
+        titulo = corpo.nome or (INICIAL if corpo.peca == "peticao_inicial" else None)
+        if corpo.peca == "peticao_inicial":
+            titulo = INICIAL
+        if corpo.peca == "documento" and not (corpo.documento or titulo):
+            raise ValueError("documento precisa do nome ou do id no sistema")
+        item = {
+            "escopo": "integral" if corpo.peca == "copia_integral" else "documento",
+            "local": corpo.link,
+            "nome": titulo,
+            "documento": corpo.documento,
+            "sha256": corpo.sha256,
+            "paginas": corpo.paginas,
+            "texto": corpo.texto,
+        }
+        conteudo = {"arquivos": [{k: v for k, v in item.items() if v is not None}]}
+        [r] = await ingerir(
+            db,
+            [Entrada(f"{corpo.fonte}:{nome}:arquivo", conteudo, etiquetas=corpo.etiquetas)],
+            ident.impressao,
+            servicos.biblioteca,
+        )
+        if r["status"] == "invalido":
+            raise ValueError(r["erro"])
+        servicos.pipeline.acordar.set()
+        return {**r, "entidade": nome, "peca": corpo.peca}

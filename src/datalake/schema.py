@@ -463,9 +463,10 @@ compartilhamentos = Table(
     Column("id", Integer, primary_key=True),
     Column("digest", String(64), nullable=False, unique=True),
     Column("cliente", String(80), nullable=False),
-    Column("solicitar", Integer, nullable=False),
+    Column("solicitar", Integer, nullable=False),  # 0 não, 1 com revisão, 2 direto (D-104)
     Column("expira", Integer, nullable=False),
     Column("revogado", Integer, nullable=False),
+    Column("nome", String(80)),  # de quem é a chave: "ERP", "Claude da Ana"
 )
 solicitacoes = Table(
     "solicitacoes",
@@ -478,4 +479,14 @@ solicitacoes = Table(
     Column("criado_em", Float, nullable=False),
     Column("pedido_id", Integer),
     Column("aberta", String(120), unique=True),
+    Column("peca", String(40)),  # NULL: pedido da 0.5.0, a peça sai na triagem
+)
+# O formato de saída de cada cliente (D-105): um JSON Schema por cliente, nunca código.
+modelos = Table(
+    "modelos",
+    metadata,
+    Column("cliente", String(80), primary_key=True),
+    Column("esquema", JSON, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("atualizado_em", Float, nullable=False),
 )

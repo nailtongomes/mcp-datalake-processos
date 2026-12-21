@@ -23,7 +23,7 @@ from sqlalchemy import Select, delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .chaves import chave_pessoa, documento_forte, normalizar_oab
-from .conhecimento import entidades_da_visao
+from .conhecimento import entidades_da_visao, ve_tudo
 from .consolidacao import normalizar
 from .schema import entidades, vinculos
 
@@ -97,7 +97,7 @@ async def gravar(conn: AsyncConnection, entidade: str, consolidado: dict[str, An
 
 
 def _no_escopo[S: Select[*tuple[Any, ...]]](consulta: S, cliente: str | None) -> S:
-    if cliente is not None:
+    if cliente is not None and not ve_tudo(cliente):
         consulta = consulta.where(vinculos.c.entidade.in_(entidades_da_visao(cliente)))
     return consulta
 

@@ -31,6 +31,36 @@ from .schema import (
 EXTERNO = "externo:"  # prefixo do "script" de quem publicou por fora (D-12, D-24)
 ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,79}$")
 MAX_ETIQUETAS_CAPTURA = 20
+# Visão geral (D-104): uma linha em ``visoes`` com este valor abre a base inteira ao cliente.
+# Fora do formato de ETIQUETA de propósito: nenhum robô ou curador etiqueta processo com ela.
+GERAL = "*"
+
+
+class Carteira(str):
+    """O cliente de um leitor, sabendo se ele tem visão geral (D-104).
+
+    Continua sendo o nome do cliente para todo o resto. Perder a marca no caminho só reduz o
+    que se vê: quem não a confere filtra pelas etiquetas, como sempre."""
+
+    __slots__ = ("geral",)
+    geral: bool
+
+    def __new__(cls, cliente: str, geral: bool = False) -> Carteira:
+        novo = super().__new__(cls, cliente)
+        novo.geral = geral
+        return novo
+
+
+def ve_tudo(cliente: str | None) -> bool:
+    return isinstance(cliente, Carteira) and cliente.geral
+
+
+async def carteira_de(conn: AsyncConnection, cliente: str) -> Carteira:
+    """Resolve a visão geral de um cliente citado pelo nome (não pelo token)."""
+    q = select(visoes.c.cliente).where(visoes.c.cliente == cliente, visoes.c.etiqueta == GERAL)
+    return Carteira(cliente, (await conn.execute(q)).first() is not None)
+
+
 _SEPARADORES = re.compile(r"[;,\n]")
 
 
@@ -73,6 +103,8 @@ def entidades_da_visao(cliente: str) -> Select[Any]:
     """Entidades que o cliente vê inteiras: as das etiquetas das suas visões (D-21). Análise
     agregada do leitor (contagem) fica nelas: o resumo é da entidade inteira, e somar o de uma
     entidade liberada só em parte (acesso a uma chave) mostraria fonte que não é dele (D-53)."""
+    if ve_tudo(cliente):
+        return select(entidades.c.entidade)
     return (
         select(etiquetas.c.entidade)
         .join(visoes, visoes.c.etiqueta == etiquetas.c.etiqueta)
@@ -82,7 +114,7 @@ def entidades_da_visao(cliente: str) -> Select[Any]:
 
 def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:
     """``None``: sem filtro. Cliente lê chaves liberadas (D-11) e entidades das suas visões."""
-    if cliente is None:
+    if cliente is None or ve_tudo(cliente):
         return None
     por_etiqueta = entidades_da_visao(cliente)
     return or_(
@@ -94,14 +126,24 @@ def escopo_limpos(cliente: str | None) -> ColumnElement[bool] | None:
 def entidades_do_cliente(cliente: str) -> Select[Any]:
     """Processos que o leitor enxerga: alguma chave liberada a ele (D-11) ou numa visão sua.
     Enxergando, vê a ficha inteira, com todas as fontes e anotações (D-64)."""
+    if ve_tudo(cliente):
+        return select(entidades.c.entidade)
     return select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
 
 
 async def visivel(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
+    if ve_tudo(cliente):
+        return True
     consulta = entidades_do_cliente(cliente).where(limpos.c.entidade == entidade).limit(1)
     if (await conn.execute(consulta)).first() is not None:
         return True
     # Processo só com anotação ou descoberta, sem limpo de chave liberada: pela visão.
+    return await na_visao(conn, entidade, cliente)
+
+
+async def na_visao(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
+    if ve_tudo(cliente):
+        return True
     pela_visao = entidades_da_visao(cliente).where(etiquetas.c.entidade == entidade).limit(1)
     return (await conn.execute(pela_visao)).first() is not None
 
@@ -109,7 +151,7 @@ async def visivel(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
 async def etiquetas_do_cliente(conn: AsyncConnection, cliente: str) -> set[str]:
     """Etiquetas que o leitor pode ver: as das visões dele (as outras dizem de outro cliente)."""
     linhas = await conn.execute(select(visoes.c.etiqueta).where(visoes.c.cliente == cliente))
-    return {r.etiqueta for r in linhas}
+    return {r.etiqueta for r in linhas} - {GERAL}
 
 
 async def registros_atuais(
@@ -377,7 +419,8 @@ async def contar_etiquetas(conn: AsyncConnection) -> list[dict[str, Any]]:
 
 
 async def definir_visao(conn: AsyncConnection, cliente: str, etiqueta: str, ativa: bool) -> None:
-    etiqueta = normalizar_etiqueta(etiqueta)
+    if etiqueta != GERAL:
+        etiqueta = normalizar_etiqueta(etiqueta)
     if ativa:
         await conn.execute(
             inserir(conn, visoes)

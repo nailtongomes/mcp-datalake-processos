@@ -251,6 +251,7 @@ async def testar_parser(
 
 async def fichas(conn: AsyncConnection, cliente: str, nomes: list[str]) -> dict[str, Any]:
     e = entidades.c
+    cliente = await conhecimento.carteira_de(conn, cliente)
     q = select(e.entidade, e.consolidado).where(
         e.entidade.in_(nomes), e.entidade.in_(conhecimento.entidades_da_visao(cliente))
     )

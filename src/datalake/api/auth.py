@@ -7,20 +7,23 @@ import hmac
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
 from ..config import Settings, validar_tokens
+from ..conhecimento import GERAL, Carteira
 from ..db import Database
-from ..schema import compartilhamentos
+from ..schema import compartilhamentos, visoes
 
 bearer = Depends(HTTPBearer(auto_error=False))
 log = logging.getLogger(__name__)
 
+# Como a coluna ``compartilhamentos.solicitar`` guarda o modo (D-104): 0 e 1 são os da 0.5.0.
+PEDIDOS = ("nao", "revisar", "direto")
 
 # D-103. Uma nova rota de leitor não passa a expor dados a credenciais externas
 # até ser verificada quanto ao escopo de carteira.
@@ -42,8 +45,13 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "ver_pessoa",
         "processos_da_pessoa",
         "listar_solicitacoes",
+        "listar_arquivos",
+        "baixar_arquivo",
+        "ver_modelo",
     }
 )
+# O próprio formato de saída é a única configuração que o cliente grava (D-105).
+ESCRITAS_COMPARTILHADAS = frozenset({"definir_modelo", "remover_modelo"})
 
 
 @dataclass(frozen=True)
@@ -56,12 +64,19 @@ class Identidade:
     expira_em: int | None = None
 
     compartilhado: bool = False
-    solicitar: bool = True
+    pedidos: str = "revisar"  # nao | revisar | direto (D-104)
+    geral: bool = False  # visão geral do cliente (D-104)
 
     @property
-    def escopo(self) -> str | None:
+    def solicitar(self) -> bool:
+        return self.pedidos != "nao"
+
+    @property
+    def escopo(self) -> Carteira | None:
         """Cliente para filtrar leituras; ``None`` quando vê tudo (ia, curador)."""
-        return self.cliente if self.papel == "leitor" else None
+        if self.papel != "leitor" or self.cliente is None:
+            return None
+        return Carteira(self.cliente, self.geral)
 
     @property
     def rotulo(self) -> str:
@@ -144,6 +159,13 @@ class Autenticador:
 
     async def autenticar(self, token: str) -> Identidade | None:
         fixa = self.identificar(token)
+        v = visoes.c
+        if self.db and fixa and fixa.papel == "leitor":
+            async with self.db.leitura() as conn:
+                geral = await conn.scalar(
+                    select(v.cliente).where(v.cliente == fixa.cliente, v.etiqueta == GERAL)
+                )
+            return replace(fixa, geral=True) if geral else fixa
         if fixa or not self.db or not token.startswith("dlr_") or len(token) != 47:
             return fixa
         digest = hashlib.sha256(token.encode()).hexdigest()
@@ -151,15 +173,26 @@ class Autenticador:
         async with self.db.leitura() as conn:
             r = (
                 await conn.execute(
-                    select(t.cliente, t.expira, t.solicitar).where(
-                        t.digest == digest, t.revogado == 0, t.expira > time.time()
+                    select(t.cliente, t.expira, t.solicitar, v.etiqueta.label("geral"))
+                    .select_from(
+                        compartilhamentos.outerjoin(
+                            visoes, and_(v.cliente == t.cliente, v.etiqueta == GERAL)
+                        )
                     )
+                    .where(t.digest == digest, t.revogado == 0, t.expira > time.time())
                 )
             ).first()
         if not r or not r.cliente:
             return None
         return Identidade(
-            "leitor", r.cliente, impressao(token), digest, r.expira, True, bool(r.solicitar)
+            "leitor",
+            r.cliente,
+            impressao(token),
+            digest,
+            r.expira,
+            True,
+            PEDIDOS[r.solicitar],
+            r.geral is not None,
         )
 
     def identificar(self, token: str) -> Identidade | None:
@@ -200,7 +233,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
             pedido = request.method == "POST" and ident.solicitar and rota == "solicitar_captura"
-            if not (leitura or pedido):
+            if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
         if ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")

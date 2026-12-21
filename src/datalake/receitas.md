@@ -33,8 +33,11 @@ Regras que valem sempre:
 2. Acrescente uma linha `papel:token` (ou `leitor@cliente:token`) no arquivo de
    `DATALAKE_TOKENS_ARQUIVO`: vale sem reiniciar (D-55). Um token por software, para o consumo
    aparecer separado em `GET /v1/telemetria/consumo`.
-3. Para um cliente ver só a carteira dele: `PUT /v1/visoes` com
-   `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` e etiquete os processos.
+3. Cliente é mais simples (D-104): no painel, **Clientes → Criar acesso**, ou
+   `POST /v1/compartilhamentos` com `{"cliente": "acme"}` (MCP: `criar_compartilhamento`). A
+   resposta traz o token, uma vez, e como conectar. Ele vê o que tiver a etiqueta `cliente_acme`;
+   com `"acesso": "geral"`, a base inteira. `"pedidos": "direto"` ou `"revisar"` deixa pedir
+   capturas. Renove com `PATCH /v1/compartilhamentos/{id}`, sem trocar o token.
 4. Teste: `curl $URL/v1/quem-sou -H "$AUTH"`.
 5. Agente de IA (Claude e outros): conecte o MCP em `$URL/mcp` com o mesmo cabeçalho
    `Authorization`. As ferramentas já trazem estas receitas (`receitas`).
@@ -253,7 +256,17 @@ Pendências da esteira (formato sem script) também são trabalho para a IA:
 ## `links` — Guardar links de documentos baixados ou dos dados completos
 
 O arquivo fica no seu armazenamento (S3/MinIO, Drive, servidor); o datalake guarda o endereço
-(D-36, D-61). Papel `robo`.
+(D-36, D-61). Papel `robo`. Um PDF por vez, atendendo quem pediu a peça (D-106; MCP:
+`anexar_arquivo`):
+
+```bash
+curl -X POST $URL/v1/entidades/0801234-56.2024.8.20.0001/arquivos -H "$AUTH" \
+  -H 'Content-Type: application/json' \
+  -d '{"peca": "copia_integral", "link": "https://arquivos.exemplo/0801234.pdf", "paginas": 312}'
+```
+
+`peca`: `copia_integral`, `peticao_inicial` ou `documento` (com `nome` ou `documento`). Vários de
+uma vez:
 
 ```bash
 curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
@@ -272,6 +285,9 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
   prefira o caminho estável do armazenamento.
 - Ver: a ficha mostra a seção "Arquivos"; `GET /v1/entidades/{cnj}/documentos` mostra os
   documentos com ids e links em cada sistema.
+- Baixar: `GET /v1/entidades/{cnj}/arquivos` lista e `.../arquivos/copia_integral` entrega: link
+  http(s) redireciona; `file://` só de dentro de `DATALAKE_ARQUIVOS_DIR`; `s3://` e `smb://`
+  respondem 409 com o local.
 
 ## `pedidos` — Pedir aos robôs que capturem (e manter atualizado)
 
@@ -372,7 +388,43 @@ curl -s "$URL/v1/eventos?etiqueta=cliente_acme&desde=0" -H "$AUTH"   # guarde "p
 
 - No navegador: `$URL/ui` com o mesmo token mostra a carteira, os processos, as novidades e,
   se liberado, a consulta SQL. O token fica só naquela aba.
-- Filtro de etiqueta aceita só as da sua carteira; outra dá 422.
+- Filtro de etiqueta aceita só as da sua carteira; outra dá 422. Com visão geral (D-104),
+  `/v1/carteira` responde `"geral": true` e a busca sem etiqueta alcança a base inteira.
+
+## `solicitar` — Cliente: pedir um processo, a petição inicial ou a cópia em PDF
+
+Token de cliente com pedidos liberados (D-104). MCP: `solicitar_captura`, `listar_solicitacoes`.
+
+```bash
+curl -X POST $URL/v1/solicitacoes -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"numero": "0801234-56.2024.8.20.0001", "pecas": ["dados", "peticao_inicial", "copia_integral"]}'
+curl -s "$URL/v1/solicitacoes" -H "$AUTH"    # situacao em palavras e "baixar" quando pronto
+```
+
+- `disponivel`: a base já tinha. `encaminhada`: os robôs estão capturando. `pendente`: a equipe
+  revisa antes. Repetir enquanto está aberto devolve o mesmo protocolo.
+- `"atualizar": true` força captura nova. Com mais de uma etiqueta, diga em qual entra: `"etiqueta"`.
+- Quem revisa: `POST /v1/solicitacoes/{id}/decidir` com `{"acao": "encaminhar", "liberar": true}`;
+  sem `liberar`, o cliente não passa a ver o processo.
+
+## `formato` — Cliente: receber a ficha no meu JSON
+
+Um JSON Schema por cliente (D-105). Sem `aplicar`, só ensaia. MCP: `definir_formato`.
+
+```bash
+curl -X PUT $URL/v1/modelo -H "$AUTH" -H 'Content-Type: application/json' -d '{"aplicar": false,
+  "esquema": {"type": "object", "properties": {
+    "numeroProcesso": {"type": "string"}, "vara": {"type": "string"},
+    "natureza": {"type": "string", "x-origem": "campos.classe"},
+    "autores": {"type": "array", "items": {"type": "object", "properties": {"nome": {"type": "string"}}}}}}}'
+curl -s "$URL/v1/entidades/0801234-56.2024.8.20.0001?formato=modelo" -H "$AUTH"
+curl -s "$URL/v1/analises/fichas?formato=modelo" -H "$AUTH"    # a carteira toda, uma por linha
+```
+
+- Confira `mapeados`, `sem_origem` e `exemplo`; então repita com `"aplicar": true`.
+- Os nomes comuns são reconhecidos. Para o resto, `x-origem`: `campos.classe`, `listas.partes` com
+  `"x-filtro": {"polo": "ativo"}`, `indicadores.citacao.data`. Dentro de um item, o campo do item.
+- O que falta sai nulo; o cabeçalho `X-Datalake-Avisos` conta os obrigatórios sem dado.
 
 ## `sql` — Pergunta que os filtros não cobrem: SELECT direto
 
