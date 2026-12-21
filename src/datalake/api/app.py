@@ -2504,9 +2504,11 @@ def create_app(
         return {"chave": texto, "versoes": itens}
 
     @app.get("/v1/biblioteca", tags=["biblioteca"])
-    async def biblioteca(_: Identidade = consumo) -> dict[str, Any]:
+    async def biblioteca(_: Identidade = consumo) -> Response:
         bib = servicos.biblioteca
-        return {
+        if bib.catalogo_json is not None:
+            return Response(bib.catalogo_json, media_type="application/json")
+        dados = {
             "tipos": {
                 t: {"versao": s.versao, "volateis": s.volateis} for t, s in bib.schemas.items()
             },
@@ -2525,12 +2527,19 @@ def create_app(
             ],
         }
 
+        resposta = JSONResponse(dados)
+        bib.catalogo_json = bytes(resposta.body)
+        return resposta
+
     @app.get("/v1/tipos/{tipo}/schema", tags=["biblioteca"])
-    async def schema_tipo(tipo: str, _: Identidade = consumo) -> dict[str, Any]:
-        schema = servicos.biblioteca.schemas.get(tipo)
+    async def schema_tipo(tipo: str, _: Identidade = consumo) -> Response:
+        bib = servicos.biblioteca
+        schema = bib.schemas.get(tipo)
         if schema is None:
             raise NaoEncontrado("tipo sem schema")
-        return schema.documento
+        if tipo not in bib.schemas_json:
+            bib.schemas_json[tipo] = bytes(JSONResponse(schema.documento).body)
+        return Response(bib.schemas_json[tipo], media_type="application/json")
 
     # --- Pendências (IA, n8n, curador) ----------------------------------------------------
 

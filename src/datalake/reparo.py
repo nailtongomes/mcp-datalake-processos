@@ -52,6 +52,7 @@ async def inspecionar(
         b.recebido_em,
         b.hash_bruto,
         b.estado,
+        b.erro,
         b.script,
         b.script_versao,
         b.grupo_id,
@@ -65,6 +66,7 @@ async def inspecionar(
             q = q.where(b.id.in_(ids))
     filtro = radar.Sanitizador()
     capturas = []
+    campos = (nota.get("consolidado") or {}).get("campos", {})
     for row in await conn.execute(q.order_by(b.id.desc()).limit(10)):
         texto = await carregar_corpo(conn, row.hash_bruto)
         if sanitizar and texto:
@@ -91,6 +93,9 @@ async def inspecionar(
                     script=f.script,
                     script_versao=f.script_versao,
                     sha=f.script_sha,
+                    divergencias=[
+                        k for k, v in f.dados.items() if k in campos and v != campos[k].get("valor")
+                    ],
                     dados=filtro.objeto(f.dados) if sanitizar else f.dados,
                 )
             )
@@ -110,6 +115,10 @@ async def inspecionar(
                 historico=bool(row.historico),
                 recebido_em=row.recebido_em,
                 estado=row.estado,
+                erro=filtro.texto(row.erro) if sanitizar and row.erro else row.erro,
+                proxima_acao={"sem_script": "propor_script", "falhou": "testar_script"}.get(
+                    row.estado, "verificar_consolidado"
+                ),
                 grupo_id=row.grupo_id,
                 tipo=row.tipo,
                 entrada=texto,
@@ -119,10 +128,32 @@ async def inspecionar(
         )
     if not capturas:
         raise NaoEncontrado("captura não encontrada nessa entidade")
-    campos = (nota.get("consolidado") or {}).get("campos", {})
+    essenciais = (
+        "classe",
+        "orgao_julgador",
+        "data_distribuicao",
+        "valor_causa",
+        "assuntos",
+        "partes",
+    )
+    listas = (nota.get("consolidado") or {}).get("listas", {})
+    faltantes = [
+        k
+        for k in essenciais
+        if campos.get(k, {}).get("valor") in (None, "", []) and not listas.get(k)
+    ]
+    ultima = await conn.scalar(
+        select(entidades.c.atualizado_em).where(entidades.c.entidade == nome)
+    )
     conflitos = (nota.get("consolidado") or {}).get("conflitos", [])
     return dict(
         sanitizado=sanitizar,
+        qualidade=dict(
+            completude_pct=round(100 * (1 - len(faltantes) / len(essenciais))),
+            faltantes=faltantes,
+            conflitos=len(conflitos),
+            atualizado_em=ultima,
+        ),
         campos=filtro.objeto(campos) if sanitizar else campos,
         origem={
             k: {
