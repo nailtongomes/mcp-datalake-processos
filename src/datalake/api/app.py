@@ -3022,6 +3022,13 @@ def create_app(
 
     publicador = Depends(_publicador)
 
+    @app.get("/v1/operacao/diagnostico")
+    async def diagnostico_operacional(
+        limite: int = Query(10, ge=1, le=50), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return await plantao.diagnostico(conn, limite)
+
     @app.get("/v1/operacao/plantao")
     async def resumo_plantao(
         limite: int = Query(20, ge=1, le=100), _: Identidade = operacao

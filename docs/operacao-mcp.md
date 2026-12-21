@@ -107,3 +107,23 @@ Confira `origem_corpo` em cada item de `listar_referencias` ou
 A listagem verifica metadados sem ler o corpo. A localização pode mudar
 até o teste e não garante integridade. Uma referência ativa sem original
 continua protegendo a aprovação. Encaminhe a substituição ao curador.
+
+## Diagnóstico operacional em uma consulta
+
+Comece com `diagnostico_operacional(limite=10)` ou
+`GET /v1/operacao/diagnostico?limite=10`. Supervisor, IA e curador podem
+consultar sem abrir plantão, reservar capturas ou alterar dados. O limite
+de 1 a 50 vale por lista. Os totais incluem os itens fora do recorte.
+
+1. Confira `plantao.fila` e `plantao.decisoes` para reconhecer relatos
+   urgentes e propostas já em revisão. Use `acompanhar_sinal` antes de agir.
+2. Veja `grupos` mesmo sem relatos. Divergência de entidade e CNJ inválido
+   vêm primeiro pelo risco de atribuir dados ao processo errado. Dentro de
+   cada prioridade, prevalecem volume retido, captura mais antiga e ID do grupo.
+3. Confira `ultimo_motivo`, `causa_provavel` e `acao`. O último motivo do
+   grupo pode não explicar cada captura. Use a ferramenta e os argumentos
+   de `proxima_chamada` para inspecionar até duas amostras mascaradas.
+   Confirme a hipótese antes de propor qualquer correção.
+
+Um relato pode tratar de várias capturas. Não some `plantao.abertos` com
+`retidos`. Para detalhar além do recorte, consulte `pendencias` e `listar_falhas`.
