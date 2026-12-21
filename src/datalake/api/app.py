@@ -40,6 +40,7 @@ from .. import (
     pedidos,
     pessoas,
     plantao,
+    profundidade,
     propostas,
     radar,
     reanalise,
@@ -714,6 +715,9 @@ def create_app(
                 transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
             ),
             app.state.autenticador,
+            lambda ident: frozenset(
+                capacidades.catalogo(ident, settings, indice_perfis)["ferramentas"]
+            ),
         ),
     )
 
@@ -729,6 +733,21 @@ def create_app(
                 {"detail": f"requisição maior que {settings.max_requisicao_bytes} bytes"},
                 status_code=413,
             )
+        midia = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and (
+            not midia or midia == "application/json" or midia.endswith("+json")
+        ):
+            corpo = await request.body()
+            if len(corpo) > settings.max_requisicao_bytes:
+                return JSONResponse({"detail": "requisição grande demais"}, status_code=413)
+            profundo = (
+                profundidade.excessiva(corpo)
+                if len(corpo) <= 16384
+                else await asyncio.to_thread(profundidade.excessiva, corpo)
+            )
+            if profundo:
+                medidor.recusa("(json)", "profundidade excessiva")
+                return JSONResponse({"detail": profundidade.MENSAGEM}, status_code=422)
         resposta = await call_next(request)
         # Cabeçalhos de segurança em tudo (D-77). O /ui usa CSP com nonce: o /docs
         # do FastAPI carrega o Swagger de CDN.
@@ -1109,6 +1128,8 @@ def create_app(
         conteudo: str | dict[str, Any] | list[Any] = texto
         formato: str | None = None
         if "json" in tipo_midia:
+            if profundidade.excessiva(texto.encode("utf-8")):
+                raise ValueError(profundidade.MENSAGEM)
             try:
                 conteudo = json.loads(texto)
                 formato = "json"
@@ -3337,6 +3358,12 @@ def create_app(
             await _auditar(servicos, ident, "testar_referencia", str(corpo.referencia_id))
         if corpo.bruto_id:
             await _auditar(servicos, ident, "testar_script", f"bruto:{corpo.bruto_id}")
+        if vaga_avaliacao.locked():
+            raise HTTPException(
+                409,
+                "Outro ensaio ou avaliação em andamento. Tente novamente.",
+                headers={"Retry-After": "2"},
+            )
         async with vaga_avaliacao, servicos.db.leitura() as conn:
             return await reparo.testar_parser(
                 conn, servicos.biblioteca, corpo, settings.script_timeout_seconds

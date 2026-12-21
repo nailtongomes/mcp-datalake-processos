@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     trecho_chars: int = 400
 
     # --- Classificação ---------------------------------------------------
+    # Pares fonte:tipo habilitados para descarte auditado de páginas curtas de erro.
+    descartar_ruido_html: Annotated[list[str], NoDecode] = Field(default_factory=list)
     worker_enabled: bool = True
     worker_lote: int = 32
     worker_intervalo_seconds: float = 2.0
@@ -162,14 +164,17 @@ class Settings(BaseSettings):
     consulta_sql_linhas: int = 5000
     consulta_sql_por_dia: int = 1000  # por token; 0 = sem teto; curador sem cota (D-77)
 
-    @field_validator("tokens", "pacotes", "consulta_sql", mode="before")
+    @field_validator("tokens", "pacotes", "consulta_sql", "descartar_ruido_html", mode="before")
     @classmethod
     def _csv(cls, value: object) -> object:
         return _split_csv(value)
 
     @model_validator(mode="after")
-    def _tokens_validos(self) -> Settings:
+    def _validar_configuracao(self) -> Settings:
         validar_tokens(self.tokens)
+        for regra in self.descartar_ruido_html:
+            if not re.fullmatch(r"[^:,\s*]+:[^:,\s*]+", regra):
+                raise ValueError("descartar_ruido_html exige pares fonte:tipo")
         return self
 
     @property

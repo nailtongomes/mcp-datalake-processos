@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -594,6 +595,32 @@ class Pipeline:
                 )
         return list(linhas)
 
+    def _ruido(self, bruto: Any, texto: str | None, motivo: str | None) -> bool:
+        if (
+            motivo not in ("sem_script", "implausivel")
+            or bruto.historico
+            or bruto.formato != "html"
+            or not texto
+            or len(texto) > 2048
+            or f"{bruto.fonte}:{bruto.tipo}" not in self.db.settings.descartar_ruido_html
+            or len(texto.encode()) > 2048
+        ):
+            return False
+        schema = self.biblioteca.schemas.get(bruto.tipo)
+        mensagens = schema.documento.get("x-ruido-html", []) if schema else []
+        if not mensagens:
+            return False
+        pagina = HTMLParser(texto)
+        pagina.strip_tags(["script", "style", "noscript"])
+        if not pagina.body:
+            return False
+        texto_pagina = pagina.body.text(separator=" ").strip()
+        if not texto_pagina and pagina.head:
+            titulo = pagina.head.css_first("title")
+            texto_pagina = titulo.text() if titulo else ""
+        visivel = " ".join(texto_pagina.casefold().split()).strip(" .!:")
+        return bool(visivel) and visivel in mensagens
+
     async def _classificar(self, bruto: Any) -> None:
         async with self.db.leitura() as conn:
             texto = await carregar_corpo(conn, bruto.hash_bruto)
@@ -613,9 +640,32 @@ class Pipeline:
                 return
             r = validar(self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto)
         agora = time.time()
+        ruido = self._ruido(bruto, texto, r.motivo)
         atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": tentativas})
         async with self.db.escrita() as conn:
-            if r.motivo is None:
+            if ruido:
+                await conn.execute(
+                    update(brutos)
+                    .where(brutos.c.id == bruto.id)
+                    .values(
+                        estado=estados.DESCARTADO,
+                        erro="descartado: ruído HTML",
+                        processado_em=agora,
+                        primeira_passagem=0,
+                    )
+                )
+                if bruto.grupo_id is not None:
+                    await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
+                await conn.execute(
+                    insert(auditoria).values(
+                        quando=agora,
+                        quem="sistema",
+                        acao="descartar_ruido_html",
+                        alvo=f"bruto:{bruto.id}",
+                        detalhes={"fonte": bruto.fonte, "tipo": bruto.tipo, "motivo": r.motivo},
+                    )
+                )
+            elif r.motivo is None:
                 await _publicar(conn, atual, r, self.biblioteca, agora, automatico=True)
             else:
                 await _pendenciar(conn, atual, r, agora)

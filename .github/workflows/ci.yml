@@ -72,6 +72,25 @@ jobs:
           assert "preparar_reparo" in perfil["ferramentas"]
           assert "decidir_proposta" not in perfil["ferramentas"]
           PYTHON
+          # Regressão #47: o HTTP 422 deve preservar a conexão para a próxima chamada.
+          python - <<'PYTHON'
+          import http.client
+          import json
+          conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=10)
+          conn.connect()
+          sock = conn.sock
+          headers = {"Content-Type": "application/json",
+                     "Authorization": "Bearer token-de-teste-0123456789abcdef"}
+          for valor in ('{"a":' * 20000 + '1' + '}' * 20000, '[' * 5000 + ']' * 5000):
+              corpo = json.dumps({"chave": "demo:teste:capa", "conteudo": valor})
+              conn.request("POST", "/v1/brutos", corpo, headers)
+              r = conn.getresponse()
+              assert r.status == 422 and "níveis" in r.read().decode()
+              assert conn.sock is sock
+          conn.request("GET", "/ready")
+          assert conn.getresponse().status == 200 and conn.sock is sock
+          conn.close()
+          PYTHON
           # O mesmo smoke que o atualizar.sh roda na VPS (D-77), dentro do contêiner.
           docker exec datalake-ci datalake smoke
       - name: log do contêiner
