@@ -19,6 +19,7 @@ from .db import Database, inserir
 from .schema import (
     acessos,
     anotacoes,
+    brutos,
     enderecos,
     entidades,
     etiquetas,
@@ -121,14 +122,21 @@ async def registros_atuais(
         .group_by(limpos.c.chave)
         .subquery()
     )
-    q = select(
-        limpos.c.chave,
-        limpos.c.fonte,
-        limpos.c.tipo,
-        limpos.c.dados,
-        limpos.c.publicado_em,
-        limpos.c.script,
-    ).join(ultimas, and_(ultimas.c.chave == limpos.c.chave, ultimas.c.versao == limpos.c.versao))
+    q = (
+        select(
+            limpos.c.chave,
+            limpos.c.fonte,
+            limpos.c.tipo,
+            limpos.c.dados,
+            func.coalesce(
+                limpos.c.referencia_em, brutos.c.capturado_em, brutos.c.recebido_em
+            ).label("publicado_em"),
+            brutos.c.historico,
+            limpos.c.script,
+        )
+        .join(brutos, brutos.c.id == limpos.c.bruto_id)
+        .join(ultimas, and_(ultimas.c.chave == limpos.c.chave, ultimas.c.versao == limpos.c.versao))
+    )
     if (escopo := escopo_limpos(cliente)) is not None:
         q = q.where(escopo)
     return [
@@ -139,6 +147,7 @@ async def registros_atuais(
             r.dados,
             r.publicado_em,
             externo=str(r.script or "").startswith(EXTERNO),
+            historico=bool(r.historico),
         )
         for r in (await conn.execute(q)).all()
     ]
@@ -186,7 +195,9 @@ async def _enderecos(conn: AsyncConnection, entidade: str, consolidado: dict[str
         )
 
 
-async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Biblioteca) -> None:
+async def atualizar_entidade(
+    conn: AsyncConnection, entidade: str, bib: Biblioteca, *, historico_em: float | None = None
+) -> None:
     """Recalcula e grava a visão materializada. Chamado na mesma transação da publicação.
 
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
@@ -199,6 +210,7 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         await conn.execute(
             select(
                 entidades.c.consolidado_sha,
+                entidades.c.atualizado_em,
                 entidades.c.mudou_em,
                 entidades.c.minima_desde,
                 entidades.c.enriquecida_em,
@@ -223,7 +235,7 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]
-    agora = time.time()
+    agora = time.time() if historico_em is None else historico_em
     mudou = antes is None or antes.consolidado_sha != sha or antes.mudou_em is None
     # Ficha mínima (D-56): nasce só com fonte provisória; enriquece quando chega captura.
     fontes = consolidado["fontes"]
@@ -242,12 +254,18 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
         "conflitos": len(consolidado["conflitos"]),
         "busca": texto_busca(consolidado),
         "regras_sha": bib.regras_sha,
-        "atualizado_em": agora,
+        "atualizado_em": max(agora, antes.atualizado_em)
+        if antes and historico_em is not None
+        else agora,
         "resumo": res,
         "ultimo_evento": ultimo_evento(res),
         "consolidado_sha": sha,
         # Regra nova que muda o consolidado também conta como mudança: o que se lê mudou.
-        "mudou_em": agora if mudou or antes is None else antes.mudou_em,
+        "mudou_em": max(agora, antes.mudou_em or agora)
+        if antes and historico_em is not None and mudou
+        else agora
+        if mudou or antes is None
+        else antes.mudou_em,
         "minima_desde": minima_desde,
         "enriquecida_em": enriquecida_em,
     }
@@ -255,7 +273,7 @@ async def atualizar_entidade(conn: AsyncConnection, entidade: str, bib: Bibliote
     await conn.execute(stmt.on_conflict_do_update(index_elements=["entidade"], set_=valores))
     # Trilha (D-66): só quando o que se lê mudou, e só a diferença.
     pessoas_depois = await eventos.pessoas_do_processo(conn, entidade)
-    if mudou or pessoas_depois != pessoas_antes:
+    if historico_em is None and (mudou or pessoas_depois != pessoas_antes):
         await eventos.gravar(
             conn,
             eventos.derivar(

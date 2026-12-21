@@ -168,6 +168,7 @@ async def diagnostico(
     falhas = await conn.execute(
         select(b.fonte, b.tipo, b.script, b.script_versao, b.id, b.estado)
         .where(
+            b.historico == 0,
             b.recebido_em >= agora - horas * 3600,
             b.recebido_em < agora,
             b.estado.in_(estados.PENDENTES),
@@ -187,7 +188,8 @@ async def diagnostico(
             limpo.dados,
             limpo.bruto_id,
         )
-        .where(limpo.publicado_em >= r["inicio"], limpo.publicado_em < r["fim"])
+        .join(brutos, b.id == limpo.bruto_id)
+        .where(b.historico == 0, limpo.publicado_em >= r["inicio"], limpo.publicado_em < r["fim"])
         .order_by(limpo.publicado_em.desc())
     )
     grupos: dict[tuple[Any, ...], Any] = {}

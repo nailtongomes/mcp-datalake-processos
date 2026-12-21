@@ -54,6 +54,7 @@ class _Acumulado:
     schema: Schema
     dados: Any = None
     bruto_id: int = 0
+    instante: float = 0
     r: Resultado | None = None
 
 
@@ -66,6 +67,7 @@ class _Captura:
     motor: str | None
     texto: str | None
     externa: bool
+    instante: float
     resultado: Resultado | None = None
 
 
@@ -103,16 +105,19 @@ async def _ler(conn: AsyncConnection, entidade: str) -> tuple[list[_Captura], di
                 brutos.c.motor,
                 brutos.c.hash_bruto,
                 brutos.c.script,
+                func.coalesce(brutos.c.capturado_em, brutos.c.recebido_em).label("instante"),
             )
             .where(brutos.c.entidade == entidade, brutos.c.estado.in_(estados.TRATADOS))
-            .order_by(brutos.c.id)
+            .order_by(func.coalesce(brutos.c.capturado_em, brutos.c.recebido_em), brutos.c.id)
         )
     ).all()
     capturas = []
     for b in linhas:
         externa = bool(b.script and b.script.startswith(EXTERNO))
         texto = None if externa else await carregar_corpo(conn, b.hash_bruto)
-        capturas.append(_Captura(b.id, b.chave, b.tipo, b.formato, b.motor, texto, externa))
+        capturas.append(
+            _Captura(b.id, b.chave, b.tipo, b.formato, b.motor, texto, externa, b.instante)
+        )
     atuais: dict[str, _Atual] = {}
     for v in (
         await conn.execute(
@@ -169,6 +174,7 @@ async def reanalisar(
                 acc.dados = _mesclar(acc.dados or {}, f.dados, f.schema)
             else:
                 acc.dados = f.dados
+            acc.instante = c.instante
             acc.bruto_id, acc.r, acc.schema = c.id, r, f.schema
 
     reexecutadas = {c.id for c in capturas if c.resultado is not None}
@@ -264,6 +270,7 @@ async def _gravar(
                     script_sha=acc.r.script_sha,
                     bruto_id=acc.bruto_id,
                     publicado_em=agora,
+                    referencia_em=acc.instante,
                 )
             )
             if origem[acc.bruto_id] != chave:

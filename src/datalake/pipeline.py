@@ -305,22 +305,33 @@ async def _publicar_fragmento(
     ultimo = (
         await conn.execute(
             select(
-                limpos.c.id, limpos.c.versao, limpos.c.hash_limpo, limpos.c.bruto_id, limpos.c.dados
+                limpos.c.id,
+                limpos.c.versao,
+                limpos.c.hash_limpo,
+                limpos.c.bruto_id,
+                limpos.c.dados,
+                func.coalesce(
+                    limpos.c.referencia_em, brutos.c.capturado_em, brutos.c.recebido_em
+                ).label("instante"),
             )
+            .join(brutos, brutos.c.id == limpos.c.bruto_id)
             .where(limpos.c.chave == chave)
             .order_by(limpos.c.versao.desc())
             .limit(1)
         )
     ).first()
     dados = f.dados
-    if f.schema.colecao is not None:
+    instante = bruto.capturado_em if bruto.capturado_em is not None else bruto.recebido_em
+    referencia = instante
+    if ultimo and (instante, bruto.id) < (ultimo.instante, ultimo.bruto_id):
+        if not (f.schema.colecao or (bruto.historico and f.schema.documento.get("x-acumular"))):
+            return estados.SUPERADO, None
+        dados = _mesclar(dados, ultimo.dados, f.schema)
+        referencia = ultimo.instante
+    elif f.schema.colecao is not None:
         # Coleção não volta no tempo: só acumula. Uma captura antiga ainda pode trazer itens.
         # Mesmo a primeira versão passa pela mescla, para a ordem dos itens ser sempre a mesma.
         dados = _mesclar(ultimo.dados if ultimo is not None else {}, dados, f.schema)
-    elif ultimo is not None and ultimo.bruto_id > bruto.id:
-        # Reprocesso de uma captura antiga depois que uma mais nova já foi publicada: não
-        # pode voltar no tempo.
-        return estados.SUPERADO, None
     elif ultimo is not None and f.schema.documento.get("x-acumular"):
         dados = _mesclar(ultimo.dados, dados, f.schema)
     hl = hash_limpo(dados, f.schema.volateis)
@@ -341,6 +352,7 @@ async def _publicar_fragmento(
             script_sha=r.script_sha,
             bruto_id=bruto.id,
             publicado_em=agora,
+            referencia_em=referencia,
         )
     )
     return estados.LIMPO, novo_id(res)
@@ -438,22 +450,25 @@ async def _publicar(
             )
         )
     if publicados:
-        await atualizar_entidade(conn, bruto.entidade, bib)
-        if any(f.tipo == "acesso" for f in r.fragmentos):
+        await atualizar_entidade(
+            conn, bruto.entidade, bib, historico_em=bruto.capturado_em if bruto.historico else None
+        )
+        if not bruto.historico and any(f.tipo == "acesso" for f in r.fragmentos):
             await pedidos.reavaliar_rotas(conn, bib, bruto.entidade)
     # A captura atende os pedidos do processo (D-35), mesmo sem mudança: a peça foi buscada.
-    recebido = (
-        await conn.execute(select(brutos.c.ultimo_recebimento).where(brutos.c.id == bruto.id))
-    ).scalar_one()
-    await pedidos.atender(
-        conn,
-        bib,
-        bruto.entidade,
-        recebido,
-        bruto.chave,
-        [(f.tipo, f.dados) for f in r.fragmentos],
-        agora,
-    )
+    if not bruto.historico:
+        recebido = (
+            await conn.execute(select(brutos.c.ultimo_recebimento).where(brutos.c.id == bruto.id))
+        ).scalar_one()
+        await pedidos.atender(
+            conn,
+            bib,
+            bruto.entidade,
+            recebido,
+            bruto.chave,
+            [(f.tipo, f.dados) for f in r.fragmentos],
+            agora,
+        )
     if bruto.grupo_id is not None:
         await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
     return {"id": bruto.id, "estado": estado, "limpo_id": limpo_id, "fragmentos": resultados}
@@ -510,6 +525,9 @@ async def _pendenciar(conn: AsyncConnection, bruto: Any, r: Resultado, agora: fl
 
 
 _COLUNAS_BRUTO = (
+    brutos.c.historico,
+    brutos.c.capturado_em,
+    brutos.c.recebido_em,
     brutos.c.id,
     brutos.c.chave,
     brutos.c.fonte,
@@ -821,24 +839,52 @@ class Pipeline:
                     await etiquetar(conn, [p.chave.entidade], list(p.entrada.etiquetas), autor)
         return resultados
 
-    async def descartar(self, bruto_id: int, motivo: str) -> None:
+    async def descartar(
+        self, bruto_id: int | None, motivo: str, quem: str, grupo_id: int | None = None
+    ) -> int:
+        if len(motivo.strip()) < 3 or (bruto_id is None) == (grupo_id is None):
+            raise ValueError("informe motivo e um único alvo")
         agora = time.time()
+        b = brutos.c
         async with self.db.escrita() as conn:
-            bruto = (
-                await conn.execute(
-                    select(brutos.c.estado, brutos.c.grupo_id).where(brutos.c.id == bruto_id)
-                )
-            ).first()
-            if bruto is None:
-                raise NaoEncontrado("bruto não encontrado")
-            if bruto.estado not in estados.PENDENTES:
-                raise Conflito(f"o item está em {bruto.estado}; só pendentes podem ser descartados")
+            alvo = f"grupo:{grupo_id}"
+            filtro = b.grupo_id == grupo_id
+            if bruto_id is not None:
+                alvo = f"bruto:{bruto_id}"
+                filtro = b.id == bruto_id
+                linha = (await conn.execute(select(b.grupo_id).where(filtro))).first()
+                if not linha:
+                    raise NaoEncontrado("bruto não encontrado")
+                grupo_id = linha.grupo_id
+            ids = list(
+                (
+                    await conn.execute(
+                        update(brutos)
+                        .where(
+                            filtro,
+                            b.estado.in_(estados.PENDENTES),
+                            (b.reservado_ate.is_(None)) | (b.reservado_ate <= agora),
+                        )
+                        .values(
+                            estado=estados.DESCARTADO,
+                            erro=f"descartado: {motivo}",
+                            processado_em=agora,
+                        )
+                        .returning(b.id)
+                    )
+                ).scalars()
+            )
+            if not ids:
+                raise Conflito("nenhum pendente livre para descartar")
+            if grupo_id is not None:
+                await _fechar_grupo_se_vazio(conn, grupo_id, agora)
             await conn.execute(
-                update(brutos)
-                .where(brutos.c.id == bruto_id)
-                .values(
-                    estado=estados.DESCARTADO, erro=f"descartado: {motivo}", processado_em=agora
+                insert(auditoria).values(
+                    quando=agora,
+                    quem=quem,
+                    acao="descartar",
+                    alvo=alvo,
+                    detalhes={"motivo": motivo, "ids": ids},
                 )
             )
-            if bruto.grupo_id is not None:
-                await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
+            return len(ids)

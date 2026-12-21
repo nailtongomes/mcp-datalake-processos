@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
@@ -43,6 +44,7 @@ class Registro:
     dados: Any
     publicado_em: float
     externo: bool = False  # publicado por um agente externo (IA), não por script (D-24)
+    historico: bool = False
 
 
 def normalizar(valor: Any) -> str:
@@ -625,6 +627,17 @@ def consolidar(
             valor, data = _valor_de(r, campo)
             if not _vazio(valor):
                 candidatos.setdefault(nome, []).append(_Candidato(valor, r.fonte, data, i))
+    # Na presença de acervo, uma captura sem data do fato usa a data original.
+    # Sem acervo preservamos a regra de empate da D-22.
+    for nome, grupo in candidatos.items():
+        if bib.criterios.get(nome) == "recente" and any(
+            ordenados[c.ordem].historico for c in grupo
+        ):
+            for c in grupo:
+                if not c.data:
+                    c.data = datetime.fromtimestamp(
+                        ordenados[c.ordem].publicado_em, UTC
+                    ).isoformat()[:19]
     for nome, lista_t in transicoes.items():
         for t in lista_t:  # o valor novo de uma transição também é evidência, datada
             pos = ordem.posicao.get(t["fonte"], len(ordem.posicao))

@@ -44,6 +44,7 @@ class Entrada:
     etiquetas: str | list[str] = field(default_factory=list)
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
+    historico: bool = False
 
 
 @dataclass
@@ -61,6 +62,12 @@ class Preparado:
 
 def preparar(entrada: Entrada, settings: Settings) -> Preparado:
     """Parte de CPU (hash, parse do HTML): roda fora do loop e fora do lock de escrita."""
+    if entrada.historico and (
+        entrada.capturado_em is None
+        or entrada.capturado_em.utcoffset() is None
+        or entrada.capturado_em.timestamp() > time.time()
+    ):
+        raise ItemInvalido("carga histórica exige capturado_em passado com fuso")
     chave = parse_chave(entrada.chave)
     validas, ignoradas = etiquetas_da_captura(entrada.etiquetas)
     entrada.etiquetas = validas
@@ -144,7 +151,7 @@ async def gravar(
     ultimo = (
         await conn.execute(
             select(brutos.c.id, brutos.c.hash_bruto)
-            .where(brutos.c.chave == chave)
+            .where(brutos.c.chave == chave, brutos.c.historico == int(p.entrada.historico))
             .order_by(brutos.c.id.desc())
             .limit(1)
         )
@@ -185,6 +192,7 @@ async def gravar(
             assinatura=p.assinatura,
             trecho=p.trecho,
             tamanho=len(p.corpo),
+            historico=int(e.historico),
             metadados=e.metadados,
             estado=estado,
             capturado_em=e.capturado_em.timestamp() if e.capturado_em else None,
@@ -235,7 +243,7 @@ async def ingerir(
                 if p.truncado_de:
                     gravado["truncado_de_bytes"] = p.truncado_de
                 resultados.append(gravado)
-                if gravado["status"] == "repetido" and bib is not None:
+                if gravado["status"] == "repetido" and bib is not None and not entrada.historico:
                     anterior = (
                         await conn.execute(
                             select(

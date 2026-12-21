@@ -2,6 +2,7 @@
 
 [Guia de reparo local com IA via MCP](docs/reparo-local.md)
 [Diagnóstico, amostras temporárias e saída AB2L](docs/diagnostico-ab2l.md)
+[Carga histórica, curadoria e regressão via MCP](docs/operacao-mcp.md)
 
 Esteira de limpeza que aprende: **entra bruto, sai limpo e confiável, e cada falha vira um
 script melhor.**
@@ -312,7 +313,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55) |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
 | `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
-| `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`. `202` |
+| `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`, `historico`. `202` |
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
 | `POST /v1/classificados:lote` | ia | Serviço de IA externo publica até 500 `{fonte, entidade, tipo, dados, autor?, etiquetas?}` já no schema do tipo: consolida na hora; o inválido volta em `recusados` (D-65) |
@@ -350,8 +351,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}` |
-| `POST /v1/entidades/{entidade}/resolucoes` | ia | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
-| `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | ia | Volta para a prioridade das fontes |
+| `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
+| `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | curador | Volta para a prioridade das fontes |
 | `POST /v1/entidades:reconsolidar` | curador | Recalcula entidades com regras antigas (também roda ao recarregar a biblioteca) |
 | `GET /v1/chaves/{chave}/versoes` | leitor, ia | Histórico de versões limpas |
 | `GET /v1/biblioteca`, `GET /v1/tipos/{tipo}/schema` | leitor, ia | Tipos, schemas e scripts ativos |
