@@ -3,7 +3,7 @@ name = "datalake"
 version = "0.8.0"
 description = "Esteira de limpeza que aprende: recebe dados brutos (HTML, JSON, texto), classifica por scripts versionados e publica a versão limpa e validada"
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
