@@ -17,6 +17,7 @@ import json
 import multiprocessing
 import os
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict
@@ -177,13 +178,16 @@ class Executor:
     async def executar(self, item: str, candidatos: list[Candidato]) -> dict[str, Any]:
         if not candidatos:
             return {"status": "sem_script"}
-        payload = [asdict(c) for c in candidatos]
+        return await self.rodar(classificar, item, [asdict(c) for c in candidatos])
+
+    async def rodar(self, funcao: Callable[..., dict[str, Any]], *args: Any) -> dict[str, Any]:
+        """Uma função de topo de módulo no processo filho, com os mesmos limites dos scripts."""
         async with self._vagas:
             if self._pool is None:
                 self._pool = self._novo_pool()
             geracao = self._geracao
             loop = asyncio.get_running_loop()
-            futuro = loop.run_in_executor(self._pool, classificar, item, payload)
+            futuro = loop.run_in_executor(self._pool, funcao, *args)
             try:
                 return await asyncio.wait_for(futuro, self.timeout)
             except TimeoutError:

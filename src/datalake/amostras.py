@@ -62,6 +62,8 @@ FORA = (
     "relatorios",
     "auditoria",
     "coletores",
+    "roteiros",
+    "regras_indicadores",
     "links_amostras",
 )
 

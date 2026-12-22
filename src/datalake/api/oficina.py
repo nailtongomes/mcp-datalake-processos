@@ -1,4 +1,5 @@
-"""Rotas de quem desenvolve: coletores (D-121) e pacote de amostras (D-120)."""
+"""Rotas de quem captura e desenvolve: coletores (D-121), roteiros (D-127), ensaio de captura
+(D-132) e pacote de amostras (D-120)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import hashlib
 import secrets
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -15,11 +16,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, update
 from starlette.background import BackgroundTask
 
-from .. import amostras, coletores
+from .. import amostras, coletores, ensaio, pedidos, roteiros, versionados
+from .. import schema as tabelas
 from ..chaves import normalizar_entidade
 from ..schema import links_amostras
 from ..servicos import Servicos
 from .auth import Identidade, bearer, exigir, ip_de
+from .entradas import BrutoIn
 
 PREFIXO = "dla_"
 ROTA_PACOTE = "/v1/amostras/pacote"
@@ -38,6 +41,45 @@ class ColetorIn(BaseModel):
         default=None, max_length=96, description="nome do arquivo; vazio: <nome>.py"
     )
     uso: str | None = Field(default=None, max_length=1000, description="linha de comando")
+    pecas: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")]] | None = Field(
+        default=None,
+        max_length=20,
+        description="peças de pedido que ele traz",
+    )
+    sistemas: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,79}$")]] | None = Field(
+        default=None, max_length=300, description="só para estes sistemas; vazio: qualquer um"
+    )
+    comando: str | None = Field(
+        default=None,
+        max_length=500,
+        description="comando que atende um pedido, com {numero}, {numeros} ou {alvo}",
+    )
+    versao_base: int | None = Field(
+        default=None, ge=1, description="a versão de onde você partiu: se já houver outra, 409"
+    )
+    amostra: list[BrutoIn] | None = Field(
+        default=None,
+        max_length=ensaio.MAX_AMOSTRAS,
+        description="saída do script: diz se algum parser entende, e não é gravada",
+    )
+
+
+class RoteiroIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    titulo: str = Field(min_length=5, max_length=200)
+    texto: str = Field(
+        min_length=20,
+        max_length=roteiros.MAX_TEXTO,
+        description="Markdown, com exemplos",
+    )
+    coletores: list[str] = Field(default_factory=list, max_length=20, description="a que serve")
+    fonte: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,79}$")
+    versao_base: int | None = Field(default=None, ge=1)
+
+
+class EnsaioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    itens: list[BrutoIn] = Field(min_length=1, max_length=ensaio.MAX_AMOSTRAS)
 
 
 class VersaoIn(BaseModel):
@@ -76,8 +118,23 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         nome: str, versao: int | None = Query(None, ge=1), ident: Identidade = leitura
     ) -> dict[str, Any]:
         """O coletor com o código, as variáveis que ele lê e o histórico de versões."""
+        ve_rascunho = ident.papel != "robo"
         async with db.leitura() as conn:
-            return await coletores.obter(conn, nome, versao, rascunhos=ident.papel != "robo")
+            c = await coletores.obter(conn, nome, versao, rascunhos=ve_rascunho)
+            # Quem pede o script precisa também do que se aprendeu usando ele (D-127).
+            c["roteiros"] = await roteiros.listar(conn, rascunhos=False, coletor=nome, texto=True)
+            return c
+
+    @app.get("/v1/coletores/{nome}/diferencas", tags=["coletores"])
+    async def comparar_coletor(
+        nome: str,
+        versao: int = Query(ge=1),
+        com: int | None = Query(None, ge=1, description="vazio: a que está em uso"),
+        _: Identidade = escrita,
+    ) -> dict[str, Any]:
+        """O que mudou entre duas versões, lado a lado e em texto (diff unificado)."""
+        async with db.leitura() as conn:
+            return await coletores.comparar(conn, nome, versao, com, rascunhos=True)
 
     @app.get("/v1/coletores/{nome}/codigo", tags=["coletores"], response_class=PlainTextResponse)
     async def baixar_coletor(
@@ -99,33 +156,166 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
     async def salvar_coletor(
         nome: str, corpo: ColetorIn, ident: Identidade = escrita
     ) -> dict[str, Any]:
-        """Guarda uma versão nova. Do curador já vale; da IA fica em rascunho até ele aprovar."""
+        """Guarda uma versão nova. Do curador já vale; da IA fica em rascunho até ele aprovar.
+        Com ``amostra``, diz se algum parser entende a saída do script."""
+        if corpo.pecas and (ruins := set(corpo.pecas) - set(servicos.biblioteca.pecas)):
+            raise ValueError(
+                f"peça desconhecida: {', '.join(sorted(ruins))}. Use "
+                f"{', '.join(servicos.biblioteca.pecas)}"
+            )
+        teste = await _ensaiar(corpo.amostra) if corpo.amostra else None
         async with db.escrita() as conn:
             r = await coletores.salvar(
                 conn,
                 nome=nome,
                 quem=ident.impressao,
                 aprovado=ident.papel == "curador",
-                **corpo.model_dump(),
+                teste=ensaio.resumo(teste) if teste else None,
+                **corpo.model_dump(exclude={"amostra"}),
             )
         await auditar(servicos, ident, "salvar_coletor", f"{nome}@{r['versao']}", r)
-        return r
+        return {**r, "teste": teste} if teste else r
 
     @app.post("/v1/coletores/{nome}/aprovar", tags=["coletores"])
     async def aprovar_coletor(
         nome: str, corpo: VersaoIn, ident: Identidade = curador
     ) -> dict[str, Any]:
         async with db.escrita() as conn:
-            await coletores.aprovar(conn, nome, corpo.versao, ident.impressao)
+            r = await versionados.usar(
+                conn, tabelas.coletores, nome, corpo.versao, ident.impressao, rascunho=True
+            )
         await auditar(servicos, ident, "aprovar_coletor", f"{nome}@{corpo.versao}")
-        return {"nome": nome, "versao": corpo.versao, "situacao": "aprovado"}
+        return r
+
+    @app.post("/v1/coletores/{nome}/usar", tags=["coletores"])
+    async def usar_coletor(
+        nome: str, corpo: VersaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Põe esta versão em uso: volta a uma anterior ou aprova o rascunho."""
+        async with db.escrita() as conn:
+            r = await versionados.usar(conn, tabelas.coletores, nome, corpo.versao, ident.impressao)
+        await auditar(servicos, ident, "usar_coletor", f"{nome}@{corpo.versao}", r)
+        return r
+
+    @app.post("/v1/coletores/{nome}/recusar", tags=["coletores"])
+    async def recusar_coletor(
+        nome: str, corpo: VersaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Tira o rascunho da fila. O código continua guardado."""
+        async with db.escrita() as conn:
+            await versionados.descartar(conn, tabelas.coletores, nome, corpo.versao)
+        await auditar(servicos, ident, "recusar_coletor", f"{nome}@{corpo.versao}")
+        return {"nome": nome, "versao": corpo.versao, "situacao": "recusado"}
 
     @app.post("/v1/coletores/{nome}/arquivar", tags=["coletores"])
     async def arquivar_coletor(nome: str, ident: Identidade = curador) -> dict[str, Any]:
         """Tira da lista. As versões ficam guardadas; salvar de novo traz o nome de volta."""
         async with db.escrita() as conn:
-            await coletores.arquivar(conn, nome)
+            await versionados.arquivar(conn, tabelas.coletores, nome)
         await auditar(servicos, ident, "arquivar_coletor", nome)
+        return {"nome": nome, "arquivado": True}
+
+    # --- Ensaio e pedidos -----------------------------------------------------------------
+
+    async def _ensaiar(itens: list[BrutoIn]) -> dict[str, Any]:
+        return await ensaio.testar(
+            servicos.biblioteca, servicos.executor, servicos.settings, [i.entrada() for i in itens]
+        )
+
+    @app.post("/v1/testes/captura", tags=["coletores"])
+    async def testar_captura(corpo: EnsaioIn, _: Identidade = leitura) -> dict[str, Any]:
+        """Algum parser entende isto? Mesmo caminho de uma captura de verdade, sem gravar nada."""
+        return await _ensaiar(corpo.itens)
+
+    @app.get("/v1/pedidos/a-capturar", tags=["pedidos"])
+    async def o_que_capturar(
+        sistema: str | None = Query(None, max_length=80),
+        peca: str | None = Query(None, max_length=40),
+        limite: int = Query(100, ge=1, le=1000),
+        _: Identidade = leitura,
+    ) -> dict[str, Any]:
+        """Pedidos em aberto por coletor, com o comando pronto para rodar na sua máquina."""
+        async with db.leitura() as conn:
+            return await pedidos.a_capturar(
+                conn, servicos.biblioteca, sistema=sistema, peca=peca, limite=limite
+            )
+
+    # --- Roteiros -------------------------------------------------------------------------
+
+    @app.get("/v1/roteiros", tags=["coletores"])
+    async def listar_roteiros(
+        coletor: str | None = Query(None, max_length=80),
+        fonte: str | None = Query(None, max_length=80),
+        ident: Identidade = leitura,
+    ) -> dict[str, Any]:
+        """Como usar os coletores na prática: exemplos, filtros e cuidados de cada fonte."""
+        async with db.leitura() as conn:
+            return {
+                "roteiros": await roteiros.listar(
+                    conn, rascunhos=ident.papel != "robo", coletor=coletor, fonte=fonte
+                )
+            }
+
+    @app.get("/v1/roteiros/{nome}", tags=["coletores"])
+    async def ver_roteiro(
+        nome: str, versao: int | None = Query(None, ge=1), ident: Identidade = leitura
+    ) -> dict[str, Any]:
+        async with db.leitura() as conn:
+            return await roteiros.obter(conn, nome, versao, rascunhos=ident.papel != "robo")
+
+    @app.get("/v1/roteiros/{nome}/diferencas", tags=["coletores"])
+    async def comparar_roteiro(
+        nome: str,
+        versao: int = Query(ge=1),
+        com: int | None = Query(None, ge=1),
+        _: Identidade = escrita,
+    ) -> dict[str, Any]:
+        async with db.leitura() as conn:
+            return await roteiros.comparar(conn, nome, versao, com, rascunhos=True)
+
+    @app.put("/v1/roteiros/{nome}", tags=["coletores"])
+    async def salvar_roteiro(
+        nome: str, corpo: RoteiroIn, ident: Identidade = escrita
+    ) -> dict[str, Any]:
+        """Guarda uma versão nova. Do curador já vale; da IA fica em rascunho até ele aprovar."""
+        async with db.escrita() as conn:
+            r = await roteiros.salvar(
+                conn,
+                nome=nome,
+                quem=ident.impressao,
+                aprovado=ident.papel == "curador",
+                **corpo.model_dump(),
+            )
+            conhecidos = {c["nome"] for c in await coletores.listar(conn, rascunhos=True)}
+        if soltos := [c for c in corpo.coletores if c not in conhecidos]:
+            r["coletores_desconhecidos"] = soltos
+        await auditar(servicos, ident, "salvar_roteiro", f"{nome}@{r['versao']}", r)
+        return r
+
+    @app.post("/v1/roteiros/{nome}/usar", tags=["coletores"])
+    async def usar_roteiro(
+        nome: str, corpo: VersaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Aprova o rascunho ou volta a uma versão anterior."""
+        async with db.escrita() as conn:
+            r = await versionados.usar(conn, tabelas.roteiros, nome, corpo.versao, ident.impressao)
+        await auditar(servicos, ident, "usar_roteiro", f"{nome}@{corpo.versao}", r)
+        return r
+
+    @app.post("/v1/roteiros/{nome}/recusar", tags=["coletores"])
+    async def recusar_roteiro(
+        nome: str, corpo: VersaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        async with db.escrita() as conn:
+            await versionados.descartar(conn, tabelas.roteiros, nome, corpo.versao)
+        await auditar(servicos, ident, "recusar_roteiro", f"{nome}@{corpo.versao}")
+        return {"nome": nome, "versao": corpo.versao, "situacao": "recusado"}
+
+    @app.post("/v1/roteiros/{nome}/arquivar", tags=["coletores"])
+    async def arquivar_roteiro(nome: str, ident: Identidade = curador) -> dict[str, Any]:
+        async with db.escrita() as conn:
+            await versionados.arquivar(conn, tabelas.roteiros, nome)
+        await auditar(servicos, ident, "arquivar_roteiro", nome)
         return {"nome": nome, "arquivado": True}
 
     # --- Amostras -------------------------------------------------------------------------

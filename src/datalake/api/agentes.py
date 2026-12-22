@@ -392,6 +392,9 @@ def registrar(
                     for s in servicos.biblioteca.scripts.values()
                     if s.caminho.is_relative_to(servicos.settings.pacote_local)
                 ),
+                parados=[
+                    x["script"] for x in servicos.biblioteca.locais if x["situacao"] == "ignorado"
+                ],
             )
 
 

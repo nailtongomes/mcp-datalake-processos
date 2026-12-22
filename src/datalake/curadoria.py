@@ -16,7 +16,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, conhecimento, plantao
+from . import coletores, conhecimento, plantao, regras, versionados
+from . import schema as tabelas
 from .analises import Filtro
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
@@ -234,6 +235,7 @@ async def hoje(
     curador: bool,
     agora: float | None = None,
     scripts_locais: Sequence[str] = (),
+    parados: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -349,16 +351,67 @@ async def hoje(
                 _item(tipo, 2, titulo, total, ids, ferramenta, {argumento: ids[0]}, "curador")
             )
 
-    if novos := await coletores.rascunhos(conn):
+    for quebrado in (await coletores.falhando(conn, agora))[:EXEMPLOS]:
+        nome, versao = quebrado["nome"], quebrado["versao"]
+        voltar = quebrado["voltar_para"]
         itens.append(
             _item(
-                "coletores",
+                "coletor_falhando",
+                1,
+                f"O coletor {nome} v{versao} trouxe {quebrado['nao_entendidas']} de "
+                f"{quebrado['capturas']} capturas que ninguém entendeu em "
+                f"{coletores.JANELA_DIAS} dias"
+                + (f": dá para voltar à v{voltar}" if voltar else ": a fonte pode ter mudado"),
+                quebrado["nao_entendidas"],
+                [quebrado],
+                "decidir_versao" if voltar else "coletores",
+                {"tipo": "coletor", "nome": nome, "versao": voltar} if voltar else {"nome": nome},
+                decide="curador" if voltar else "ia",
+            )
+        )
+
+    for tipo, tabela, titulo in (
+        ("coletores", tabelas.coletores, "Coletores salvos pela IA esperando aprovação"),
+        ("roteiros", tabelas.roteiros, "Roteiros salvos pela IA esperando aprovação"),
+    ):
+        if novos := await versionados.rascunhos(conn, tabela):
+            itens.append(
+                _item(
+                    tipo,
+                    2,
+                    titulo,
+                    len(novos),
+                    novos,
+                    tipo,
+                    {"nome": novos[0]["nome"], "versao": novos[0]["versao"]},
+                    decide="curador",
+                )
+            )
+
+    if propostas_regra := await regras.pendentes(conn):
+        itens.append(
+            _item(
+                "regras_de_indicador",
                 2,
-                "Coletores salvos pela IA esperando aprovação",
-                len(novos),
-                novos,
-                "coletores",
-                {"nome": novos[0]["nome"], "versao": novos[0]["versao"]},
+                "Regras de indicador propostas esperando decisão",
+                len(propostas_regra),
+                propostas_regra,
+                "regras_de_indicador",
+                {"indicador": propostas_regra[0]["indicador"]},
+                decide="curador",
+            )
+        )
+
+    if parados:
+        itens.append(
+            _item(
+                "scripts_locais_superados",
+                3,
+                "Scripts locais que a imagem já superou: dá para arquivar",
+                len(parados),
+                list(parados),
+                "arquivar_script_local",
+                {"nome": parados[0]},
                 decide="curador",
             )
         )

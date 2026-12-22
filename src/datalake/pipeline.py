@@ -22,20 +22,14 @@ from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cn
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
 from .consolidacao import _unir_lista, identidade
 from .db import Database
+from .erros import Conflito as Conflito
+from .erros import NaoEncontrado as NaoEncontrado
 from .executor import Executor
 from .hashing import hash_limpo
 from .ingestao import Entrada, Preparado, descomprimir, gravar, preparar
 from .schema import acessos, auditoria, brutos, conteudos, grupos, limpos
 
 log = logging.getLogger(__name__)
-
-
-class Conflito(ValueError):
-    """Ação que não cabe no estado atual do item (vira 409 na API)."""
-
-
-class NaoEncontrado(LookupError):
-    pass
 
 
 @dataclass

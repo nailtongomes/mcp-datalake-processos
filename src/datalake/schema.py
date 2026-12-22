@@ -68,6 +68,14 @@ brutos = Table(
     Column("processado_em", Float, nullable=True),
     Column("corpo_descartado_em", Float, nullable=True),
     Column("robo", String(40), nullable=True),
+    Column("coletor", String(80), nullable=True),  # script que trouxe (D-130)
+    Column("coletor_versao", Integer, nullable=True),  # vazio: cópia alterada ou não declarada
+)
+Index(
+    "ix_brutos_coletor",
+    brutos.c.coletor,
+    brutos.c.ultimo_recebimento,
+    sqlite_where=brutos.c.coletor.is_not(None),
 )
 Index("ix_brutos_chave", brutos.c.chave, brutos.c.id)
 Index("ix_brutos_modo", brutos.c.chave, brutos.c.historico, brutos.c.id)
@@ -538,7 +546,52 @@ coletores = Table(
     Column("aprovado_em", Float, nullable=True),
     Column("aprovado_por", String(40), nullable=True),
     Column("arquivado", Integer, nullable=False, server_default="0"),
+    # Uma por nome, e é escolha do curador: voltar atrás é só mudar esta marca (D-128).
+    Column("em_uso", Integer, nullable=False, server_default="0"),
+    Column("digital", String(12), nullable=False, server_default=""),  # quem rodou o quê
+    Column("pecas", JSON, nullable=True),  # peças de pedido que ele traz (D-131)
+    Column("sistemas", JSON, nullable=True),  # vazio: qualquer sistema
+    Column("comando", Text, nullable=True),  # com {numero}, {numeros} ou {alvo}
+    Column("teste", JSON, nullable=True),  # resultado da amostra enviada junto, sem o conteúdo
     UniqueConstraint("nome", "versao", name="uq_coletores_nome_versao"),
+)
+
+# Roteiros: como usar um ou mais coletores na prática (D-127). Texto, uma linha por versão.
+roteiros = Table(
+    "roteiros",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nome", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("titulo", String(200), nullable=False),
+    Column("coletores", JSON, nullable=False),
+    Column("fonte", String(80), nullable=True),
+    Column("texto", Text, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("aprovado_em", Float, nullable=True),
+    Column("aprovado_por", String(40), nullable=True),
+    Column("arquivado", Integer, nullable=False, server_default="0"),
+    Column("em_uso", Integer, nullable=False, server_default="0"),
+    UniqueConstraint("nome", "versao", name="uq_roteiros_nome_versao"),
+)
+
+# Regras de indicador trocadas em produção (D-125). Sem linha ativa, vale a do pacote.
+regras_indicadores = Table(
+    "regras_indicadores",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("indicador", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("definicao", JSON, nullable=False),  # {"regras": [...], "escolha": ...}
+    Column("estado", String(12), nullable=False),  # rascunho, ativa, substituida, recusada
+    Column("motivo", Text, nullable=False),
+    Column("avaliacao", JSON, nullable=True),  # o que mudaria nas fichas, medido na proposta
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("decidido_em", Float, nullable=True),
+    Column("decidido_por", String(40), nullable=True),
+    UniqueConstraint("indicador", "versao", name="uq_regras_indicador_versao"),
 )
 
 # Link do dia para o ambiente de desenvolvimento baixar amostras (D-120).

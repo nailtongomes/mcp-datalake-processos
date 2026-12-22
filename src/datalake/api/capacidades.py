@@ -19,6 +19,15 @@ from .auth import (
 ROTAS = {
     "coletores": ("listar_coletores", "ver_coletor"),
     "salvar_coletor": ("salvar_coletor",),
+    "decidir_versao": ("usar_coletor", "recusar_coletor", "usar_roteiro", "recusar_roteiro"),
+    "roteiros": ("listar_roteiros", "ver_roteiro"),
+    "salvar_roteiro": ("salvar_roteiro",),
+    "testar_captura": ("testar_captura",),
+    "capturas_pendentes": ("o_que_capturar",),
+    "regras_de_indicador": ("listar_regras", "ver_regras"),
+    "propor_regra_de_indicador": ("testar_regras", "propor_regras"),
+    "decidir_regra_de_indicador": ("decidir_regras", "voltar_ao_pacote"),
+    "arquivar_script_local": ("scripts_locais", "arquivar_script_local"),
     "criar_compartilhamento": ("criar_compartilhamento",),
     "listar_compartilhamentos": ("listar_compartilhamentos",),
     "revogar_compartilhamento": ("revogar_compartilhamento",),
@@ -168,11 +177,15 @@ PERFIS = {
             "abrir_plantao",
             "acompanhar_sinal",
             "amostra_pendencia",
+            "arquivar_script_local",
             "buscar_processos",
+            "capturas_pendentes",
             "coletores",
             "consultar_referencia",
             "consultar_script",
             "decidir_proposta",
+            "decidir_regra_de_indicador",
+            "decidir_versao",
             "descartar_pendencia",
             "diagnostico_operacional",
             "exportar_ab2l",
@@ -190,6 +203,7 @@ PERFIS = {
             "pacote_reparo",
             "pendencias",
             "preparar_reparo",
+            "propor_regra_de_indicador",
             "propor_script",
             "propostas_de_script",
             "radar_parsers",
@@ -197,13 +211,17 @@ PERFIS = {
             "reanalisar_processo",
             "receitas",
             "registrar_diagnostico",
+            "regras_de_indicador",
             "relatorios_radar",
             "reprocessar_grupo",
             "resumo_operacional",
             "resumo_plantao",
             "reverter_parser",
+            "roteiros",
             "salvar_coletor",
             "salvar_referencia",
+            "salvar_roteiro",
+            "testar_captura",
             "testar_script",
         }
     ),
@@ -255,6 +273,7 @@ def catalogo(
         limites["reanalisar_defasadas"] = {"aplicar": False}
         limites["reanalisar_processo"] = {"aplicar": False}
         limites["resolver_conflitos_em_lote"] = {"aplicar": False}
+        limites["arquivar_script_local"] = {"nome": None}
     if ident.escopo is not None:
         # O cliente pede com solicitar_captura; duas ferramentas para o mesmo fim confundem.
         permitidas -= {"frescor", "pedir"}

@@ -75,6 +75,8 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "criar_compartilhamento",
         "decidir_adaptador",
         "decidir_proposta",
+        "decidir_regra_de_indicador",
+        "decidir_versao",
         "descartar_pendencia",
         "listar_compartilhamentos",
         "reprocessar_grupo",
@@ -86,8 +88,17 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     assert not nomes & so_de_outros
     assert nomes | so_de_outros == {
+        "arquivar_script_local",
+        "capturas_pendentes",
         "coletores",
+        "decidir_regra_de_indicador",
+        "decidir_versao",
+        "propor_regra_de_indicador",
+        "regras_de_indicador",
+        "roteiros",
         "salvar_coletor",
+        "salvar_roteiro",
+        "testar_captura",
         "manter_atualizado",
         "obter_processos",
         "o_que_falta",
@@ -272,7 +283,12 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
+            "arquivar_script_local",
+            "decidir_regra_de_indicador",
+            "decidir_versao",
+            "propor_regra_de_indicador",
             "salvar_coletor",
+            "salvar_roteiro",
             "anotar_processos",
             "enviar_relacao",
             "etiquetar_processos",
@@ -308,6 +324,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert t["annotations"]["destructiveHint"] == (
             t["name"]
             in {
+                "arquivar_script_local",
+                "decidir_regra_de_indicador",
+                "decidir_versao",
                 "manter_atualizado",
                 "resolver_conflitos_em_lote",
                 "criar_compartilhamento",

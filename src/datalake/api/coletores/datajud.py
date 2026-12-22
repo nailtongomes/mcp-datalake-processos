@@ -17,6 +17,7 @@ O DataJud não traz nome de parte nem processo em segredo de justiça.
 """
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -32,6 +33,7 @@ API = "https://api-publica.datajud.cnj.jus.br/api_publica_{}/_search"
 PAGINA_DA_CHAVE = "https://datajud-wiki.cnj.jus.br/api-publica/acesso/"
 CNJ = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
 TENTATIVAS = 4
+COLETOR = "datajud"
 # Na ordem do código TR (01 a 27) da numeração do CNJ.
 ESTADOS = "ac,al,ap,am,ba,ce,df,es,go,ma,mt,ms,mg,pa,pb,pr,pe,pi,rj,rn,rs,ro,rr,sc,se,sp,to"
 
@@ -61,6 +63,15 @@ def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Respon
     raise AssertionError
 
 
+def identidade() -> str:
+    """Nome e resumo deste arquivo: o Datalake descobre a versão e avisa se houver outra em uso."""
+    try:
+        codigo = Path(__file__).read_text(encoding="utf-8").strip()
+    except (NameError, OSError):  # colado num notebook
+        return COLETOR
+    return f"{COLETOR}#{hashlib.sha256(codigo.encode()).hexdigest()[:12]}"
+
+
 def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
     url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
     if not url or not token:
@@ -74,7 +85,7 @@ def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
             headers={"Authorization": f"Bearer {token}"},
         )
         for x in r.json()["resultados"]:
-            print(x["chave"], x["status"], x.get("erro", ""), file=sys.stderr)
+            print(x["chave"], x["status"], x.get("erro") or x.get("aviso") or "", file=sys.stderr)
 
 
 def chave_publica(http: httpx.Client) -> str:
@@ -127,6 +138,7 @@ def consultar(http: httpx.Client, chave: str, numero: str) -> dict[str, Any] | N
         "entidade": numero,
         "tipo": "captura",
         "motor": "datajud",
+        "coletor": identidade(),
         "origem": url,
         "conteudo": resposta["hits"],
     }
