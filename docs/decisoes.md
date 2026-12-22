@@ -1432,3 +1432,20 @@ Substitui em D-76 as abas de operação lado a lado e em D-78 a carteira como pr
 
 O **robô modelo** (`/robo.py`) é um exemplo para copiar: reserva, envia, responde quando não deu e
 testa por pasta local. Quem o adapta escreve só a função que captura.
+
+## Publicação sem trabalho manual (0.11.0)
+
+**D-119. A release sai sozinha e as imagens antigas são apagadas.**
+Completa D-44.
+
+- **Release.** Com o CI verde na `main`, se a versão do `pyproject.toml` ainda não tem tag, o workflow
+  `imagem` publica a imagem com o número da versão e cria a tag e a release. As notas vêm de
+  `docs/versao-<sem pontos>.md`. Publicar uma versão passa a ser mudar o número no PR.
+- **Purga.** Depois de cada imagem publicada ficam no GHCR a `latest`, as 5 últimas versões, as 10
+  últimas imagens de commit e qualquer tag posta à mão. O resto é apagado.
+- **As partes sem tag** de uma imagem que fica também ficam: sem elas a `latest` não baixa. Se
+  qualquer leitura falhar, nada é apagado. No fim, o workflow baixa a `latest` para conferir.
+- **Tags do Git e releases não são apagadas.** São o histórico, e pesam quase nada.
+- A tag `sha-…` passa a ser a do commit que está dentro da imagem. Antes podia ser a do commit seguinte
+  da `main`.
+- Só o CI de um push na `main` publica. O de um PR de fork cujo ramo se chame `main` também disparava.

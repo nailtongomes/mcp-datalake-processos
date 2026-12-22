@@ -545,7 +545,9 @@ Com Docker: `cp deploy/.env.example .env`, preencha os tokens e `docker compose 
 ## Produção (VPS com Docker)
 
 A imagem é publicada em `ghcr.io/nailtongomes/mcp-datalake-processos` a cada push na `main`
-com CI verde (`:latest` e `:sha-<commit>`). Na VPS (D-44):
+com CI verde (`:latest` e `:sha-<commit>`). Quando o PR muda a versão no `pyproject.toml`, a release
+e a imagem `:<versão>` saem junto. Ficam no registro as 5 últimas versões e as 10 últimas imagens de
+commit (D-119). Na VPS (D-44):
 
 ```bash
 git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
