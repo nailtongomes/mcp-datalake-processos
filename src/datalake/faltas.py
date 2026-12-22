@@ -49,6 +49,10 @@ def _preenchido(valor: Any) -> bool:
     return valor is not None and valor != ""
 
 
+def _a_pedir(f: Falta, tipos: list[str], parcial: bool) -> str | None:
+    return next((p for p in f.pecas if parcial or TIPO_DA_PECA[p] not in tipos), None)
+
+
 def da_ficha(nota: dict[str, Any]) -> list[dict[str, Any]]:
     """O que falta e a peça que pode trazer. ``peca`` nula: quem podia informar já foi consultado
     e não informou, então pedir de novo não resolve."""
@@ -72,9 +76,7 @@ def da_ficha(nota: dict[str, Any]) -> list[dict[str, Any]]:
         else:
             falta = not listas.get(f.codigo)
         if falta:
-            peca = next(
-                (p for p in f.pecas if parcial or TIPO_DA_PECA[p] not in nota["tipos"]), None
-            )
+            peca = _a_pedir(f, nota["tipos"], parcial)
             saida.append({"codigo": f.codigo, "o_que": f.texto, "peca": peca})
     return saida
 
@@ -114,6 +116,16 @@ def pedivel(codigo: str) -> ColumnElement[bool]:
         for p in FALTAS[codigo].pecas
     ]
     return or_(_json("$.campos.aviso_captura").is_not(None), not_(and_(*tem)))
+
+
+async def pedidos_de(conn: AsyncConnection, codigo: str, filtro: Filtro) -> list[tuple[str, str]]:
+    """(processo, peça) que ainda podem trazer o dado que falta."""
+    e = entidades.c
+    aviso = _json("$.campos.aviso_captura").is_not(None)
+    q = filtro.aplicar(select(e.entidade, e.tipos, aviso.label("parcial")))
+    linhas = await conn.execute(q.where(condicao(codigo), pedivel(codigo)))
+    escolhas = [(r.entidade, _a_pedir(FALTAS[codigo], r.tipos, bool(r.parcial))) for r in linhas]
+    return [(nome, peca) for nome, peca in escolhas if peca]
 
 
 async def da_carteira(conn: AsyncConnection, filtro: Filtro, cliente: str | None) -> dict[str, Any]:

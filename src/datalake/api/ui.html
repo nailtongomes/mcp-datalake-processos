@@ -7,7 +7,7 @@
 <title>datalake · painel</title>
 <style>
   :root { --borda:#d9dce1; --suave:#f5f6f8; --texto:#1d2330; --apagado:#6b7280; --alerta:#b45309; --alerta-bg:#fef3c7; --ok:#047857; --ok-bg:#d1fae5; --acao:#1d4ed8; --acao-bg:#eef2ff; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; } [hidden] { display:none !important; }
   body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--texto); background:#fff; }
   header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--borda); background:#fff; }
   header h1 { font-size:15px; margin:0 8px 0 0; } header .resumo { color:var(--apagado); flex:1; }
@@ -23,24 +23,28 @@
   .etapa .numero { font-size:22px; font-weight:650; } .etapa .sub { font-size:12px; color:var(--apagado); }
   .etapa.atencao { border-color:var(--alerta); background:var(--alerta-bg); }
   .seta { align-self:center; padding:0 8px; color:var(--apagado); font-size:20px; }
-  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(440px, 1.15fr); height:calc(100vh - 51px - 98px - 39px); }
-  /* Abas de operação: acompanhar (saúde, eventos, auditoria) e agir (propostas, sinais, SQL, manutenção, visões). */
-  nav.abas { display:flex; gap:2px; padding:4px 16px 0; border-bottom:1px solid var(--borda); background:#fff; overflow-x:auto; }
+  main { display:grid; grid-template-columns: minmax(420px, 1fr) minmax(440px, 1.15fr); flex:1; min-height:0; }
+  body.autenticado:not(.supervisor) { display:flex; flex-direction:column; height:100vh; }
+  /* Quatro áreas; cada uma mostra só as abas dela. O cliente não tem áreas: as abas dele já são poucas. */
+  nav.areas { display:flex; gap:4px; padding:8px 16px 0; background:var(--suave); overflow-x:auto; flex:none; }
+  nav.areas button { border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; padding:8px 16px; background:none; font-weight:600; color:var(--apagado); white-space:nowrap; }
+  nav.areas button.ativa { background:#fff; border-color:var(--borda); color:var(--texto); }
+  body.cliente nav.areas { display:none; }
+  nav.abas { display:flex; gap:2px; padding:4px 16px 0; border-bottom:1px solid var(--borda); background:#fff; overflow-x:auto; flex:none; }
   nav.abas button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 10px; background:none; color:var(--apagado); white-space:nowrap; }
   nav.abas button.ativa { color:var(--acao); border-bottom-color:var(--acao); font-weight:600; }
-  nav.abas .cont { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#e5e7eb; color:var(--texto); font-size:11px; }
-  nav.abas .cont.alerta { background:var(--alerta-bg); color:var(--alerta); }
+  :is(nav.abas,nav.areas) .cont { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#e5e7eb; color:var(--texto); font-size:11px; }
+  :is(nav.abas,nav.areas) .cont.alerta { background:var(--alerta-bg); color:var(--alerta); }
   .gravidade-alta { border-left:4px solid #b91c1c; } .gravidade-media { border-left:4px solid var(--alerta); } .gravidade-baixa { border-left:4px solid var(--borda); }
   pre.codigo { white-space:pre; overflow:auto; max-height:480px; font-size:12px; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; }
   table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
   /* Modo cliente (token leitor@cliente, D-78): só a carteira, os processos, os eventos e o SQL. */
-  body.supervisor :is(.esteira, #abas, main) { display:none; }
+  body.supervisor :is(.esteira, #areas, #abas, main) { display:none; }
   #supervisao { max-width:1100px; margin:auto; overflow-wrap:anywhere; }
   #supervisao summary { padding:8px 0; cursor:pointer; }
   #supervisao pre { white-space:pre-wrap; max-height:40vh; overflow:auto; }
   body:not(.curador) [data-campo], body:not(.curador) [data-desfazer], body.cliente .so-admin { display:none !important; }
-  body.cliente main { height:calc(100vh - 51px - 39px); }
   .papel { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--acao-bg); color:var(--acao); }
   .cartoes { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
   .cartoes .grupo { margin:0; cursor:pointer; } .cartoes .grupo:hover { border-color:var(--acao); }
@@ -78,10 +82,27 @@
   #credenciais li { padding:8px 0; border-bottom:1px solid var(--borda) }
   #credenciais label.opcao, .cartao label.opcao { display:block; margin:6px 0 }
   #credenciais textarea, #fEsquema { font-family:ui-monospace,monospace; font-size:12px }
+  details.recolhido { margin-bottom:8px; } details.recolhido > summary { color:var(--acao); margin-bottom:6px; }
+  .buscaInicio { display:flex; gap:8px; margin-bottom:12px; } .buscaInicio input { flex:1; min-width:0; padding:10px 12px; font-size:16px; } .buscaInicio button { padding:10px 18px; }
+  @media (min-width:901px) { .campo:has(> a:first-child) { grid-template-columns:190px 1fr; } }
+  #topo { display:none; }
+  /* Celular: uma coluna só. Tabela larga rola dentro dela; a página nunca rola para o lado. */
   @media (max-width:900px) {
-    body.cliente main { display:block; height:auto }
-    body.cliente section + section { border-left:0; border-top:1px solid var(--borda) }
-    body.autenticado header { flex-wrap:wrap }
+    body.autenticado:not(.supervisor) { display:block; height:auto; }
+    main { display:block; }
+    section { padding:12px; overflow:visible; } section + section { border-left:0; border-top:1px solid var(--borda); }
+    header { flex-wrap:wrap; } header .resumo { order:5; flex-basis:100%; } #versao { display:none; }
+    nav.areas, nav.abas { padding-left:8px; padding-right:8px; } nav.areas button { padding:10px 12px; } nav.abas button { padding:10px; }
+    .esteira { overflow-x:auto; padding:8px; } .etapa { min-width:140px; padding:8px 10px; } .etapa .numero { font-size:18px; } .seta { display:none; } .esteira { gap:6px; }
+    input, select, textarea { max-width:100%; font-size:16px; } button { min-height:36px; } button.mini { min-height:30px; padding:3px 9px; }
+    section table { display:block; overflow-x:auto; }
+    .campo { grid-template-columns:1fr; gap:0; } .campo > *, .cartao, .grupo, h2, p { overflow-wrap:anywhere; min-width:0; }
+    pre, .texto { max-width:100%; overflow-x:auto; }
+    /* A lista de processos vira cartões. */
+    #tabelaBase, #tabelaBase tbody { display:block; } #tabelaBase thead { display:none; }
+    #tabelaBase tr { display:block; border:1px solid var(--borda); border-radius:8px; margin-bottom:8px; padding:6px; } #tabelaBase td { display:block; border:0; padding:2px 4px; } #tabelaBase td:empty { display:none; }
+    #tabelaBase tr:has(.so-admin) td:first-child { float:right; } body.cliente #tabelaBase td:first-child { display:none; }
+    #topo.visivel { display:block; position:fixed; right:12px; bottom:12px; padding:10px 14px; border-radius:20px; background:var(--acao); color:#fff; border:0; box-shadow:0 2px 10px #0004; z-index:5; }
   }
 </style>
 </head>
@@ -100,7 +121,13 @@
   <h2>Supervisão · somente leitura</h2>
   <div id="relatorio" aria-live="polite"></div>
 </section>
-<div class="esteira so-admin">
+<nav class="areas" id="areas" aria-label="Áreas">
+  <button data-area="hoje">Hoje <span class="cont" id="cHoje">–</span></button>
+  <button data-area="processos">Processos</button>
+  <button data-area="clientes">Clientes</button>
+  <button data-area="operacao">Operação <span class="cont" id="cOperacao">–</span></button>
+</nav>
+<div class="esteira so-admin" id="esteira" hidden>
   <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
   <div class="seta">→</div>
   <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">2 · Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
@@ -111,34 +138,42 @@
   <div class="seta">·</div>
   <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
 </div>
-<nav class="abas" id="abas">
-  <button data-aba="hoje" class="so-admin">Hoje <span class="cont" id="cHoje">–</span></button>
-  <button data-aba="carteira">Carteiras</button>
-  <button data-aba="base" class="ativa">Processos</button>
-  <button data-aba="pendencias" class="so-admin">Pendências</button>
-  <button data-aba="saude" class="so-admin">Saúde <span class="cont" id="cSaude">–</span></button>
-  <button data-aba="propostas" class="so-admin">Propostas <span class="cont" id="cPropostas">–</span></button>
-  <button data-aba="sinais" class="so-admin">Sinais <span class="cont" id="cSinais">–</span></button>
-  <button data-aba="eventos">Eventos</button>
-  <button data-aba="sql" id="abaSql">Consulta SQL</button>
-  <button data-aba="solicitacoes" id="abaSolicitar">Solicitações</button>
-  <button data-aba="formato">Formato</button>
-  <button data-aba="visoes" class="so-admin">Clientes</button>
-  <button data-aba="manutencao" class="so-admin">Manutenção</button>
-  <button data-aba="auditoria" class="so-admin">Auditoria</button>
+<nav class="abas" id="abas" aria-label="Abas da área">
+  <button data-aba="inicio" data-area="cliente">Início</button>
+  <button data-aba="hoje" data-area="hoje">O que fazer</button>
+  <button data-aba="base" data-area="processos cliente">Processos</button>
+  <button data-aba="solicitacoes" data-area="hoje cliente" id="abaSolicitar">Pedidos</button>
+  <button data-aba="faltas" data-area="processos">O que falta</button>
+  <button data-aba="manter" data-area="processos">Manter atualizado</button>
+  <button data-aba="eventos" data-area="processos cliente">Novidades</button>
+  <button data-aba="visoes" data-area="clientes">Acessos</button>
+  <button data-aba="carteira" data-area="clientes">Ver como cliente</button>
+  <button data-aba="formato" data-area="clientes cliente">Formato</button>
+  <button data-aba="sql" data-area="processos cliente" id="abaSql">Consulta SQL</button>
+  <button data-aba="pendencias" data-area="operacao">Pendências</button>
+  <button data-aba="propostas" data-area="operacao">Propostas <span class="cont" id="cPropostas">–</span></button>
+  <button data-aba="sinais" data-area="operacao">Avisos <span class="cont" id="cSinais">–</span></button>
+  <button data-aba="saude" data-area="operacao">Saúde <span class="cont" id="cSaude">–</span></button>
+  <button data-aba="manutencao" data-area="operacao">Manutenção</button>
+  <button data-aba="auditoria" data-area="operacao">Auditoria</button>
 </nav>
+
 <main>
   <section id="esquerda">
     <div id="painelBase">
       <div class="filtros">
         <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
         <input id="etiqueta" list="etiquetasConhecidas" size="28" placeholder="etiquetas: a;b (todas), !c (sem)" title="uma ou várias: cliente_x;servico_y; !arquivado exclui"><datalist id="etiquetasConhecidas"></datalist>
+        <button id="buscar" class="primario">Buscar</button>
+      </div>
+      <details class="recolhido" id="maisFiltros"><summary>Mais filtros</summary><div class="filtros">
         <label><input type="checkbox" id="conflitos"> com conflito</label>
         <label class="so-admin"><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
         <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
+        <select id="falta" title="só processos sem este dado"><option value="">completos ou não</option><option value="classe">sem classe</option><option value="orgao_julgador">sem órgão julgador</option><option value="data_distribuicao">sem data de distribuição</option><option value="valor_causa">sem valor da causa</option><option value="partes">sem partes</option><option value="documento_partes">sem CPF ou CNPJ de parte</option><option value="movimentos">sem andamentos</option></select>
         <label class="apagado">novidade desde <input type="date" id="novidades"></label>
-        <button id="buscar">Buscar</button>
-      </div>
+      </div></details>
+      <details class="recolhido" id="emLote"><summary>Etiquetar, cadastrar relação, baixar CSV</summary>
       <div class="bloco so-admin">
         <label><input type="checkbox" id="todos"> página</label>
         <span id="selecionadas" class="apagado">0 selecionadas</span>
@@ -156,8 +191,8 @@
         <input id="parte" placeholder="cliente (regex): banco x|empresa y" size="26" title="quem é o cliente: preenche parte_polo e <indicador>_parte na tabela">
         <label><input type="checkbox" id="evidencias"> com evidências</label>
         <button id="csv">Baixar CSV do filtro</button>
-      </div>
-      <table><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Último evento</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
+      </div></details>
+      <table id="tabelaBase"><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Último evento</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
       <p><button id="mais" hidden>Carregar mais</button></p>
     </div>
     <div id="painelPendencias" hidden>
@@ -171,6 +206,7 @@
   </section>
   <section id="detalhe"><p class="apagado">Escolha um processo para ver a ficha consolidada, os conflitos e as fontes; ou um grupo pendente para ver a amostra.</p></section>
 </main>
+<button id="topo">↑ Topo</button>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -182,12 +218,16 @@ localStorage.removeItem("datalake-token");
 let token = sessionStorage.getItem("datalake-token") || "";
 let eu = null; // GET /v1/quem-sou
 let comoCliente = null; // curador/ia: "ver como" este cliente na aba Carteiras
-let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "base";
+let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "hoje"; let trocando = 0;
 
 async function api(caminho, opcoes = {}, texto = false) {
   if (!token) throw new Error("Informe seu token.");
   const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
-  if (!r.ok) { const corpo = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${corpo.detail ? JSON.stringify(corpo.detail) : r.statusText}`); }
+  if (!r.ok) {
+    const corpo = await r.json().catch(() => ({}));
+    const motivo = !corpo.detail ? `${r.status}: ${r.statusText}` : typeof corpo.detail === "string" ? corpo.detail : JSON.stringify(corpo.detail);
+    throw Object.assign(new Error(motivo), {status: r.status, corpo});
+  }
   return texto ? r.text() : r.json();
 }
 function erro(e) { $("erro").textContent = e ? String(e.message || e) : ""; }
@@ -249,8 +289,6 @@ async function iniciar() {
   sessionStorage.setItem("datalake-token", token);
   $("token").value = "";
   document.body.classList.add("autenticado");
-  $("abaSolicitar").hidden = !["leitor","curador","ia"].includes(eu.papel);
-  document.querySelector('[data-aba="visoes"]').hidden = eu.papel !== "curador";
   $("papel").hidden = false; $("papel").textContent = eu.cliente ? `leitor@${eu.cliente}` : eu.papel;
   $("sair").hidden = false; $("token").hidden = true; $("entrar").hidden = true;
   if (eu.papel === "supervisor") {
@@ -263,7 +301,7 @@ async function iniciar() {
   document.body.classList.toggle("curador", eu.papel === "curador");
   document.body.classList.toggle("cliente", eu.papel === "leitor");
   if (eu.papel === "leitor") return iniciarCliente();
-  contadores();
+  trocar(painel); contadores();
   try {
     const r = await api("/v1/resumo"); $("resumo").textContent = r.texto;
     etapa("eEntrada", r.recebidos, r.na_fila ? `${r.na_fila} na fila agora` : "fila vazia");
@@ -289,7 +327,6 @@ async function iniciar() {
     $("etiquetasConhecidas").innerHTML = etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }
-  if (painel !== "sinais") trocar(painel);
 }
 
 function duracao(s) {
@@ -317,15 +354,29 @@ async function verPedidos() {
   } catch (e) { erro(e); }
 }
 
-function trocar(nome, carteiraInicial) {
-  painel = nome; erro();
+// Uma aba vale para a área dela; "cliente" é a barra única do token de cliente.
+const areaDe = (b) => b.dataset.area.split(" ");
+const abas = () => [...document.querySelectorAll("#abas button")];
+const permitida = (b) => !(b.dataset.aba === "visoes" && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
+const daArea = (area) => abas().filter((b) => areaDe(b).includes(area) && permitida(b));
+let semSql = false;
+const ultimaAba = {};
+
+function trocar(nome) {
+  painel = nome; erro(); trocando++;
+  const cliente = eu.papel === "leitor";
+  const area = cliente ? "cliente" : areaDe(document.querySelector(`#abas [data-aba="${nome}"]`)).find((a) => a !== "cliente");
+  ultimaAba[area] = nome;
+  const visiveis = daArea(area);
+  abas().forEach((b) => { b.hidden = !visiveis.includes(b); b.classList.toggle("ativa", b.dataset.aba === nome); });
+  document.querySelectorAll("#areas button").forEach((b) => b.classList.toggle("ativa", b.dataset.area === area));
+  $("esteira").hidden = area !== "operacao";
   $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias"; $("painelOp").hidden = !(nome in OPERACAO);
   $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
-  document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === nome));
-  $("segredo")?.replaceChildren();
+  $("segredo")?.replaceChildren(); $("painelOp").onclick = null;
   if (nome === "base" || nome === "pendencias") $("detalhe").innerHTML = `<p class="apagado">Escolha um processo para ver a ficha consolidada${nome === "pendencias" ? ", ou um grupo pendente para ver a amostra" : ""}.</p>`;
-  if (nome === "base") buscar(true); else if (nome === "pendencias") pendencias();
-  else { $("detalhe").innerHTML = ""; OPERACAO[nome](carteiraInicial).catch(erro); }
+  if (nome === "base") buscar(true).finally(() => trocando--); else if (nome === "pendencias") pendencias().finally(() => trocando--);
+  else { op('<p class="apagado">Carregando…</p>'); $("detalhe").innerHTML = ""; OPERACAO[nome]().catch(erro).finally(() => trocando--); }
 }
 
 // --- Etapa 2: formatos pendentes -----------------------------------------------------------
@@ -384,6 +435,7 @@ function filtroCorpo() {
   if ($("conflitos").checked) f.conflitos = true;
   if ($("semEtiqueta").checked) f.sem_etiqueta = true;
   if ($("tem").value) f.tem = [$("tem").value];
+  if ($("falta").value) f.falta = $("falta").value;
   if ($("novidades").value) f.novidades_desde = $("novidades").value;
   return f;
 }
@@ -405,7 +457,7 @@ function linha(e) {
     <td>${(e.etiquetas || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</td></tr>`;
 }
 
-function contar() { $("selecionadas").textContent = `${selecionadas.size} selecionada${selecionadas.size === 1 ? "" : "s"}`; }
+function contar() { if (selecionadas.size) $("emLote").open = true; $("selecionadas").textContent = `${selecionadas.size} selecionada${selecionadas.size === 1 ? "" : "s"}`; }
 
 async function etiquetar(remover) {
   const etiqueta = $("novaEtiqueta").value.trim();
@@ -431,7 +483,7 @@ async function apagarEtiqueta() {
     let r;
     try { r = await api(url, {method: "DELETE"}); }
     catch (e) {
-      if (!String(e.message).startsWith("422") || !confirm(`${e.message}\n\nRemover mesmo assim?`)) throw e;
+      if (e.status !== 422 || !confirm(`${e.message}\n\nRemover mesmo assim?`)) throw e;
       r = await api(url + "?forcar=true", {method: "DELETE"});
     }
     erro(`${r.removidas} processo(s) sem a etiqueta ${r.etiqueta}`);
@@ -552,6 +604,20 @@ async function conflitosEmLote(depois) {
   };
 }
 
+const podePedir = () => eu.solicitar !== false; // false: o acesso do cliente não faz pedidos
+function oQueFalta(nota) {
+  const falta = nota.falta || []; const equipe = eu.papel !== "leitor";
+  const pecas = [...new Set(falta.map((f) => f.peca).filter(Boolean))];
+  const sem = falta.filter((f) => !f.peca).map((f) => f.o_que);
+  if (!falta.length && !equipe) return "";
+  return `<div class="cartao"><h3>O que falta</h3>
+    ${falta.length ? `<p>${falta.map((f) => `<span class="chip ${f.peca ? "conflito" : ""}">${esc(f.o_que)}</span>`).join(" ")}</p>` : '<p class="apagado">Nada: a ficha tem o essencial.</p>'}
+    ${sem.length ? `<p class="apagado">As fontes consultadas não informam: ${esc(sem.join(", "))}.</p>` : ""}
+    ${pecas.length && podePedir() ? `<button class="primario" data-pedir-falta="${esc(pecas.join(","))}">Pedir o que falta</button> <span class="apagado">${pecas.map((p) => esc(PECAS[p] || p)).join(", ")}</span>` : ""}
+    ${equipe ? `<p style="margin-bottom:0">Manter atualizado a cada <select id="manterDias"><option>7</option><option>15</option><option selected>30</option><option>90</option></select> dias <button class="mini" data-manter="1">ativar</button></p>` : ""}
+    <div id="pedidoFalta"></div></div>`;
+}
+
 function observacao(info) {
   const partes = [];
   if (info.criterio === "recente" && info.data) partes.push(`mais recente (${esc(quando(info.data))})`);
@@ -604,6 +670,7 @@ function desenhar(nota) {
       ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button></p>
     ${confianca(nota.confianca)}
+    ${oQueFalta(nota)}
     <div id="ficha"></div>
     <div id="arquivos"></div>
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
@@ -623,6 +690,10 @@ function desenhar(nota) {
 
 // PDFs da ficha (D-106). Link http(s) abre direto; o que a API guarda na pasta dela é baixado
 // com o token, porque uma âncora comum não o levaria.
+const SITUACAO = {pronto: "pronto", capturando: "capturando", em_analise: "em análise", nao_deu: "não deu", invalido: "número inválido"};
+const COR = {pronto: "confirmado", nao_deu: "conflito", invalido: "conflito"};
+const costuma = (p) => p.previsao ? ` · costuma levar ${duracao(p.previsao.tipico_minutos * 60)}` : "";
+const emPe = (itens) => `<ul>${itens.map((i) => `<li>${esc(PECAS[i.peca] || i.peca || "captura")}: <span class="chip ${COR[i.situacao] || ""}">${SITUACAO[i.situacao] || esc(i.situacao)}</span> <span class="apagado">${esc(i.motivo || "")}${costuma(i)}</span></li>`).join("")}</ul>`;
 const PECAS = {copia_integral: "cópia integral", peticao_inicial: "petição inicial", documento: "documento", dados: "dados", capa: "capa", movimentos: "andamentos"};
 async function mostrarArquivos(entidade) {
   const { arquivos } = await api(`/v1/entidades/${encodeURIComponent(entidade)}/arquivos`);
@@ -640,6 +711,19 @@ async function mostrarArquivos(entidade) {
 $("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ach")) $("achResultado").innerHTML = ""; });
 $("detalhe").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.pedirFalta || b.dataset.manter) {
+    b.disabled = true; erro();
+    try {
+      if (b.dataset.manter) {
+        const r = await enviar("/v1/acompanhamentos", {numero: atual, dias: Number($("manterDias").value)}, "PUT");
+        $("pedidoFalta").innerHTML = `<p>Ativado: nova captura a cada ${r.dias} dias. As regras ficam em Processos, Manter atualizado.</p>`;
+      } else {
+        const r = await enviar("/v1/processos", {numeros: [atual], pecas: b.dataset.pedirFalta.split(","), formato: "nenhum", atualizar: true});
+        $("pedidoFalta").innerHTML = emPe(r.itens[0].pedidos);
+      }
+    } catch (e) { erro(e); b.disabled = false; }
+    return;
+  }
   if (b.id === "achConferir" || b.id === "achGravar") { b.disabled = true; await processosAchados(b.id === "achGravar"); b.disabled = false; return; }
   if (b.id === "relEnviar") { enviarRelacao(); return; }
   if (b.dataset.arquivo) { ev.stopImmediatePropagation(); erro(); try { await baixar(b.dataset.arquivo, b.dataset.nome); } catch (e) { erro(e); } return; }
@@ -736,22 +820,30 @@ $("apagarEtiqueta").onclick = apagarEtiqueta;
 $("relacao").onclick = relacao;
 $("csv").onclick = baixarCsv;
 $("tem").onchange = () => buscar(true);
+$("falta").onchange = () => buscar(true);
 // --- Operação: acompanhar e agir (D-76) ----------------------------------------------------
 // Cada aba desenha a lista à esquerda e o detalhe à direita. O que o token não pode ver
 // (ex.: leitor) aparece como erro 403 na própria aba; nada é escondido por papel aqui.
 const op = (html) => { $("painelOp").innerHTML = html; };
-const det = (html) => { $("detalhe").innerHTML = html; };
+const det = (html) => {
+  $("detalhe").innerHTML = html;
+  if (!trocando && html && innerWidth <= 900) $("detalhe").scrollIntoView(); // no celular o detalhe fica embaixo
+};
 const data = (s) => s ? new Date(s * 1000).toLocaleString("pt-BR") : "";
 const json = (v) => `<pre class="texto">${esc(JSON.stringify(v, null, 2))}</pre>`;
 // O que o cliente precisa para se conectar, pronto para copiar e colar.
 const conexao = (segredo) => `Painel: ${location.origin}/ui
-API: ${location.origin}/v1 (documentação em ${location.origin}/docs)
+API: ${location.origin}/v1 (comece por POST /v1/processos)
 MCP: ${location.origin}/mcp
+Rotas e respostas: ${location.origin}/docs/cliente
 
 Cabeçalho em toda chamada:
 Authorization: Bearer ${segredo}
 
-Buscar e ler um processo:
+Um processo: traz o que há e pede o que falta
+curl -X POST -H "Authorization: Bearer ${segredo}" -H "Content-Type: application/json" -d '{"numeros":["NUMERO_CNJ"]}' "${location.origin}/v1/processos"
+
+Buscar e ler:
 curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades?q=NOME"
 curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades/NUMERO_CNJ"
 
@@ -779,12 +871,101 @@ const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", aviso
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
-  try { const t = await api("/v1/telemetria"); contador("cSaude", t.melhorias.length, t.estado !== "ok"); } catch (e) { contador("cSaude", null); }
-  try { const { propostas } = await api("/v1/propostas?estado=avaliada"); contador("cPropostas", propostas.length, true); } catch (e) { contador("cPropostas", null); }
-  try { const { sinais } = await api("/v1/sinais?estado=aberto"); contador("cSinais", sinais.length, true); } catch (e) { contador("cSinais", null); }
+  let soma = 0; let alerta = false;
+  const contar = async (id, ler) => { try { const [n, a] = await ler(); contador(id, n, a); soma += n; alerta ||= a; } catch (e) { contador(id, null); } };
+  await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
+  await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });
+  await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
+  contador("cOperacao", soma, alerta);
 }
 
+const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
+const novidade = (e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(EVENTO[e.tipo] || e.tipo)}</span> ${e.entidade ? `<a href="#" data-abrir="${esc(e.entidade)}">${esc(e.entidade)}</a>` : esc(e.pessoa || "")}</span></div>`;
+
 const OPERACAO = {
+  // A porta de entrada do cliente: uma busca, os pedidos dele e o que mudou.
+  async inicio() {
+    const k = await api("/v1/carteira");
+    op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
+      <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
+      <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>O que mudou</h3><div id="iMudou" class="apagado">Carregando…</div></div>
+      ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
+      <details><summary>Usar por API ou agente de IA</summary><pre class="texto">${esc(conexao("SEU_TOKEN"))}</pre></details>`);
+    det('<p class="apagado">Busque um processo ou escolha um da lista.</p>');
+    $("busca").onsubmit = (ev) => { ev.preventDefault(); procurar($("buscaTexto").value.trim()).catch(erro); };
+    $("painelOp").onclick = (ev) => {
+      const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); return abrir(a.dataset.abrir); }
+      const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); }
+      if (ev.target.dataset.aba) trocar(ev.target.dataset.aba);
+    };
+    const [pedidos, mudou] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos?recentes=true&limite=100")]);
+    if (!$("iPedidos")) return;
+    const porNumero = new Map();
+    for (const i of pedidos.itens) porNumero.set(i.numero, [...(porNumero.get(i.numero) || []), i]);
+    $("iPedidos").innerHTML = [...porNumero].slice(0, 6).map(([n, itens]) => `<div class="campo"><a href="#" data-abrir="${esc(n)}">${esc(n)}</a><div>${itens.map((i) => `<span class="chip ${COR[i.situacao] || ""}" title="${esc((i.motivo || "") + costuma(i))}">${esc(PECAS[i.peca] || i.peca || "captura")}: ${SITUACAO[i.situacao]}</span>`).join("")}</div></div>`).join("") + (porNumero.size > 6 ? '<button class="mini" data-aba="solicitacoes">ver todos</button>' : "")
+      || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
+    // Uma linha por processo: as vinte pessoas de um processo novo são uma novidade só.
+    const porProcesso = new Map();
+    for (const e of mudou.itens.filter((e) => e.entidade)) { const v = porProcesso.get(e.entidade) || {quando: e.quando, tipos: new Set()}; v.tipos.add(e.tipo); porProcesso.set(e.entidade, v); }
+    $("iMudou").innerHTML = [...porProcesso].slice(0, 10).map(([n, v]) => {
+      const tipos = v.tipos.has("processo_novo") ? [...v.tipos].filter((t) => !["pessoa_entrou", "itens_novos", "marco_novo"].includes(t)) : [...v.tipos];
+      return `<div class="campo"><a href="#" data-abrir="${esc(n)}">${esc(n)}</a><div>${tipos.map((t) => `<span class="chip">${esc(EVENTO[t] || t)}</span>`).join("")} <span class="apagado">${data(v.quando)}</span></div></div>`;
+    }).join("") || "Nada novo.";
+  },
+
+  async faltas() {
+    op(`<h2>O que falta</h2><p class="apagado">Dados essenciais ausentes, e em quantos processos ainda há uma fonte não consultada que pode trazê-los.</p>
+      <div class="filtros"><input id="ftEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta (vazio: a base toda)" size="28"><button id="ftVer">Ver</button></div><div id="ftLista"></div>`);
+    const carregar = async () => {
+      const etiqueta = $("ftEtiqueta").value.trim();
+      const f = await api("/v1/faltas" + (etiqueta ? "?etiqueta=" + encodeURIComponent(etiqueta) : ""));
+      $("ftLista").innerHTML = `<p>${f.processos} processo(s) · ${f.minimas} só com o número ou pouco mais</p>
+        <table><thead><tr><th>Dado</th><th>Sem ele</th><th>Vale pedir</th><th></th></tr></thead><tbody>${f.itens.map((i) => `<tr><td>${esc(i.o_que)}</td><td>${i.processos}</td><td>${i.da_para_pedir}</td>
+          <td>${i.processos ? `<button class="mini" data-ver="${i.codigo}">ver</button> ` : ""}${i.da_para_pedir ? `<button class="mini" data-pedir="${i.codigo}">pedir</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+    };
+    $("ftVer").onclick = () => carregar().catch(erro);
+    $("painelOp").onclick = async (ev) => {
+      const { ver, pedir } = ev.target.dataset; const etiqueta = $("ftEtiqueta").value.trim();
+      if (ver) { $("falta").value = ver; $("maisFiltros").open = true; $("etiqueta").value = etiqueta; return trocar("base"); }
+      if (!pedir) return;
+      erro();
+      try {
+        const corpo = {falta: pedir, etiqueta: etiqueta || null, lote: "falta-" + pedir.replaceAll("_", "-")};
+        const s = await enviar("/v1/pedidos:lote", {...corpo, simular: true});
+        if (!s.criados) return det(`<p>Nada a pedir: ${s.ja_abertos} já estão na fila.</p>`);
+        if (!confirm(`Pedir aos robôs ${s.criados} captura(s)?`)) return;
+        const r = await enviar("/v1/pedidos:lote", corpo);
+        det(`<p>${r.criados} pedido(s) na fila; ${r.ja_abertos} já estavam.</p>`);
+      } catch (e) { erro(e); }
+    };
+    await carregar();
+  },
+
+  async manter() {
+    const { itens } = await api("/v1/acompanhamentos");
+    op(`<h2>Manter atualizado</h2><p class="apagado">Nova captura a cada tantos dias. O que já está em dia não é pedido de novo, e o que alguém pedir passa na frente.</p>
+      <form class="bloco" id="mnForm"><input id="mnAlvo" list="etiquetasConhecidas" placeholder="etiqueta ou número do processo" size="30" required>
+        <label>a cada <input id="mnDias" type="number" min="1" max="365" value="30" style="width:70px"> dias</label>
+        <label><input type="checkbox" id="mnPeticao"> petição inicial também</label><button class="primario">Ativar</button></form>
+      ${itens.length ? `<table><thead><tr><th>Alvo</th><th>A cada</th><th>Processos</th><th>Pedidos por dia</th><th>Última volta</th><th></th></tr></thead><tbody>${itens.map((i) => `<tr><td>${esc(i.etiqueta || i.numero)}<div class="apagado">${i.pecas.map((p) => esc(PECAS[p] || p)).join(", ")}</div></td><td>${i.dias} dias</td><td>${i.processos}</td><td>${fmt(i.pedidos_por_dia)}</td>
+        <td class="apagado">${i.ultima_em ? `${data(i.ultima_em)} · ${i.ultimos_pedidos} pedido(s)` : "ainda não"}</td><td><button class="mini" data-parar="${i.id}">parar</button></td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Nenhuma regra ainda.</p>'}`);
+    $("mnForm").onsubmit = async (ev) => {
+      ev.preventDefault(); erro();
+      const alvo = $("mnAlvo").value.trim();
+      const corpo = {[/^[\d.\-\s]+$/.test(alvo) ? "numero" : "etiqueta"]: alvo, dias: Number($("mnDias").value), pecas: ["dados", ...($("mnPeticao").checked ? ["peticao_inicial"] : [])]};
+      try {
+        const s = await enviar("/v1/acompanhamentos", {...corpo, simular: true}, "PUT");
+        if (!confirm(`${s.processos} processo(s) a cada ${s.dias} dias: cerca de ${fmt(s.pedidos_por_dia)} pedidos por dia aos robôs. Ativar?`)) return;
+        await enviar("/v1/acompanhamentos", corpo, "PUT"); trocar("manter");
+      } catch (e) { erro(e); }
+    };
+    $("painelOp").onclick = async (ev) => {
+      const id = ev.target.dataset.parar; if (!id || !confirm("Parar de atualizar? O que já está na fila continua.")) return;
+      try { await api("/v1/acompanhamentos/" + id, {method: "DELETE"}); trocar("manter"); } catch (e) { erro(e); }
+    };
+  },
+
   async hoje() {
     const h = await api("/v1/curadoria/hoje");
     contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1));
@@ -797,7 +978,11 @@ const OPERACAO = {
         <table><tbody>${h.eficiencia.sinais.map((s) => `<tr title="Meta: ${esc(s.meta)}"><td>${BOLA[s.situacao]}</td><td><b>${esc(s.pergunta)}</b><br><span class="apagado">${esc(s.texto)}</span></td></tr>`).join("")}</tbody></table></div>
       <h3>O que fazer hoje</h3>
       ${h.itens.length ? h.itens.map((i) => `<div class="grupo${i.prioridade === 1 ? " gravidade-alta" : ""}"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.quem_decide === "curador" && !curador ? ' <span class="chip">só curador decide</span>' : ""}</div>
-        <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}`);
+        <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
+      <details style="margin-top:12px"><summary>Ligar um agente de IA ou um robô</summary>
+        <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre.</p>
+        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia", "/mcp?perfil=curadoria"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Tudo", "/mcp"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
+    det('<p class="apagado">Escolha um item da fila para resolver aqui.</p>');
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("button"); if (!b) return;
       if (b.dataset.ir) return trocar(b.dataset.ir);
@@ -918,17 +1103,17 @@ const OPERACAO = {
   },
 
   async eventos() {
-    op(`<div class="filtros"><input id="evTipo" placeholder="tipo (vírgula)" size="20"><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
+    op(`<div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
       <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
     let itens = [];
     const carregar = async () => {
       const p = new URLSearchParams({recentes: "true", limite: "100"});
       for (const [id, k] of [["evTipo", "tipo"], ["evEntidade", "entidade"], ["evEtiqueta", "etiqueta"]]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
       itens = (await api("/v1/eventos?" + p)).itens;
-      $("evLista").innerHTML = itens.map((e, i) => `<tr class="linha" data-ev="${i}"><td>${e.id}</td><td class="apagado">${data(e.quando)}</td><td><span class="chip">${esc(e.tipo)}</span></td><td>${esc(e.entidade || e.pessoa || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nenhum evento.</td></tr>`;
+      $("evLista").innerHTML = itens.map((e, i) => `<tr class="linha" data-ev="${i}"><td>${e.id}</td><td class="apagado">${data(e.quando)}</td><td><span class="chip" title="${esc(e.tipo)}">${esc(EVENTO[e.tipo] || e.tipo)}</span></td><td>${esc(e.entidade || e.pessoa || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nada novo.</td></tr>`;
     };
     $("evBuscar").onclick = () => carregar().catch(erro);
-    $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>evento #${e.id} · ${esc(e.tipo)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
+    $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>${esc(EVENTO[e.tipo] || e.tipo)} · ${data(e.quando)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
     $("detalhe").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
     await carregar();
   },
@@ -973,22 +1158,21 @@ const OPERACAO = {
   async solicitacoes() {
     const cliente = eu.papel === "leitor";
     atual = null;
-    op(`<h2>Solicitações de captura</h2>
+    op(`<h2>${cliente ? "Meus pedidos" : "Pedidos dos clientes"}</h2>
       ${cliente && eu.solicitar !== false ? `<div class="cartao">
         <label for="pedidoTexto">Número CNJ do processo. Para vários, cole um por linha (até 100). Também aceita uma publicação DJEN em JSON.</label>
         <textarea id="pedidoTexto" rows="3" style="min-height:64px" maxlength="65536" placeholder="0000000-00.0000.0.00.0000"></textarea>
         <label class="opcao"><input type="checkbox" name="peca" value="dados" checked> Dados do processo (capa e andamentos)</label>
         <label class="opcao"><input type="checkbox" name="peca" value="peticao_inicial"> Petição inicial</label>
         <label class="opcao"><input type="checkbox" name="peca" value="copia_integral"> Cópia integral em PDF</label>
-        <p class="apagado">${eu.pedidos === "direto" ? "Vai direto para os robôs e o processo entra na sua carteira." : "A equipe revisa a solicitação antes da captura."}</p>
-        <button id="pedirCaptura" class="primario">Solicitar captura</button></div>` : ""}
-      <label>Mostrar <select id="estadoFila"><option value="">Todas</option><option value="pendente">Pendentes</option>
+        <p class="apagado">${eu.pedidos === "direto" ? "Vai direto para os robôs e o processo entra na sua carteira." : "A equipe revisa o pedido antes da captura."}</p>
+        <button id="pedirCaptura" class="primario">Pedir</button></div>` : ""}
+      <label ${cliente ? "hidden" : ""}>Mostrar <select id="estadoFila"><option value="">Todas</option><option value="pendente">Pendentes</option>
         <option value="encaminhada">Encaminhadas</option><option value="disponivel">Já disponíveis</option><option value="recusada">Recusadas</option></select></label>
       <div id="todosPendentes" class="bloco" hidden></div>
       <div id="pedidosLista"></div><button id="proxPedidos" hidden>Carregar mais</button>`);
     det('<p class="apagado">Escolha um protocolo para conferir os detalhes.</p>');
     let cursor = null;
-    const ESTADOS = {pendente: "em análise", encaminhada: "capturando", disponivel: "já disponível", invalido: "número inválido"};
     const filtro = $("estadoFila");
     filtro.value = cliente ? "" : "pendente";
     const vistos = [];
@@ -1005,7 +1189,7 @@ const OPERACAO = {
       // Um pedido do cliente vira um protocolo por peça: decide-se o processo de uma vez.
       const irmaos = decide ? vistos.filter((v) => v.id !== i.id && v.cliente === i.cliente && v.numero === i.numero && v.estado === "pendente") : [];
       det(`<h2>Protocolo #${i.id}</h2><p><b>${esc(i.numero)}</b> · ${esc(PECAS[i.peca] || i.peca || "captura")} · ${data(i.criado_em)}</p>
-        <p>Situação: ${esc(i.situacao)}</p>
+        ${emPe([i])}
         ${i.situacao === "pronto" ? '<button class="primario" id="verProcesso">Abrir o processo</button>' : ""}
         ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>
           <label class="opcao"><input type="checkbox" id="liberarCarteira" checked> Pôr o processo na carteira do cliente</label>
@@ -1030,7 +1214,7 @@ const OPERACAO = {
       const {itens, proximo} = await api("/v1/solicitacoes?recentes=true" + (cursor ? "&antes_de=" + cursor : "") + (estado ? "&estado=" + estado : ""));
       if ($("estadoFila") !== filtro || estado !== filtro.value) return;
       if (painel !== "solicitacoes") return;
-      if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhuma solicitação nesta fila.";
+      if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhum pedido aqui.";
       cursor = proximo;
       for (const i of itens) {
         vistos.push(i);
@@ -1044,7 +1228,7 @@ const OPERACAO = {
         }
         const b = document.createElement("button");
         b.dataset.protocolo = i.id; b.title = "Protocolo #" + i.id;
-        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${i.situacao}`;
+        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${SITUACAO[i.situacao]}`; b.className = COR[i.situacao] || "";
         b.onclick = () => verProtocolo(i);
         grupos.get(chave).append(b);
       }
@@ -1075,14 +1259,14 @@ const OPERACAO = {
         if (numeros.length > 1) {
           const r = await enviar("/v1/solicitacoes:lote", {numeros, pecas});
           trocar("solicitacoes");
-          det(`<h2>${r.itens.length} processos recebidos</h2><p>${Object.entries(r.contagem).map(([k, n]) => `${n} ${esc(ESTADOS[k] || k)}`).join(" · ")}</p>
-            <table>${r.itens.map((i) => `<tr><td>${esc(i.numero)}</td><td>${esc(i.motivo || ESTADOS[i.estado] || i.estado)}${i.aviso ? `<div class="aviso alerta">${esc(i.aviso)}</div>` : ""}</td></tr>`).join("")}</table>`);
+          det(`<h2>${r.itens.length} processos recebidos</h2><p>${Object.entries(r.contagem).map(([k, n]) => `${n} ${esc(SITUACAO[k] || k)}`).join(" · ")}</p>
+            <table>${r.itens.map((i) => `<tr><td>${esc(i.numero)}</td><td>${esc(i.motivo || SITUACAO[i.situacao])}${i.aviso ? `<div class="aviso alerta">${esc(i.aviso)}</div>` : ""}</td></tr>`).join("")}</table>`);
           return;
         }
         const corpo = texto.startsWith("{") ? {publicacao:JSON.parse(texto)} : {numero:texto};
         const r = await enviar("/v1/solicitacoes", {...corpo, pecas});
         trocar("solicitacoes");
-        det(`<h2>Solicitação recebida</h2><p><b>${esc(r.numero)}</b></p><ul>${(r.itens || []).map((i) => `<li>#${i.id} · ${esc(PECAS[i.peca] || i.peca)}: ${esc(ESTADOS[i.estado] || i.estado)}</li>`).join("")}</ul>${r.aviso ? `<p class="aviso alerta">${esc(r.aviso)}</p>` : ""}`);
+        det(`<h2>Pedido recebido</h2><p><b>${esc(r.numero)}</b></p>${emPe(r.itens || [r])}${r.aviso ? `<p class="aviso alerta">${esc(r.aviso)}</p>` : ""}`);
       } catch(e) { erro(e); } finally { if ($("pedirCaptura")) $("pedirCaptura").disabled = false; }
     };
     await carregar();
@@ -1232,24 +1416,22 @@ const OPERACAO = {
     };
   },
 
-  async carteira(inicial) {
-    // Leitor: a própria carteira. Curador e ia: "ver como" qualquer cliente das visões.
-    let alvo = eu && eu.cliente;
-    let seletor = "";
-    if (!alvo) {
+  async carteira() {
+    // "Ver como" qualquer cliente das visões.
+    let alvo; let seletor = "";
+    {
       const clientes = [...new Set((await api("/v1/visoes").catch(() => ({visoes: []}))).visoes.map((v) => v.cliente))];
-      if (!clientes.length) { op(`<p class="apagado">Nenhum cliente com visão ainda. Dê acesso na aba Clientes.</p>`); return; }
+      if (!clientes.length) { op(`<p class="apagado">Nenhum cliente com visão ainda. Dê acesso em Acessos.</p>`); return; }
       alvo = comoCliente && clientes.includes(comoCliente) ? comoCliente : clientes[0];
       seletor = `<div class="filtros"><b>Ver como</b> <select id="kCliente">${clientes.map((c) => `<option ${c === alvo ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
         <span class="apagado">é exatamente o que o token leitor@${esc(alvo)} enxerga</span></div>`;
     }
-    const k = inicial || await api("/v1/carteira" + (eu && eu.cliente ? "" : "?cliente=" + encodeURIComponent(alvo)));
+    const k = await api("/v1/carteira?cliente=" + encodeURIComponent(alvo));
     const compartilhada = (e) => Array.isArray(e.compartilhada) ? (e.compartilhada.length ? `compartilhada com ${esc(e.compartilhada.join(", "))}` : "só deste cliente") : (e.compartilhada ? "compartilhada com outros clientes" : "");
     op(`${seletor}<div class="numeros"><div><b>${k.processos}</b>${k.geral ? "processos na base" : "processos na carteira"}</div><div><b>${k.etiquetas.length}</b>etiquetas</div><div><b>${k.consulta_sql ? "sim" : "não"}</b>consulta SQL</div></div>
       <div class="cartoes">${k.geral ? `<div class="grupo"><span class="chip confirmado">visão geral</span><b class="n">${k.processos}</b>
         <span class="apagado">a base inteira</span><div style="margin-top:6px"><button class="mini" data-ir="">ver processos</button> <button class="mini" data-novidades="">novidades</button></div></div>` : ""}${k.etiquetas.map((e) => `<div class="grupo" data-etiqueta="${esc(e.etiqueta)}"><span class="chip">${esc(e.etiqueta)}</span><b class="n">${e.processos}</b>
-        <span class="apagado">${compartilhada(e)}</span><div style="margin-top:6px"><button class="mini" data-ir="${esc(e.etiqueta)}">ver processos</button> <button class="mini" data-novidades="${esc(e.etiqueta)}">novidades</button></div></div>`).join("") || (k.geral ? "" : `<p class="apagado">Nenhuma etiqueta na visão.</p>`)}</div>
-      ${eu && eu.cliente ? `<details style="margin-top:12px"><summary>Usar por API ou MCP</summary><pre class="texto">${esc(conexao("SEU_TOKEN"))}</pre></details>` : ""}`);
+        <span class="apagado">${compartilhada(e)}</span><div style="margin-top:6px"><button class="mini" data-ir="${esc(e.etiqueta)}">ver processos</button> <button class="mini" data-novidades="${esc(e.etiqueta)}">novidades</button></div></div>`).join("") || (k.geral ? "" : `<p class="apagado">Nenhuma etiqueta na visão.</p>`)}</div>`);
     if ($("kCliente")) $("kCliente").onchange = (ev) => { comoCliente = ev.target.value; OPERACAO.carteira().catch(erro); };
     $("painelOp").onclick = async (ev) => {
       const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); return; }
@@ -1257,7 +1439,7 @@ const OPERACAO = {
       if (nov) {
         try {
           const r = await api("/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {})}));
-          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3>${r.itens.map((e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(e.tipo)}</span> <a href="#" data-abrir="${esc(e.entidade || "")}">${esc(e.entidade || e.pessoa || "")}</a></span></div>`).join("") || `<p class="apagado">nada novo</p>`}</div>`);
+          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3>${r.itens.map(novidade).join("") || `<p class="apagado">nada novo</p>`}</div>`);
           $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
         } catch (e) { erro(e); }
       }
@@ -1318,24 +1500,44 @@ async function verProposta(id) {
 }
 
 async function iniciarCliente() {
-  let inicial;
-  // Token leitor@cliente (D-78): sem esteira nem curadoria; carteira, processos, eventos e SQL.
+  // Token leitor@cliente (D-78): sem áreas, esteira nem curadoria.
   try {
-    const k = await api("/v1/carteira"); inicial = k;
+    const k = await api("/v1/carteira");
     $("resumo").textContent = k.geral ? `${k.cliente}: visão geral, ${k.processos} processo(s)` : `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
     $("etiquetasConhecidas").innerHTML = k.etiquetas.map((e) => `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.processos})</option>`).join("");
-    $("abaSql").hidden = !k.consulta_sql || eu.solicitar !== undefined;
-    document.querySelector('#abas button[data-aba="carteira"]').textContent = "Carteira";
+    semSql = !k.consulta_sql || eu.solicitar !== undefined; // SQL é do token de papel, não do compartilhado
   } catch (e) { erro(e); }
   if (eu.aviso) $("resumo").textContent += ` · ${eu.aviso}`;
   try {
     const { indicadores } = await api("/v1/analises/colunas");
     $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
   } catch (e) { /* sem análises */ }
-  trocar("carteira", inicial);
+  trocar("inicio");
+}
+
+// Uma caixa só: número abre (ou oferece pedir); o resto é busca.
+async function procurar(texto) {
+  if (!texto) return;
+  erro();
+  if (!/^[\d.\-\/\s]{15,}$/.test(texto) || [11, 14].includes(texto.replace(/\D/g, "").length)) { $("q").value = texto; $("etiqueta").value = ""; return trocar("base"); }
+  try { const nota = await api("/v1/entidades/" + encodeURIComponent(texto)); atual = nota.entidade; desenhar(nota); if (innerWidth <= 900) $("detalhe").scrollIntoView(); return; }
+  catch (e) { if (e.status === 422) return det(`<h2>Confira o número</h2><p>${esc(e.message)}</p>`); if (e.status !== 404) throw e;
+    if (e.corpo.situacao) return det(`<h2>${esc(texto)}</h2><p>Você já pediu este processo.</p>${emPe(e.corpo.pedidos)}`); }
+  det(`<h2>${esc(texto)}</h2><p>Não está na sua carteira, ou ainda não foi capturado.</p>${podePedir() ? '<button class="primario" id="pedirEste">Pedir este processo</button>' : "<p>Este acesso não faz pedidos: fale com quem o forneceu.</p>"}`);
+  if ($("pedirEste")) $("pedirEste").onclick = async () => {
+    $("pedirEste").disabled = true;
+    try {
+      const {itens: [i]} = await enviar("/v1/processos", {numeros: [texto], formato: "nenhum"});
+      if (i.situacao === "pronto") return abrir(i.numero);
+      det(`<h2>${esc(i.numero)}</h2><p>Pedido feito. Quando chegar, aparece aqui e em Meus pedidos.</p>${emPe(i.pedidos)}${i.aviso ? `<p class="aviso alerta">${esc(i.aviso)}</p>` : ""}`);
+    } catch (e) { erro(e); }
+  };
 }
 
 $("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
+$("areas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-area]"); if (b) trocar(ultimaAba[b.dataset.area] || daArea(b.dataset.area)[0].dataset.aba); });
+$("topo").onclick = () => scrollTo({top: 0, behavior: "smooth"});
+addEventListener("scroll", () => $("topo").classList.toggle("visivel", scrollY > 500), {passive: true});
 if (token) $("token").value = token;
 </script>
 </body>

@@ -1381,3 +1381,54 @@ certo ou ter a captura. A reanálise (D-109) refaz as fichas que perderam dado a
 
 *Fora por enquanto.* Arquivo `.xlsx` (colar da planilha resolve, sem biblioteca nova), processo sem
 CNJ e a lista de quem monitorar.
+
+## Pedir e receber; painel por tarefa (0.11.0)
+
+**D-115. Uma chamada pede e entrega.**
+Completa D-105 e D-111. Substitui neles o campo `estado` que o cliente via.
+
+*O problema.* Para ter um processo, o cliente consultava, recebia 404, pedia a captura, consultava a
+fila e voltava à ficha. O 404 dizia "peça a captura" mesmo a quem já tinha pedido, e a situação vinha
+em dois campos (`estado` e `captura`) com palavras da equipe.
+
+- **`POST /v1/processos`** entrega a ficha do que está em dia e pede o resto. Repetir a mesma chamada
+  é acompanhar: não cria pedido novo. Falha recente também não vira pedido a cada volta.
+- **Situação única:** `pronto`, `capturando`, `em_analise`, `nao_deu` ou `invalido`, com o motivo.
+  `estado` continua para a equipe, que decide a fila por ele.
+- **Previsão** é a mediana do que já foi entregue da mesma peça. Sem amostra, fica vazia: um prazo
+  inventado é pior do que nenhum.
+- **"Em dia" é quando o tribunal foi visto**, e não quando a ficha foi publicada. Reanalisar ou importar
+  acervo antigo fazia dado velho passar por novo, e o pedido não chegava ao robô.
+- **Número com dígito errado** é 422 com a explicação, e não "não encontrado". A equipe ainda abre o
+  que estiver pendente com esse número.
+- As regras de visibilidade (D-64, D-107, D-108) não mudam.
+
+**D-116. O que falta é dito, e só se pede o que pode trazer.**
+Sete dados essenciais: classe, órgão julgador, distribuição, valor da causa, partes, documento de parte
+e andamentos. A ficha diz quais faltam e qual peça pode trazê-los. Se a peça já foi capturada e o dado
+não veio, não há o que pedir: repetir a captura gastaria o robô à toa. A mesma conta vale para a
+carteira (`GET /v1/faltas`), para o filtro `falta` e para o pedido em lote.
+
+A **ficha simples** (`formato=simples`) traz o valor direto em cada campo e, em `fontes`, de onde cada
+um veio e quem discorda. A completa repete em `registros` o que já consolidou, e não muda.
+
+**D-117. Manter atualizado é uma regra, não um agendador de quem consome.**
+Uma regra por processo ou etiqueta: de quantos em quantos dias e quais peças. O serviço varre a cada
+hora e põe na fila o que venceu, com prioridade abaixo de qualquer pedido de pessoa e com teto por
+volta. O que está em dia não é pedido; segredo de justiça sem captura fica de fora. Só `ia` e `curador`
+criam regras: ela gasta robô todo mês, e o cliente já tem o pedido avulso.
+
+**D-118. Cada um vê a sua parte: contrato, ferramentas e painel.**
+Substitui em D-76 as abas de operação lado a lado e em D-78 a carteira como primeira tela do cliente.
+
+- **Contrato.** `/docs/cliente` e `/openapi-cliente.json` têm só as rotas do cliente, com as respostas
+  descritas. Um teste compara o contrato com respostas de verdade.
+- **MCP por tarefa.** O endereço escolhe as ferramentas (`/mcp?perfil=consulta`, `curadoria` ou
+  `parsers`). O filtro economiza contexto; quem autoriza continua sendo o token.
+- **Painel em quatro áreas:** Hoje, Processos, Clientes e Operação. A equipe começa em Hoje.
+- **Cliente começa por uma busca,** pelos pedidos dele e pelo que mudou. Número fora da base pode ser
+  pedido ali mesmo.
+- **Celular:** uma coluna, sem rolagem lateral da página.
+
+O **robô modelo** (`/robo.py`) é um exemplo para copiar: reserva, envia, responde quando não deu e
+testa por pasta local. Quem o adapta escreve só a função que captura.

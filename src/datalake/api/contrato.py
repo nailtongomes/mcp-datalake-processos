@@ -21,15 +21,19 @@ Situacao = Literal["pronto", "capturando", "em_analise", "nao_deu"]
 
 
 class QuemSou(BaseModel):
+    """Os campos de pedido e validade só vêm no token de cliente criado no painel."""
+
     papel: str
     cliente: str | None
-    geral: bool = Field(description="enxerga a base inteira, e não só a própria etiqueta")
-    pedidos: Literal["nao", "revisar", "direto"] = Field(description="se e como pede captura")
-    solicitar: bool
     token: str = Field(description="impressão do token, para conferir qual é; não é o segredo")
-    expira_em: int | None
-    dias_restantes: int | None
-    aviso: str | None
+    geral: bool = Field(default=False, description="enxerga a base inteira")
+    pedidos: Literal["nao", "revisar", "direto"] | None = Field(
+        default=None, description="se e como pede captura"
+    )
+    solicitar: bool | None = None
+    expira_em: int | None = None
+    dias_restantes: int | None = None
+    aviso: str | None = None
 
 
 class Previsao(BaseModel):

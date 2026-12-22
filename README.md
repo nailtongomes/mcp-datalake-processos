@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -11,6 +11,16 @@ de conexão. O contrato HTTP está em `/openapi.json` e a documentação em
 `/docs`. Configure o cliente MCP com Streamable HTTP em `/mcp` e envie o
 token no cabeçalho `Authorization: Bearer <token>`. Use HTTPS em produção.
 O painel continua em `/ui`.
+
+**Um processo, tenha ou não na base** (D-115): a chamada entrega a ficha se houver e pede a captura se
+faltar. Repita até `situacao` ser `pronto`.
+
+```bash
+curl -X POST "$URL/v1/processos" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"numeros": ["0801234-56.2024.8.20.0001"]}'
+```
+
+Quem só consome usa `/docs/cliente`, com as rotas dele. Quem escreve robô começa por `/robo.py`.
 
 [Guia de reparo local com IA via MCP](docs/reparo-local.md)
 [Diagnóstico, amostras temporárias e saída AB2L](docs/diagnostico-ab2l.md)
@@ -54,11 +64,12 @@ imagens mostra o que mudou de uma versão para outra.
 | Carteiras: "ver como cliente" ![](docs/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](docs/telas/04-propostas.png) |
 | Saúde: melhorias, configuração e consumo ![](docs/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](docs/telas/06-consulta-sql.png) |
 | Eventos (o que mudou) ![](docs/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](docs/telas/11-hoje.png) |
+| O que falta, e pedir só isso ![](docs/telas/12-o-que-falta.png) | |
 
 | Cliente (token `leitor@a`) | |
 |---|---|
-| Carteira por etiqueta ![](docs/telas/08-cliente-carteira.png) | Novidades de uma etiqueta ![](docs/telas/09-cliente-novidades.png) |
-| Processos da carteira ![](docs/telas/10-cliente-processos.png) | |
+| Início: busca, pedidos e o que mudou ![](docs/telas/08-cliente-carteira.png) | Novidades ![](docs/telas/09-cliente-novidades.png) |
+| Processos da carteira ![](docs/telas/10-cliente-processos.png) | No celular ![](docs/telas/13-celular.png) |
 
 ### Para o robô, é um POST
 
@@ -180,7 +191,8 @@ Fluxo no n8n: mande tudo como `n8n:<cnj>:captura` (o script reconhece a forma) o
 certo quando souber (`autos:<cnj>:peticao-inicial`). Etiquete no envio (`"etiquetas":
 ["campanha-x"]`) para já cair no agrupamento.
 
-**UI em forma de esteira**: `GET /ui` (token de `ia` ou `curador`). No topo, as quatro etapas
+**Painel**: `GET /ui`. A equipe tem quatro áreas (D-118): **Hoje**, **Processos**, **Clientes** e
+**Operação**; o cliente começa por uma busca. Em Operação, a esteira mostra as quatro etapas
 com os números das últimas 24 horas: **entrada** → **padronização** (formatos sem script, em
 destaque quando há itens parados) → **limpos** (versões publicadas, % sem intervenção) →
 **base consolidada** (processos e quantos têm conflito), e ao lado os **pedidos aos robôs**
@@ -192,11 +204,10 @@ filtros por etiqueta, "com conflito" e "sem etiqueta"; seleção em bloco para e
 painel do processo: visão consolidada com quem confirma, o que foi substituído e botões para
 decidir conflitos; partes com advogados; marcos; publicações; índice de documentos; todos os
 andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
-Abaixo da esteira, as abas de operação (D-76), com contadores do que espera ação: **Saúde**
-(melhorias sugeridas com evidência), **Propostas** (avaliação, bloqueios, código; aprovar ou
-recusar com motivo), **Sinais** (resolver), **Eventos** (o que mudou, mais novo primeiro),
-**Consulta SQL** (editor com esquema e exemplos, CSV), **Visões** (dar e tirar acesso de
-cliente), **Manutenção** e **Auditoria**.
+**Hoje** reúne a fila de decisões e os pedidos dos clientes. **Processos** tem a base, o que falta,
+o que se mantém atualizado, as novidades e a consulta SQL. **Clientes** dá e tira acesso, e mostra a
+base como o cliente a vê. **Operação** tem pendências, propostas de script, avisos, saúde, manutenção
+e auditoria, com contadores do que espera ação.
 
 Para análises em massa, a mesma tela: filtro por indicador ("prazo decorrido") e por novidade
 ("com andamento desde"); etiquetar ou remover **nas selecionadas ou em tudo o que o filtro

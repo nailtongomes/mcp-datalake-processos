@@ -79,6 +79,7 @@ class Servico:
             "DATALAKE_HOST": "127.0.0.1",
             "DATALAKE_PORT": str(self.porta),
             "DATALAKE_LIMITE_POR_MINUTO": "0",
+            "DATALAKE_SOLICITACOES_DIRETAS_POR_DIA": "100000",
             "DATALAKE_TELEMETRIA_CACHE_SECONDS": "0",
             "DATALAKE_WORKER_INTERVALO_SECONDS": "0.2",
         }
@@ -414,6 +415,75 @@ def test_muitos_pedindo_o_mesmo_processo_geram_uma_captura(servico: Servico) -> 
     assert sum(r.json()["criados"] for r in respostas) == 1
     assert servico.ler("SELECT count(*) FROM pedidos") == [(1,)]
     servico.conferir()
+
+
+def test_clientes_esperam_a_captura_enquanto_o_robo_entrega(servico: Servico) -> None:
+    """Dois clientes repetem ``POST /v1/processos`` até a ficha chegar; dois robôs atendem a fila.
+
+    Repetir a chamada não pode virar outra ida ao tribunal, e todos têm de receber."""
+    n = 24 * ESCALA
+    curador = {"Authorization": f"Bearer {TOKENS['curador']}"}
+    segredos = [
+        httpx.post(
+            servico.url + "/v1/compartilhamentos",
+            json={"cliente": f"espera{i}", "acesso": "geral", "pedidos": "direto"},
+            headers=curador,
+        ).json()["token"]
+        for i in range(2)
+    ]
+    medir = Medida()
+    acabou = asyncio.Event()
+
+    async def robo(http: httpx.AsyncClient) -> None:
+        reserva = {"sistema": "tjrn-1g-pje", "worker": "estresse", "n": 5}
+        while not acabou.is_set():
+            r = await medir(
+                http, "robo", "robô: reservar", "POST", "/v1/pedidos:reservar", json=reserva
+            )
+            for p in r.json()["pedidos"]:
+                corpo = {
+                    "chave": f"tjrn-pje-1g:{p['entidade']}:capa",
+                    "conteudo": HTML.replace(CNJ, p["entidade"]),
+                }
+                await medir(http, "robo", "robô: entregar", "POST", "/v1/brutos", json=corpo)
+            await asyncio.sleep(0.1)
+
+    async def cliente(http: httpx.AsyncClient, segredo: str) -> None:
+        faltam = [_numero(i) for i in range(n)]
+        limite = time.perf_counter() + 60 + 20 * ESCALA
+        while faltam:
+            assert time.perf_counter() < limite, f"{len(faltam)} processos não chegaram"
+            for bloco in [faltam[k : k + 20] for k in range(0, len(faltam), 20)]:
+                r = await medir(
+                    http,
+                    "robo",
+                    "cliente: pedir e receber",
+                    "POST",
+                    "/v1/processos",
+                    json={"numeros": bloco, "pecas": ["capa"]},
+                    headers={"Authorization": f"Bearer {segredo}"},
+                )
+                assert r.status_code == 200, r.text
+                prontos = {i["numero"] for i in r.json()["itens"] if i["situacao"] == "pronto"}
+                faltam = [x for x in faltam if x not in prontos]
+            await asyncio.sleep(0.2)
+
+    async def tudo() -> None:
+        async with _http(servico.url) as http:
+            robos = [asyncio.create_task(robo(http)) for _ in range(2)]
+            try:
+                await asyncio.gather(*(cliente(http, s) for s in segredos))
+            finally:
+                acabou.set()
+                await asyncio.gather(*robos)
+
+    asyncio.run(tudo())
+    assert not medir.falhas, medir.falhas[:5]
+    assert servico.ler("SELECT count(*) FROM pedidos") == [(n,)]
+    # Uma chamada faz até 20 pedidos e traz 20 fichas: o limite dela é o dobro do das outras.
+    assert medir.p("cliente: pedir e receber", 0.95) < 2 * P95_MS
+    servico.conferir()
+    _relatar(f"{n} processos pedidos por dois clientes até a ficha chegar", medir.tabela())
 
 
 def test_leitura_com_volume_e_sincronizacao(servico: Servico, tmp_path: Path) -> None:

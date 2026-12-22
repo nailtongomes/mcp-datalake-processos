@@ -716,3 +716,75 @@ def test_robo_modelo_nao_prende_pedidos_sem_captura(
     assert robo_main(argumentos) == 1 and "DATALAKE_TOKEN" in capsys.readouterr().err
     monkeypatch.setenv("DATALAKE_TOKEN", TOKENS["robo"])
     assert robo_main(argumentos) == 1 and "capturar" in capsys.readouterr().err
+
+
+# --- Pedir só o que falta, e o painel ----------------------------------------------------------
+
+
+def test_pedir_so_o_que_falta(cliente: Cliente) -> None:
+    lote = "/v1/pedidos:lote"
+    robo, curador = cabecalho("robo"), cabecalho("curador")
+    minima, completa = _cnj(71), CNJ
+    cliente.enviar(f"tjrn-pje-1g:{completa}:capa", HTML, etiquetas="cliente_a")
+    r = cliente.http.post(
+        "/v1/relacoes", headers=robo, json={"dados": [minima], "etiquetas": "cliente_b"}
+    )
+    assert r.status_code == 200, r.text
+    cliente.processar()
+
+    def pedir_falta(**corpo: Any) -> dict[str, Any]:
+        r = cliente.http.post(lote, headers=curador, json=corpo)
+        assert r.status_code == 200, r.text
+        dados: dict[str, Any] = r.json()
+        return dados
+
+    # A ficha completa não entra; simular não grava.
+    previa = pedir_falta(falta="classe", simular=True)
+    assert previa["criados"] >= 1 and todos_pedidos(cliente) == 0
+    # A etiqueta limita, e o que não falta não vira pedido.
+    assert pedir_falta(falta="classe", etiqueta="cliente_a")["criados"] == 0
+    feito = pedir_falta(falta="classe", etiqueta="cliente_b")
+    assert feito["criados"] == previa["criados"] == todos_pedidos(cliente)
+    assert pedir_falta(falta="classe", etiqueta="cliente_b")["criados"] == 0
+    # Só vale sozinho ou com etiqueta, e com código conhecido.
+    for errado in (
+        {"falta": "classe", "itens": [{"entidade": minima, "peca": "capa"}]},
+        {"falta": "cor_da_capa"},
+    ):
+        assert cliente.http.post(lote, headers=curador, json=errado).status_code == 422, errado
+
+
+def test_mcp_pede_so_o_que_falta(cliente: Cliente) -> None:
+    r = cliente.http.post(
+        "/v1/relacoes",
+        headers=cabecalho("robo"),
+        json={"dados": [_cnj(72)], "etiquetas": "cliente_b"},
+    )
+    assert r.status_code == 200, r.text
+    cliente.processar()
+    erro = _ferramenta(cliente, "ia", "pedir_capturas", falta="classe", numeros=[_cnj(72)])
+    assert "não os dois" in erro
+    _ferramenta(cliente, "ia", "pedir_capturas", falta="classe", etiqueta="cliente_b")
+    assert todos_pedidos(cliente) == 0  # sem aplicar=true só conta
+    _ferramenta(cliente, "ia", "pedir_capturas", falta="classe", etiqueta="cliente_b", aplicar=True)
+    assert todos_pedidos(cliente) == 1
+
+
+def test_painel_toda_aba_tem_area_e_tela(cliente: Cliente) -> None:
+    """Aba sem área some do painel sem erro nenhum; área sem aba quebra o clique."""
+    html = cliente.http.get("/ui").text
+    abas = re.findall(r'<button data-aba="(\w+)" data-area="([\w ]+)"', html)
+    areas = set(re.findall(r'<button data-area="(\w+)"', html))
+    assert areas == {"hoje", "processos", "clientes", "operacao"}
+    assert {a for _, onde in abas for a in onde.split()} == areas | {"cliente"}
+    assert len(abas) == len({nome for nome, _ in abas}) == html.count('<button data-aba="')
+    telas = set(re.findall(r"^  async (\w+)\(", html, re.M)) | {"base", "pendencias"}
+    assert {nome for nome, _ in abas} <= telas
+    # O filtro "sem este dado" usa os mesmos códigos da API.
+    filtro = re.search(r'<select id="falta".*?</select>', html, re.S)
+    assert filtro
+    codigos = {
+        i["codigo"]
+        for i in cliente.http.get("/v1/faltas", headers=cabecalho("curador")).json()["itens"]
+    }
+    assert set(re.findall(r'value="(\w+)"', filtro[0])) == codigos

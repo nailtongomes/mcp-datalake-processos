@@ -175,7 +175,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def o_que_falta(ctx: Context, etiqueta: str | None = None) -> str | CallToolResult:
         """Quantos processos da carteira (ou da ``etiqueta``) estão sem classe, valor da causa,
         partes, andamentos..., e em quantos vale pedir captura. A lista de cada um sai em
-        buscar_processos(falta="valor_causa")."""
+        buscar_processos(falta="valor_causa"); pedir_capturas(falta="valor_causa") pede."""
         r = await ler(ctx, "/v1/faltas", etiqueta=etiqueta)
         if r.status_code != 200:
             return erro(r)
@@ -533,21 +533,27 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         numeros: list[str] | None = None,
         etiqueta: str | None = None,
         parciais: bool = False,
+        falta: str | None = None,
         pecas: list[str] | None = None,
         se_mais_velho_que_dias: float | None = None,
         prioridade: int = 5,
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta`` ou ``parciais=true`` (fichas em que faltaram páginas; pode somar
-        ``etiqueta``). ``pecas``: dados (capa e andamentos, o padrão), documentos,
-        peticao_inicial, copia_integral. Por padrão só conta quantos pedidos seriam;
-        ``aplicar=true`` grava. Pedido igual em aberto não duplica; use
-        ``se_mais_velho_que_dias`` para não repetir o que é recente."""
-        if numeros and (etiqueta or parciais):
-            return falha("Use numeros ou etiqueta/parciais, não os dois.", "Faça duas chamadas.")
-        if not (numeros or etiqueta or parciais):
-            return falha("Diga o que capturar.", "Informe numeros, etiqueta ou parciais=true.")
+        ``etiqueta`` ou ``parciais=true`` (fichas em que faltaram páginas) ou
+        ``falta`` (só o que pode trazer este dado, com o código de o_que_falta; a peça é
+        escolhida sozinha); os dois últimos podem somar ``etiqueta``. ``pecas``: dados (capa e
+        andamentos, o padrão), documentos, peticao_inicial, copia_integral. Por padrão só
+        conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
+        não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
+        if numeros and (etiqueta or parciais or falta):
+            return falha(
+                "Use numeros ou etiqueta/parciais/falta, não os dois.", "Faça duas chamadas."
+            )
+        if not (numeros or etiqueta or parciais or falta):
+            return falha(
+                "Diga o que capturar.", "Informe numeros, etiqueta, falta ou parciais=true."
+            )
         if len(numeros or []) > 5000:
             return falha("Informe até 5000 números.", "Divida a lista.")
         r = await postar(
@@ -557,7 +563,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "numeros": numeros or [],
                 "etiqueta": etiqueta,
                 "parciais": parciais,
-                "pecas": pecas or ["dados"],
+                "falta": falta,
+                "pecas": [] if falta else pecas or ["dados"],
                 "se_mais_velho_que_dias": se_mais_velho_que_dias,
                 "prioridade": prioridade,
                 "simular": not aplicar,

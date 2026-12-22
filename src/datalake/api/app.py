@@ -552,6 +552,12 @@ class PedidosIn(BaseModel):
     parciais: bool = Field(
         default=False, description="pede ``pecas`` para as fichas com captura parcial"
     )
+    falta: str | None = Field(
+        default=None,
+        max_length=40,
+        description="pede só o que pode trazer este dado, onde falta (GET /v1/faltas); "
+        "soma com etiqueta e escolhe a peça sozinho",
+    )
     pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(
         default_factory=list,
         max_length=6,
@@ -2095,7 +2101,8 @@ def create_app(
         pede o que a base já tem desde então (a maior economia na atualização mensal).
         Leitor (D-71): até 500, prioridade até 5, para uma carteira (etiqueta de visão) sua.
 
-        Atalhos (D-111): ``numeros`` ou ``parciais`` com ``pecas``; ``simular`` só conta."""
+        Atalhos (D-111): ``numeros`` ou ``parciais`` com ``pecas``; ``falta`` (D-116); ``simular``
+        só conta."""
         carteira = await _carteira_do_leitor(corpo, ident) if ident.escopo is not None else None
         pecas = list(
             dict.fromkeys(
@@ -2130,7 +2137,19 @@ def create_app(
                     corpo.prioridade if i.prioridade is None else i.prioridade,
                 )
             )
-        if corpo.etiqueta or corpo.parciais:
+        if corpo.falta:
+            if pecas or corpo.parciais or itens or recusados or carteira is not None:
+                raise ValueError("falta escolhe as peças sozinho: use só com etiqueta")
+            async with servicos.db.leitura() as conn:
+                achados = await faltas.pedidos_de(
+                    conn, corpo.falta, Filtro(etiqueta=corpo.etiqueta)
+                )
+            itens = [
+                pedidos.Novo(e, p, prioridade=corpo.prioridade)
+                for e, p in achados
+                if not problema_cnj(e)
+            ]
+        elif corpo.etiqueta or corpo.parciais:
             if not pecas:
                 raise ValueError("com etiqueta, diga a peça")
             if corpo.parciais:
@@ -2150,7 +2169,7 @@ def create_app(
         if not itens:
             if recusados:
                 raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
-            if corpo.parciais:
+            if corpo.parciais or corpo.falta:
                 return {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400
