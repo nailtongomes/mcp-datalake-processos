@@ -1,0 +1,243 @@
+{
+  "name": "datalake · consumo (D-112)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "c0a5e110-0001-4000-8000-000000000001",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const memoria = $getWorkflowStaticData('global');\nreturn [{ json: { desde: memoria.cursor ?? 0 } }];"
+      },
+      "id": "c0a5e110-0002-4000-8000-000000000002",
+      "name": "Ler cursor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://datalake.exemplo.com/v1/eventos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "desde",
+              "value": "={{ $json.desde }}"
+            },
+            {
+              "name": "limite",
+              "value": "200"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "c0a5e110-0003-4000-8000-000000000003",
+      "name": "Eventos novos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Um processo pode ter vários eventos: busca cada ficha uma vez, em lotes de 20.\nconst memoria = $getWorkflowStaticData('global');\nconst { itens = [], proximo } = $input.first().json;\nconst cnj = /^\\d{7}-\\d{2}\\.\\d{4}\\.\\d\\.\\d{2}\\.\\d{4}$/;\nconst numeros = [...new Set(itens.map((e) => e.entidade).filter((n) => cnj.test(n ?? '')))];\nif (numeros.length === 0) {\n  if (proximo) memoria.cursor = proximo; // nada a buscar: segue adiante\n  return [];\n}\nconst lotes = [];\nfor (let i = 0; i < numeros.length; i += 20) {\n  lotes.push({ json: { numeros: numeros.slice(i, i + 20).join(',') } });\n}\nreturn lotes;"
+      },
+      "id": "c0a5e110-0004-4000-8000-000000000004",
+      "name": "Separar processos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://datalake.exemplo.com/v1/fichas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "numeros",
+              "value": "={{ $json.numeros }}"
+            },
+            {
+              "name": "formato",
+              "value": "resumo"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "c0a5e110-0005-4000-8000-000000000005",
+      "name": "Buscar fichas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Uma linha por processo, pronta para planilha, banco ou mensagem.\nconst eventos = $('Eventos novos').first().json.itens;\nreturn $input.all().flatMap((lote) => lote.json.itens)\n  .filter((f) => f.estado === 'ok')\n  .map((f) => ({\n    json: {\n      numero: f.numero,\n      classe: f.classe ?? null,\n      orgao: f.orgao_julgador ?? null,\n      confianca: f.confianca.situacao,\n      mudou: eventos.filter((e) => e.entidade === f.numero).map((e) => e.tipo).join(', '),\n    },\n  }));"
+      },
+      "id": "c0a5e110-0006-4000-8000-000000000006",
+      "name": "Uma linha por processo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {},
+      "id": "c0a5e110-0007-4000-8000-000000000007",
+      "name": "Troque pelo seu sistema",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Só chega aqui se o passo anterior deu certo: se falhar, a próxima rodada repete os eventos.\nconst memoria = $getWorkflowStaticData('global');\nmemoria.cursor = $('Eventos novos').first().json.proximo;\nreturn [{ json: { cursor: memoria.cursor, processos: $input.all().length } }];"
+      },
+      "id": "c0a5e110-0008-4000-8000-000000000008",
+      "name": "Guardar cursor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "A cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Ler cursor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler cursor": {
+      "main": [
+        [
+          {
+            "node": "Eventos novos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eventos novos": {
+      "main": [
+        [
+          {
+            "node": "Separar processos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar processos": {
+      "main": [
+        [
+          {
+            "node": "Buscar fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar fichas": {
+      "main": [
+        [
+          {
+            "node": "Uma linha por processo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Uma linha por processo": {
+      "main": [
+        [
+          {
+            "node": "Troque pelo seu sistema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Troque pelo seu sistema": {
+      "main": [
+        [
+          {
+            "node": "Guardar cursor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

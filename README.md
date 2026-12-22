@@ -1,8 +1,9 @@
 # datalake
 
-[Notas da versão 0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
-[Guia executável de integração para agentes e softwares](docs/integracao.md)
+[Guia executável de integração para agentes e softwares](docs/integracao.md) ·
+[Consumir com Python ou n8n](examples/consumo/README.md)
 
 **Para agentes e integrações** — Abra `/` na instância do serviço.
 Leia `/llms.txt` ou consulte `/integracoes.json` para descobrir os caminhos
@@ -52,7 +53,7 @@ imagens mostra o que mudou de uma versão para outra.
 | Processos e ficha consolidada ![](docs/telas/01-processos.png) | Clientes: quem lê quais etiquetas ![](docs/telas/02-clientes.png) |
 | Carteiras: "ver como cliente" ![](docs/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](docs/telas/04-propostas.png) |
 | Saúde: melhorias, configuração e consumo ![](docs/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](docs/telas/06-consulta-sql.png) |
-| Eventos (o que mudou) ![](docs/telas/07-eventos.png) | |
+| Eventos (o que mudou) ![](docs/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](docs/telas/11-hoje.png) |
 
 | Cliente (token `leitor@a`) | |
 |---|---|
@@ -617,8 +618,7 @@ uv run pytest
   semanal, quando o destino estiver escolhido.
 - **Proposta aprovada que vira PR sozinha** (hoje o commit do arquivo é manual, D-48) e
   contêiner sem rede para avaliar código de terceiros, se o token `ia` sair da equipe (D-15).
-- **Ferramentas de escrita no MCP** (etiquetar, resolver conflito, anotar) quando o uso de
-  leitura mostrar o que falta (D-49).
+- **Webhook de mudanças** quando houver quem o receba (D-108); até lá, eventos com cursor.
 - **Perfis de análise por cliente** (prioridade "revelia: agir / arquivar / perdemos"),
   declarativos sobre os indicadores, se a triagem se repetir entre clientes; hoje ela fica no
   consumidor (D-27).

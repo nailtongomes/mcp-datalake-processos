@@ -18,12 +18,14 @@ from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
 from ..db import Database
 from ..schema import compartilhamentos, visoes
+from ..telemetria import VENCE_EM_DIAS
 
 bearer = Depends(HTTPBearer(auto_error=False))
 log = logging.getLogger(__name__)
 
 # Como a coluna ``compartilhamentos.solicitar`` guarda o modo (D-104): 0 e 1 são os da 0.5.0.
 PEDIDOS = ("nao", "revisar", "direto")
+AVISAR_DIAS = VENCE_EM_DIAS  # quando o cliente começa a ser avisado do vencimento (D-112)
 
 # D-103. Uma nova rota de leitor não passa a expor dados a credenciais externas
 # até ser verificada quanto ao escopo de carteira.
@@ -36,6 +38,8 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "entidade",
         "ficha_ab2l",
         "documentos",
+        "andamentos",
+        "varias_fichas",
         "ver_eventos",
         "contagem",
         "colunas",
@@ -58,6 +62,10 @@ ESCRITAS_COMPARTILHADAS = frozenset({"definir_modelo", "remover_modelo", "regist
 SOLICITAR_COMPARTILHADO = frozenset({"solicitar_captura", "solicitar_lote"})
 
 
+def _dia(instante: float | None) -> str:
+    return time.strftime("%d/%m/%Y", time.gmtime(instante or 0))
+
+
 @dataclass(frozen=True)
 class Identidade:
     papel: str
@@ -70,6 +78,25 @@ class Identidade:
     compartilhado: bool = False
     pedidos: str = "revisar"  # nao | revisar | direto (D-104)
     geral: bool = False  # visão geral do cliente (D-104)
+
+    @property
+    def dias_restantes(self) -> int | None:
+        """Dias inteiros até o token compartilhado vencer (0: vence hoje)."""
+        if not self.compartilhado or self.expira_em is None:
+            return None
+        return max(0, int((self.expira_em - time.time()) // 86_400))
+
+    @property
+    def aviso_validade(self) -> str | None:
+        """Para o cliente renovar antes de parar (D-112)."""
+        dias = self.dias_restantes
+        if dias is None or dias > AVISAR_DIAS:
+            return None
+        quando = "hoje" if dias == 0 else "amanhã" if dias == 1 else f"em {dias} dias"
+        return (
+            f"Este token vence {quando} ({_dia(self.expira_em)}). Peça a renovação a quem o "
+            "forneceu: o token continua o mesmo, sem mexer na sua integração."
+        )
 
     @property
     def solicitar(self) -> bool:
@@ -199,6 +226,20 @@ class Autenticador:
             r.geral is not None,
         )
 
+    async def motivo_recusa(self, token: str) -> str:
+        """Por que o token não entrou. "Vencido" só para quem tem o segredo de um token que já
+        valeu: quem chuta recebe "token inválido"."""
+        if self.db and token.startswith("dlr_") and len(token) == 47:
+            t = compartilhamentos.c
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            async with self.db.leitura() as conn:
+                expira = await conn.scalar(
+                    select(t.expira).where(t.digest == digest, t.revogado == 0)
+                )
+            if expira is not None and expira <= time.time():
+                return f"token vencido em {_dia(expira)}: peça a renovação a quem o forneceu"
+        return "token inválido"
+
     def identificar(self, token: str) -> Identidade | None:
         self.recarregar()  # um stat por requisição: microssegundos
         recebido = token.encode()
@@ -232,7 +273,9 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         ident = await autenticador.autenticar(token.strip())
         if ident is None:
             medidor.falha_autenticacao(ip_de(request))
-            raise HTTPException(401, "token inválido")
+            raise HTTPException(401, await autenticador.motivo_recusa(token.strip()))
+        if ident.aviso_validade:
+            request.state.token_dias = ident.dias_restantes
         if ident.compartilhado:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS

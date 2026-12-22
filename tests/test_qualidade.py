@@ -456,7 +456,10 @@ def test_reanalise_sem_mudanca_de_script_nao_inventa_diferenca(cliente: Cliente)
     consolidado = json.loads(fixture_texto("captura_jusbr_json/caso_consolidado.json"))
     soltas = json.loads(fixture_texto("captura_jusbr_json/caso_publicacoes_soltas.json"))
     cnj = "1000001-52.2026.8.19.0001"
+    # Uma por vez: no mesmo lote são classificadas em paralelo, e com a máquina cheia a segunda
+    # podia terminar antes, trocando a ordem das publicações acumuladas.
     cliente.enviar(f"n8n:{cnj}:captura", consolidado)
+    cliente.processar()
     cliente.enviar(f"djen:{cnj}:captura", soltas)
     cliente.processar()
     r = cliente.post(f"/v1/entidades/{cnj}/reanalisar", "curador", json={"aplicar": True}).json()

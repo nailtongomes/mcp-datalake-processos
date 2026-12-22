@@ -537,6 +537,7 @@ tribunal como prova a conferir, não inventar o que a ficha não diz. Resposta c
 (uma linha por processo, tabela Markdown) em vez do JSON da API: menos tokens para o mesmo
 dado. Ferramenta de escrita (etiquetar, resolver conflito, anotar) fica de fora até o uso de
 leitura mostrar o que falta: escrever pela API continua possível para quem tem o papel.
+*Substituído por D-111: o MCP etiqueta, anota, pede captura e decide conflitos em lote.*
 Um processo é um registro só, venha de quantos clientes vier: o leitor vê o processo se
 alguma visão o libera, e não vê etiquetas nem resumo interno.
 *Atualizado por D-64: o leitor vê o resumo e as etiquetas das visões dele.*
@@ -1273,3 +1274,75 @@ desses bytes em UTF-8. As exceções já existiam: outro charset vira UTF-8, o c
 
 *Projeção.* `PROJECAO` entra no `regras_sha`. Mudança no código da consolidação passa a recalcular as
 fichas ao subir, como já acontecia com as regras do pacote (D-20).
+
+## Agentes e softwares leem em pedaços; a curadoria anda em lote (0.9.0)
+
+**D-110. A ficha diz se dá para confiar, e o resto dela sai em páginas.**
+Completa D-49 e D-64. Ajusta o frescor da D-70.
+
+*Posso confiar?* A ficha e o resumo trazem `confianca`: `em_dia`, `conferir` (fontes discordam) ou
+`recapturar` (mínima, parcial ou última captura há mais de 30 dias), com os motivos, a idade e o
+próximo passo. Fala da captura, não do processo: andamento novo no tribunal só aparece depois de
+capturado. O pedido em aberto aparece para a equipe; o cliente vê só o que ele mesmo pediu (D-108).
+
+*Última captura.* A mesma conta passa a valer em `POST /v1/entidades:frescor`, com duas mudanças:
+acervo histórico conta pela data dele, não pela do envio, e captura descartada não deixa a ficha em
+dia. Antes, subir hoje um arquivo de 2020 fazia o processo parecer atualizado.
+
+*Em páginas.* `GET /v1/entidades/{cnj}/andamentos` traz andamentos ou publicações do mais novo para
+o mais antigo, com filtro por data e palavras. O cursor é a posição contada do mais antigo: item novo
+entra no topo e não desloca a página seguinte. `GET /v1/fichas` traz até 20 processos; o que não
+couber no teto volta em `faltam`. Número alheio e número inexistente têm a mesma resposta.
+
+*JSON no MCP.* As ferramentas de lista aceitam `formato="json"`. O texto continua o padrão (D-49).
+
+**D-111. O MCP escreve, e a curadoria decide em lote.**
+Substitui o trecho da D-49 que deixava a escrita de fora "até o uso de leitura mostrar o que falta".
+Mostrou: a IA lia, concluía e parava, porque a conclusão só entrava pela API.
+
+- `etiquetar_processos` e `anotar_processos` usam as rotas de sempre, com o papel do token. Número
+  errado recusa o lote inteiro: um dígito trocado criaria um processo fantasma. Se a etiqueta abre o
+  processo a um cliente, a ferramenta não grava e diz quem passaria a ver; `liberar_cliente=true`
+  confirma. Na API o aviso é opcional (`avisar_clientes`), para não quebrar quem já a usa.
+- `listar_conflitos` traz os valores, as fontes e uma sugestão com motivo e certeza. A certeza só é
+  alta quando mais fontes dizem o mesmo. `resolver_conflitos_em_lote` simula por padrão; aplicar é do
+  curador, um processo por transação, cada decisão na auditoria. Só aceita valor que alguma fonte
+  informou: valor novo continua um por um.
+- `pedir_capturas` conta antes e grava com `aplicar=true`. `parciais=true` refaz as incompletas.
+- `o_que_fazer_hoje` (`GET /v1/curadoria/hoje`, aba **Hoje**) junta o que espera uma decisão, do que
+  mais atrasa o cliente ao que pode esperar, com a ferramenta de cada item. Proposta aponta para a
+  leitura dos testes, nunca para a aprovação. De quem é o token que vence, só o curador vê.
+
+**D-112. O cliente baixa só o que mudou e sabe antes quando o token vence.**
+Completa D-104 e D-108.
+
+- A ficha responde `ETag`; com `If-None-Match`, 304 sem corpo. A idade da captura fica fora do
+  cálculo, senão ele mudaria a cada segundo, e a última captura vem em `X-Datalake-Ultima-Captura` nos
+  dois casos. `no-store` continua: a economia é de quem guarda por conta própria.
+- Nos últimos 14 dias do token: aviso em `/v1/quem-sou`, `/v1/capacidades`, no guia do MCP, no painel
+  e no cabeçalho `X-Datalake-Token-Dias`. O curador vê na fila do dia e em **Clientes**. Token vencido
+  responde 401 com a data; revogado ou inventado continua "token inválido".
+- `/consumir.py` é o cliente de leitura. `sincronizar` compara a lista com a pasta em vez de seguir os
+  eventos, porque processo antigo recém-liberado não gera evento. O fluxo n8n segue os eventos e só
+  avança o cursor depois que o passo do cliente termina.
+
+Webhook continua de fora (D-108).
+
+**D-113. Eficiência em seis sinais, e estresse no CI.**
+Completa D-41 e D-77.
+
+`GET /v1/eficiencia` reduz a telemetria a um semáforo, uma frase e seis perguntas: a API responde
+rápido, a esteira anda sozinha, a captura vira ficha logo, os robôs trabalham à toa, o que se pede
+chega, as fichas estão em dia. O pior sinal dá a cor. Com pouco volume o sinal não opina, para um
+caso isolado não virar alarme. Só agregados, como a telemetria, e fechada junto com ela.
+
+O tempo da API vem das últimas 2 mil requisições, não da média desde a subida, que esconde a piora.
+Ficam fora as que demoram por natureza (espera longa, exportação, ensaio). A conta das fichas em dia
+lê a tabela de brutos inteira e vale por 10 minutos.
+
+`tests/test_estresse.py` sobe o serviço de verdade com SQLite em disco: robôs, clientes, IA e curador
+juntos com backup no meio; `kill -9` durante o envio; cinquenta pedidos do mesmo processo; e leitura
+com volume. Falha com erro 5xx, "database is locked", captura aceita que não virou ficha, dado de um
+cliente em resposta de outro ou banco sem integridade. Pequeno na suíte, maior num job próprio do CI,
+que publica as tabelas. O limite de tempo é folgado (p95 de 2 s): máquina de CI varia, e o que se quer
+pegar é a rota que ficou dez vezes mais lenta.

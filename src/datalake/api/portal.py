@@ -25,7 +25,8 @@ Use Authorization: Bearer <token> no cabeçalho. Nunca envie o token na URL.
 
 ## Guia executável
 
-- [Cliente Python 3.12 com httpx](/integrar.py)
+- [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
+- [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
 
 Baixe e revise o arquivo antes de executar. Use `uv run integrar.py URL`
 para descobrir rotas sem autenticação. Com DATALAKE_TOKEN no ambiente,
@@ -87,6 +88,8 @@ def integracoes() -> dict[str, Any]:
         "capacidades": "/v1/capacidades",
         "guia": "/llms.txt",
         "cliente_python": "/integrar.py",
+        "cliente_consumo": "/consumir.py",
+        "eficiencia": "/v1/eficiencia",
         "painel": "/ui",
     }
 
@@ -94,7 +97,17 @@ def integracoes() -> dict[str, Any]:
 @router.get("/integrar.py", response_class=PlainTextResponse, tags=["descoberta"])
 def cliente_python() -> PlainTextResponse:
     """Exemplo autônomo para baixar e revisar antes de executar."""
+    return _baixar("integrar.py")
+
+
+@router.get("/consumir.py", response_class=PlainTextResponse, tags=["descoberta"])
+def cliente_consumo() -> PlainTextResponse:
+    """Cliente de leitura para quem consome: buscar, fichas, andamentos e sincronizar."""
+    return _baixar("consumir.py")
+
+
+def _baixar(nome: str) -> PlainTextResponse:
     return PlainTextResponse(
-        Path(__file__).with_name("integrar.py").read_text(encoding="utf-8"),
-        headers={"Content-Disposition": 'attachment; filename="integrar.py"'},
+        Path(__file__).with_name(nome).read_text(encoding="utf-8"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
     )

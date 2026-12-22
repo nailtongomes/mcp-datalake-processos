@@ -495,6 +495,7 @@ async def frescor(
     """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``velha`` (última captura
     há mais de ``dias``) ou ``fresca``; e se já há pedido em aberto (D-70). Só existência e
     idade: o conteúdo continua na carteira de quem enxerga (D-64)."""
+    from .leitura import ultimas_capturas
     from .pedidos import EM_ABERTO
     from .schema import pedidos
 
@@ -511,16 +512,7 @@ async def frescor(
             ).where(entidades.c.entidade.in_(parte))
         ):
             achadas[r.entidade] = r
-        for c in await conn.execute(
-            select(brutos.c.entidade, func.max(brutos.c.ultimo_recebimento).label("u"))
-            .where(
-                brutos.c.entidade.in_(parte),
-                brutos.c.fonte != FONTE_DESCOBERTA,
-                brutos.c.estado.in_(estados.INCORPORADOS),
-            )
-            .group_by(brutos.c.entidade)
-        ):
-            capturas[c.entidade] = c.u
+        capturas.update(await ultimas_capturas(conn, parte))
         for p in await conn.execute(
             select(pedidos.c.entidade, pedidos.c.peca).where(
                 pedidos.c.entidade.in_(parte), pedidos.c.estado.in_(EM_ABERTO)
