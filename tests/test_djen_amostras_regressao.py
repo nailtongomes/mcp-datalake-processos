@@ -1,7 +1,6 @@
 """Regressão das amostras DJEN anonimizadas (Issue #67).
 
-O parse atual precisa passar. O que a Issue #67 ainda não entrega na main fica em
-``xfail`` estrito: quando o comportamento existir, o teste passa a falhar até tirar a marca.
+Datas, órgão, partes, indicadores restritos ao dispositivo e limpeza do texto (D-123, D-124).
 """
 
 from __future__ import annotations
@@ -22,7 +21,6 @@ CASOS = (
     "caso_falso_positivo_citacao_outro_caso",
     "caso_html_longo_liminar_final",
 )
-ISSUE_67 = "Issue #67: comportamento ainda não está na main"
 INDICADORES_DE_FASE = (
     "desfecho",
     "liminar",
@@ -134,7 +132,6 @@ def test_coletor_agrupa_amostra_multi_orgao_por_processo() -> None:
     assert item["conteudo"]["count"] == 4
 
 
-@pytest.mark.xfail(reason=f"{ISSUE_67}: hash da publicação ainda ignora a data", strict=True)
 def test_mesmo_texto_em_datas_diferentes_permanece_no_historico(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_multi_orgao_datas_acordo"))
     pubs = nota["consolidado"]["listas"]["publicacoes"]
@@ -144,9 +141,6 @@ def test_mesmo_texto_em_datas_diferentes_permanece_no_historico(cliente: Cliente
     assert len(ids) == len(set(ids)) == 3
 
 
-@pytest.mark.xfail(
-    reason=f"{ISSUE_67}: órgão julgador das publicações não sobe à ficha", strict=True
-)
 def test_orgao_julgador_mais_recente_com_rastro_da_vara_anterior(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_multi_orgao_datas_acordo"))
     campos = nota["consolidado"]["campos"]
@@ -157,17 +151,12 @@ def test_orgao_julgador_mais_recente_com_rastro_da_vara_anterior(cliente: Client
     ].get("conflito")
 
 
-@pytest.mark.xfail(reason=f"{ISSUE_67}: destinatários da publicação não viram partes", strict=True)
 def test_partes_saem_dos_destinatarios_quando_nao_ha_capa(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_multi_orgao_datas_acordo"))
     nomes = {p["nome"] for p in nota["consolidado"]["listas"]["partes"]}
     assert nomes >= {"ZENTRA SERVICOS LTDA", "BETA COMERCIO EIRELI"}
 
 
-@pytest.mark.xfail(
-    reason=f"{ISSUE_67}: 'homologo o pacto celebrado' ainda não conta como acordo",
-    strict=True,
-)
 def test_sentenca_de_acordo_marca_desfecho_acordo(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_multi_orgao_datas_acordo"))
     desfecho = nota["consolidado"]["indicadores"]["desfecho"]
@@ -175,10 +164,6 @@ def test_sentenca_de_acordo_marca_desfecho_acordo(cliente: Cliente) -> None:
     assert desfecho["lista"] == "publicacoes"
 
 
-@pytest.mark.xfail(
-    reason=f"{ISSUE_67}: citação de ementa de outro processo ainda dispara desfecho",
-    strict=True,
-)
 def test_citacao_de_outro_caso_nao_marca_fase_deste_feito(cliente: Cliente) -> None:
     """Falso positivo: a ementa citada não é o dispositivo deste despacho."""
     nota = _publicar(cliente, _caso("caso_falso_positivo_citacao_outro_caso"))
@@ -187,10 +172,6 @@ def test_citacao_de_outro_caso_nao_marca_fase_deste_feito(cliente: Cliente) -> N
     assert presentes == []
 
 
-@pytest.mark.xfail(
-    reason=f"{ISSUE_67}: liminar em publicação ainda não entra nos indicadores",
-    strict=True,
-)
 def test_tutela_no_dispositivo_final_marca_liminar(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_html_longo_liminar_final"))
     liminar = nota["consolidado"]["indicadores"]["liminar"]
@@ -198,10 +179,6 @@ def test_tutela_no_dispositivo_final_marca_liminar(cliente: Cliente) -> None:
     assert liminar["lista"] == "publicacoes"
 
 
-@pytest.mark.xfail(
-    reason=f"{ISSUE_67}: CSS/JS residual e recorte de texto longo ainda pendentes",
-    strict=True,
-)
 def test_html_longo_limpa_css_js_e_recorta_miolo(cliente: Cliente) -> None:
     nota = _publicar(cliente, _caso("caso_html_longo_liminar_final"))
     texto = nota["consolidado"]["listas"]["publicacoes"][0]["texto"]

@@ -17,7 +17,7 @@ from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import arquivo_frio, estados, higiene, pedidos, plausibilidade
-from .biblioteca import Biblioteca, Schema, ler_caminho
+from .biblioteca import Biblioteca, Colecao, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
 from .consolidacao import _unir_lista, identidade
@@ -197,6 +197,12 @@ def _vazio(valor: Any) -> bool:
     return valor is None or valor == "" or valor == [] or valor == {}
 
 
+def _origem(item: dict[str, Any], c: Colecao) -> tuple[str, str] | None:
+    """O id da fonte com a data do item: a mesma publicação lida por duas versões do parser."""
+    valor, data = item.get(c.origem or ""), item.get(c.ordem or "")
+    return (str(valor), str(data)) if valor and data else None
+
+
 def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> dict[str, Any]:
     """Coleção (D-19): a lista da versão nova é a união com a anterior, pelo ``id`` do item.
 
@@ -256,6 +262,8 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
         ident = ident_item(item)
         if ident is not None:
             livres.setdefault(ident, []).append(chave_item(item))
+    # O id que a fonte deu vale quando o texto e o id calculado mudaram com o parser (D-123).
+    de_origem: dict[Any, Any] = {o: k for k, item in itens.items() if (o := _origem(item, c))}
     novos = [x for x in novo.get(c.campo) or [] if isinstance(x, dict)]
     # Migração de captura antiga sem grau para o mesmo id com instância explícita.
     if schema.documento.get("x-minuto"):
@@ -272,15 +280,29 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
         ident = ident_item(item)
         if ident is not None and chave_item(item) in livres.get(ident, []):
             livres[ident].remove(chave_item(item))
+    resolvidas: dict[Any, Any] = {}  # id que veio -> id em que ficou guardado
     for item in novos:
         chave = chave_item(item)
         ident = ident_item(item)
-        if ident is not None and chave not in itens and livres.get(ident):
+        repetido = chave in resolvidas  # duas vezes na mesma captura: uma completa a outra
+        if repetido:
+            chave = resolvidas[chave]
+        elif ident is not None and chave not in itens and livres.get(ident):
             chave = livres[ident].pop(0)
+        elif chave not in itens and (origem := _origem(item, c)) in de_origem:
+            chave = de_origem[origem]
+        resolvidas[chave_item(item)] = chave
         # Mesmo id: a captura mais nova completa a anterior, mas vazio não apaga o que se sabia.
         # Sem isso, uma fonte pobre e uma rica se alternariam criando versões sem fim.
         atual = itens.get(chave, {})
         completo = {**atual, **{k: v for k, v in item.items() if not _vazio(v)}}
+        for k in ("ids", "links"):  # uma captura sem o id do PDPJ não apaga o que já se tinha
+            if isinstance(atual.get(k), dict) and isinstance(item.get(k), dict):
+                completo[k] = {**atual[k], **item[k]}
+        if repetido and c.origem:
+            for k, v in item.items():
+                if isinstance(v, list) and isinstance(atual.get(k), list):
+                    completo[k] = [*atual[k], *(x for x in v if x not in atual[k])]
         if (
             atual
             and schema.documento.get("x-vincular")

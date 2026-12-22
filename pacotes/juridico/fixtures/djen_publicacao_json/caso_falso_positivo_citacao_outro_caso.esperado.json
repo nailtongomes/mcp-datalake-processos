@@ -2,7 +2,7 @@
   "numero_processo": "1004567-35.2025.8.26.0114",
   "publicacoes": [
     {
-      "id": "t7b3b2d76cc5a1869",
+      "id": "ta9d9d3844cf149eb",
       "id_origem": "900200001",
       "data_disponibilizacao": "2026-11-20",
       "tribunal": "TJSP",
@@ -14,6 +14,16 @@
       "destinatarios": [
         "ALFA TECNOLOGIA S.A.",
         "OMEGA LOGISTICA LTDA"
+      ],
+      "partes": [
+        {
+          "nome": "ALFA TECNOLOGIA S.A.",
+          "polo": "ativo"
+        },
+        {
+          "nome": "OMEGA LOGISTICA LTDA",
+          "polo": "passivo"
+        }
       ],
       "advogados": [
         {

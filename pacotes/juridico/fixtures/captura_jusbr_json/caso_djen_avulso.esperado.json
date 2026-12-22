@@ -7,7 +7,7 @@
         "numero_processo": "1000003-33.2020.8.20.0001",
         "publicacoes": [
           {
-            "id": "ta4e1122e6f1cf814",
+            "id": "t36017e106756c9f5",
             "id_origem": "790000001",
             "data_disponibilizacao": "2026-11-24",
             "tribunal": "TJRN",
@@ -18,6 +18,12 @@
             "texto": "PODER JUDICIÁRIO Processo: 1000003-33.2020.8.20.0001 DESPACHO Vistos etc. Intime-se a parte exequente para, no prazo de dez dias, apresentar planilha atualizada da dívida.",
             "destinatarios": [
               "EMPRESA EXEMPLO LTDA."
+            ],
+            "partes": [
+              {
+                "nome": "EMPRESA EXEMPLO LTDA.",
+                "polo": "ativo"
+              }
             ],
             "advogados": [
               {

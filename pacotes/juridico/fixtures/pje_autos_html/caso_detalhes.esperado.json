@@ -1,0 +1,55 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "classe": "Procedimento comum",
+        "classe_codigo": "7",
+        "assuntos": [
+          "Indenização por dano moral",
+          "Bancários"
+        ],
+        "comarca": "Natal",
+        "data_autuacao": "2024-01-15",
+        "data_distribuicao": "2024-01-16",
+        "valor_causa": 15000.5,
+        "segredo_justica": false,
+        "justica_gratuita": true,
+        "tutela_liminar": false,
+        "prioridades": [
+          "Idoso(a)"
+        ],
+        "orgao_julgador": "1ª Vara Cível da Comarca de Natal",
+        "aviso_captura": "PJe parcial, página 1 de 2"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "4aaa70d6fb87e696e16d70e982e3f36c247a0b599222f6d5b5d3714cb829575a",
+            "descricao": "Publicado Intimação em 10/01/2025.",
+            "data_hora": "2025-01-10T12:10"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "documentos": [
+          {
+            "id": "123",
+            "nome": "Certidão",
+            "tipo": "Certidão",
+            "data_juntada": "2025-01-10T12:10"
+          }
+        ]
+      }
+    }
+  ]
+}

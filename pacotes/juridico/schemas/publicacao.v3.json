@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Publicações do processo",
+  "description": "Comunicações publicadas em diário (DJEN e afins). v3: o id vem da data e do texto (o mesmo texto em dias diferentes são duas publicações); texto acima de 50 mil caracteres vem sem o miolo, com marca; partes traz o polo dos destinatários. Órgão e partes sobem à ficha só enquanto nenhuma captura firme os traz.",
+  "type": "object",
+  "required": [
+    "publicacoes"
+  ],
+  "additionalProperties": false,
+  "x-colecao": {
+    "campo": "publicacoes",
+    "id": "id",
+    "ordem": "data_disponibilizacao",
+    "unico": [
+      "data_disponibilizacao",
+      "texto"
+    ],
+    "origem": "id_origem"
+  },
+  "x-plausivel": {
+    "publicacoes[].data_disponibilizacao": {
+      "data": [
+        "1900-01-01",
+        "hoje+1"
+      ],
+      "se_falhar": "descartar_item"
+    }
+  },
+  "x-entidade": {
+    "numero": "numero_processo",
+    "classe": {
+      "lista": "publicacoes",
+      "caminho": "classe",
+      "data": "data_disponibilizacao"
+    },
+    "orgao_julgador": {
+      "lista": "publicacoes",
+      "caminho": "orgao",
+      "data": "data_disponibilizacao",
+      "todas": true,
+      "complementar": true
+    },
+    "publicacoes": {
+      "caminho": "publicacoes",
+      "chave": [
+        "id"
+      ],
+      "sem": [
+        "partes"
+      ]
+    },
+    "partes": {
+      "lista": "publicacoes",
+      "caminho": "partes",
+      "chave": [
+        "nome"
+      ],
+      "complementar": true
+    }
+  },
+  "properties": {
+    "numero_processo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "cnj"
+    },
+    "publicacoes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "texto"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^t[0-9a-f]{16}$"
+          },
+          "id_origem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_disponibilizacao": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tribunal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z0-9]{2,10}$"
+          },
+          "orgao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_comunicacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_documento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "classe": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 10
+          },
+          "destinatarios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "partes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "nome",
+                "polo"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "minLength": 2
+                },
+                "polo": {
+                  "type": "string",
+                  "enum": [
+                    "ativo",
+                    "passivo",
+                    "outros"
+                  ]
+                }
+              }
+            }
+          },
+          "advogados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "nome"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "nome": {
+                  "type": "string"
+                },
+                "oab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

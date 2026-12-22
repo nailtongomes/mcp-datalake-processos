@@ -7,19 +7,25 @@ v2 (schema publicacao.v2): ``id`` vem do texto normalizado (a mesma publicação
 caminhos diferentes vira um item só); o id do DJEN vai para ``id_origem``.
 v3: aceita também um item avulso (o objeto de uma comunicação, fora de ``items``); advogados
 em ordem de nome (a mesma publicação por outro caminho não vira versão nova).
+v7 (schema publicacao.v3): ``id`` vem da data e do texto (o mesmo texto em dias diferentes são
+duas publicações; no mesmo dia, uma só); sai o conteúdo de ``<style>`` e ``<script>``; texto
+acima de 50 mil caracteres perde o miolo, com marca; ``partes`` traz o polo dos destinatários.
 """
 
 import hashlib
+import html
 import json
 import re
 
 TIPO = "publicacao"
-VERSAO = 5
+VERSAO = 7
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
 
+_BLOCOS = re.compile(r"<(style|script|head|title)\b[^>]*>.*?</\1\s*>|<!--.*?-->", re.I | re.S)
 _TAGS = re.compile(r"<[^<>]+>")
+_POLOS = {"A": "ativo", "P": "passivo"}
 _OAB = re.compile(r"[A-Z]{2}[0-9]{1,7}[A-Z]?")
 
 
@@ -55,8 +61,35 @@ def reconhece(item):
 
 def _texto(valor):
     # O DJEN entrega o texto com HTML simples; para o registro limpo, só o texto.
-    sem_tags = _TAGS.sub(" ", valor or "")
-    return " ".join(sem_tags.split())
+    sem_tags = _TAGS.sub(" ", _BLOCOS.sub(" ", valor or ""))
+    return " ".join(html.unescape(sem_tags).split())
+
+
+_LIMITE = 50_000  # caracteres do texto limpo; o bruto guarda a íntegra
+_MARCA = " [... TRECHO TRUNCADO: {} caracteres no meio; íntegra na captura original ...] "
+
+
+def _recortado(texto):
+    """Começo e fim de um texto enorme: o dispositivo fica no fim, o cabeçalho no começo."""
+    if len(texto) <= _LIMITE:
+        return texto
+    metade = (_LIMITE - len(_MARCA) - 12) // 2
+    return texto[:metade] + _MARCA.format(len(texto) - 2 * metade) + texto[-metade:]
+
+
+def _id(data, texto):
+    base = f"{data}|{texto.casefold()}" if data else texto.casefold()
+    return "t" + hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def _partes(destinatarios):
+    vistas = {}
+    for d in destinatarios:
+        nome = " ".join(str(d.get("nome") or "").split())
+        polo = _POLOS.get(str(d.get("polo") or "").strip().upper(), "outros")
+        if len(nome) >= 2:
+            vistas.setdefault(nome.casefold(), {"nome": nome, "polo": polo})
+    return list(vistas.values())
 
 
 def _oab(adv):
@@ -85,7 +118,7 @@ def extrai(item):
         texto = _texto(i.get("texto"))
         publicacoes.append(
             {
-                "id": "t" + hashlib.sha256(texto.casefold().encode("utf-8")).hexdigest()[:16],
+                "id": _id(i["data_disponibilizacao"], texto),
                 "id_origem": str(i["id"]),
                 "data_disponibilizacao": i["data_disponibilizacao"],
                 "tribunal": i["siglaTribunal"],
@@ -93,8 +126,9 @@ def extrai(item):
                 "tipo_comunicacao": i.get("tipoComunicacao"),
                 "tipo_documento": i.get("tipoDocumento"),
                 "classe": i.get("nomeClasse"),
-                "texto": texto,
+                "texto": _recortado(texto),
                 "destinatarios": [d["nome"] for d in i.get("destinatarios") or []],
+                "partes": _partes(i.get("destinatarios") or []),
                 "advogados": sorted(advogados, key=lambda a: a["nome"]),
                 "link": i.get("link"),
             }

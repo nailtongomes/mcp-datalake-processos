@@ -15,8 +15,8 @@ A pasta `amostras/` continua reservada a capturas reais da produção e não ent
 | `caso_falso_positivo_citacao_outro_caso.json` | Despacho instrutório que cita ementa de outro CNJ com *LIMINAR DEFERIDA... SENTENÇA... HOMOLOGO O ACORDO... ARQUIVEM-SE OS AUTOS*. O dispositivo deste feito só intima para especificação de provas. Não deve disparar acordo, sentença, liminar, trânsito nem arquivamento. |
 | `caso_html_longo_liminar_final.json` | Publicação com HTML/CSS/JS e mais de 50 mil caracteres; o deferimento da tutela de urgência está no dispositivo final. |
 
-Cada `*.json` tem o `*.esperado.json` da saída atual do parser (D-07). Os testes em
-`tests/test_djen_amostras_regressao.py` conferem o parse pelo pipeline e marcam com
-`xfail` o comportamento ainda pendente da Issue #67 (hash com data, órgão e partes na
-ficha, regex de fase em `publicacoes[].texto`, recorte de texto longo e prevenção do
-falso positivo da citação).
+Cada `*.json` tem o `*.esperado.json` da saída do parser (D-07), atualizado na v7: id pela
+data e pelo texto, polo dos destinatários em `partes`, sem CSS/JS e sem o miolo dos textos acima
+de 50 mil caracteres. Os testes em `tests/test_djen_amostras_regressao.py` conferem o resultado
+na ficha: órgão mais recente, partes, indicadores só do dispositivo e nenhum falso positivo da
+ementa citada (D-123, D-124).

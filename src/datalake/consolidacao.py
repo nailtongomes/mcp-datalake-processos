@@ -5,6 +5,7 @@ Função pura (sem banco): recebe a última versão limpa de cada chave da entid
 - ``campos``: um valor por campo (``x-entidade`` nos schemas), escolhido pela resolução do
   curador ou pelo critério do campo (D-22): ``prioridade`` das fontes (o padrão) ou
   ``recente`` (o fato mais novo vence; valor que um andamento diz ter sido substituído perde),
+  ``afirmativo`` (o "sim" explícito vence o "não", que costuma ser só o padrão da fonte),
   com as fontes que concordam e as alternativas;
 - ``conflitos``: campos em que as fontes discordam e ninguém resolveu;
 - ``listas``: itens de listas (partes, publicações, movimentos) juntados entre fontes pela
@@ -31,7 +32,15 @@ from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
-from .biblioteca import Biblioteca, Campo, Indicadores, ler_caminho
+from .biblioteca import (
+    Biblioteca,
+    Campo,
+    Indicadores,
+    Leitura,
+    Lista,
+    RegraIndicador,
+    ler_caminho,
+)
 
 _NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
@@ -179,6 +188,26 @@ class _Candidato:
     fonte: str
     data: str | None
     ordem: int  # posição do registro na ordem de prioridade
+    complementar: bool = False
+
+
+def _valores_de(r: Registro, campo: Campo) -> list[tuple[Any, str | None]]:
+    """Um valor, ou (``todas``) cada valor diferente da lista com a data mais nova dele."""
+    if not campo.todas:
+        return [_valor_de(r, campo)]
+    vistos: dict[str, tuple[Any, str | None]] = {}
+    itens = ler_caminho(r.dados, campo.lista or "")
+    for item in itens if isinstance(itens, list) else []:
+        if not isinstance(item, dict):
+            continue
+        valor = ler_caminho(item, campo.caminho)
+        data = _data(ler_caminho(item, campo.data or ""))
+        if _vazio(valor) or not data:
+            continue
+        chave = comparavel(valor)
+        if chave not in vistos or data > (vistos[chave][1] or ""):
+            vistos[chave] = (valor, data)
+    return list(vistos.values())
 
 
 def _valor_de(r: Registro, campo: Campo) -> tuple[Any, str | None]:
@@ -283,26 +312,57 @@ def _rotulos_do_documento(atual: dict[str, Any], item: dict[str, Any]) -> set[st
     return resolvidos
 
 
+def _blocos(r: Registro, regra: Lista) -> list[list[Any]]:
+    """Os itens da regra: a lista do registro ou, com ``lista``, a que há em cada item dela."""
+    if regra.lista is None:
+        itens = ler_caminho(r.dados, regra.caminho)
+        return [itens] if isinstance(itens, list) else []
+    donos = ler_caminho(r.dados, regra.lista)
+    juntos: dict[str, Any] = {}
+    # Uma ocorrência por chave: a do item mais antigo que a traz (no recurso o polo se inverte).
+    for dono in donos if isinstance(donos, list) else []:
+        for item in (ler_caminho(dono, regra.caminho) if isinstance(dono, dict) else None) or []:
+            if isinstance(item, dict) and (chaves := _chaves_item(item, regra.chave)):
+                juntos.setdefault(chaves[0], item)
+    return [list(juntos.values())] if juntos else []
+
+
 def _juntar_listas(
     ordenados: list[Registro], bib: Biblioteca
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None]]:
+) -> tuple[dict[str, list[dict[str, Any]]], set[str]]:
+    """Listas juntadas entre fontes e quais delas só têm item de regra ``complementar``.
+
+    As complementares vêm depois: a parte lida do destinatário de uma publicação só entra se
+    nenhuma captura firme trouxe as partes (D-123)."""
     listas: dict[str, list[dict[str, Any]]] = {}
     ordem_lista: dict[str, str | None] = {}
     indices: dict[str, dict[str, dict[str, Any]]] = {}
     por_identidade: dict[str, dict[str, list[dict[str, Any]]]] = {}
     por_segundo: dict[str, list[dict[str, Any]]] = {}
-    for r in ordenados:
-        schema = bib.schemas.get(r.tipo)
-        if schema is None:
+    trabalho = [
+        (r, schema, nome, regra)
+        for r in ordenados
+        if (schema := bib.schemas.get(r.tipo)) is not None
+        for nome, regra in schema.listas.items()
+    ]
+    firmes: set[str] | None = None
+    complementadas: set[str] = set()
+    for r, schema, nome, regra in sorted(trabalho, key=lambda x: x[3].complementar):
+        if regra.complementar and firmes is None:
+            firmes = {
+                n
+                for n, atuais in listas.items()
+                if any(f not in bib.provisorias for i in atuais for f in i["fontes"])
+            }
+        if regra.complementar and firmes is not None and nome in firmes:
             continue
-        for nome, regra in schema.listas.items():
-            itens = ler_caminho(r.dados, regra.caminho)
-            if not isinstance(itens, list):
-                continue
+        for itens in _blocos(r, regra):
             unico: tuple[str, ...] = ()
             if schema.colecao and schema.colecao.campo == regra.caminho:
                 ordem_lista.setdefault(nome, schema.colecao.ordem)
                 unico = schema.colecao.unico
+            if regra.complementar:
+                complementadas.add(nome)
             destino = listas.setdefault(nome, [])
             indice = indices.setdefault(nome, {})
             idents = por_identidade.setdefault(nome, {})
@@ -408,7 +468,7 @@ def _juntar_listas(
         campo_ordem = ordem_lista.get(nome)
         if campo_ordem:
             itens.sort(key=lambda x, c=campo_ordem: str(x.get(c) or ""))  # type: ignore[misc]
-    return listas, ordem_lista
+    return listas, complementadas
 
 
 def _transicoes(
@@ -494,8 +554,59 @@ def quantia(texto: str) -> float | None:
 _EVIDENCIA = 90  # caracteres de cada lado do trecho que casou
 
 
+_CNJ = re.compile(r"\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b")
+_FRASE = 160  # caracteres antes do trecho em que outro número de processo o desqualifica
+
+
+def _sem_citacoes(forma: str, leitura: Leitura) -> str:
+    """Apaga (com espaços, para as posições não mudarem) o que é transcrição de outro caso."""
+    for padrao in leitura.citacoes:
+        forma = padrao.sub(lambda m: " " * len(m.group()), forma)
+    return forma
+
+
+def _dispositivo(forma: str, leitura: Leitura) -> int:
+    """Onde começa a parte que decide; sem um "ante o exposto", só o final do texto."""
+    m = leitura.dispositivo.search(forma) if leitura.dispositivo else None
+    return m.start() if m else max(0, len(forma) - leitura.final)
+
+
+def _de_outro_processo(forma: str, inicio: int, numeros: set[str]) -> bool:
+    """ "nos autos nº X foi deferida a liminar": a frase fala de outro processo."""
+    antes = re.split(r"[.;!?]\s", forma[max(0, inicio - _FRASE) : inicio])[-1]
+    return any(re.sub(r"\D", "", n) not in numeros for n in _CNJ.findall(antes))
+
+
+def _procurar(
+    regra: RegraIndicador, forma: str, inicio: int, leitura: Leitura | None, numeros: set[str]
+) -> re.Match[str] | None:
+    if regra.trecho is None or leitura is None:
+        inicio = 0
+    if regra.ignorar is not None and regra.ignorar.search(forma, inicio):
+        return None
+    if leitura is None or not numeros:
+        return regra.padrao.search(forma, inicio)
+    return next(
+        (
+            m
+            for m in regra.padrao.finditer(forma, inicio)
+            if not _de_outro_processo(forma, m.start(), numeros)
+        ),
+        None,
+    )
+
+
+def indicadores_de(
+    listas: dict[str, list[dict[str, Any]]], cfg: Indicadores | None, numeros: set[str]
+) -> dict[str, dict[str, Any]]:
+    """Os indicadores que ``cfg`` acha nestas listas: serve para comparar regras (D-125)."""
+    return _indicadores(listas, cfg, numeros)
+
+
 def _indicadores(
-    listas: dict[str, list[dict[str, Any]]], cfg: Indicadores | None
+    listas: dict[str, list[dict[str, Any]]],
+    cfg: Indicadores | None,
+    numeros: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Aplica as regras de indicadores (D-27). Por item, cada indicador pega a primeira regra
     que casa; entre itens, vence o mais recente (ou a regra de cima, com ``escolha: ordem``)."""
@@ -510,12 +621,21 @@ def _indicadores(
             forma, origem = _sem_acento(texto)
             if cfg.ruido is not None and cfg.ruido.search(forma):
                 continue
+            leitura = cfg.leitura.get(nome_lista)
+            inicio = 0
+            tipo = ""
+            if leitura is not None:
+                forma = _sem_citacoes(forma, leitura)
+                inicio = _dispositivo(forma, leitura)
+                tipo = sem_acento(str(item.get(leitura.tipo or "") or ""))
             feitos: set[str] = set()
             for regra in cfg.regras:
                 if regra.indicador in feitos or (regra.em and nome_lista not in regra.em):
                     continue
-                m = regra.padrao.search(forma)
-                if m is None or (regra.ignorar is not None and regra.ignorar.search(forma)):
+                if tipo and regra.ignorar_tipo is not None and regra.ignorar_tipo.search(tipo):
+                    continue
+                m = _procurar(regra, forma, inicio, leitura, numeros or set())
+                if m is None:
                     continue
                 feitos.add(regra.indicador)
                 ini = origem[max(0, m.start() - _EVIDENCIA)] if origem else 0
@@ -527,6 +647,7 @@ def _indicadores(
                     "evidencia": evidencia,
                     "lista": nome_lista,
                     "_ordem": regra.ordem,
+                    "_inferido": leitura is not None and leitura.inferido,
                 }
                 if "alvo" in m.re.groupindex and m["alvo"]:
                     alvo_ini, alvo_fim = origem[m.start("alvo")], origem[m.end("alvo") - 1] + 1
@@ -551,6 +672,8 @@ def _indicadores(
             "lista": topo["lista"],
             "ocorrencias": len(lista),
         }
+        if topo["_inferido"]:
+            info["inferido"] = True
         if datas and datas[0] != topo["data"]:
             info["primeira"] = datas[0]
         alvos = sorted({a["alvo"] for a in lista if a.get("alvo")})
@@ -609,6 +732,8 @@ def _decidir(
         g["substituido_em"] = substituido_em(k)
 
     lista = sorted(grupos.values(), key=lambda g: g["_ordem"])
+    if criterio == "afirmativo":
+        lista.sort(key=lambda g: g["valor"] is not True)
     if criterio == "recente":
         lista.sort(key=lambda g: g["data"] or "", reverse=True)
         lista.sort(key=lambda g: g["data"] is None)
@@ -625,6 +750,38 @@ def _decidir(
         g.pop("_ordem")
         saida.append({k: v for k, v in g.items() if v is not None})
     return saida, duvida
+
+
+_CRITERIO_DITO = {
+    "prioridade": "prioridade da fonte",
+    "recente": "mais recente",
+    "afirmativo": "o sim explícito",
+}
+
+
+def _possivel_mudanca(
+    valor: Any, capturado_em: list[float], lidos: list[_Candidato] | None
+) -> dict[str, Any] | None:
+    """A publicação mais nova que a captura cita outro valor (redistribuição, por exemplo)."""
+    if not lidos:
+        return None
+    novo = max(lidos, key=lambda c: c.data or "")
+    ultima = datetime.fromtimestamp(max(capturado_em), UTC).isoformat()[:10]
+    a, b = set(normalizar(valor).split()), set(normalizar(novo.valor).split())
+    if not novo.data or novo.data[:10] <= ultima or a <= b or b <= a:
+        return None
+    return {"valor": novo.valor, "data": novo.data, "fonte": novo.fonte}
+
+
+def numeros_do(registros: list[Registro]) -> set[str]:
+    """Os números com que as capturas chamam este processo (só dígitos)."""
+    achados = (
+        r.dados.get(c) for r in registros if isinstance(r.dados, dict) for c in _NUMERO_DO_PROCESSO
+    )
+    return {re.sub(r"\D", "", x) for x in achados if isinstance(x, str) and x}
+
+
+_NUMERO_DO_PROCESSO = ("numero", "numero_processo")
 
 
 def _anotacoes(anotacoes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -727,9 +884,12 @@ def consolidar(
     resolucoes = resolucoes or {}
     ordem = _Ordem(bib.prioridade_fontes)
     ordenados = sorted(registros, key=ordem)
-    listas, _ = _juntar_listas(ordenados, bib)
+    listas, complementadas = _juntar_listas(ordenados, bib)
     if bib.provisorias:
-        listas = _sem_provisorias(listas, bib.provisorias)
+        # O nome lido da publicação não tira o que a descoberta sabe (o CNPJ, por exemplo).
+        listas |= _sem_provisorias(
+            {n: i for n, i in listas.items() if n not in complementadas}, bib.provisorias
+        )
     instancias: dict[str, dict[str, Any]] = {}
     principais: dict[str, str] = {}
     for r in ordenados:
@@ -760,7 +920,7 @@ def consolidar(
                         doc.setdefault("arquivos", []).append(referencia)
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
-    indicadores = _indicadores(listas, bib.indicadores)
+    indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros))
 
     # --- Campos simples -------------------------------------------------------------------
     candidatos: dict[str, list[_Candidato]] = {}
@@ -776,9 +936,11 @@ def consolidar(
                 and r.dados[eixo] != principais[eixo]
             ):
                 continue
-            valor, data = _valor_de(r, campo)
-            if not _vazio(valor):
-                candidatos.setdefault(nome, []).append(_Candidato(valor, r.fonte, data, i))
+            for valor, data in _valores_de(r, campo):
+                if not _vazio(valor):
+                    candidatos.setdefault(nome, []).append(
+                        _Candidato(valor, r.fonte, data, i, campo.complementar)
+                    )
     # Na presença de acervo, uma captura sem data do fato usa a data original.
     # Sem acervo preservamos a regra de empate da D-22.
     for nome, grupo in candidatos.items():
@@ -803,10 +965,20 @@ def consolidar(
         if firmes and len(firmes) < len(lista):
             candidatos[nome] = firmes
 
+    # Lido de publicação (D-123): vale sozinho; ao lado de uma captura, só avisa da mudança.
+    lidos: dict[str, list[_Candidato]] = {}
+    for nome, lista in candidatos.items():
+        capturados = [c for c in lista if not c.complementar]
+        if capturados and len(capturados) < len(lista):
+            lidos[nome] = [c for c in lista if c.complementar]
+            candidatos[nome] = capturados
+
     campos: dict[str, Any] = {}
     conflitos: list[dict[str, Any]] = []
     for nome, lista in sorted(candidatos.items()):
         criterio = bib.criterios.get(nome, "prioridade")
+        if all(c.complementar for c in lista):
+            criterio = "recente"
         valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio, nome)
         if nome in principais:
             duvida = False
@@ -842,6 +1014,10 @@ def consolidar(
                 # Valor que nenhuma fonte trazia quando o curador decidiu: a dúvida volta.
                 conflito=bool(novos),
             )
+        if mudanca := _possivel_mudanca(
+            saida["valor"], [ordenados[c.ordem].publicado_em for c in lista], lidos.get(nome)
+        ):
+            saida["possivel_mudanca"] = mudanca
         campos[nome] = saida
         if saida["conflito"]:
             conflitos.append(
@@ -849,9 +1025,7 @@ def consolidar(
                     "campo": nome,
                     "escolhido": saida["valor"],
                     "criterio": (
-                        "resolução desatualizada"
-                        if resolucao
-                        else ("mais recente" if criterio == "recente" else "prioridade da fonte")
+                        "resolução desatualizada" if resolucao else _CRITERIO_DITO[criterio]
                     ),
                     "valores": valores,
                 }

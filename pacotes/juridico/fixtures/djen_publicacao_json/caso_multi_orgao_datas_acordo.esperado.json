@@ -2,7 +2,7 @@
   "numero_processo": "0800123-28.2024.8.20.5001",
   "publicacoes": [
     {
-      "id": "t5c44d11df10a0d02",
+      "id": "tabb262b9bc220d59",
       "id_origem": "900100001",
       "data_disponibilizacao": "2024-03-26",
       "tribunal": "TJRN",
@@ -14,6 +14,16 @@
       "destinatarios": [
         "ZENTRA SERVICOS LTDA",
         "BETA COMERCIO EIRELI"
+      ],
+      "partes": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "ativo"
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "passivo"
+        }
       ],
       "advogados": [
         {
@@ -28,7 +38,7 @@
       "link": ""
     },
     {
-      "id": "t5c44d11df10a0d02",
+      "id": "tb4e5fa89c39d8ef3",
       "id_origem": "900100002",
       "data_disponibilizacao": "2025-08-26",
       "tribunal": "TJRN",
@@ -41,6 +51,16 @@
         "ZENTRA SERVICOS LTDA",
         "BETA COMERCIO EIRELI"
       ],
+      "partes": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "ativo"
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "passivo"
+        }
+      ],
       "advogados": [
         {
           "nome": "MARINA COSTA LIMA",
@@ -50,7 +70,7 @@
       "link": ""
     },
     {
-      "id": "tcf9b9ad6d1ac075b",
+      "id": "t8795b2865f347d85",
       "id_origem": "900100003",
       "data_disponibilizacao": "2026-11-13",
       "tribunal": "TJRN",
@@ -63,6 +83,16 @@
         "ZENTRA SERVICOS LTDA",
         "BETA COMERCIO EIRELI"
       ],
+      "partes": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "ativo"
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "passivo"
+        }
+      ],
       "advogados": [
         {
           "nome": "MARINA COSTA LIMA",
@@ -72,7 +102,7 @@
       "link": ""
     },
     {
-      "id": "tcf9b9ad6d1ac075b",
+      "id": "t8795b2865f347d85",
       "id_origem": "900100004",
       "data_disponibilizacao": "2026-11-13",
       "tribunal": "TJRN",
@@ -83,6 +113,12 @@
       "texto": "PODER JUDICIÁRIO DO ESTADO DO RIO GRANDE DO NORTE 3ª Vara Cível da Comarca de Natal Processo nº 0800123-28.2024.8.20.5001 SENTENÇA Trata-se de ação de cobrança em que as partes noticiaram composição amigável nos autos. Isto posto, nos termos do art. 487, III, 'b', do CPC, homologo o pacto celebrado entre as partes para que produza seus jurídicos e legais efeitos e julgo extinto o processo com resolução do mérito. Custas na forma acordada. Com o trânsito em julgado, arquivem-se os autos. Publique-se. Registre-se. Intimem-se.",
       "destinatarios": [
         "BETA COMERCIO EIRELI"
+      ],
+      "partes": [
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "passivo"
+        }
       ],
       "advogados": [
         {

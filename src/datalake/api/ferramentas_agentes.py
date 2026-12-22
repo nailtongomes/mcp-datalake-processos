@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, suspeito
-from .servidor_mcp import Api, cnj_no_caminho, erro, falha
+from .servidor_mcp import Api, Limite, cnj_no_caminho, erro, falha
 
 MAX_NUMEROS = 500
 SITUACOES = {
@@ -238,7 +238,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         q: str | None = None,
         desde: str | None = None,
         ate: str | None = None,
-        limite: int = 30,
+        limite: Limite = 30,
         antes_de: int | None = None,
         formato: Literal["texto", "json"] = "texto",
     ) -> str | CallToolResult:
@@ -343,7 +343,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         campo: str | None = None,
         fonte: str | None = None,
         etiqueta: str | None = None,
-        limite: int = 30,
+        limite: Limite = 30,
         depois_de: str | None = None,
     ) -> str | CallToolResult:
         """(ia ou curador) Conflitos em aberto: os valores, quem disse cada um e uma sugestão com

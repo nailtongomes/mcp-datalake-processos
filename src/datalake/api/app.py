@@ -2475,7 +2475,8 @@ def create_app(
         return {
             "padrao": c.nomes,
             "fixas": [*analises._FIXAS, "parte_polo", "qtd_<lista>"],
-            "campos": "qualquer campo da visão consolidada (classe, valor_causa, comarca...)",
+            "campos": sorted(c.campos),
+            "quantidades": sorted(f"qtd_{x}" for x in c.listas),
             "indicadores": c.indicadores,
             "indicadores_sim_nao": sorted(c.booleanos),
             "indicadores_com_parte": sorted(c.com_alvo),
@@ -2542,6 +2543,9 @@ def create_app(
     ) -> dict[str, Any]:
         """Quantos processos (e quanto em valor da causa) por combinação de colunas.
 
+        ``etiqueta`` conta cada etiqueta (o processo com duas aparece nas duas, e ``total`` não
+        o conta duas vezes); ``etiquetas`` agrupa pela combinação.
+
         Leitor: só os processos inteiros nas visões dele, e só colunas lidas do resumo
         (campos, indicadores, último marco, quantidades): etiquetas e anotações são internas."""
         filtro.validar()
@@ -2557,10 +2561,14 @@ def create_app(
                 "para leitor, conte por campo, indicador, ultimo_marco ou qtd_* (sem parte)"
             )
         if rapido is not None:
+            # Um processo com duas etiquetas está em dois grupos: o total sai à parte.
+            unicos: list[dict[str, Any]] | None = rapido
+            if "etiqueta" in grupos:
+                unicos = await analises.contar_sql(servicos.db, filtro, cols, ["entidade_unica"])
             return {
                 "por": grupos,
-                "total": sum(g["entidades"] for g in rapido),
-                "valor_causa": round(sum(g.get("valor_causa", 0.0) for g in rapido), 2),
+                "total": sum(g["entidades"] for g in unicos or []),
+                "valor_causa": round(sum(g.get("valor_causa", 0.0) for g in unicos or []), 2),
                 "grupos": rapido,
             }
         itens = [x async for x in analises.linhas(servicos.db, filtro, cols)]
