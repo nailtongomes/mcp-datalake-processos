@@ -1,7 +1,7 @@
 name: imagem
 
-# Publica a imagem no GHCR só depois do CI verde na main (e em tags vX.Y.Z).
-# A VPS puxa ":latest" sozinha (deploy/atualizar.sh, D-44).
+# Depois do CI verde na main: publica a imagem no GHCR (D-44), cria a release quando a versão do
+# pyproject.toml ainda não tem tag e apaga as imagens antigas (D-119).
 on:
   workflow_run:
     workflows: [ci]
@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: imagem
@@ -22,13 +21,41 @@ concurrency:
 jobs:
   publicar:
     name: build e push no GHCR
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Só o CI de um push na main: o de um PR de fork cujo ramo também se chama main não publica.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      nova: ${{ steps.versao.outputs.nova }}
+      commit: ${{ steps.versao.outputs.commit }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Versão nova = a do pyproject.toml, se ainda não existe a tag. Só a partir da main.
+      - id: versao
+        env:
+          DA_MAIN: ${{ github.event_name == 'workflow_run' || github.ref == 'refs/heads/main' }}
+        run: |
+          versao=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          nova=false
+          if [ "$DA_MAIN" = true ]; then
+            achada=$(git ls-remote --tags origin "refs/tags/v$versao")
+            [ -n "$achada" ] || nova=true
+          fi
+          commit=$(git rev-parse HEAD)
+          {
+            echo "versao=$versao"
+            echo "nova=$nova"
+            echo "commit=$commit"
+            echo "curto=${commit:0:7}"
+          } | tee -a "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -41,7 +68,8 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable=${{ github.event_name != 'push' }}
-            type=sha,prefix=sha-,format=short
+            type=raw,value=sha-${{ steps.versao.outputs.curto }},priority=100
+            type=raw,value=${{ steps.versao.outputs.versao }},priority=300,enable=${{ steps.versao.outputs.nova }}
             type=semver,pattern={{version}}
       - uses: docker/build-push-action@v6
         with:
@@ -51,6 +79,50 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
-            COMMIT=${{ github.event.workflow_run.head_sha || github.sha }}
+            COMMIT=${{ steps.versao.outputs.commit }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  release:
+    name: release da versão nova
+    needs: publicar
+    if: needs.publicar.outputs.nova == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.publicar.outputs.commit }}
+      # As notas são docs/versao-<sem pontos>.md; sem o arquivo, o GitHub lista os PRs.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.publicar.outputs.versao }}
+          COMMIT: ${{ needs.publicar.outputs.commit }}
+        run: |
+          arquivo="docs/versao-${VERSAO//./}.md"
+          titulo="v$VERSAO"
+          notas=(--generate-notes)
+          if [ -f "$arquivo" ]; then
+            titulo=$(head -n 1 "$arquivo" | sed 's/^# Versão /v/')
+            tail -n +2 "$arquivo" > "$RUNNER_TEMP/notas.md"
+            notas=(--notes-file "$RUNNER_TEMP/notas.md")
+          fi
+          gh release create "v$VERSAO" --target "$COMMIT" --title "$titulo" "${notas[@]}"
+
+  purgar:
+    name: apaga imagens antigas
+    needs: publicar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/scripts/purgar_imagens.py "$GITHUB_REPOSITORY"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: a latest continua inteira
+        run: docker pull -q "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
