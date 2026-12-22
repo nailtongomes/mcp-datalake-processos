@@ -516,3 +516,41 @@ modelos = Table(
     Column("autor", String(40), nullable=False),
     Column("atualizado_em", Float, nullable=False),
 )
+
+# Coletores: scripts que buscam dados numa fonte e rodam na máquina de quem usa (D-121). O
+# serviço guarda, mostra e entrega; nunca executa. Uma linha por versão.
+coletores = Table(
+    "coletores",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nome", String(80), nullable=False),
+    Column("versao", Integer, nullable=False),
+    Column("descricao", Text, nullable=False),
+    Column("fonte", String(80), nullable=True),
+    Column("acesso", String(8), nullable=False),  # publica, privada
+    Column("arquivo", String(100), nullable=False),  # nome do arquivo, com a extensão
+    Column("uso", Text, nullable=True),  # linha de comando de exemplo
+    Column("variaveis", JSON, nullable=False),  # só os nomes; os valores ficam no .env local
+    Column("codigo", Text, nullable=False),
+    Column("sha", String(64), nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("aprovado_em", Float, nullable=True),
+    Column("aprovado_por", String(40), nullable=True),
+    Column("arquivado", Integer, nullable=False, server_default="0"),
+    UniqueConstraint("nome", "versao", name="uq_coletores_nome_versao"),
+)
+
+# Link do dia para o ambiente de desenvolvimento baixar amostras (D-120).
+links_amostras = Table(
+    "links_amostras",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("digest", String(64), nullable=False, unique=True),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("expira", Float, nullable=False),
+    Column("revogado", Integer, nullable=False, server_default="0"),
+    Column("usos", Integer, nullable=False, server_default="0"),
+    Column("ultimo_uso", Float, nullable=True),
+)

@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -64,7 +64,7 @@ imagens mostra o que mudou de uma versão para outra.
 | Carteiras: "ver como cliente" ![](docs/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](docs/telas/04-propostas.png) |
 | Saúde: melhorias, configuração e consumo ![](docs/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](docs/telas/06-consulta-sql.png) |
 | Eventos (o que mudou) ![](docs/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](docs/telas/11-hoje.png) |
-| O que falta, e pedir só isso ![](docs/telas/12-o-que-falta.png) | |
+| O que falta, e pedir só isso ![](docs/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](docs/telas/14-coletores.png) |
 
 | Cliente (token `leitor@a`) | |
 |---|---|
@@ -191,8 +191,8 @@ Fluxo no n8n: mande tudo como `n8n:<cnj>:captura` (o script reconhece a forma) o
 certo quando souber (`autos:<cnj>:peticao-inicial`). Etiquete no envio (`"etiquetas":
 ["campanha-x"]`) para já cair no agrupamento.
 
-**Painel**: `GET /ui`. A equipe tem quatro áreas (D-118): **Hoje**, **Processos**, **Clientes** e
-**Operação**; o cliente começa por uma busca. Em Operação, a esteira mostra as quatro etapas
+**Painel**: `GET /ui`. A equipe tem cinco áreas (D-118, D-121): **Hoje**, **Processos**, **Clientes**,
+**Scripts** e **Operação**; o cliente começa por uma busca. Em Operação, a esteira mostra as quatro etapas
 com os números das últimas 24 horas: **entrada** → **padronização** (formatos sem script, em
 destaque quando há itens parados) → **limpos** (versões publicadas, % sem intervenção) →
 **base consolidada** (processos e quantos têm conflito), e ao lado os **pedidos aos robôs**
@@ -206,8 +206,9 @@ decidir conflitos; partes com advogados; marcos; publicações; índice de docum
 andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
 **Hoje** reúne a fila de decisões e os pedidos dos clientes. **Processos** tem a base, o que falta,
 o que se mantém atualizado, as novidades e a consulta SQL. **Clientes** dá e tira acesso, e mostra a
-base como o cliente a vê. **Operação** tem pendências, propostas de script, avisos, saúde, manutenção
-e auditoria, com contadores do que espera ação.
+base como o cliente a vê. **Scripts** mostra o código dos parsers, guarda os seus coletores, decide
+propostas e gera o link de amostras. **Operação** tem pendências, avisos, saúde, manutenção e
+auditoria, com contadores do que espera ação.
 
 Para análises em massa, a mesma tela: filtro por indicador ("prazo decorrido") e por novidade
 ("com andamento desde"); etiquetar ou remover **nas selecionadas ou em tudo o que o filtro
@@ -547,7 +548,8 @@ Com Docker: `cp deploy/.env.example .env`, preencha os tokens e `docker compose 
 A imagem é publicada em `ghcr.io/nailtongomes/mcp-datalake-processos` a cada push na `main`
 com CI verde (`:latest` e `:sha-<commit>`). Quando o PR muda a versão no `pyproject.toml`, a release
 e a imagem `:<versão>` saem junto. Ficam no registro as 5 últimas versões e as 10 últimas imagens de
-commit (D-119). Na VPS (D-44):
+commit (D-119). Na VPS (D-44; a linha do `crontab` é opcional, sem ela rode `deploy/atualizar.sh`
+quando quiser atualizar):
 
 ```bash
 git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
@@ -618,13 +620,39 @@ que entra no backup diário.
 
 Para acompanhar a produção com um humano ou agente de IA, consulte o [guia de supervisão](docs/supervisao.md) (D-80). O perfil `supervisor@nome` permite diagnóstico global somente leitura pelo painel, API e MCP.
 
+Antes do PR, formate e confira tudo com um comando (o CI roda o mesmo, D-122):
+
 ```bash
 uv run ruff format src tests pacotes examples
-uv run ruff check src tests pacotes examples
-uv run mypy
-uv run datalake biblioteca
-uv run pytest
 ```
+
+```bash
+./verificar.sh
+```
+
+### Com dados da produção (D-120)
+
+O curador gera o **link do dia** em Scripts → Amostras. Ele traz poucos processos reais, de formatos
+variados, e os parsers que estão valendo. Fica em `amostras/`, fora do Git.
+
+```bash
+uv run datalake amostras baixar "LINK"
+```
+
+```bash
+uv run datalake amostras comparar
+```
+
+`comparar` sai com 1 se o código daqui perder algum dado que a produção tem. `datalake amostras subir`
+abre painel, API e MCP em `http://127.0.0.1:8100` com esses dados.
+
+São dados reais e o repositório é público: nada dali vira fixture sem anonimizar à mão.
+
+### Coletores: buscar os dados (D-121)
+
+Scripts que consultam uma fonte e rodam na sua máquina, com o seu `.env`. O serviço guarda, mostra e
+entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo
+para API privada, em `src/datalake/api/coletores/`.
 
 ## Próximos passos
 

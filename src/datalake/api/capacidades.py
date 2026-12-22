@@ -17,6 +17,8 @@ from .auth import (
 
 # Uma ferramenta pode ter variantes com permissões diferentes (lista e detalhe).
 ROTAS = {
+    "coletores": ("listar_coletores", "ver_coletor"),
+    "salvar_coletor": ("salvar_coletor",),
     "criar_compartilhamento": ("criar_compartilhamento",),
     "listar_compartilhamentos": ("listar_compartilhamentos",),
     "revogar_compartilhamento": ("revogar_compartilhamento",),
@@ -167,6 +169,7 @@ PERFIS = {
             "acompanhar_sinal",
             "amostra_pendencia",
             "buscar_processos",
+            "coletores",
             "consultar_referencia",
             "consultar_script",
             "decidir_proposta",
@@ -199,6 +202,7 @@ PERFIS = {
             "resumo_operacional",
             "resumo_plantao",
             "reverter_parser",
+            "salvar_coletor",
             "salvar_referencia",
             "testar_script",
         }

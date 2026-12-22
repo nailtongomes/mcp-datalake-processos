@@ -383,7 +383,16 @@ def registrar(
         ferramenta (ou rota) que resolve cada item e quem pode decidir."""
         atual = await retrato()
         async with db.leitura() as conn:
-            return await curadoria.hoje(conn, atual, ident.papel == "curador")
+            return await curadoria.hoje(
+                conn,
+                atual,
+                ident.papel == "curador",
+                scripts_locais=sorted(
+                    s.nome
+                    for s in servicos.biblioteca.scripts.values()
+                    if s.caminho.is_relative_to(servicos.settings.pacote_local)
+                ),
+            )
 
 
 def resumo_eficiencia(retrato: dict[str, Any]) -> str:

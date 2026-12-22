@@ -80,7 +80,7 @@ from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from ..simples import ficha_simples
-from . import capacidades, contrato, obter
+from . import capacidades, contrato, obter, oficina
 from .auth import Autenticador, Identidade, bearer, exigir
 from .portal import router as portal_router
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -899,6 +899,7 @@ def create_app(
     obter.registrar(app, servicos, atender, _auditar)
     contrato.registrar(app)
     consumo.registrar(app, servicos)
+    oficina.registrar(app, servicos, _auditar)
     agentes.registrar(app, servicos, _retrato)
 
     # --- Saúde ----------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
 ``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``restaurar``, ``openapi``,
-``verificar-config`` e ``smoke``."""
+``verificar-config``, ``smoke`` e ``amostras``."""
 
 from __future__ import annotations
 
@@ -400,6 +400,35 @@ def _ingerir(args: argparse.Namespace) -> int:
     return int(falha)
 
 
+def _amostras(args: argparse.Namespace) -> int:
+    from . import desenvolvimento as dev
+
+    for nome in ("httpx", "alembic"):  # o resultado impresso já diz tudo
+        logging.getLogger(nome).setLevel(logging.WARNING)
+    try:
+        if args.acao == "baixar":
+            pacote = dev.baixar(args.link, args.pasta)
+            m = dev.ler_manifesto(pacote)
+            print(
+                f"{pacote}: {m['processos']} de {m['processos_na_base']} processos, "
+                f"{m['capturas_com_conteudo']} capturas com conteúdo, da versão {m['versao']}.\n"
+                "São dados reais, sem máscara: não copie para o repositório.\n"
+                "Agora: datalake amostras comparar"
+            )
+            return 0
+        pacote = dev.ultimo(args.pasta)
+        pacotes = get_settings().pacotes
+        if args.acao == "comparar":
+            r = asyncio.run(dev.comparar(pacote, pacotes))
+            print(json.dumps(r, ensure_ascii=False, indent=2) if args.json else dev.texto(r))
+            return int(r["regressao"])
+        dev.subir(dev.ambiente(pacote, pacotes, args.porta, args.recomecar))
+        return 0
+    except dev.ErroAmostras as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(prog="datalake")
@@ -459,6 +488,20 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("--token", help="padrão: DATALAKE_SMOKE_TOKEN ou o curador do ambiente")
     sm.add_argument("--json", action="store_true")
     sm.set_defaults(func=_smoke)
+    am = sub.add_parser("amostras", help="recorte da produção para desenvolver (D-120)")
+    acoes = am.add_subparsers(dest="acao", required=True)
+    acao = acoes.add_parser("baixar", help="baixa o pacote pelo link do dia")
+    acao.add_argument("link", help='entre aspas: o link traz um "#"')
+    comp = acoes.add_parser(
+        "comparar", help="o código daqui contra o da produção; 1 se perder dado"
+    )
+    comp.add_argument("--json", action="store_true")
+    sobe = acoes.add_parser("subir", help="serviço local com as amostras: painel, API e MCP")
+    sobe.add_argument("--porta", type=int, default=8100)
+    sobe.add_argument("--recomecar", action="store_true", help="descarta o que foi feito nele")
+    for x in (acao, comp, sobe):
+        x.add_argument("--pasta", type=Path, default=Path("amostras"))
+        x.set_defaults(func=_amostras)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

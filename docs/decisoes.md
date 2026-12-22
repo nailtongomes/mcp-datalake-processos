@@ -1449,3 +1449,48 @@ Completa D-44.
 - A tag `sha-…` passa a ser a do commit que está dentro da imagem. Antes podia ser a do commit seguinte
   da `main`.
 - Só o CI de um push na `main` publica. O de um PR de fork cujo ramo se chame `main` também disparava.
+
+## Desenvolver com a produção ao lado (0.12.0)
+
+**D-120. Amostras da produção, sem máscara, por um link do dia.**
+Completa D-91, que continua valendo para o papel `amostras` (diagnóstico pontual).
+
+- **Sem máscara.** A máscara de D-91 esconde os dados, mas quebra o que o parser lê: das 26 fixtures
+  mascaradas, só 7 deram os mesmos campos e 6 deram erro. O dono da base prefere reproduzir com o dado
+  real, no ambiente dele.
+- **Link do dia.** Só o curador gera, no painel. Vence em até 3 dias (24 h por padrão), pode ser
+  cancelado, conta os usos e serve **só** para baixar o pacote. O banco guarda o resumo da chave. Ela
+  vem depois do `#`, para não ir a log de servidor ou proxy.
+- **O pacote é um recorte do banco**, com poucos processos inteiros escolhidos pela variedade
+  (fonte, tipo, formato, script, pendente ou não), os que têm referência e os de mais conflito, mais a
+  biblioteca que está valendo. Por ser um banco, exercita também as migrations. Tokens, clientes,
+  pedidos deles e auditoria ficam de fora; tabela nova obriga a escolher de que lado fica.
+- **`datalake amostras`:** `baixar`, `comparar` e `subir`. `comparar` roda a biblioteca da produção e a
+  daqui sobre as mesmas capturas, refaz as fichas e sai com erro se algum dado se perder ou se um
+  script mudou sem aumentar a `VERSAO`. Nada volta para a produção.
+- **O repositório é público.** `baixar` recusa pasta que o Git versionaria, e o CI recusa fixture com
+  CPF ou CNPJ válido, e-mail ou telefone que pareça real. Nome de pessoa nenhum teste reconhece: essa
+  revisão continua humana.
+- **Parser só na produção aparece em Hoje.** Aprovado por proposta e nunca levado ao repositório,
+  nenhum teste o protege. O código vem no pacote.
+
+**D-121. Coletores: o serviço guarda o script, quem usa o executa.**
+Coletor é o script que busca dados numa fonte pública ou privada. Mantém D-08: o servidor não executa
+nem importa nenhum deles.
+
+- **Ficam no banco, por versão.** O MCP entrega o código, o comando e os nomes das variáveis; o agente
+  roda na máquina de quem pediu, com o `.env` dela.
+- **Credencial nunca entra.** Código com cara de senha, token ou chave é recusado, com o número da linha
+  e sem repetir o valor.
+- **O da IA nasce rascunho.** Outro agente vai rodar aquele código ao lado das suas credenciais, então
+  só vale depois que o curador aprova. Rascunho só é entregue a quem pede a versão pelo número. O que o
+  curador salva já vale.
+- **Padrões na imagem:** `datajud` e `djen` (CNJ) e `modelo_privado`, para começar um de API com
+  credencial. Um coletor seu com o mesmo nome fica no lugar do padrão. A chave pública do DataJud é lida
+  na página do CNJ a cada execução, porque muda sem aviso.
+- **A saída é a entrada da esteira:** uma captura por linha, no formato de `POST /v1/brutos:lote`.
+- Quem lê: `robo` (só aprovados), `ia` e `curador`. Cliente não vê.
+
+**D-122. Um comando confere tudo.**
+`./verificar.sh` roda formatação, lint, tipos, biblioteca e a suíte em quatro partes ao mesmo tempo. O
+CI usa o mesmo script, uma máquina por parte: o que passa num lugar passa no outro.

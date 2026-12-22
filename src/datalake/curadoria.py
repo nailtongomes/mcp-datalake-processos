@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import conhecimento, plantao
+from . import coletores, conhecimento, plantao
 from .analises import Filtro
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
@@ -228,7 +229,11 @@ def _item(
 
 
 async def hoje(
-    conn: AsyncConnection, retrato: dict[str, Any], curador: bool, agora: float | None = None
+    conn: AsyncConnection,
+    retrato: dict[str, Any],
+    curador: bool,
+    agora: float | None = None,
+    scripts_locais: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -343,6 +348,33 @@ async def hoje(
             itens.append(
                 _item(tipo, 2, titulo, total, ids, ferramenta, {argumento: ids[0]}, "curador")
             )
+
+    if novos := await coletores.rascunhos(conn):
+        itens.append(
+            _item(
+                "coletores",
+                2,
+                "Coletores salvos pela IA esperando aprovação",
+                len(novos),
+                novos,
+                "coletores",
+                {"nome": novos[0]["nome"], "versao": novos[0]["versao"]},
+                decide="curador",
+            )
+        )
+
+    if scripts_locais:
+        itens.append(
+            _item(
+                "scripts_fora_do_repositorio",
+                3,
+                "Parsers que só existem na produção: nenhum teste do repositório os protege",
+                len(scripts_locais),
+                list(scripts_locais),
+                "consultar_script",
+                {"nome": scripts_locais[0]},
+            )
+        )
 
     vencendo = await tokens_vencendo(conn, agora)
     if vencendo:

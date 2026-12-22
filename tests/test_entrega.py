@@ -775,7 +775,7 @@ def test_painel_toda_aba_tem_area_e_tela(cliente: Cliente) -> None:
     html = cliente.http.get("/ui").text
     abas = re.findall(r'<button data-aba="(\w+)" data-area="([\w ]+)"', html)
     areas = set(re.findall(r'<button data-area="(\w+)"', html))
-    assert areas == {"hoje", "processos", "clientes", "operacao"}
+    assert areas == {"hoje", "processos", "clientes", "scripts", "operacao"}
     assert {a for _, onde in abas for a in onde.split()} == areas | {"cliente"}
     assert len(abas) == len({nome for nome, _ in abas}) == html.count('<button data-aba="')
     telas = set(re.findall(r"^  async (\w+)\(", html, re.M)) | {"base", "pendencias"}
