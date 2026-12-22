@@ -833,6 +833,7 @@ async def resumo(conn: AsyncConnection, janela_seconds: float = 7 * 86_400) -> d
         "janela_dias": round(janela_seconds / 86_400, 1),
         "atendidos": {
             "total": len(atendidos),
+            "fechados": total_fechados,
             "taxa": round(len(atendidos) / total_fechados, 3) if total_fechados else None,
             "mediana_seconds": round(statistics.median(tempos), 1) if tempos else None,
             "p95_seconds": _percentil(tempos, 0.95),

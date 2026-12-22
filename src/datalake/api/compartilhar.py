@@ -19,7 +19,7 @@ from ..db import inserir
 from ..schema import auditoria, compartilhamentos, solicitacoes, visoes
 from ..schema import pedidos as fila
 from ..servicos import Servicos
-from .auth import PEDIDOS, Identidade, exigir
+from .auth import AVISAR_DIAS, PEDIDOS, Identidade, exigir
 
 Modo = Literal["nao", "revisar", "direto"]
 # "dados do processo" é o que o cliente diz; os robôs capturam capa e andamentos.
@@ -355,6 +355,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                     "cliente": r.cliente,
                     "nome": r.nome,
                     "expira": r.expira,
+                    "dias_restantes": max(0, int((r.expira - agora) // DIA)),
+                    "vencendo": agora < r.expira <= agora + AVISAR_DIAS * DIA,
                     "solicitar": int(r.solicitar > 0),
                     "pedidos": PEDIDOS[r.solicitar],
                     "acesso": "geral" if r.cliente in gerais else "etiqueta",

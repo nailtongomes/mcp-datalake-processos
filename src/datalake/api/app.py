@@ -11,11 +11,11 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
@@ -35,8 +35,10 @@ from .. import (
     consulta_sql,
     consultas,
     contatos,
+    curadoria,
     estados,
     eventos,
+    leitura,
     modelos,
     pedidos,
     pessoas,
@@ -306,6 +308,11 @@ class EtiquetagemIn(BaseModel):
     etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
     remover: bool = False
+    avisar_clientes: bool = Field(
+        default=False,
+        description="true: se a etiqueta abre os processos a algum cliente, responde 409 com os "
+        "nomes em vez de aplicar; repita com false para confirmar",
+    )
 
 
 class FiltroIn(BaseModel):
@@ -530,6 +537,18 @@ class PedidosIn(BaseModel):
         max_length=80,
         description="leitor: etiqueta de uma visão sua; os processos pedidos entram nela",
     )
+    numeros: list[Annotated[str, Field(max_length=40)]] = Field(
+        default_factory=list, max_length=5000, description="CNJs: pede ``pecas`` para todos"
+    )
+    parciais: bool = Field(
+        default=False, description="pede ``pecas`` para as fichas com captura parcial"
+    )
+    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(
+        default_factory=list,
+        max_length=6,
+        description="com numeros, etiqueta ou parciais; dados = capa e movimentos",
+    )
+    simular: bool = Field(default=False, description="conta o que seria pedido e não grava")
 
 
 class ReservaIn(BaseModel):
@@ -715,6 +734,7 @@ def create_app(
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
     cache_telemetria: dict[str, Any] = {}
+    cache_atualidade: dict[str, Any] = {}
 
     # MCP (D-49): /mcp, com o token de leitor ou ia; cada ferramenta chama a rota da API.
     mcp = criar_servidor_mcp(app)
@@ -769,6 +789,8 @@ def create_app(
             resposta.headers.setdefault(nome, valor)
         if "authorization" in request.headers:
             resposta.headers.setdefault("Cache-Control", "private, no-store")
+        if (dias := getattr(request.state, "token_dias", None)) is not None:
+            resposta.headers["X-Datalake-Token-Dias"] = str(dias)  # vencendo (D-112)
         rota = request.scope.get("route")
         caminho = getattr(rota, "path", None) or "(sem rota)"
         medidor.registrar(
@@ -839,10 +861,27 @@ def create_app(
     ia = Depends(exigir("ia"))
     curador = Depends(exigir())
 
-    from . import compartilhar, consumo
+    from . import agentes, compartilhar, consumo
+
+    async def _retrato() -> dict[str, Any]:
+        agora = time.time()
+        if cache_telemetria and agora - cache_telemetria["em"] < settings.telemetria_cache_seconds:
+            return dict(cache_telemetria["retrato"])
+        async with servicos.db.leitura() as conn:
+            # Lê a tabela de brutos inteira e muda devagar: vale por 10 minutos.
+            if not cache_atualidade or agora - cache_atualidade["em"] > 600:
+                cache_atualidade.update(em=agora, dados=await telemetria.atualidade(conn, agora))
+            retrato = await telemetria.coletar(
+                conn, settings, servicos.biblioteca, medidor, agora, cache_atualidade["dados"]
+            )
+        retrato["melhorias"] = telemetria.melhorias(retrato, agora)
+        retrato["estado"] = telemetria.estado_geral(retrato["melhorias"])
+        cache_telemetria.update(em=agora, retrato=retrato)
+        return dict(retrato)
 
     compartilhar.registrar(app, servicos)
     consumo.registrar(app, servicos)
+    agentes.registrar(app, servicos, _retrato)
 
     # --- Saúde ----------------------------------------------------------------------------
 
@@ -890,6 +929,8 @@ def create_app(
                 "solicitar": ident.solicitar,
                 "pedidos": ident.pedidos,
                 "expira_em": ident.expira_em,
+                "dias_restantes": ident.dias_restantes,
+                "aviso": ident.aviso_validade,
             }
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
@@ -921,17 +962,6 @@ def create_app(
     async def _publico_ou_ia(request: Request, _credencial: object = bearer) -> None:
         if not settings.telemetria_publica:
             await exigir("ia", "supervisor")(request)
-
-    async def _retrato() -> dict[str, Any]:
-        agora = time.time()
-        if cache_telemetria and agora - cache_telemetria["em"] < settings.telemetria_cache_seconds:
-            return dict(cache_telemetria["retrato"])
-        async with servicos.db.leitura() as conn:
-            retrato = await telemetria.coletar(conn, settings, servicos.biblioteca, medidor, agora)
-        retrato["melhorias"] = telemetria.melhorias(retrato, agora)
-        retrato["estado"] = telemetria.estado_geral(retrato["melhorias"])
-        cache_telemetria.update(em=agora, retrato=retrato)
-        return dict(retrato)
 
     def _cabecalhos_telemetria() -> dict[str, str]:
         if settings.telemetria_publica:
@@ -967,10 +997,22 @@ def create_app(
             },
         }
 
+    @app.get("/v1/eficiencia", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_eficiencia() -> JSONResponse:
+        """O serviço está sendo eficiente? Um semáforo (``situacao``), uma ``frase`` e seis sinais
+        com a meta de cada um: resposta da API, autonomia, prontidão, aproveitamento das capturas,
+        pedidos atendidos e fichas em dia (D-113)."""
+        retrato = await _retrato()
+        corpo = {"quando": retrato["servico"]["agora"], **retrato["eficiencia"]}
+        return JSONResponse(corpo, headers=_cabecalhos_telemetria())
+
     @app.get("/v1/telemetria.md", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
-    async def ver_telemetria_md() -> PlainTextResponse:
+    async def ver_telemetria_md(
+        resumida: bool = Query(False, description="só a eficiência e o que é urgente"),
+    ) -> PlainTextResponse:
         """O mesmo retrato em Markdown curto: o formato para um agente ler de uma vez."""
-        texto = telemetria.markdown(await _retrato())
+        retrato = await _retrato()
+        texto = agentes.resumo_eficiencia(retrato) if resumida else telemetria.markdown(retrato)
         return PlainTextResponse(
             texto, media_type="text/markdown; charset=utf-8", headers=_cabecalhos_telemetria()
         )
@@ -1812,10 +1854,15 @@ def create_app(
         cliente: str | None = Query(
             None, pattern=_TEXTO_CURTO, description="ia e curador, com formato=modelo"
         ),
+        se_mudou: str | None = Header(None, alias="If-None-Match"),
         ident: Identidade = consulta,
-    ) -> dict[str, Any] | PlainTextResponse | JSONResponse:
-        """A "nota" da entidade: visão consolidada, conflitos e a última versão de cada fonte.
-        Sem ficha publicada, 404 (com ``pendentes``, se houver captura esperando script)."""
+    ) -> Response:
+        """A "nota" da entidade: visão consolidada, conflitos, a última versão de cada fonte e se
+        dá para confiar (``confianca``). Sem ficha publicada, 404 (com ``pendentes``, se houver
+        captura esperando script).
+
+        Acompanhar sem baixar de novo: guarde o ``ETag`` e mande em ``If-None-Match``; sem
+        mudança, volta 304 sem corpo. ``X-Datalake-Ultima-Captura`` vem nos dois casos."""
         async with servicos.db.leitura() as conn:
             pronto = (
                 await consumo.modelo_de(conn, servicos.biblioteca, ident, cliente)
@@ -1828,6 +1875,8 @@ def create_app(
                 cliente=ident.escopo,
                 bib=servicos.biblioteca,
             )
+            if nota.get("consolidado"):
+                nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
         if not nota.get("consolidado"):
             # 200 só com ficha publicada (D-67): robô e software testam o status. O que espera
             # script (pendente) vai no corpo do 404, para a IA saber que há algo a tratar.
@@ -1838,12 +1887,21 @@ def create_app(
                 # Mesmo texto exista ou não na base: não revela o que é de outro (D-107).
                 corpo_404["proximo_passo"] = "peça a captura em POST /v1/solicitacoes"
             return JSONResponse(corpo_404, status_code=404)
+        cabecalhos = {}
+        if (vista := nota["confianca"]["ultima_captura"]) is not None:
+            instante = datetime.fromtimestamp(vista, UTC).isoformat(timespec="seconds")
+            cabecalhos["X-Datalake-Ultima-Captura"] = instante
+        dados: Any = nota
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])
-            return JSONResponse(dados, headers={"X-Datalake-Avisos": str(len(avisos))})
+            cabecalhos["X-Datalake-Avisos"] = str(len(avisos))
+        cabecalhos["ETag"] = leitura.etag(dados, formato)
+        if leitura.etag_confere(se_mudou, cabecalhos["ETag"]):
+            return Response(status_code=304, headers=cabecalhos)
         if formato == "md":
-            return PlainTextResponse(ficha_markdown(nota), media_type="text/markdown")
-        return nota
+            texto = ficha_markdown(nota)
+            return PlainTextResponse(texto, media_type="text/markdown", headers=cabecalhos)
+        return JSONResponse(dados, headers=cabecalhos)
 
     # --- Organização: etiquetas, visões e conflitos (D-20, D-21) ---------------------------
 
@@ -1852,6 +1910,13 @@ def create_app(
         """Aplica (ou remove) etiquetas em bloco. Entidade ainda sem dados pode ser etiquetada."""
         alvo = [normalizar_entidade(e) for e in corpo.entidades]
         async with servicos.db.escrita() as conn:
+            if corpo.avisar_clientes and not corpo.remover:
+                abre = await curadoria.clientes_que_veem(conn, corpo.etiquetas)
+                if abre:
+                    quem = "; ".join(f"{e}: {', '.join(c)}" for e, c in sorted(abre.items()))
+                    raise HTTPException(
+                        409, f"estes clientes passariam a ver os processos ({quem}): confirme"
+                    )
             n = await conhecimento.etiquetar(
                 conn, alvo, corpo.etiquetas, ident.impressao, corpo.remover
             )
@@ -1970,6 +2035,9 @@ def create_app(
         visão dele e, quando capturados, aparecem para ele. Outro software que pedir o mesmo
         processo não gera captura nova: o pedido em aberto não duplica."""
         assert ident.escopo is not None
+        if corpo.numeros or corpo.parciais:
+            # As parciais são da base toda: pedir por elas poria processo alheio na carteira.
+            raise HTTPException(403, "leitor: use itens ou etiqueta")
         if len(corpo.itens) > LEITOR_MAX_PEDIDOS:
             raise ValueError(f"leitor: até {LEITOR_MAX_PEDIDOS} pedidos por chamada")
         async with servicos.db.leitura() as conn:
@@ -2000,11 +2068,25 @@ def create_app(
         """Até 5 mil pedidos por chamada, ou a mesma peça para todos de uma etiqueta (a relação
         do cliente, D-29). Pedido igual em aberto não duplica; ``se_mais_velho_que_dias`` não
         pede o que a base já tem desde então (a maior economia na atualização mensal).
-        Leitor (D-71): até 500, prioridade até 5, para uma carteira (etiqueta de visão) sua."""
+        Leitor (D-71): até 500, prioridade até 5, para uma carteira (etiqueta de visão) sua.
+
+        Atalhos (D-111): ``numeros`` ou ``parciais`` com ``pecas``; ``simular`` só conta."""
         carteira = await _carteira_do_leitor(corpo, ident) if ident.escopo is not None else None
+        pecas = list(
+            dict.fromkeys(
+                p
+                for nome in (corpo.pecas or ([corpo.peca] if corpo.peca else []))
+                for p in compartilhar.ATALHOS.get(nome, (nome,))
+            )
+        )
+        if corpo.parciais and not pecas:
+            pecas = list(compartilhar.ATALHOS["dados"])
+        if corpo.numeros and not pecas:
+            raise ValueError("com numeros, diga as peças")
+        por_numero = [PedidoIn(entidade=n, peca=p) for n in corpo.numeros for p in pecas]
         itens = []
         recusados = []
-        for i in corpo.itens:
+        for i in [*corpo.itens, *por_numero]:
             nome = normalizar_entidade(i.entidade)
             # Pedido de captura é de processo: CNJ com dígito certo (D-52). CPF, CNPJ e OAB
             # terão pedido de descoberta próprio, não se misturam com este.
@@ -2023,24 +2105,28 @@ def create_app(
                     corpo.prioridade if i.prioridade is None else i.prioridade,
                 )
             )
-        if corpo.etiqueta:
-            if not corpo.peca:
+        if corpo.etiqueta or corpo.parciais:
+            if not pecas:
                 raise ValueError("com etiqueta, diga a peça")
-            rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta)
+            if corpo.parciais:
+                recorte = Filtro(apenas_parciais=True, etiqueta=corpo.etiqueta)
+                alvos = recorte.aplicar(select(entidades.c.entidade))
+            else:
+                rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta or "")
+                alvos = select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == rotulo)
             async with servicos.db.leitura() as conn:
-                nomes = (
-                    await conn.execute(
-                        select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == rotulo)
-                    )
-                ).scalars()
+                nomes = (await conn.execute(alvos)).scalars().all()
                 itens += [
-                    pedidos.Novo(e, corpo.peca, corpo.alvo or "", corpo.sistema, corpo.prioridade)
+                    pedidos.Novo(e, peca, corpo.alvo or "", corpo.sistema, corpo.prioridade)
                     for e in nomes
                     if CNJ_FORMATADO.fullmatch(e) and not problema_cnj(e)
+                    for peca in pecas
                 ]
         if not itens:
             if recusados:
                 raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
+            if corpo.parciais:
+                return {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400
         async with servicos.db.escrita() as conn:
@@ -2059,7 +2145,12 @@ def create_app(
                 if corpo.se_mais_velho_que_dias is None
                 else corpo.se_mais_velho_que_dias * dia,
             )
+            if corpo.simular:
+                # Conta com a regra de verdade (repetidos, recentes, rota) e desfaz.
+                await conn.rollback()
         r["recusados"] = recusados[:100]
+        if corpo.simular:
+            return {**{k: v for k, v in r.items() if k != "ids"}, "simulado": True}
         if r["criados"]:
             servicos.sinal_pedidos.avisar()
         await _auditar(

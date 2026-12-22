@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import shutil
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -22,10 +22,11 @@ from typing import Any
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, backup, contatos, estados, pedidos, pessoas
+from . import __version__, backup, contatos, eficiencia, estados, pedidos, pessoas
 from .biblioteca import Biblioteca
+from .chaves import FONTE_DESCOBERTA
 from .config import Settings
-from .schema import auditoria, brutos, entidades, grupos, limpos, sinais
+from .schema import auditoria, brutos, compartilhamentos, entidades, grupos, limpos, sinais
 
 DIA = 86_400
 HORA = 3_600
@@ -34,6 +35,21 @@ _DIGITOS = re.compile(r"\d")
 # Rotas que os robôs usam: recusa nelas é captura perdida.
 ROTAS_ROBO = ("/v1/brutos", "/v1/brutos:lote", "/v1/pedidos:reservar")
 _ROTAS_503 = ("/ready", "/v1/telemetria")
+# Fora do tempo de resposta (D-113): espera longa, exportação e ensaio demoram por natureza, e o
+# /mcp já aparece nas rotas que ele chama por dentro.
+_SEM_TEMPO = (
+    "/v1/pedidos:reservar",
+    "/v1/analises/",
+    "/v1/pendencias/exportar",
+    "/v1/testes/",
+    "/v1/propostas",
+    "/v1/adaptadores",
+    "/v1/reanalises",
+    "/v1/biblioteca/",
+    "/v1/consultas",
+    "/v1/telemetria",
+)
+VENCE_EM_DIAS = 14
 MOTIVOS_SCRIPT = ("excecao", "timeout", "schema_invalido", "ambiguo", "entidade_divergente")
 MOTIVOS_FORMATO = ("sem_script", "sem_schema")
 
@@ -79,6 +95,7 @@ class Medidor:
         self.recusas: Counter[tuple[str, str]] = Counter()
         self.tokens: dict[str, _Consumo] = {}
         self.falhas: Counter[str] = Counter()  # token inválido, por IP
+        self.ultimas: deque[tuple[float, bool]] = deque(maxlen=2_000)  # (ms, erro interno)
 
     def consumo(self, ident: Any, ip: str, agora: float | None = None) -> int:
         """Conta uma requisição autenticada; devolve quantas o token fez neste minuto."""
@@ -140,11 +157,24 @@ class Medidor:
         r.soma_ms += ms
         r.max_ms = max(r.max_ms, ms)
         r.status[f"{status // 100}xx"] += 1
+        if rota.startswith("/v1/") and not rota.startswith(_SEM_TEMPO):
+            self.ultimas.append((ms, status >= 500))
 
     def recusa(self, rota: str, motivo: str) -> None:
         chave = (rota, mascarar(motivo))
         if chave in self.recusas or len(self.recusas) < 500:  # teto contra lixo variado
             self.recusas[chave] += 1
+
+    def recentes(self) -> dict[str, Any]:
+        """Tempo de resposta das últimas requisições: a média desde a subida esconde a piora."""
+        tempos = [ms for ms, _ in self.ultimas]
+        n = len(tempos)
+        return {
+            "n": n,
+            "p50_ms": _percentil(tempos, 0.5),
+            "p95_ms": _percentil(tempos, 0.95),
+            "erros_pct": round(100 * sum(e for _, e in self.ultimas) / n, 2) if n else None,
+        }
 
     def retrato(self) -> dict[str, Any]:
         rotas = [
@@ -165,6 +195,7 @@ class Medidor:
             "desde": _iso(self.iniciado_em),
             "rotas": rotas[:40],
             "recusas": recusas,
+            "recentes": self.recentes(),
             "consumo": self.consumo_por_papel(),
             "falhas_autenticacao": sum(self.falhas.values()),
         }
@@ -184,12 +215,35 @@ def _percentil(valores: list[float], p: float) -> float | None:
     return round(ordenados[i], 1)
 
 
+async def atualidade(conn: AsyncConnection, agora: float) -> dict[str, int]:
+    """Quantas fichas foram vistas no tribunal há menos de 30 dias (D-113). Lê a tabela de brutos
+    inteira: quem chama guarda o resultado por alguns minutos."""
+    e, b = entidades.c, brutos.c
+    limite = agora - 30 * DIA
+    vista = case(
+        (b.historico == 1, func.coalesce(b.capturado_em, b.ultimo_recebimento)),
+        else_=b.ultimo_recebimento,
+    )
+    total = await conn.scalar(
+        select(func.count())
+        .select_from(entidades)
+        .where(e.minima_desde.is_(None) | e.enriquecida_em.is_not(None))
+    )
+    em_dia = await conn.scalar(
+        select(func.count(b.entidade.distinct())).where(
+            vista >= limite, b.fonte != FONTE_DESCOBERTA, b.estado.in_(estados.TRATADOS)
+        )
+    )
+    return {"total": total or 0, "em_dia": min(em_dia or 0, total or 0)}
+
+
 async def coletar(
     conn: AsyncConnection,
     settings: Settings,
     biblioteca: Biblioteca,
     medidor: Medidor | None = None,
     agora: float | None = None,
+    fichas_em_dia: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     agora = time.time() if agora is None else agora
     desde = agora - DIA
@@ -366,9 +420,17 @@ async def coletar(
             )
         ).all()
     }
-    fila_pedidos = await pedidos.resumo(conn, DIA)
+    fila_pedidos = await pedidos.resumo(conn)
+    vence = compartilhamentos.c.expira
+    tokens_vencendo = await conn.scalar(
+        select(func.count())
+        .select_from(compartilhamentos)
+        .where(
+            compartilhamentos.c.revogado == 0, vence > agora, vence <= agora + VENCE_EM_DIAS * DIA
+        )
+    )
 
-    return {
+    retrato: dict[str, Any] = {
         "servico": {
             "versao": __version__,
             "agora": _iso(agora),
@@ -407,17 +469,28 @@ async def coletar(
             "total": total_entidades,
             "com_conflito": int(com_conflito),
             "atualizadas_24h": int(atualizadas),
+            "atualidade": fichas_em_dia or await atualidade(conn, agora),
         },
         "descoberta": descoberta,
         "pedidos": {
             "por_estado": fila_pedidos.get("por_estado", {}),
             "filas": fila_pedidos.get("filas", [])[:20],
+            "atendidos": {
+                "janela_dias": fila_pedidos["janela_dias"],
+                **{
+                    k: fila_pedidos["atendidos"][k]
+                    for k in ("total", "fechados", "taxa", "mediana_seconds", "p95_seconds")
+                },
+            },
         },
+        "tokens_vencendo_14d": tokens_vencendo or 0,
         "sinais_abertos": sinais_abertos,
         "infra": _infra(settings),
         "http": medidor.retrato() if medidor else None,
         "limite_por_minuto": settings.limite_por_minuto,
     }
+    retrato["eficiencia"] = eficiencia.avaliar(retrato)
+    return retrato
 
 
 async def _descoberta(conn: AsyncConnection, agora: float) -> dict[str, Any]:
@@ -811,6 +884,20 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
             )
         )
 
+    if vencendo := t.get("tokens_vencendo_14d"):
+        # Só a contagem: de quem são fica em /v1/compartilhamentos, para o curador (D-41).
+        saida.append(
+            _m(
+                "tokens_vencendo",
+                "baixa",
+                f"{vencendo} token(s) de cliente vencem em até {VENCE_EM_DIAS} dias",
+                "Renovar sem trocar o segredo: PATCH /v1/compartilhamentos/{id} com dias, ou "
+                "alterar_compartilhamento no MCP.",
+                {"vencendo": vencendo},
+                "/v1/compartilhamentos",
+            )
+        )
+
     for categoria, n in sorted(t["sinais_abertos"].items()):
         saida.append(
             _m(
@@ -872,6 +959,9 @@ def markdown(t: dict[str, Any]) -> str:
         "> Agregados públicos: sem conteúdo de processo. Detalhes nas rotas com token ia.",
         "",
         f"**Estado: {t['estado']}** · versão {s['versao']} · {len(s['scripts'])} scripts",
+        "",
+        "## Eficiência",
+        *eficiencia.linhas(t["eficiencia"]),
         "",
         "## Últimas 24 h",
         f"- Recebidos: {v['recebidos']} · por estado: {v['por_estado']}",

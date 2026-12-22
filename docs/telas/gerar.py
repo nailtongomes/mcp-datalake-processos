@@ -92,6 +92,18 @@ def semear(api: Api) -> None:
         "robo",
         {"chave": f"tjrn-pje-2g:{outro}:capa", "conteudo": HTML_NOVO.replace(CNJ, outro)},
     )
+    # Outro robô discorda do órgão e do valor da causa: conflito para a fila do dia.
+    divergente = {
+        "numero_processo": _cnj("0800002", "2024.8.20.0001"),
+        "tribunal": "TJRN",
+        "classe": "Procedimento Comum Cível",
+        "valor_acao": 1000,
+        "orgao_julgador": "1ª Vara Cível de Natal",
+        "partes": [{"polo": "ATIVO", "nome": "MARIA DE TESTE", "documento": ""}],
+        "movimentos": [],
+    }
+    chave = f"jusbr:{divergente['numero_processo']}:captura"
+    api("POST", "/v1/brutos", "robo", {"chave": chave, "conteudo": divergente})
     for _ in range(60):  # o worker classifica em segundo plano
         if api("GET", "/v1/resumo", "curador")["na_fila"] == 0:
             break
@@ -175,6 +187,10 @@ def capturar(url: str) -> list[str]:
             pagina.wait_for_timeout(700)
 
         entrar("curador")
+        aba("hoje")
+        pagina.click("[data-conflitos]")
+        pagina.evaluate("document.querySelector('#esquerda').scrollTo(0, 0); scrollTo(0, 0)")
+        foto("11-hoje")
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")

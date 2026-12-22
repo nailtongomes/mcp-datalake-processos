@@ -139,6 +139,15 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "processos_da_pessoa",
         "buscar_pessoa",
         "perfil_pessoa",
+        "andamentos_processo",
+        "anotar_processos",
+        "conferir_base",
+        "etiquetar_processos",
+        "fichas_processos",
+        "listar_conflitos",
+        "o_que_fazer_hoje",
+        "pedir_capturas",
+        "resolver_conflitos_em_lote",
         "receitas",
         "o_que_mudou",
         "esquema_sql",
@@ -257,6 +266,10 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
+            "anotar_processos",
+            "etiquetar_processos",
+            "pedir_capturas",
+            "resolver_conflitos_em_lote",
             "criar_compartilhamento",
             "alterar_compartilhamento",
             "anexar_arquivo",
@@ -285,6 +298,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert t["annotations"]["destructiveHint"] == (
             t["name"]
             in {
+                "resolver_conflitos_em_lote",
                 "criar_compartilhamento",
                 "alterar_compartilhamento",
                 "remover_formato",

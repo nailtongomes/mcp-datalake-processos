@@ -66,6 +66,22 @@ unset DATALAKE_TOKEN
 O número é ilustrativo. A consulta imprime apenas os tipos e a contagem
 de registros. Uma ficha ausente ou fora do escopo pode retornar 404.
 
+## Consumir de forma contínua
+
+Para ler a carteira no dia a dia, use o cliente de consumo. Ele cuida da paginação, espera quando o
+serviço responde 429 e não baixa de novo o que não mudou.
+
+```bash
+curl -fsS "$URL/consumir.py" -o consumir.py
+less consumir.py
+```
+
+```bash
+uv run consumir.py "$URL" sincronizar ./processos
+```
+
+Há também um fluxo n8n: [`examples/consumo`](../examples/consumo/README.md).
+
 ## Enviar uma captura deliberadamente
 
 **Este comando grava dados.** Comece em uma instância de testes com

@@ -21,6 +21,15 @@ ROTAS = {
     "listar_compartilhamentos": ("listar_compartilhamentos",),
     "revogar_compartilhamento": ("revogar_compartilhamento",),
     "alterar_compartilhamento": ("alterar_compartilhamento",),
+    "andamentos_processo": ("andamentos",),
+    "anotar_processos": ("anotar",),
+    "conferir_base": ("frescor",),
+    "etiquetar_processos": ("etiquetar",),
+    "fichas_processos": ("varias_fichas",),
+    "listar_conflitos": ("listar_conflitos",),
+    "o_que_fazer_hoje": ("fazer_hoje",),
+    "pedir_capturas": ("pedir",),
+    "resolver_conflitos_em_lote": ("resolver_conflitos",),
     "solicitar_captura": ("solicitar_captura", "solicitar_lote"),
     "arquivos_processo": ("listar_arquivos",),
     "anexar_arquivo": ("anexar_arquivo",),
@@ -93,6 +102,8 @@ ROTAS = {
 # é anunciado; a permissão continua sendo a do token.
 _CONSULTA = frozenset(
     {
+        "andamentos_processo",
+        "fichas_processos",
         "arquivos_processo",
         "buscar_pessoa",
         "buscar_processos",
@@ -120,17 +131,25 @@ PERFIS = {
         "acompanhar_sinal",
         "alterar_compartilhamento",
         "anexar_arquivo",
+        "anotar_processos",
+        "conferir_base",
         "consultar_auditoria",
         "criar_compartilhamento",
         "decidir_solicitacao",
         "definir_formato",
+        "etiquetar_processos",
         "ingerir_bruto",
         "listar_compartilhamentos",
+        "listar_conflitos",
         "listar_sinais",
         "meu_formato",
+        "o_que_fazer_hoje",
+        "pedir_capturas",
         "registrar_diagnostico",
         "remover_formato",
         "resolver_conflito",
+        "resolver_conflitos_em_lote",
+        "situacao_do_servico",
         "resumo_operacional",
         "revogar_compartilhamento",
     },
@@ -156,6 +175,7 @@ PERFIS = {
             "listar_sinais",
             "minhas_capacidades",
             "monitorar_falhas",
+            "o_que_fazer_hoje",
             "pacote_reparo",
             "pendencias",
             "preparar_reparo",
@@ -222,6 +242,10 @@ def catalogo(
     if papel == "ia":
         limites["reanalisar_defasadas"] = {"aplicar": False}
         limites["reanalisar_processo"] = {"aplicar": False}
+        limites["resolver_conflitos_em_lote"] = {"aplicar": False}
+    if ident.escopo is not None:
+        # O cliente pede com solicitar_captura; duas ferramentas para o mesmo fim confundem.
+        permitidas -= {"frescor", "pedir"}
     if papel == "leitor":
         limites["consultar_script"] = {"nome": None}
         limites["consultar_adaptadores"] = {"pid": None}
@@ -243,4 +267,15 @@ def catalogo(
         "ferramentas": nomes,
         "restricoes": limites,
         "escopo_cliente": ident.escopo is not None,
+        **(
+            {
+                "validade": {
+                    "expira_em": ident.expira_em,
+                    "dias_restantes": ident.dias_restantes,
+                    "aviso": ident.aviso_validade,
+                }
+            }
+            if ident.compartilhado
+            else {}
+        ),
     }

@@ -1,0 +1,406 @@
+"""Curadoria em lote e a fila única do dia (D-111).
+
+O que depende de uma pessoa está espalhado (conflitos, pedidos de clientes, propostas, tokens
+vencendo). ``hoje`` junta tudo em ordem, cada item com a ferramenta que o resolve. Os conflitos
+vêm com uma sugestão e o motivo dela, mas nada é decidido sem alguém escolher.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import Counter
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from . import conhecimento, plantao
+from .analises import Filtro
+from .consolidacao import comparavel, normalizar
+from .pedidos import EM_ABERTO
+from .schema import (
+    compartilhamentos,
+    entidades,
+    grupos,
+    pedidos,
+    sinais,
+    solicitacoes,
+    visoes,
+)
+from .telemetria import VENCE_EM_DIAS
+
+DIA = 86_400
+PADROES = 2_000  # processos lidos para achar o que se repete
+EXEMPLOS = 5
+
+
+# --- Conflitos ------------------------------------------------------------------------------
+
+
+def sugestao(conflito: dict[str, Any]) -> dict[str, Any]:
+    """Qual valor parece certo, por quê e com que certeza. Só olha o que as fontes disseram."""
+    valores = [v for v in conflito["valores"] if not v.get("substituido_em")]
+    valores = valores or conflito["valores"]
+
+    def saida(v: dict[str, Any], certeza: str, motivo: str) -> dict[str, Any]:
+        return {"valor": v["valor"], "certeza": certeza, "motivo": motivo}
+
+    por_fontes = sorted(valores, key=lambda v: -len(v["fontes"]))
+    if len(por_fontes) > 1 and len(por_fontes[0]["fontes"]) > len(por_fontes[1]["fontes"]):
+        v = por_fontes[0]
+        return saida(v, "alta", f"{len(v['fontes'])} fontes concordam ({', '.join(v['fontes'])})")
+    textos = [v for v in valores if isinstance(v["valor"], str)]
+    if len(textos) == len(valores):
+        maior = max(textos, key=lambda v: len(normalizar(v["valor"])))
+        palavras = set(normalizar(maior["valor"]).split())
+        if all(set(normalizar(v["valor"]).split()) <= palavras for v in textos):
+            return saida(maior, "media", "o mesmo texto, mais completo que nas outras fontes")
+    datados = [v for v in valores if v.get("data")]
+    if conflito["criterio"] == "mais recente" and datados:
+        ultima = max(str(v["data"]) for v in datados)
+        recentes = [v for v in datados if str(v["data"]) == ultima]
+        if len(recentes) == 1:
+            return saida(recentes[0], "media", f"é o mais recente ({ultima[:10]})")
+    escolhido = comparavel(conflito["escolhido"])
+    atual = next((v for v in valores if comparavel(v["valor"]) == escolhido), valores[0])
+    return saida(atual, "baixa", f"é o que a ficha mostra hoje ({conflito['criterio']}): confira")
+
+
+async def _ler(
+    conn: AsyncConnection, campo: str | None, etiqueta: str | None, depois_de: str, limite: int
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Só o pedaço ``conflitos`` do consolidado: a ficha inteira pode ter megabytes."""
+    q = (
+        select(entidades.c.entidade, func.json_extract(entidades.c.consolidado, "$.conflitos"))
+        .where(entidades.c.entidade > depois_de)
+        .order_by(entidades.c.entidade)
+        .limit(limite)
+    )
+    if campo:
+        achado = func.instr(func.json_extract(entidades.c.resumo, "$.conflitos"), f'"{campo}"')
+        q = q.where(achado > 0)
+    q = Filtro(conflitos=True, etiqueta=etiqueta).aplicar(q)
+    return [(r[0], json.loads(r[1] or "[]")) for r in await conn.execute(q)]
+
+
+async def listar_conflitos(
+    conn: AsyncConnection,
+    *,
+    campo: str | None = None,
+    fonte: str | None = None,
+    etiqueta: str | None = None,
+    depois_de: str | None = None,
+    limite: int = 50,
+) -> dict[str, Any]:
+    """Conflitos em aberto com os valores, quem disse cada um e a sugestão. Sem cursor, traz
+    também ``padroes``: o mesmo par de fontes brigando pelo mesmo campo em muitos processos é
+    caso de regra, não de decidir um por um."""
+    itens: list[dict[str, Any]] = []
+    cursor = depois_de or ""
+    mais = True
+    while mais and len(itens) < limite:
+        linhas = await _ler(conn, campo, etiqueta, cursor, limite)
+        mais = len(linhas) == limite
+        for nome, conflitos in linhas:
+            if len(itens) >= limite:
+                mais = True
+                break
+            cursor = nome
+            for c in conflitos:
+                if campo and c["campo"] != campo:
+                    continue
+                if fonte and not any(fonte in v["fontes"] for v in c["valores"]):
+                    continue
+                itens.append({"entidade": nome, **c, "sugestao": sugestao(c)})
+    saida: dict[str, Any] = {"itens": itens, "proximo": cursor if mais else None}
+    if depois_de is None:
+        total = await conn.scalar(
+            select(func.count()).select_from(entidades).where(entidades.c.conflitos > 0)
+        )
+        contagem: Counter[tuple[str, tuple[str, ...]]] = Counter()
+        lidos = await _ler(conn, campo, etiqueta, "", PADROES)
+        for _, conflitos in lidos:
+            for c in conflitos:
+                fontes = tuple(sorted({f for v in c["valores"] for f in v["fontes"]}))
+                contagem[(c["campo"], fontes)] += 1
+        saida |= {
+            "processos_com_conflito": total or 0,
+            "padroes": [
+                {"campo": k[0], "fontes": list(k[1]), "processos": n}
+                for k, n in contagem.most_common(15)
+            ],
+        }
+    return saida
+
+
+async def conferir_decisao(
+    conn: AsyncConnection, entidade: str, campo: str, valor: Any, fonte: str | None
+) -> dict[str, Any]:
+    """O que esta decisão mudaria. Recusa o que não é mais conflito e valor que nenhuma fonte
+    informou: em lote, um valor digitado errado passaria despercebido."""
+    texto = await conn.scalar(
+        select(func.json_extract(entidades.c.consolidado, "$.conflitos")).where(
+            entidades.c.entidade == entidade
+        )
+    )
+    conflito = next((c for c in json.loads(texto or "[]") if c["campo"] == campo), None)
+    if conflito is None:
+        raise ValueError("não há conflito em aberto neste campo")
+    if fonte is not None:
+        achados = [v for v in conflito["valores"] if fonte in v["fontes"]]
+        if len(achados) != 1:
+            quem = sorted({f for v in conflito["valores"] for f in v["fontes"]})
+            raise ValueError(f"a fonte {fonte!r} não informa um valor único: use {', '.join(quem)}")
+    else:
+        achados = [v for v in conflito["valores"] if comparavel(v["valor"]) == comparavel(valor)]
+        if not achados:
+            raise ValueError(
+                "nenhuma fonte informou este valor; para um valor novo, decida um por um em "
+                "POST /v1/entidades/{e}/resolucoes (resolver_conflito)"
+            )
+    escolha = achados[0]
+    return {
+        "entidade": entidade,
+        "campo": campo,
+        "antes": conflito["escolhido"],
+        "depois": escolha["valor"],
+        "fontes": escolha["fontes"],
+        "descartados": [v["valor"] for v in conflito["valores"] if v is not escolha],
+    }
+
+
+# --- O que fazer hoje -----------------------------------------------------------------------
+
+
+async def clientes_que_veem(conn: AsyncConnection, rotulos: list[str]) -> dict[str, list[str]]:
+    """Etiqueta -> clientes que passam a enxergar o processo que a receber."""
+    alvo = {conhecimento.normalizar_etiqueta(r) for r in rotulos}
+    v = visoes.c
+    saida: dict[str, list[str]] = {}
+    for r in await conn.execute(
+        select(v.etiqueta, v.cliente).where(v.etiqueta.in_(alvo)).order_by(v.cliente)
+    ):
+        saida.setdefault(r.etiqueta, []).append(r.cliente)
+    return saida
+
+
+async def tokens_vencendo(
+    conn: AsyncConnection, agora: float, dias: int = VENCE_EM_DIAS
+) -> list[dict[str, Any]]:
+    t = compartilhamentos.c
+    linhas = await conn.execute(
+        select(t.id, t.cliente, t.nome, t.expira)
+        .where(t.revogado == 0, t.expira > agora, t.expira <= agora + dias * DIA)
+        .order_by(t.expira)
+    )
+    return [
+        {
+            "id": r.id,
+            "cliente": r.cliente,
+            "nome": r.nome,
+            "dias_restantes": int((r.expira - agora) // DIA),
+        }
+        for r in linhas
+    ]
+
+
+def _item(
+    tipo: str,
+    prioridade: int,
+    titulo: str,
+    total: int,
+    exemplos: list[Any],
+    ferramenta: str,
+    argumentos: dict[str, Any],
+    decide: str = "ia",
+) -> dict[str, Any]:
+    return {
+        "tipo": tipo,
+        "prioridade": prioridade,
+        "titulo": titulo,
+        "total": total,
+        "exemplos": exemplos[:EXEMPLOS],
+        "ferramenta": ferramenta,
+        "argumentos": argumentos,
+        "quem_decide": decide,
+    }
+
+
+async def hoje(
+    conn: AsyncConnection, retrato: dict[str, Any], curador: bool, agora: float | None = None
+) -> dict[str, Any]:
+    """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
+    resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
+    agora = time.time() if agora is None else agora
+    itens: list[dict[str, Any]] = []
+
+    for m in retrato["melhorias"]:
+        # Formato e script com problema têm o item deles, com a ferramenta de reparo.
+        if m["gravidade"] == "alta" and m["codigo"] not in (
+            "formato_sem_script",
+            "script_falhando",
+        ):
+            itens.append(_item(m["codigo"], 1, m["titulo"], 1, [], "situacao_do_servico", {}))
+
+    s = solicitacoes.c
+    linhas = (
+        await conn.execute(
+            select(s.id, s.numero, s.peca, s.cliente)
+            .where(s.estado == "pendente")
+            .order_by(s.id)
+            .limit(EXEMPLOS)
+        )
+    ).all()
+    if linhas:
+        n = await conn.scalar(
+            select(func.count()).select_from(solicitacoes).where(s.estado == "pendente")
+        )
+        itens.append(
+            _item(
+                "solicitacoes",
+                1,
+                "Clientes esperando resposta de um pedido",
+                n or 0,
+                [dict(r._mapping) for r in linhas],
+                "decidir_solicitacao",
+                {"codigos": [r.id for r in linhas], "acao": "encaminhar"},
+            )
+        )
+
+    f = pedidos.c
+    parado = (f.estado.in_(EM_ABERTO)) & (f.criado_em < agora - DIA)
+    filas = (
+        await conn.execute(
+            select(func.coalesce(f.sistema, "(sem sistema)").label("sistema"), func.count())
+            .where(parado)
+            .group_by(f.sistema)
+            .order_by(func.count().desc())
+        )
+    ).all()
+    if filas:
+        itens.append(
+            _item(
+                "pedidos_parados",
+                2,
+                "Pedidos de captura há mais de 24 h na fila: nenhum robô pegou",
+                sum(r[1] for r in filas),
+                [{"sistema": r[0], "pedidos": r[1]} for r in filas],
+                "situacao_do_servico",
+                {},
+            )
+        )
+
+    g = grupos.c
+    formatos = (
+        await conn.execute(
+            select(g.id, g.fonte, g.tipo, g.motivo)
+            .where(g.estado == "aberto")
+            .order_by(g.ultimo_visto.desc())
+        )
+    ).all()
+    if formatos:
+        itens.append(
+            _item(
+                "formatos",
+                2,
+                "Capturas que nenhum script entendeu",
+                len(formatos),
+                [dict(r._mapping) for r in formatos],
+                "preparar_reparo",
+                {"grupo_id": formatos[0].id},
+            )
+        )
+
+    avisos = (
+        await conn.execute(
+            select(sinais.c.id, sinais.c.categoria, sinais.c.entidade)
+            .where(sinais.c.estado == "aberto")
+            .order_by(sinais.c.categoria.not_in(("dado_errado", "dado_faltando")), sinais.c.id)
+        )
+    ).all()
+    if avisos:
+        itens.append(
+            _item(
+                "avisos",
+                2 if avisos[0].categoria in ("dado_errado", "dado_faltando") else 3,
+                "Avisos de problema sem resposta",
+                len(avisos),
+                [dict(r._mapping) for r in avisos],
+                "acompanhar_sinal",
+                {"sinal_id": avisos[0].id},
+            )
+        )
+
+    decisoes = (await plantao.resumo(conn, EXEMPLOS))["decisoes"]
+    # Aponta a leitura, não a aprovação: decidir sem ver os testes é o que se quer evitar.
+    for tipo, titulo, ferramenta, argumento in (
+        ("parsers", "Scripts testados esperando aprovação", "propostas_de_script", "proposta_id"),
+        ("adaptadores", "Adaptadores esperando aprovação", "consultar_adaptadores", "pid"),
+    ):
+        if total := decisoes[tipo]["total"]:
+            ids = decisoes[tipo]["ids"]
+            itens.append(
+                _item(tipo, 2, titulo, total, ids, ferramenta, {argumento: ids[0]}, "curador")
+            )
+
+    vencendo = await tokens_vencendo(conn, agora)
+    if vencendo:
+        itens.append(
+            _item(
+                "tokens_vencendo",
+                1 if vencendo[0]["dias_restantes"] <= 3 else 3,
+                f"Tokens de cliente que vencem em até {VENCE_EM_DIAS} dias",
+                len(vencendo),
+                vencendo if curador else [],
+                "alterar_compartilhamento",
+                {"codigo": vencendo[0]["id"], "dias": 90} if curador else {},
+                decide="curador",
+            )
+        )
+
+    parciais = Filtro(apenas_parciais=True).aplicar(select(entidades.c.entidade))
+    sem_pedido = parciais.where(
+        entidades.c.entidade.not_in(select(f.entidade).where(f.estado.in_(EM_ABERTO)))
+    )
+    n = await conn.scalar(select(func.count()).select_from(sem_pedido.subquery()))
+    if n:
+        exemplos = list((await conn.execute(sem_pedido.limit(EXEMPLOS))).scalars())
+        itens.append(
+            _item(
+                "parciais",
+                3,
+                "Fichas com captura parcial e sem pedido de nova captura",
+                n,
+                exemplos,
+                "pedir_capturas",
+                {"parciais": True},
+            )
+        )
+
+    n = await conn.scalar(
+        select(func.count()).select_from(entidades).where(entidades.c.conflitos > 0)
+    )
+    if n:
+        com_conflito = select(entidades.c.entidade).where(entidades.c.conflitos > 0)
+        exemplos = list((await conn.execute(com_conflito.limit(EXEMPLOS))).scalars())
+        itens.append(
+            _item(
+                "conflitos",
+                3,
+                "Processos em que as fontes discordam",
+                n,
+                exemplos,
+                "listar_conflitos",
+                {},
+                decide="curador",
+            )
+        )
+
+    itens.sort(key=lambda i: i["prioridade"])
+    return {
+        "quando": agora,
+        "tudo_em_dia": not itens,
+        "eficiencia": retrato["eficiencia"],
+        "itens": itens,
+    }
