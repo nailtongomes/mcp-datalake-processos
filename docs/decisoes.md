@@ -1346,3 +1346,38 @@ com volume. Falha com erro 5xx, "database is locked", captura aceita que não vi
 cliente em resposta de outro ou banco sem integridade. Pequeno na suíte, maior num job próprio do CI,
 que publica as tabelas. O limite de tempo é folgado (p95 de 2 s): máquina de CI varia, e o que se quer
 pegar é a rota que ficou dez vezes mais lenta.
+
+## Relação de processos sem formato (0.10.0)
+
+**D-114. A relação entra como vier; as descobertas se somam.**
+Completa D-56 e D-57, e substitui em D-56 a regra implícita de que a última descoberta valia sozinha.
+
+*O problema.* `POST /v1/descobertas:lote` só servia a quem já falava o nosso formato: coluna "Nº
+Processo" era recusada, e "Autor" ou "Fonte" sumiam sem aviso. E cada descoberta trocava a anterior:
+o processo achado pelo CPF e depois pela OAB deixava de aparecer no CPF.
+
+*A entrada.* `POST /v1/relacoes` recebe texto, lista de objetos, lista de linhas ou o JSON do pandas,
+acha as colunas pelo nome e junta as linhas do mesmo processo. Vira o mesmo tipo `descoberta`, na
+mesma esteira. O reconhecimento de coluna é uma tabela de nomes, não um script: nada de terceiros
+roda na API (D-08). Quem envia corrige com `colunas`. Coluna desconhecida é dita na resposta e fica na
+captura; linha recusada volta com o número dela e o motivo.
+
+- **Origem.** `origens` guarda a fonte e a pesquisa que a usou. Em segredo de justiça é tudo o que
+  existe além do número, e a ficha diz isso em vez de sugerir captura (`restrito`).
+- **Nome** pode ser a pesquisa, mas não junta pessoas nem cria vínculo (D-57): fica só na origem.
+  Documento que não confere não vira pesquisa: ligaria o processo a outra pessoa.
+- **Número estragado pelo Excel:** zero à esquerda volta se o dígito verificador confirmar; dígito
+  perdido é recusado com a explicação.
+- **O que é novo.** A resposta separa `novos` (a base não tinha), `novas_buscas` e repetidos. Repetido
+  não vira captura: um worker diário não enche a fila nem o histórico.
+- **Não enriquece.** Captura é pedida à parte, pela etiqueta. Uma planilha de 5 mil linhas não pode
+  ocupar os robôs por descuido.
+- **Cliente.** No MCP, etiqueta que abre o processo a um cliente pede confirmação, como em D-111. Vale
+  em dobro para busca por nome, que traz homônimo.
+
+*A soma.* O esquema `descoberta` v2 acumula (`x-acumular`) com ordem estável (`x-ordem-estavel`), para
+duas buscas alternadas não criarem uma versão por dia. O preço: tirar um dado errado exige reenviar o
+certo ou ter a captura. A reanálise (D-109) refaz as fichas que perderam dado antes.
+
+*Fora por enquanto.* Arquivo `.xlsx` (colar da planilha resolve, sem biblioteca nova), processo sem
+CNJ e a lista de quem monitorar.

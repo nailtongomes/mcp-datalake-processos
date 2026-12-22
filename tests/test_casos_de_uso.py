@@ -252,6 +252,7 @@ def test_receitas_na_api_e_no_mcp(cliente: Cliente) -> None:
     casos = {i["caso"] for i in indice}
     assert {
         "enviar",
+        "relacao",
         "lote-cnj",
         "descoberta",
         "pessoa",

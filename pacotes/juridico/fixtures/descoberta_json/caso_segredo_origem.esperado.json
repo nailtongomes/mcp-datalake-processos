@@ -1,0 +1,33 @@
+{
+  "numero": "0807777-31.2024.8.20.0001",
+  "segredo_justica": true,
+  "buscas": [
+    {
+      "id": "cnpj:11222333000181",
+      "por": "cnpj",
+      "valor": "11222333000181"
+    },
+    {
+      "id": "nome:EMPRESA FICTÍCIA DE TESTE LTDA",
+      "por": "nome",
+      "valor": "EMPRESA FICTÍCIA DE TESTE LTDA"
+    }
+  ],
+  "origens": [
+    {
+      "id": "certidão negativa do tjrn|cnpj:11222333000181",
+      "fonte": "Certidão negativa do TJRN",
+      "pesquisa": "cnpj:11222333000181"
+    },
+    {
+      "id": "certidão negativa do tjrn|nome:EMPRESA FICTÍCIA DE TESTE LTDA",
+      "fonte": "Certidão negativa do TJRN",
+      "pesquisa": "nome:EMPRESA FICTÍCIA DE TESTE LTDA"
+    },
+    {
+      "id": "planilha do escritório|",
+      "fonte": "planilha do escritório",
+      "pesquisa": null
+    }
+  ]
+}

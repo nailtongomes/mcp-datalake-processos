@@ -24,6 +24,7 @@ from .schema import brutos, entidades, pedidos, solicitacoes
 DIA = 86_400
 VELHA_DIAS = 30  # o mesmo padrão de POST /v1/entidades:frescor
 EM_DIA, CONFERIR, RECAPTURAR = "em_dia", "conferir", "recapturar"
+RESTRITO = "restrito"  # segredo de justiça sem captura: pedir de novo não resolve (D-114)
 
 # lista -> (nome no consolidado, campo da data, campos em que ``q`` procura)
 LISTAS = {
@@ -97,18 +98,22 @@ def confianca(
     conflitos: list[str],
     ultima_captura: float | None,
     pedidos_em_aberto: list[str] | None = None,
+    segredo: bool = False,
     agora: float | None = None,
 ) -> dict[str, Any]:
     """Dá para usar esta ficha agora? ``situacao`` responde e ``motivos`` explicam.
 
     ``recapturar``: falta dado ou ele está velho. ``conferir``: há conflito entre fontes e o valor
-    mostrado é provisório. ``em_dia``: nada a apontar. Fala da captura, não do processo: andamento
+    mostrado é provisório. ``restrito``: segredo de justiça, só se sabe o número e de onde ele
+    veio. ``em_dia``: nada a apontar. Fala da captura, não do processo: andamento
     novo no tribunal só aparece depois de capturado."""
     agora = time.time() if agora is None else agora
     minima = set(fontes) == {FONTE_DESCOBERTA}
     idade = None if ultima_captura is None else max(0.0, agora - ultima_captura) / DIA
     motivos = []
-    if minima:
+    if minima and segredo:
+        motivos.append("segredo de justiça: só o número e a origem são conhecidos")
+    elif minima:
         motivos.append("ficha mínima: só o que a descoberta achou, nada foi capturado")
     elif idade is None:
         motivos.append("nenhuma captura de tribunal nesta ficha")
@@ -119,7 +124,9 @@ def confianca(
     recapturar = bool(motivos)
     if conflitos:
         motivos.append(f"as fontes discordam em: {', '.join(conflitos)}")
-    if recapturar:
+    if minima and segredo:
+        situacao, passo = RESTRITO, None
+    elif recapturar:
         situacao = RECAPTURAR
         passo = "aguardar_captura" if pedidos_em_aberto else "pedir_captura"
     elif conflitos:
@@ -150,6 +157,7 @@ async def confianca_da_nota(
         conflitos=[x["campo"] for x in c["conflitos"]],
         ultima_captura=(await ultimas_capturas(conn, [nome])).get(nome),
         pedidos_em_aberto=(await pedidos_abertos(conn, [nome], cliente)).get(nome),
+        segredo=(c["campos"].get("segredo_justica") or {}).get("valor") is True,
     )
 
 
@@ -273,6 +281,7 @@ async def resumos(
                 conflitos=res.get("conflitos", []),
                 ultima_captura=capturas.get(r.entidade),
                 pedidos_em_aberto=abertos.get(r.entidade),
+                segredo=campos.get("segredo_justica") is True,
             ),
         }
     return saida

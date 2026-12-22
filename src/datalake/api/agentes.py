@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -12,9 +13,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert
 
-from .. import conhecimento, consultas, curadoria, eficiencia, leitura
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from .. import conhecimento, consultas, curadoria, eficiencia, leitura, relacoes
+from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
 from ..ficha import ficha_markdown
+from ..ingestao import Entrada, ingerir
 from ..pipeline import NaoEncontrado
 from ..schema import auditoria
 from ..servicos import Servicos
@@ -26,6 +28,7 @@ MAX_FICHAS = 20
 # ``faltam`` para a chamada seguinte. Em JSON o teto só protege a memória do serviço.
 TETO = {"md": 60_000, "json": 8_000_000}
 MAX_DECISOES = 200
+LOTE_RELACAO = 100  # por transação: planilha grande não faz a captura dos robôs esperar
 
 
 class Decisao(BaseModel):
@@ -51,12 +54,138 @@ class Decisoes(BaseModel):
     aplicar: bool = Field(default=False, description="false só simula; true exige curador")
 
 
+class RelacaoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dados: str | list[Any] | dict[str, Any] = Field(
+        description="como vier: planilha colada, CSV, lista de objetos ou de linhas, DataFrame"
+    )
+    busca: str | None = Field(
+        default=None,
+        max_length=140,
+        description="o que foi pesquisado, para as linhas que não dizem: cnpj:..., cpf:..., "
+        "oab:RN12345 ou nome:...",
+    )
+    fonte: str | None = Field(
+        default=None, min_length=2, max_length=200, description="de onde saiu: certidão do TJRN"
+    )
+    etiquetas: str | list[str] = Field(default_factory=list, description="de todos os processos")
+    colunas: dict[str, str] = Field(
+        default_factory=dict,
+        max_length=60,
+        description='corrige o reconhecimento: {"Feito": "numero"}. Campos: '
+        + ", ".join(relacoes.CAMPOS),
+    )
+    simular: bool = Field(default=False, description="true: só mostra o que seria feito")
+    avisar_clientes: bool = Field(
+        default=False,
+        description="true: se uma etiqueta abre os processos a algum cliente, responde 409 com "
+        "os nomes em vez de gravar; repita com false para confirmar",
+    )
+
+
 def registrar(
     app: FastAPI, servicos: Servicos, retrato: Callable[[], Awaitable[dict[str, Any]]]
 ) -> None:
     db = servicos.db
     consumidor = Depends(exigir("ia", "leitor"))
     ia = Depends(exigir("ia"))
+    robo = Depends(exigir("robo", "ia"))
+
+    @app.post("/v1/relacoes", tags=["robôs"])
+    async def enviar_relacao(corpo: RelacaoIn, ident: Identidade = robo) -> dict[str, Any]:
+        """Vários processos numa chamada, sem formato fixo (D-114). Acha as colunas do número, do
+        que foi pesquisado e da fonte; junta as linhas do mesmo processo e cria a ficha mínima.
+
+        ``novos`` são os que a base não tinha; ``novas_buscas``, os que ela tinha mas não por esta
+        pesquisa ou fonte. Nada é pedido aos robôs: enriquecer é outra chamada
+        (``POST /v1/pedidos:lote`` com a etiqueta)."""
+        gerais, ruins = conhecimento.etiquetas_da_captura(corpo.etiquetas)
+        if ruins:
+            raise HTTPException(422, f"etiqueta inválida: {', '.join(ruins)}")
+        r = await asyncio.to_thread(
+            relacoes.ler, corpo.dados, busca=corpo.busca, fonte=corpo.fonte, colunas=corpo.colunas
+        )
+        if not r.itens:
+            motivo = r.recusados[0]["motivo"] if r.recusados else "a relação está vazia"
+            raise HTTPException(422, f"nenhum processo na relação: {motivo}")
+        rotulos = {n: list(dict.fromkeys([*gerais, *r.etiquetas.get(n, [])])) for n in r.itens}
+        async with db.leitura() as conn:
+            situacao = await relacoes.comparar(conn, r.itens)
+            abre = await curadoria.clientes_que_veem(
+                conn, sorted({e for es in rotulos.values() for e in es})
+            )
+        if abre and corpo.avisar_clientes and not corpo.simular:
+            quem = "; ".join(f"{e}: {', '.join(c)}" for e, c in sorted(abre.items()))
+            raise HTTPException(
+                409, f"estes clientes passariam a ver os processos ({quem}): confirme"
+            )
+        if not corpo.simular:
+            await gravar_relacao(r, situacao, rotulos, ident)
+        contagem = {s: 0 for s in (relacoes.NOVO, relacoes.NOVA_BUSCA, relacoes.REPETIDO)}
+        for s in situacao.values():
+            contagem[s] += 1
+        return {
+            "simulado": corpo.simular,
+            "contagem": {
+                "linhas": r.linhas,
+                "processos": len(r.itens),
+                **contagem,
+                "recusado": len(r.recusados),
+            },
+            "novos": [n for n, s in situacao.items() if s == relacoes.NOVO],
+            "novas_buscas": [n for n, s in situacao.items() if s == relacoes.NOVA_BUSCA],
+            "recusados": r.recusados[:500],
+            "avisos": r.avisos[:100],
+            "colunas": r.colunas,
+            "colunas_ignoradas": r.ignoradas,
+            "clientes_que_veem": abre,
+            "exemplos": list(r.itens.values())[:3],
+        }
+
+    async def gravar_relacao(
+        r: relacoes.Relacao,
+        situacao: dict[str, str],
+        rotulos: dict[str, list[str]],
+        ident: Identidade,
+    ) -> None:
+        # O worker que varre todo dia reenvia quase tudo igual: só a etiqueta ainda interessa.
+        iguais = {
+            n
+            for n, item in r.itens.items()
+            if situacao[n] == relacoes.REPETIDO and not relacoes.DETALHES & item.keys()
+        }
+        entradas = [
+            Entrada(
+                chave=f"{FONTE_DESCOBERTA}:{n}:descoberta",
+                conteudo=item,
+                origem="relacao",
+                formato="json",
+                etiquetas=rotulos[n],
+            )
+            for n, item in r.itens.items()
+            if n not in iguais
+        ]
+        for i in range(0, len(entradas), LOTE_RELACAO):
+            await ingerir(db, entradas[i : i + LOTE_RELACAO], ident.impressao, servicos.biblioteca)
+            servicos.pipeline.acordar.set()
+        por_rotulo: dict[str, list[str]] = {}
+        for n in iguais:
+            for rotulo in rotulos[n]:
+                por_rotulo.setdefault(rotulo, []).append(n)
+        async with db.escrita() as conn:
+            for rotulo, nomes in por_rotulo.items():
+                for i in range(0, len(nomes), LOTE_RELACAO):
+                    parte = nomes[i : i + LOTE_RELACAO]
+                    await conhecimento.etiquetar(conn, parte, [rotulo], ident.impressao)
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=ident.impressao,
+                    acao="relacao",
+                    alvo=",".join(sorted({e for es in rotulos.values() for e in es}))[:300] or None,
+                    detalhes={"processos": len(r.itens), "enviados": len(entradas)},
+                )
+            )
 
     @app.get("/v1/entidades/{entidade:path}/andamentos", tags=["consumo"])
     async def andamentos(
