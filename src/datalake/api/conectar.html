@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>Conectar seu agente · Datalake de processos</title>
+<meta name="description" content="Conecte Claude, ChatGPT, Grok, Muse, Nod, Hermes, n8n ou o seu sistema aos dados dos seus processos.">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#101d33;--blue:#1547cb;--rule:#cdd4e0;--muted:#485971}
+body{margin:0;background:#f8fafc;color:var(--ink);font:17px/1.55 Arial,sans-serif}
+header,main{width:min(760px,90%);margin:auto}
+header{display:flex;justify-content:space-between;gap:16px;padding:22px 0;border-bottom:1px solid var(--rule);font-size:15px}
+header a{color:inherit;text-decoration:none}
+header a:first-child{font-weight:750;font-size:18px;letter-spacing:-.5px}
+main{padding:44px 0 70px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.06;letter-spacing:-.045em;margin:0 0 16px}
+h2{font-size:22px;letter-spacing:-.6px;margin:40px 0 8px}
+p{color:var(--muted);margin:0 0 18px}
+a{color:var(--blue)}
+ol,ul{margin:0 0 16px;padding-left:22px}
+li{margin-bottom:7px}
+details{border-top:1px solid var(--rule)}
+details:last-of-type{border-bottom:1px solid var(--rule)}
+summary{padding:15px 4px;font-weight:700;font-size:18px;cursor:pointer}
+details[open]{padding-bottom:12px}
+.copiar{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}
+pre{margin:0;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+button{font:inherit;font-size:15px;font-weight:700;color:#fff;background:var(--blue);border:0;border-radius:6px;padding:9px 15px;cursor:pointer}
+:focus-visible{outline:3px solid #b24b05;outline-offset:3px}
+</style>
+</head>
+<body>
+<header><a href="/">Datalake de processos</a><a href="/ui">Painel</a></header>
+<main>
+<h1>Conecte o seu agente</h1>
+<p>Você precisa de duas coisas: o endereço abaixo e o <b>código de acesso</b> que recebeu de quem compartilhou os processos. Ele começa com <code>dlr_</code> e vale como senha: digite-o só na nossa página ou num campo de credencial, nunca na conversa.</p>
+[[ENDERECO]]
+[[AGENTES]]
+<h2>Depois de conectar, peça assim</h2>
+<ul>[[EXEMPLOS]]</ul>
+<h2>Bom saber</h2>
+<ul>
+<li>Consultar não gasta nada. Pedir captura leva de minutos a horas, e há um limite por dia: o que passar espera a aprovação de quem compartilhou.</li>
+<li>O seu agente vê primeiro só as ferramentas do dia a dia. Para todas, acrescente <code>?perfil=completo</code> ao endereço.</li>
+<li>Não reconhece um aplicativo conectado, ou o código vazou? Avise quem compartilhou: dá para desligar na hora.</li>
+</ul>
+</main>
+<script nonce="[[NONCE]]">
+document.addEventListener("click", async (ev) => {
+  const botao = ev.target.closest("[data-copiar]"); if (!botao) return;
+  const texto = botao.previousElementSibling;
+  try { await navigator.clipboard.writeText(texto.textContent); botao.textContent = "Copiado"; }
+  catch { getSelection().selectAllChildren(texto); botao.textContent = "Use Ctrl+C"; }
+  setTimeout(() => { botao.textContent = "Copiar"; }, 1800);
+});
+</script>
+</body>
+</html>

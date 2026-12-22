@@ -1193,6 +1193,7 @@ para essa peça, um `arquivo` de nome "Petição inicial" (`por_tipo`), além do
 ## Ninguém fica sem saída: agentes e clientes (0.7.0)
 
 **D-107. O MCP anuncia e explica só o que o token pode; erro diz o próximo passo.**
+*Completado por D-142: lista curta para o cliente, e argumento que não existe é erro.*
 Substitui, em D-49, a lista única de ferramentas e, em D-104, "é a única escrita". Um cliente lia
 instruções de curadoria e um robô recebia 68 ferramentas para usar 9. Lista longa custa contexto e
 faz o agente tentar o que dá 403.
@@ -1386,6 +1387,7 @@ CNJ e a lista de quem monitorar.
 ## Pedir e receber; painel por tarefa (0.11.0)
 
 **D-115. Uma chamada pede e entrega.**
+*No MCP, substituído por D-143: ler não pede captura.*
 Completa D-105 e D-111. Substitui neles o campo `estado` que o cliente via.
 
 *O problema.* Para ter um processo, o cliente consultava, recebia 404, pedia a captura, consultava a
@@ -1599,6 +1601,7 @@ O DataJud é oficial, mas não traz partes nem valor, chega com atraso e resume.
 - Sozinho, não fecha um pedido de capa: a ficha continua dizendo que faltam partes e valor.
 
 **D-136. Vigia: acompanhar uma OAB, um CPF, um CNPJ ou um nome.**
+*Completado por D-144: o cliente também vigia, com limite.*
 O serviço não busca (D-40). Ele diz o que está na hora de buscar, junto do que falta capturar.
 
 - O coletor declara em `buscas` o comando para cada tipo. O padrão `djen` atende OAB e nome.
@@ -1637,3 +1640,69 @@ teste, a partir do pacote de amostras (D-120).
 - **Nome solto no texto não tem forma.** O que sobrou com cara de nome é listado, e uma pessoa confere: o
   repositório é público.
 - Não passa por cima: versão igual ou maior aqui é recusada, e caso que já existe não é tocado.
+
+## Um MCP para qualquer agente (0.15.0)
+
+**D-140. Conectar colando só o endereço, com o código de acesso.**
+Completa D-49 e D-103. Vários agentes só aceitam OAuth ou não deixam configurar cabeçalho, e muita gente
+não sabe o que é um. O token no cabeçalho continua valendo, para quem programa.
+
+- O agente descobre tudo a partir do 401 de `/mcp`, abre uma página nossa, a pessoa digita o **código de
+  acesso** (o mesmo segredo `dlr_` de sempre) e pronto. Não há cadastro, e-mail nem conta de terceiro: quem
+  dá e tira acesso é o curador, em **Clientes**. São poucos clientes, e o curador conhece cada um.
+- **O aplicativo não recebe o código.** Ganha um acesso próprio de um dia, que se renova sozinho e tem os
+  mesmos limites do código. O curador vê os aplicativos de cada cliente e desliga um sem mexer nos outros.
+  Código revogado ou vencido para todos na hora.
+- No banco ficam só resumos (SHA-256). A renovação antiga, repetida em até dois minutos, devolve a mesma
+  resposta, porque agentes renovam em paralelo; depois disso, é sinal de cópia, e a conexão acaba.
+- **Registrar um aplicativo não grava nada:** o identificador carrega o nome e os endereços de retorno. A
+  rota é aberta por definição, e uma rota aberta que grava enche o banco. A defesa é o PKCE obrigatório,
+  o endereço de retorno conferido e a página, que mostra para onde o acesso vai.
+- Token da equipe não entra por ali: dar curadoria a um aplicativo é decisão de quem configura.
+- Não aceitamos identificador de aplicativo por endereço (CIMD): exigiria a API buscar uma página que
+  outra pessoa escolhe (D-40).
+
+**D-141. O passo a passo de cada agente é uma página do serviço.**
+`/conectar` traz o endereço já preenchido e o que tocar em cada agente. É pública e não mostra segredo.
+
+- Um agente novo é um item numa lista, em `api/conectar.py`. O que não tem fonte oficial cai em "Outro
+  agente": melhor do que inventar um menu.
+- A mensagem que o curador manda ao cliente tem só três coisas: o endereço, o código e o link desta página.
+
+**D-142. O cliente começa com nove ferramentas; argumento errado é erro.**
+Completa D-107. Todo agente carrega a lista inteira em toda conversa, e erra mais quanto maior ela é.
+
+- Sem perfil no endereço, o cliente vê o **essencial**; `?perfil=completo` traz o resto. A equipe continua
+  vendo tudo. Uma ferramenta que não aparece responde igual a quem a chamar: nada quebrou.
+- Cada ferramenta é declarada num lugar só, em cima da própria função: tipo, rotas, perfis e formato de
+  saída. A permissão, a lista e `docs/ferramentas.md` saem dali.
+- **Argumento que não existe era ignorado**, e um filtro com o nome errado devolvia a carteira inteira como
+  se fosse a resposta. Agora é erro, diz o nome certo e nada é executado. Vale também para os filtros da
+  API no token de cliente (422).
+- `tests/test_jornadas.py` faz doze tarefas de ponta a ponta, só com o que o cliente vê, com teto de
+  chamadas e de tokens. Passar do teto é uma decisão, não um acidente.
+
+**D-143. No MCP, ler não pede.**
+Substitui D-115 para o MCP. `obter_processos` lia e pedia captura. Uma pergunta gastava o limite do dia,
+e o agente que só quer ler não podia ter permissão de só ler.
+
+- `obter_processos` só lê. O que falta volta como "falta capturar", com a chamada pronta de
+  `solicitar_captura`, que é quem pede. Já pedido, diz em que pé está.
+- Na API, `POST /v1/processos` continua pedindo, porque há sistema que conta com isso. `"pedir": false`
+  só lê.
+- As duas aceitam até 100 números: quem tem uma planilha usa a mesma lista nas duas.
+- `formato="json"` devolve também o dado estruturado do MCP. Quem lê texto não o recebe em dobro. Só as
+  ferramentas que sempre respondem em JSON declaram o esquema da saída.
+
+**D-144. O cliente vigia, com limite, e acima dele o curador aprova.**
+Completa D-136 e D-104. O cliente podia pedir captura e não podia acompanhar uma OAB.
+
+- A vigia do cliente é só dele e só alcança a carteira dele. Precisa do mesmo direito de pedir captura.
+- **Dois limites sem licença:** quantas vigias (`DATALAKE_VIGIAS_POR_CLIENTE`, 5) e quantos processos cada
+  uma traz (`DATALAKE_VIGIA_PROCESSOS_SEM_APROVACAO`, 300). Nome comum traz milhares de homônimos: a vigia
+  para antes de gravar o excesso e espera o curador.
+- Parar uma vigia só abre a vaga no dia seguinte. Senão, trocar o alvo toda hora contornaria o limite.
+- **Acima do limite, só o curador aprova,** nem a IA: vale para vigia e também para pedido de captura além
+  do limite diário. A revisão comum continua com a IA. Aparece em **Hoje**.
+- A fila de espera também tem teto por cliente: 20 vigias e `DATALAKE_SOLICITACOES_ESPERANDO_POR_CLIENTE`
+  (300) pedidos. Depois disso, 429.

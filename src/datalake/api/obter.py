@@ -28,13 +28,16 @@ from .compartilhar import ATALHOS, VALE_PADRAO, Pedida, cnj_invalido
 
 log = logging.getLogger(__name__)
 
-MAX_NUMEROS = 20
+MAX_NUMEROS = 100  # o mesmo de pedir em lote: quem tem uma planilha usa a mesma lista nos dois
 TETO = 120_000  # caracteres de ficha por resposta; o que passar fica em ``faltam``
 VARRER_A_CADA = 3_600
 ESPERANDO = (entrega.CAPTURANDO, entrega.EM_ANALISE)
 
 
 class Obter(Pedida):
+    pedir: bool = Field(
+        default=True, description="false: só lê; o que falta volta como nao_pedido, sem ir à fila"
+    )
     numeros: list[Annotated[str, Field(max_length=60)]] = Field(
         min_length=1, max_length=MAX_NUMEROS, description="CNJs, com ou sem pontuação"
     )
@@ -165,6 +168,10 @@ def registrar(
             return sintese(nota)
         return ficha_markdown(nota) if formato == "md" else ficha_simples(nota)
 
+    async def na_base(nome: str, ident: Identidade) -> dict[str, Any]:
+        async with db.leitura() as conn:
+            return await leitura.resumos(conn, [nome], ident.escopo)
+
     async def um(texto: str, corpo: Obter, ident: Identidade, pecas: list[str]) -> dict[str, Any]:
         nome = normalizar_entidade(texto)
         if motivo := cnj_invalido(nome):
@@ -178,11 +185,11 @@ def registrar(
             if e is None or (corpo.atualizar and e["situacao"] not in ESPERANDO)
         ]
         restrito, recusa = False, ""
+        pode = ident.escopo is None or ident.solicitar
         if faltando and visivel and not corpo.atualizar:
-            async with db.leitura() as conn:
-                curto = (await leitura.resumos(conn, [nome], ident.escopo)).get(nome)
+            curto = (await na_base(nome, ident)).get(nome)
             restrito = curto is not None and curto["confianca"]["situacao"] == leitura.RESTRITO
-        if faltando and not restrito and (ident.escopo is None or ident.solicitar):
+        if faltando and corpo.pedir and not restrito and pode:
             try:
                 aviso = await pedir(nome, faltando, corpo, ident)
             except HTTPException as exc:  # falta dizer a etiqueta: só este processo fica sem pedido
@@ -195,6 +202,14 @@ def registrar(
             if restrito
             else recusa or "este token não pede captura: fale com quem o forneceu",
         }
+        if not corpo.pedir and pode and not restrito:
+            tem = visivel and nome in await na_base(nome, ident)
+            negado = {
+                "situacao": entrega.NAO_PEDIDO,
+                "motivo": "a captura que há é antiga ou não trouxe isto"
+                if tem
+                else "ainda não há captura para este acesso",
+            }
         itens = [e or {"peca": p, **negado} for p, e in estado.items()]
         saida: dict[str, Any] = {
             "numero": nome,
@@ -218,7 +233,8 @@ def registrar(
         O que está em dia vem na hora; o que falta ou envelheceu é pedido aos robôs e a resposta
         diz ``capturando``, com o tempo típico. A ficha que já existe vem junto, mesmo enquanto a
         nova não chega. Repetir a chamada é a forma de acompanhar: não cria pedido novo, nem para
-        o que não deu nos últimos 7 dias (``atualizar=true`` insiste)."""
+        o que não deu nos últimos 7 dias (``atualizar=true`` insiste). Com ``pedir=false`` ela só
+        lê: o que falta volta como ``nao_pedido`` (D-143)."""
         if ident.escopo is None and corpo.etiqueta:
             raise HTTPException(422, "etiqueta é para o token de cliente; use POST /v1/etiquetas")
         pecas = corpo.pecas_do_catalogo(servicos.biblioteca.pecas) or list(ATALHOS["dados"])

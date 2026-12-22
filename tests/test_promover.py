@@ -95,8 +95,10 @@ def test_anonimizar_nao_atrapalha_nenhum_parser(tmp_path: Path) -> None:
                     json.dumps(a.dados(json.loads(cru))) if fx.formato == "json" else a.texto(cru)
                 )
                 tipo = bib.scripts[fx.script].tipo
+                # Um formato pode ter dois leitores, e o mais específico ganha: vale o do original.
+                antes = await promover._rodar(bib, executor, tipo, fx.formato, cru)
                 r = await promover._rodar(bib, executor, tipo, fx.formato, novo)
-                if r.motivo or r.script != fx.script:
+                if r.motivo or not r.script or r.script != antes.script:
                     ruins.append(f"{fx.script}/{fx.caso}: {r.motivo} {r.erro}")
         finally:
             executor.fechar()

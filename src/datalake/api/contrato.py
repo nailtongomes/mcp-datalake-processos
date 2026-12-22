@@ -17,7 +17,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
-Situacao = Literal["pronto", "capturando", "em_analise", "nao_deu"]
+# ``nao_pedido`` só aparece em POST /v1/processos com ``pedir=false``.
+Situacao = Literal["pronto", "capturando", "em_analise", "nao_deu", "nao_pedido"]
 
 
 class QuemSou(BaseModel):
@@ -263,6 +264,34 @@ class Faltas(BaseModel):
     itens: list[DadoAusente]
 
 
+class Vigia(BaseModel):
+    """Uma OAB, CPF, CNPJ ou nome acompanhado. O processo achado entra na carteira."""
+
+    id: int
+    por: Literal["oab", "cpf", "cnpj", "nome"]
+    valor: str
+    etiqueta: str
+    dias: int = Field(description="busca de novo a cada N dias")
+    desde: str
+    estado: Literal["ativa", "em_analise", "recusada"]
+    motivo: str | None = Field(description="por que espera a equipe, ou por que foi recusada")
+    trazidos: int = Field(description="processos novos até aqui")
+    criado_em: float
+    ultima_em: float | None = Field(description="última busca, em segundos desde 1970")
+    atrasada: bool
+    busca_automatica: bool = Field(description="falso: a equipe ainda não busca por isto sozinha")
+    aviso: str | None = None
+
+
+class Vigias(BaseModel):
+    itens: list[Vigia]
+
+
+class VigiaEncerrada(BaseModel):
+    removida: int
+    alvo: str
+
+
 # Na ordem em que alguém começa: nome da rota -> resposta de sucesso.
 ROTAS: dict[str, type[BaseModel] | None] = {
     "quem_sou": QuemSou,
@@ -276,6 +305,9 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "ver_eventos": Eventos,
     "solicitar_captura": Protocolo,
     "listar_solicitacoes": Pedidos,
+    "vigiar": Vigia,
+    "listar_vigias": Vigias,
+    "parar_de_vigiar": VigiaEncerrada,
     "o_que_falta": Faltas,
 }
 _REF = "#/components/schemas/"
@@ -283,7 +315,8 @@ _INTRO = """\
 As rotas de quem consome os dados. Mande `Authorization: Bearer <token>` em toda chamada.
 
 Comece por `POST /v1/processos`: entrega o que está em dia e pede a captura do resto. Repetir a
-mesma chamada acompanha o pedido, sem duplicar. As respostas podem ganhar campos novos: ignore o
+mesma chamada acompanha o pedido, sem duplicar; com `pedir=false` ela só lê. Parâmetro que não
+existe é erro 422, com o nome certo. As respostas podem ganhar campos novos: ignore o
 que não conhecer. O passo a passo está em `/v1/receitas`.
 """
 

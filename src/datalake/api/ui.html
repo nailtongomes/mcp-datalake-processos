@@ -117,7 +117,7 @@
   <span class="papel" id="papel" hidden></span>
   <span class="resumo" id="resumo">Informe seu token para acessar o painel.</span>
   <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
-  <input id="token" type="password" placeholder="token" size="22" autocomplete="off">
+  <input id="token" type="password" placeholder="código de acesso" size="22" autocomplete="off">
   <button id="entrar" class="primario">Entrar</button>
   <button id="sair" hidden title="apaga o token desta aba">Sair</button>
 </header>
@@ -151,7 +151,7 @@
   <button data-aba="solicitacoes" data-area="hoje cliente" id="abaSolicitar">Pedidos</button>
   <button data-aba="faltas" data-area="processos">O que falta</button>
   <button data-aba="manter" data-area="processos">Manter atualizado</button>
-  <button data-aba="vigias" data-area="processos">Vigiar</button>
+  <button data-aba="vigias" data-area="processos cliente" id="abaVigias">Vigiar</button>
   <button data-aba="eventos" data-area="processos cliente">Novidades</button>
   <button data-aba="visoes" data-area="clientes">Acessos</button>
   <button data-aba="carteira" data-area="clientes">Ver como cliente</button>
@@ -844,23 +844,15 @@ const det = (html) => {
 const data = (s) => s ? new Date(s * 1000).toLocaleString("pt-BR") : "";
 const json = (v) => `<pre class="texto">${esc(JSON.stringify(v, null, 2))}</pre>`;
 // O que o cliente precisa para se conectar, pronto para copiar e colar.
-const conexao = (segredo) => `Painel: ${location.origin}/ui
-API: ${location.origin}/v1 (comece por POST /v1/processos)
-MCP: ${location.origin}/mcp
-Rotas e respostas: ${location.origin}/docs/cliente
+const conexao = (segredo) => `Endereço para o seu agente de IA: ${location.origin}/mcp
+Código de acesso: ${segredo}
 
-Cabeçalho em toda chamada:
-Authorization: Bearer ${segredo}
+Passo a passo de cada agente (Claude, ChatGPT, Grok, Muse, Nod, Hermes, n8n):
+${location.origin}/conectar
 
-Um processo: traz o que há e pede o que falta
-curl -X POST -H "Authorization: Bearer ${segredo}" -H "Content-Type: application/json" -d '{"numeros":["NUMERO_CNJ"]}' "${location.origin}/v1/processos"
-
-Buscar e ler:
-curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades?q=NOME"
-curl -H "Authorization: Bearer ${segredo}" "${location.origin}/v1/entidades/NUMERO_CNJ"
-
-Conector MCP (configuração JSON):
-${JSON.stringify({mcpServers: {datalake: {type: "http", url: location.origin + "/mcp", headers: {Authorization: "Bearer " + segredo}}}}, null, 2)}`;
+Para ver pelo navegador, entre com o mesmo código: ${location.origin}/ui
+Para o seu sistema, as rotas estão em: ${location.origin}/docs/cliente
+O código vale como senha: não cole na conversa com o agente.`;
 const copiarDe = async (botao, area) => {
   area.select();
   const antes = botao.textContent;
@@ -922,7 +914,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
@@ -949,7 +941,7 @@ const OPERACAO = {
       <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
       <div class="cartao"><h3>O que mudou</h3><div id="iMudou" class="apagado">Carregando…</div></div>
       ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
-      <details><summary>Usar por API ou agente de IA</summary><pre class="texto">${esc(conexao("SEU_TOKEN"))}</pre></details>`);
+      <p><a href="/conectar" target="_blank"><b>Conectar meu agente de IA</b></a> <span class="apagado">Claude, ChatGPT, Grok, Muse, n8n e outros, ou o seu sistema.</span></p>`);
     det('<p class="apagado">Busque um processo ou escolha um da lista.</p>');
     $("busca").onsubmit = (ev) => { ev.preventDefault(); procurar($("buscaTexto").value.trim()).catch(erro); };
     $("painelOp").onclick = (ev) => {
@@ -1002,22 +994,32 @@ const OPERACAO = {
 
   async vigias() {
     const { itens } = await api("/v1/vigias");
-    const feitas = (v) => Object.entries(v.buscas).map(([c, b]) => `${esc(c)} · ${data(b.em)}: ${b.achados} processo(s), ${b.novos} novo(s)`).join("<br>") || "ainda não";
-    op(`<h2>Vigiar</h2><p class="apagado">Acompanhe uma OAB, CPF, CNPJ ou nome. A busca entra no que falta capturar, e todo processo achado ganha a etiqueta. Quem busca é o script na sua máquina.</p>
-      <form class="bloco" id="vgForm"><input id="vgAlvo" placeholder="RN1234, CPF, CNPJ ou nome" size="30" required>
-        <input id="vgEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta" required>
+    const cliente = eu.papel === "leitor", curador = eu.papel === "curador";
+    const rotulo = !cliente || new Set(itens.map((v) => v.etiqueta)).size > 1; // uma só: não ocupa a tela do celular
+    const feitas = (v) => cliente ? `${v.ultima_em ? data(v.ultima_em) : "ainda não"}<br>${v.trazidos} processo(s) trazidos` : Object.entries(v.buscas).map(([c, b]) => `${esc(c)} · ${data(b.em)}: ${b.achados} processo(s), ${b.novos} novo(s)`).join("<br>") || "ainda não";
+    op(`<h2>Vigiar</h2><p class="apagado">Acompanhe uma OAB, CPF, CNPJ ou nome. ${cliente ? "Processo novo entra na sua carteira e aparece em Novidades. Há um limite de vigias: as que passarem esperam a aprovação de quem forneceu o acesso." : "A busca entra no que falta capturar, e todo processo achado ganha a etiqueta. Quem busca é o script na sua máquina."}</p>
+      <form class="bloco" id="vgForm" ${cliente && eu.solicitar === false ? "hidden" : ""}><input id="vgAlvo" placeholder="RN1234, CPF, CNPJ ou nome" size="30" required>
+        <input id="vgEtiqueta" list="etiquetasConhecidas" placeholder="${cliente ? "etiqueta, se tiver mais de uma" : "etiqueta"}" ${cliente ? "" : "required"}>
         <label>a cada <input id="vgDias" type="number" min="1" max="90" value="1" style="width:60px"> dia(s)</label>
         <label>desde <input id="vgDesde" type="date"></label><button class="primario">Vigiar</button></form>
-      ${itens.length ? `<table><thead><tr><th>Quem</th><th>Etiqueta</th><th>A cada</th><th>Última busca</th><th></th></tr></thead><tbody>${itens.map((v) => `<tr><td>${esc(v.valor)}<div class="apagado">${esc(v.por.toUpperCase().replace("NOME", "nome"))}</div></td><td>${esc(v.etiqueta)}</td><td>${v.dias} dia(s)</td>
-        <td class="apagado">${feitas(v)}${v.atrasada ? "<br><b>atrasada</b>" : ""}${v.coletores.length ? "" : "<br><b>nenhum coletor sabe buscar isto</b>"}</td><td><button class="mini" data-parar="${v.id}">parar</button></td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém vigiado ainda.</p>'}`);
+      ${itens.length ? `<table><thead><tr><th>Quem</th>${rotulo ? "<th>Etiqueta</th>" : ""}<th>A cada</th><th>Última busca</th><th></th></tr></thead><tbody>${itens.map((v) => `<tr><td>${esc(v.valor)}<div class="apagado">${esc(v.por.toUpperCase().replace("NOME", "nome"))}</div></td>${rotulo ? `<td>${esc(v.etiqueta)}${v.cliente ? `<div class="apagado">cliente ${esc(v.cliente)}</div>` : ""}</td>` : ""}<td>${v.dias} dia(s)</td>
+        <td class="apagado">${v.estado === "em_analise" ? `<span class="chip conflito">espera aprovação</span> ${esc(v.motivo || "")}<br>` : v.estado === "recusada" ? `<span class="chip conflito">recusada</span> ${esc(v.motivo || "")}<br>` : ""}${feitas(v)}${v.atrasada && !cliente ? "<br><b>atrasada</b>" : ""}${(cliente ? v.busca_automatica : v.coletores.length) ? "" : `<br><b>${cliente ? "sem busca automática ainda: pode demorar" : "nenhum coletor sabe buscar isto"}</b>`}</td>
+        <td>${v.cliente && curador && v.estado !== "ativa" ? `<button class="mini primario" data-aprovar="${v.id}">aprovar</button> ` : ""}${v.cliente && curador && v.estado === "em_analise" ? `<button class="mini" data-recusar="${v.id}">recusar</button> ` : ""}${v.estado === "recusada" && cliente ? "" : `<button class="mini" data-parar="${v.id}">parar</button>`}</td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém vigiado ainda.</p>'}`);
     $("vgForm").onsubmit = async (ev) => {
       ev.preventDefault(); erro();
       try {
-        await enviar("/v1/vigias", {alvo: $("vgAlvo").value.trim(), etiqueta: $("vgEtiqueta").value.trim(), dias: Number($("vgDias").value), desde: $("vgDesde").value || null}, "PUT");
+        await enviar("/v1/vigias", {alvo: $("vgAlvo").value.trim(), etiqueta: $("vgEtiqueta").value.trim() || null, dias: Number($("vgDias").value), desde: $("vgDesde").value || null}, "PUT");
         trocar("vigias");
       } catch (e) { erro(e); }
     };
     $("painelOp").onclick = async (ev) => {
+      const { aprovar, recusar } = ev.target.dataset;
+      if (aprovar || recusar) {
+        const motivo = recusar ? prompt("Motivo, que o cliente vai ler (opcional):", "") : null;
+        if (recusar && motivo === null) return;
+        try { await enviar(`/v1/vigias/${aprovar || recusar}/decidir`, {acao: aprovar ? "aprovar" : "recusar", motivo: motivo || null}); trocar("vigias"); } catch (e) { erro(e); }
+        return;
+      }
       const id = ev.target.dataset.parar; if (!id || !confirm("Parar de vigiar? Os processos achados continuam, com a etiqueta.")) return;
       try { await api("/v1/vigias/" + id, {method: "DELETE"}); trocar("vigias"); } catch (e) { erro(e); }
     };
@@ -1062,7 +1064,7 @@ const OPERACAO = {
         <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
       <details style="margin-top:12px"><summary>Ligar um agente de IA ou um robô</summary>
         <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre.</p>
-        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia", "/mcp?perfil=curadoria"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Tudo", "/mcp"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
+        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia", "/mcp?perfil=curadoria"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
     det('<p class="apagado">Escolha um item da fila para resolver aqui.</p>');
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("button"); if (!b) return;
@@ -1471,7 +1473,7 @@ const OPERACAO = {
       det(`<h2>Protocolo #${i.id}</h2><p><b>${esc(i.numero)}</b> · ${esc(PECAS[i.peca] || i.peca || "captura")} · ${data(i.criado_em)}</p>
         ${emPe([i])}
         ${i.situacao === "pronto" ? '<button class="primario" id="verProcesso">Abrir o processo</button>' : ""}
-        ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>
+        ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>${i.excedente ? "<p><b>Passou do limite diário do cliente: só o curador aprova.</b></p>" : ""}
           <label class="opcao"><input type="checkbox" id="liberarCarteira" checked> Pôr o processo na carteira do cliente</label>
           <label class="opcao">Etiqueta <input id="etiquetaLiberar" placeholder="só se ele tiver mais de uma" size="26" list="etiquetasConhecidas"></label>
           ${irmaos.length ? `<label class="opcao"><input type="checkbox" id="decidirTodas" checked> Decidir junto: ${irmaos.map((v) => esc(PECAS[v.peca] || v.peca || "captura")).join(", ")}</label>` : ""}
@@ -1508,7 +1510,7 @@ const OPERACAO = {
         }
         const b = document.createElement("button");
         b.dataset.protocolo = i.id; b.title = "Protocolo #" + i.id;
-        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${SITUACAO[i.situacao]}`; b.className = COR[i.situacao] || "";
+        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${SITUACAO[i.situacao]}${i.excedente && !cliente && i.estado === "pendente" ? " · acima do limite" : ""}`; b.className = COR[i.situacao] || "";
         b.onclick = () => verProtocolo(i);
         grupos.get(chave).append(b);
       }
@@ -1641,7 +1643,7 @@ const OPERACAO = {
       const {ativos, vencidos} = await api("/v1/compartilhamentos");
       if (!$("ativos")) return;
       const linha = (t, vencido) => `<tr><td>#${t.id} <b>${esc(t.cliente)}</b>${t.nome ? `<br><span class="apagado">${esc(t.nome)}</span>` : ""}</td>
-        <td>${vencido ? '<span class="chip conflito">vencido</span>' : t.vencendo ? `<span class="chip conflito">${t.dias_restantes === 0 ? "vence hoje" : `vence em ${t.dias_restantes} dia(s)`}</span>` : ""} ${new Date(t.expira * 1000).toLocaleDateString("pt-BR")}<br><span class="apagado">${t.usos} chamadas</span></td>
+        <td>${vencido ? '<span class="chip conflito">vencido</span>' : t.vencendo ? `<span class="chip conflito">${t.dias_restantes === 0 ? "vence hoje" : `vence em ${t.dias_restantes} dia(s)`}</span>` : ""} ${new Date(t.expira * 1000).toLocaleDateString("pt-BR")}<br><span class="apagado">${t.usos} chamadas</span>${(t.aplicativos || []).map((a) => `<div>${esc(a.aplicativo)} <span class="apagado">${esc(a.destino)}, desde ${new Date(a.criada_em * 1000).toLocaleDateString("pt-BR")}</span> <button class="mini" data-desligar="${a.id}" data-nome="${esc(a.aplicativo)}">desligar</button></div>`).join("")}</td>
         <td><select data-pedidos="${t.id}" title="pedidos de captura">${[["direto", "direto"], ["revisar", "com revisão"], ["nao", "não pede"]].map(([v, r]) => `<option value="${v}" ${v === t.pedidos ? "selected" : ""}>${r}</option>`).join("")}</select></td>
         <td><button class="mini" data-renovar="${t.id}" title="mais 1 ano a partir de hoje, com o mesmo token">Renovar</button> <button class="mini" data-revogar="${t.id}">Revogar</button></td></tr>`;
       const linhas = [...ativos.map((t) => linha(t, false)), ...vencidos.map((t) => linha(t, true))].join("");
@@ -1657,10 +1659,9 @@ const OPERACAO = {
           ...(geral() ? {acesso: "geral"} : {}), ...(!geral() && !$("etiquetaToken").disabled && $("etiquetaToken").value.trim() ? {etiqueta: $("etiquetaToken").value.trim()} : {}),
           ...($("nomeToken").value.trim() ? {nome: $("nomeToken").value.trim()} : {})});
         if (!clientes.includes(cliente)) await OPERACAO.visoes(); else await reler();
-        $("segredo").innerHTML = `<p><b>Token #${r.id} de ${esc(cliente)}.</b> Aparece só agora: copie e envie por um canal seguro.</p>
-          <textarea readonly rows="2" id="valorToken" style="min-height:0"></textarea><button id="copiarToken">Copiar só o token</button>
-          <p>Ou o passo a passo inteiro, com o token dentro:</p>
-          <textarea readonly rows="12" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar instruções</button> <button id="ocultarToken">Ocultar</button>`;
+        $("segredo").innerHTML = `<p><b>Acesso #${r.id} de ${esc(cliente)}.</b> O código aparece só agora: copie a mensagem e envie por um canal seguro.</p>
+          <textarea readonly rows="11" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar mensagem</button>
+          <textarea readonly rows="1" id="valorToken" aria-label="Código de acesso" style="min-height:0;margin-top:10px"></textarea><button id="copiarToken">Copiar só o código</button> <button id="ocultarToken">Ocultar</button>`;
         $("valorToken").value = r.token; $("valorConexao").value = conexao(r.token);
         $("copiarToken").onclick = () => copiarDe($("copiarToken"), $("valorToken"));
         $("copiarConexao").onclick = () => copiarDe($("copiarConexao"), $("valorConexao"));
@@ -1668,8 +1669,12 @@ const OPERACAO = {
       } catch(e) { erro(e); } finally { if ($("emitirToken")) $("emitirToken").disabled = false; }
     };
     $("ativos").onclick = async ev => {
-      const {revogar, renovar} = ev.target.dataset; erro();
+      const {revogar, renovar, desligar, nome} = ev.target.dataset; erro();
       try {
+        if (desligar) {
+          if (!confirm(`Desligar ${nome}? O código de acesso continua valendo.`)) return;
+          await api("/v1/conexoes/" + desligar, {method: "DELETE"});
+        } else
         if (revogar) {
           if (!confirm("Revogar o token #" + revogar + "?")) return;
           await enviar("/v1/compartilhamentos/" + revogar + "/revogar"); $("segredo").replaceChildren();
@@ -1688,6 +1693,7 @@ const OPERACAO = {
     document.querySelectorAll('input[name="acesso"]').forEach((r) => { r.onchange = explicar; });
     await reler();
     const definir = async (cliente, etiqueta, ativa) => { erro(); try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
+    if (!$("vAdicionar")) return; // trocou de aba enquanto carregava
     $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
     $("painelOp").onclick = (ev) => {
       const t = ev.target.closest("[data-tirar]");

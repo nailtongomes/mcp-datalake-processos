@@ -10,14 +10,15 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import conhecimento, entrega, eventos, pedidos
+from .. import conexoes, conhecimento, entrega, eventos, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
 from ..schema import auditoria, compartilhamentos, solicitacoes, visoes
+from ..schema import conexoes as conexoes_t
 from ..schema import pedidos as fila
 from ..servicos import Servicos
 from .auth import AVISAR_DIAS, PEDIDOS, Identidade, exigir
@@ -339,7 +340,7 @@ def registrar(
     @app.get("/v1/compartilhamentos")
     async def listar_compartilhamentos(_: Identidade = curador) -> dict[str, Any]:
         """Credenciais válidas e as vencidas (dá para renovar), sem o segredo. ``usos``: chamadas
-        desde que o serviço subiu."""
+        desde que o serviço subiu. ``aplicativos``: os conectados com este código (D-140)."""
         agora = time.time()
         async with db.leitura() as conn:
             gerais = set(
@@ -354,6 +355,7 @@ def registrar(
                     .order_by(t.id.desc())
                 )
             ).all()
+            ligados = await conexoes.do_compartilhamento(conn)
         medidos = app.state.medidor.tokens
         saida: dict[str, Any] = {"ativos": [], "vencidos": []}
         for r in rows:
@@ -370,6 +372,7 @@ def registrar(
                     "pedidos": PEDIDOS[r.solicitar],
                     "acesso": "geral" if r.cliente in gerais else "etiqueta",
                     "usos": uso.n if uso else 0,
+                    "aplicativos": ligados.get(r.id, []),
                 }
             )
         return saida
@@ -421,6 +424,7 @@ def registrar(
             ).scalar_one_or_none()
             if not cliente:
                 raise HTTPException(404, "credencial não encontrada")
+            await conn.execute(delete(conexoes_t).where(conexoes_t.c.compartilhamento_id == codigo))
             await registrar_acao(conn, ident, "revogar_compartilhamento", codigo, cliente)
         return {"revogado": codigo}
 
@@ -444,7 +448,7 @@ def registrar(
                 restantes = servicos.settings.solicitacoes_diretas_por_dia - (hoje or 0)
                 if len(pecas) > restantes:
                     direto = False
-                    aviso = "limite diário de pedidos diretos atingido: este vai para a revisão"
+                    aviso = "limite diário de pedidos atingido: este espera a aprovação do curador"
             if direto:
                 rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
                 if rotulo:
@@ -458,7 +462,7 @@ def registrar(
             else:
                 sem_peca: list[str | None] = [None]
                 for pedida in pecas or sem_peca:
-                    codigo = await pendurar(conn, ident, numero, pedida, publicacao)
+                    codigo = await pendurar(conn, ident, numero, pedida, publicacao, bool(aviso))
                     itens.append({"id": codigo, "peca": pedida, **no_pedido("pendente")})
         if direto:
             servicos.sinal_pedidos.avisar()
@@ -501,7 +505,12 @@ def registrar(
             if motivo := cnj_invalido(numero):
                 itens.append({"numero": numero[:60], "situacao": "invalido", "motivo": motivo})
             else:
-                itens.append(await atender(ident, numero, corpo))
+                try:
+                    itens.append(await atender(ident, numero, corpo))
+                except HTTPException as exc:  # fila de decisão cheia: os outros têm resposta
+                    itens.append(
+                        {"numero": numero, "situacao": entrega.NAO_DEU, "motivo": exc.detail}
+                    )
         contagem: dict[str, int] = {}
         for i in itens:
             contagem[i["situacao"]] = contagem.get(i["situacao"], 0) + 1
@@ -513,10 +522,19 @@ def registrar(
         numero: str,
         peca: str | None,
         publicacao: dict[str, Any] | None,
+        excedente: bool = False,
     ) -> int:
-        """Pendência para a triagem; repetir devolve o mesmo protocolo."""
+        """Pendência para a triagem; repetir devolve o mesmo protocolo. ``excedente``: passou do
+        limite diário, e só o curador aprova (D-144)."""
         assert ident.escopo is not None
         chave = chave_aberta(ident.escopo, numero, peca)
+        esperando = await conn.scalar(
+            select(func.count())
+            .select_from(solicitacoes)
+            .where(s.cliente == ident.escopo, s.estado == "pendente", s.aberta != chave)
+        )
+        if (esperando or 0) >= servicos.settings.solicitacoes_esperando_por_cliente:
+            raise HTTPException(429, f"já há {esperando} pedidos seus esperando decisão")
         codigo = await conn.scalar(
             inserir(conn, solicitacoes)
             .values(
@@ -527,6 +545,7 @@ def registrar(
                 criado_em=time.time(),
                 aberta=chave,
                 peca=peca,
+                excedente=int(excedente),
             )
             .on_conflict_do_nothing(index_elements=["aberta"])
             .returning(s.id)
@@ -567,7 +586,7 @@ def registrar(
         if ident.escopo:
             q = q.where(s.cliente == ident.escopo)
         else:
-            q = q.add_columns(s.pedido_id, s.publicacao)
+            q = q.add_columns(s.pedido_id, s.publicacao, s.excedente)
         if estado:
             q = q.where(s.estado == estado)
         if numero:
@@ -612,11 +631,13 @@ def registrar(
                     update(solicitacoes)
                     .where(s.id == codigo, s.estado == "pendente")
                     .values(estado=estado, aberta=None)
-                    .returning(s.numero, s.cliente, s.peca)
+                    .returning(s.numero, s.cliente, s.peca, s.excedente)
                 )
             ).first()
             if not r:
                 raise HTTPException(409, "solicitação ausente ou já decidida")
+            if r.excedente and ident.papel != "curador":
+                raise HTTPException(403, "acima do limite do cliente: só o curador decide")
             if estado == "encaminhada":
                 peca = corpo.peca or r.peca or "capa"
                 if corpo.liberar:

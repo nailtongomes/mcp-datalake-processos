@@ -480,7 +480,7 @@ def test_clientes_esperam_a_captura_enquanto_o_robo_entrega(servico: Servico) ->
     asyncio.run(tudo())
     assert not medir.falhas, medir.falhas[:5]
     assert servico.ler("SELECT count(*) FROM pedidos") == [(n,)]
-    # Uma chamada faz até 20 pedidos e traz 20 fichas: o limite dela é o dobro do das outras.
+    # Uma chamada faz e traz muitos processos de uma vez: o limite dela é o dobro do das outras.
     assert medir.p("cliente: pedir e receber", 0.95) < 2 * P95_MS
     servico.conferir()
     _relatar(f"{n} processos pedidos por dois clientes até a ficha chegar", medir.tabela())

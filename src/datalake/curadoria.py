@@ -253,7 +253,7 @@ async def hoje(
     s = solicitacoes.c
     linhas = (
         await conn.execute(
-            select(s.id, s.numero, s.peca, s.cliente)
+            select(s.id, s.numero, s.peca, s.cliente, s.excedente)
             .where(s.estado == "pendente")
             .order_by(s.id)
             .limit(EXEMPLOS)
@@ -272,6 +272,21 @@ async def hoje(
                 [dict(r._mapping) for r in linhas],
                 "decidir_solicitacao",
                 {"codigos": [r.id for r in linhas], "acao": "encaminhar"},
+            )
+        )
+
+    todas = await vigias.listar(conn, agora)
+    if esperando := [v for v in todas if v["estado"] == vigias.EM_ANALISE]:
+        itens.append(
+            _item(
+                "vigias_em_analise",
+                1,
+                "Vigias de clientes acima do limite, esperando a sua aprovação",
+                len(esperando),
+                [{k: v[k] for k in ("id", "cliente", "por", "motivo")} for v in esperando],
+                "decidir_vigia",
+                {"codigo": esperando[0]["id"], "acao": "aprovar"},
+                decide="curador",
             )
         )
 
@@ -370,7 +385,7 @@ async def hoje(
             )
         )
 
-    if atrasadas := [v for v in await vigias.listar(conn, agora) if v["atrasada"]]:
+    if atrasadas := [v for v in todas if v["atrasada"]]:
         sem_coletor = sum(not v["coletores"] for v in atrasadas)
         itens.append(
             _item(

@@ -9,16 +9,20 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.dependencies.models import Dependant
 from fastapi.security import HTTPBearer
 from sqlalchemy import and_, select
 
+from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
 from ..db import Database
-from ..schema import compartilhamentos, visoes
+from ..schema import compartilhamentos, conexoes, visoes
 from ..telemetria import VENCE_EM_DIAS
+from .mensagens import parecido
 
 bearer = Depends(HTTPBearer(auto_error=False))
 log = logging.getLogger(__name__)
@@ -56,6 +60,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "historico_sinal",
         "ver_receitas",
         "ver_receita",
+        "listar_vigias",
     }
 )
 # O que o cliente grava: o próprio formato (D-105) e o aviso de dado errado (D-107).
@@ -63,7 +68,9 @@ LEITURAS_COMPARTILHADAS = frozenset(
 ESCRITAS_COMPARTILHADAS = frozenset(
     {"definir_modelo", "remover_modelo", "registrar_sinal", "obter_processos"}
 )
-SOLICITAR_COMPARTILHADO = frozenset({"solicitar_captura", "solicitar_lote"})
+SOLICITAR_COMPARTILHADO = frozenset(
+    {"solicitar_captura", "solicitar_lote", "vigiar", "parar_de_vigiar"}
+)
 
 
 def _dia(instante: float | None) -> str:
@@ -201,20 +208,29 @@ class Autenticador:
                     select(v.cliente).where(v.cliente == fixa.cliente, v.etiqueta == GERAL)
                 )
             return replace(fixa, geral=True) if geral else fixa
-        if fixa or not self.db or not token.startswith("dlr_") or len(token) != 47:
+        if fixa or not self.db or not token.startswith(("dlr_", ACESSO)) or len(token) != 47:
             return fixa
         digest = hashlib.sha256(token.encode()).hexdigest()
-        t = compartilhamentos.c
+        t, k = compartilhamentos.c, conexoes.c
+        # O aplicativo conectado (D-140) é o próprio código de acesso, com outro segredo: mesmos
+        # limites, mesma impressão na auditoria, e para junto com ele.
+        dono: Any = t.digest == digest
+        if token.startswith(ACESSO):
+            dono = t.id == (
+                select(k.compartilhamento_id)
+                .where(k.acesso == digest, k.acesso_expira > time.time())
+                .scalar_subquery()
+            )
         async with self.db.leitura() as conn:
             r = (
                 await conn.execute(
-                    select(t.cliente, t.expira, t.solicitar, v.etiqueta.label("geral"))
+                    select(t.digest, t.cliente, t.expira, t.solicitar, v.etiqueta.label("geral"))
                     .select_from(
                         compartilhamentos.outerjoin(
                             visoes, and_(v.cliente == t.cliente, v.etiqueta == GERAL)
                         )
                     )
-                    .where(t.digest == digest, t.revogado == 0, t.expira > time.time())
+                    .where(dono, t.revogado == 0, t.expira > time.time())
                 )
             ).first()
         if not r or not r.cliente:
@@ -222,8 +238,8 @@ class Autenticador:
         return Identidade(
             "leitor",
             r.cliente,
-            impressao(token),
-            digest,
+            f"token:{r.digest[:10]}",
+            r.digest,
             r.expira,
             True,
             PEDIDOS[r.solicitar],
@@ -258,6 +274,26 @@ class Autenticador:
         return achado
 
 
+def _de_consulta(dep: Dependant) -> list[str]:
+    """Nomes que a rota lê do endereço, os dela e os das dependências."""
+    return [p.alias for p in dep.query_params] + [
+        nome for sub in dep.dependencies for nome in _de_consulta(sub)
+    ]
+
+
+def _recusar_desconhecidos(request: Request) -> None:
+    """Filtro com o nome errado, ignorado em silêncio, devolvia ao cliente a carteira inteira
+    como se fosse a resposta (D-142)."""
+    rota = request.scope["route"]
+    aceitos = list(dict.fromkeys(_de_consulta(rota.dependant)))
+    if sobram := [a for a in request.query_params if a not in aceitos]:
+        trechos = [
+            f"{a[:40]} não existe" + (f" (seria {p}?)" if (p := parecido(a, aceitos)) else "")
+            for a in sobram[:5]
+        ]
+        raise HTTPException(422, f"{'; '.join(trechos)}. Aceitos: {', '.join(aceitos) or 'nenhum'}")
+
+
 def ip_de(request: Request) -> str:
     return request.client.host if request.client else "?"
 
@@ -283,11 +319,11 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if ident.compartilhado:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
-            pedido = (
-                request.method == "POST" and ident.solicitar and rota in SOLICITAR_COMPARTILHADO
-            )
+            pedido = ident.solicitar and rota in SOLICITAR_COMPARTILHADO
             if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
+        if ident.escopo is not None and request.method == "GET" and request.query_params:
+            _recusar_desconhecidos(request)
         if ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.

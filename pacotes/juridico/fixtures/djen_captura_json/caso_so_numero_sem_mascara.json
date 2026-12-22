@@ -1,0 +1,22 @@
+{
+  "status": "success",
+  "count": 1,
+  "items": [
+    {
+      "id": 900010,
+      "siglaTribunal": "TJRJ",
+      "numero_processo": "08077773120248190001",
+      "data_disponibilizacao": "",
+      "datadisponibilizacao": "05/06/2026",
+      "texto": "Ato ordinatório praticado: ciência às partes.",
+      "nomeOrgao": "1ª Vara Cível",
+      "destinatarios": [
+        {
+          "nome": "SICRANO DE EXEMPLO",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": null
+    }
+  ]
+}

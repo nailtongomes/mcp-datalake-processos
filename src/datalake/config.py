@@ -119,6 +119,12 @@ class Settings(BaseSettings):
     # --- Clientes (D-104, D-106) --------------------------------------------
     # Solicitações diretas por cliente em 24 h; o que passar disso vai para a revisão.
     solicitacoes_diretas_por_dia: int = Field(default=100, ge=0)
+    # Quantos pedidos de um cliente podem esperar decisão ao mesmo tempo; o próximo é recusado.
+    solicitacoes_esperando_por_cliente: int = Field(default=300, ge=1)
+    # Vigias que o cliente cria sem aprovação, e quantos processos novos cada uma pode trazer
+    # assim. O que passar espera o curador (D-144).
+    vigias_por_cliente: int = Field(default=5, ge=0)
+    vigia_processos_sem_aprovacao: int = Field(default=300, ge=0)
     # Pasta (volume montado) de onde a API pode servir os PDFs citados como file://. Sem ela,
     # só link http(s) é entregue pela rota de download.
     arquivos_dir: Path | None = None
@@ -174,6 +180,9 @@ class Settings(BaseSettings):
     # onde a porta só abre para 127.0.0.1 e para o Caddy.
     proxies_confiaveis: str = "127.0.0.1"
     port: int = 8080
+    # https://endereco do serviço, para a conexão dos aplicativos (D-140). Vazio: o endereço pelo
+    # qual a chamada chegou, que atrás do Caddy já é o certo.
+    url_publica: str = ""
 
     # --- Consulta SQL (D-75) -------------------------------------------------
     # Quem pode: rótulos de token (``ia``, ``leitor@cliente``, ``leitor@*``); curador sempre.

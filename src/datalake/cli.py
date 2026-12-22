@@ -328,6 +328,18 @@ def _backup_remoto(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ferramentas(_: argparse.Namespace) -> int:
+    from .api.app import create_app
+    from .api.declaracao import em_markdown
+    from .api.servidor_mcp import criar_servidor_mcp
+    from .config import Settings
+
+    # Montar o servidor é o que declara as ferramentas.
+    criar_servidor_mcp(create_app(Settings(tokens=[], worker_enabled=False), tarefas=False))
+    print(em_markdown(), end="")
+    return 0
+
+
 def _openapi(_: argparse.Namespace) -> int:
     from .api.app import create_app
     from .config import Settings
@@ -514,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("arquivo")
     rs.set_defaults(func=_restaurar)
     sub.add_parser("openapi", help="imprime o OpenAPI (site)").set_defaults(func=_openapi)
+    fe = sub.add_parser("ferramentas", help="imprime docs/ferramentas.md, tirado do código (D-142)")
+    fe.set_defaults(func=_ferramentas)
     vc = sub.add_parser("verificar-config", help="configuração arriscada antes do Go Live")
     vc.add_argument("--json", action="store_true")
     vc.set_defaults(func=_verificar_config)

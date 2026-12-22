@@ -1,0 +1,211 @@
+{
+  "status": "success",
+  "message": "Sucesso",
+  "count": 5,
+  "items": [
+    {
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "numero_processo": "08012341220248200001",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Despacho",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Exemplo - RN",
+      "link": "https://exemplo.test/processo",
+      "destinatarios": [
+        {
+          "nome": "FULANA DE TAL",
+          "polo": "A"
+        },
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "BELTRANO ADVOGADO",
+            "uf_oab": "RN",
+            "numero_oab": "12345"
+          }
+        },
+        {
+          "advogado": {
+            "nome": "ANA EXEMPLO",
+            "uf_oab": " rn ",
+            "numero_oab": "6.789-a"
+          }
+        }
+      ],
+      "id": 900001,
+      "data_disponibilizacao": "2026-03-02",
+      "texto": "<style>p{color:red}</style><p>DESPACHO</p><p>Intime-se a parte autora para se manifestar em 15 dias &amp; juntar documentos.</p>"
+    },
+    {
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "numero_processo": "08012341220248200001",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Despacho",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Exemplo - RN",
+      "link": "https://exemplo.test/processo",
+      "destinatarios": [
+        {
+          "nome": "FULANA DE TAL",
+          "polo": "A"
+        },
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "BELTRANO ADVOGADO",
+            "uf_oab": "RN",
+            "numero_oab": "12345"
+          }
+        },
+        {
+          "advogado": {
+            "nome": "ANA EXEMPLO",
+            "uf_oab": " rn ",
+            "numero_oab": "6.789-a"
+          }
+        }
+      ],
+      "id": 900002,
+      "data_disponibilizacao": "2026-03-02",
+      "texto": "<style>p{color:red}</style><p>DESPACHO</p><p>Intime-se a parte autora para se manifestar em 15 dias &amp; juntar documentos.</p>"
+    },
+    {
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "numero_processo": "08012341220248200001",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Despacho",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Exemplo - RN",
+      "link": "https://exemplo.test/processo",
+      "destinatarios": [
+        {
+          "nome": "FULANA DE TAL",
+          "polo": "A"
+        },
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "BELTRANO ADVOGADO",
+            "uf_oab": "RN",
+            "numero_oab": "12345"
+          }
+        },
+        {
+          "advogado": {
+            "nome": "ANA EXEMPLO",
+            "uf_oab": " rn ",
+            "numero_oab": "6.789-a"
+          }
+        }
+      ],
+      "id": 900003,
+      "data_disponibilizacao": "2026-04-10",
+      "texto": "<style>p{color:red}</style><p>DESPACHO</p><p>Intime-se a parte autora para se manifestar em 15 dias &amp; juntar documentos.</p>"
+    },
+    {
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "numero_processo": "08012341220248200001",
+      "nomeClasse": "CUMPRIMENTO DE SENTENÇA",
+      "codigoClasse": "156",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Sentença",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Exemplo - RN",
+      "link": "nada",
+      "destinatarios": [
+        {
+          "nome": "FULANA DE TAL",
+          "polo": "A"
+        },
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "P"
+        },
+        {
+          "nome": "TERCEIRO INTERESSADO DE EXEMPLO",
+          "polo": "T"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "BELTRANO ADVOGADO",
+            "uf_oab": "RN",
+            "numero_oab": "12345"
+          }
+        },
+        {
+          "advogado": {
+            "nome": "ANA EXEMPLO",
+            "uf_oab": " rn ",
+            "numero_oab": "6.789-a"
+          }
+        }
+      ],
+      "id": 900004,
+      "data_disponibilizacao": "2026-05-20",
+      "texto": "SENTENÇA. Julgo procedente o pedido."
+    },
+    {
+      "siglaTribunal": "TJRN",
+      "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+      "numero_processo": "08012341220248200001",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Despacho",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Exemplo - RN",
+      "link": "https://exemplo.test/processo",
+      "destinatarios": [
+        {
+          "nome": "FULANA DE TAL",
+          "polo": "A"
+        },
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "BELTRANO ADVOGADO",
+            "uf_oab": "RN",
+            "numero_oab": "12345"
+          }
+        },
+        {
+          "advogado": {
+            "nome": "ANA EXEMPLO",
+            "uf_oab": " rn ",
+            "numero_oab": "6.789-a"
+          }
+        }
+      ],
+      "id": 900005,
+      "data_disponibilizacao": "2026-05-21",
+      "texto": "<br>"
+    }
+  ]
+}

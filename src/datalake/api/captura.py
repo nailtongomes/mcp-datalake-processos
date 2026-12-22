@@ -203,8 +203,11 @@ def _entregar_arquivo(servico: Servico, pasta: Path, caminho: Path) -> Counter[s
         corpo = {"coletor": dados["coletor"], "numeros": numeros[:5_000]}
         r = servico.chamar("POST", f"/v1/vigias/{vigia}/achados", json=corpo)
         if r.status_code != 404:  # a vigia pode ter sido removida nesse meio-tempo
-            novos = _corpo(r)["novos"]
-            avisar(f"  vigia {vigia}: {len(numeros)} processo(s), {len(novos)} novo(s)")
+            d = _corpo(r)
+            avisar(
+                f"  vigia {vigia}: {len(numeros)} processo(s), {len(d['novos'])} novo(s)"
+                + (f"; não entraram: {d['suspensa']}" if d.get("suspensa") else "")
+            )
     if recusados:
         (pasta / "recusadas").mkdir(exist_ok=True)
         _gravar(pasta / "recusadas" / caminho.name, recusados)

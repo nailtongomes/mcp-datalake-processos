@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -8,8 +8,10 @@
 **Para agentes e integrações** — Abra `/` na instância do serviço.
 Leia `/llms.txt` ou consulte `/integracoes.json` para descobrir os caminhos
 de conexão. O contrato HTTP está em `/openapi.json` e a documentação em
-`/docs`. Configure o cliente MCP com Streamable HTTP em `/mcp` e envie o
-token no cabeçalho `Authorization: Bearer <token>`. Use HTTPS em produção.
+`/docs`. Conecte o agente a `/mcp`: ele abre uma página onde se digita o código de
+acesso, ou recebe o token no cabeçalho `Authorization: Bearer <token>`. O passo a passo
+de cada agente está em `/conectar`, e as ferramentas em
+[`docs/ferramentas.md`](docs/ferramentas.md). Use HTTPS em produção.
 O painel continua em `/ui`.
 
 **Um processo, tenha ou não na base** (D-115): a chamada entrega a ficha se houver e pede a captura se
@@ -472,11 +474,12 @@ bloco e nos pedidos. Token de cliente só vê pessoas dentro da carteira dele.
 No Claude Code:
 
 ```bash
-claude mcp add --transport http datalake https://datalake.seu-dominio/mcp --header "Authorization: Bearer <token leitor ou ia>"
+claude mcp add --transport http datalake https://datalake.seu-dominio/mcp
 ```
 
-No Claude Desktop ou claude.ai, adicione um conector personalizado com a mesma URL e o
-cabeçalho. Ferramentas: `buscar_processos`, `ficha_processo`, `documentos_processo`,
+Depois, `/mcp` dentro dele abre a página onde se digita o código de acesso (D-140). Token da
+equipe vai no cabeçalho: acrescente `--header "Authorization: Bearer <token ia>"`. Os outros
+agentes estão em `/conectar`. Ferramentas, entre outras: `buscar_processos`, `ficha_processo`, `documentos_processo`,
 `contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
 `perfil_pessoa`, `o_que_mudou`, `receitas`, `reportar_problema`, `situacao_do_servico`,
 `esquema_sql` e `consultar_sql` (só tokens com permissão, D-75) e, para curadoria (D-74),
