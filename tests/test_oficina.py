@@ -266,8 +266,9 @@ def test_o_coletor_do_sistema_vem_antes_do_generico(cliente: Cliente) -> None:
     )
     _pedir(cliente, (CNJ, "documento"), alvo="123.45", sistema="tjrn-1g-pje")
     _pedir(cliente, (OUTRO, "documento"), alvo="1; rm -rf ~", sistema="tjrn-1g-pje")
+    _pedir(cliente, (OUTRO, "documento"), alvo="--saida", sistema="tjrn-1g-pje")
     [g] = cliente.get("/v1/pedidos/a-capturar?peca=documento", "ia").json()["grupos"]
-    assert len(g["pedidos"]) == 2  # o alvo estranho aparece, mas não vira linha de comando
+    assert len(g["pedidos"]) == 3  # o alvo estranho aparece, mas não vira linha de comando
     assert g["comandos"] == [f"uv run empresa_x.py {CNJ} --doc 123.45 --enviar"]
     r = cliente.post(
         "/v1/pedidos:reservar", "robo", json={"sistema": "tjrn-1g-pje", "pecas": ["documento"]}

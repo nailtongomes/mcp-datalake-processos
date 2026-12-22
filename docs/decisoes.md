@@ -1494,3 +1494,84 @@ nem importa nenhum deles.
 **D-122. Um comando confere tudo.**
 `./verificar.sh` roda formatação, lint, tipos, biblioteca e a suíte em quatro partes ao mesmo tempo. O
 CI usa o mesmo script, uma máquina por parte: o que passa num lugar passa no outro.
+
+## Da captura à ficha, sem trocar a imagem (0.13.0)
+
+**D-123. Publicação é reconhecida por data e texto, e conta o que sabe do processo.**
+Substitui a parte de D-19 que juntava publicações só pelo texto.
+
+- **Data e texto formam o id.** O mesmo texto em dois dias são duas publicações. No mesmo dia, vários
+  destinatários continuam sendo uma. O id que a fonte deu casa o item antigo com o novo quando o parser
+  muda.
+- **Órgão julgador** sai da publicação mais recente. Vale sozinho quando nenhuma captura do processo o
+  traz. Ao lado de uma captura, só avisa que o processo pode ter mudado de vara.
+- **Partes** vêm dos destinatários e só entram enquanto nenhuma captura firme trouxer as partes.
+- **Texto muito longo** perde o HTML e depois o miolo: ficam 25 mil caracteres de cada ponta, com a
+  marca do corte. O bruto continua inteiro.
+
+**D-124. Indicador lido de texto vale só no trecho que decide, e diz que foi inferido.**
+Uma ementa citada na fundamentação falava em "julgo improcedente" e virava o desfecho do processo.
+
+- Desfecho, liminar, audiência, recurso, arquivamento e valor da condenação são lidos do dispositivo em
+  diante ("Isto posto", "Ante o exposto"...). Sem esse começo, valem os últimos 4 mil caracteres.
+- Citação de outro julgado fica de fora. Despacho, edital e certidão não dizem desfecho.
+- O achado traz `inferido` e a `evidencia`. O de um andamento não traz `inferido`.
+- **Segredo de justiça, justiça gratuita e liminar** seguem o critério novo `afirmativo`: o "sim"
+  explícito de uma fonte vence o "não" de outra, que costuma ser só o padrão do sistema.
+
+**D-125. Regra de indicador muda em produção, com medida e aprovação.**
+Esperar uma imagem nova para trocar uma expressão atrasava uma correção de minutos.
+
+- **A troca é por indicador e fica no banco**, por cima do pacote. O pacote não muda, e **voltar ao
+  pacote** desfaz. Toda versão fica no histórico.
+- **Antes de propor, mede-se:** o que o texto de exemplo daria e, nas últimas fichas, quem ganha, perde
+  ou muda. Testar não grava. `ia` propõe; só o curador põe em uso, e as fichas são refeitas.
+- **Expressão que pode travar é recusada** (repetição de grupo, `.*` sem limite). Além disso, a medida
+  roda no processo filho, com tempo máximo.
+- Proposta feita sobre uma versão que já mudou não é aplicada: precisa ser medida de novo.
+- Regra que uma imagem nova não aceita mais não impede a subida: vale a do pacote, com aviso.
+- O que se provar bom deve ir para o pacote no repositório, onde há testes.
+
+**D-126. Contagem por etiqueta conta o processo em cada uma.**
+Um processo com duas etiquetas aparece nas duas, então a soma pode passar do total. Campo desconhecido
+numa contagem responde erro com os nomes aceitos, e não zero.
+
+**D-127. Roteiro: o que se aprendeu usando um coletor.**
+Texto em Markdown com exemplos de terminal e Jupyter, filtros e cuidados, ligado a um ou mais
+coletores. Vai junto quando alguém pede o coletor, para ninguém descobrir de novo o mesmo limite.
+Segue as regras de D-121: `ia` salva rascunho, curador aprova, segredo é recusado, cliente não vê.
+
+**D-128. Uma versão em uso, cinco guardadas.**
+Vale para coletores e roteiros, e completa D-121.
+
+- Em uso é uma marca, não o maior número. Voltar é mudar a marca, e não cria versão.
+- Ficam as cinco últimas aprovadas. A em uso nunca é apagada, mesmo sendo mais antiga. Rascunho não
+  empurra versão aprovada.
+- O curador vê o que mudou lado a lado antes de aprovar. Recusar tira da fila e guarda o texto.
+
+**D-129. Quem edita diz de que versão partiu.**
+Com `versao_base` desatualizada, nada é gravado e a resposta diz qual é a versão atual. Sem ela, grava
+como versão nova e avisa: nada se perde, porque versão nunca é sobrescrita.
+
+**D-130. Cada captura diz que script a trouxe.**
+Campo opcional `coletor`: `nome`, `nome@versao` ou `nome#digital`. A digital é um resumo do código, então
+o script não precisa saber o próprio número.
+
+- Se a versão usada não é a que está em uso, a resposta da entrega avisa.
+- A saúde de cada versão são as capturas de 7 dias que nenhum parser entendeu. Com 3 falhas ou mais e
+  pelo menos 20%, aparece em **Hoje**. Se a versão anterior ia bem, sugere voltar; se ela também falha,
+  o problema é a fonte.
+
+**D-131. O pedido já diz o script e o comando.**
+O coletor declara as `pecas` que traz, os `sistemas` que atende e o `comando`. O que falta capturar sai
+agrupado por coletor, com o comando pronto. O do sistema vem antes do genérico. Só número de processo e
+identificador simples entram no comando: nada que veio de fora vira linha de terminal.
+
+**D-132. Ensaio de captura.**
+`POST /v1/testes/captura` passa até 20 capturas pelo caminho de verdade e diz qual parser entendeu e o
+que tirou, sem gravar. Ao salvar um coletor, a `amostra` faz o mesmo: fica guardado só o resultado.
+
+**D-133. Script local superado se arquiva.**
+Parser aprovado em produção continuava no volume depois de a imagem trazer versão igual ou mais nova.
+Aparece em **Hoje**, e arquivar mostra antes o que passa a valer. O arquivo vai para
+`pacote-local/arquivados`: não é apagado. Só o curador arquiva.

@@ -508,7 +508,7 @@ async def falhando(conn: AsyncConnection, agora: float | None = None) -> list[di
 
 # --- Do pedido ao comando (D-131) -----------------------------------------------------------
 
-_ALVO_SEGURO = re.compile(r"[\w.:-]{1,120}")
+_ALVO_SEGURO = re.compile(r"\w[\w.:-]{0,119}", re.ASCII)
 POR_COMANDO = 20
 
 

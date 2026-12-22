@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -206,8 +206,8 @@ decidir conflitos; partes com advogados; marcos; publicações; índice de docum
 andamentos (recolhidos); versões de cada fonte; e a ficha em Markdown para copiar.
 **Hoje** reúne a fila de decisões e os pedidos dos clientes. **Processos** tem a base, o que falta,
 o que se mantém atualizado, as novidades e a consulta SQL. **Clientes** dá e tira acesso, e mostra a
-base como o cliente a vê. **Scripts** mostra o código dos parsers, guarda os seus coletores, decide
-propostas e gera o link de amostras. **Operação** tem pendências, avisos, saúde, manutenção e
+base como o cliente a vê. **Scripts** mostra o código dos parsers, guarda os seus coletores e
+roteiros, decide propostas e regras de indicador, e gera o link de amostras. **Operação** tem pendências, avisos, saúde, manutenção e
 auditoria, com contadores do que espera ação.
 
 Para análises em massa, a mesma tela: filtro por indicador ("prazo decorrido") e por novidade
@@ -653,6 +653,11 @@ São dados reais e o repositório é público: nada dali vira fixture sem anonim
 Scripts que consultam uma fonte e rodam na sua máquina, com o seu `.env`. O serviço guarda, mostra e
 entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo
 para API privada, em `src/datalake/api/coletores/`.
+
+- `capturas_pendentes` diz o que falta capturar, com o script e o comando (D-131).
+- Uma versão fica em uso e as cinco últimas aprovadas ficam guardadas, para voltar (D-128).
+- **Roteiros** guardam como usar cada fonte e vão junto com o coletor (D-127).
+- A captura diz que script a trouxe; se uma versão começa a falhar, aparece em **Hoje** (D-130).
 
 ## Próximos passos
 
