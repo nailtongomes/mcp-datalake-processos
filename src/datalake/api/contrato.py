@@ -1,0 +1,358 @@
+"""O contrato de quem consome (D-118): só as rotas do cliente, com as respostas descritas.
+
+O ``/openapi.json`` inteiro tem perto de 150 rotas, quase todas de operação. Quem integra um
+software gera o código a partir deste recorte, em ``/openapi-cliente.json``. O teste
+``test_contrato_bate_com_as_respostas`` compara cada modelo daqui com a resposta real.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any, Literal
+
+from fastapi import FastAPI
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, Field
+from pydantic.json_schema import models_json_schema
+
+Situacao = Literal["pronto", "capturando", "em_analise", "nao_deu"]
+
+
+class QuemSou(BaseModel):
+    papel: str
+    cliente: str | None
+    geral: bool = Field(description="enxerga a base inteira, e não só a própria etiqueta")
+    pedidos: Literal["nao", "revisar", "direto"] = Field(description="se e como pede captura")
+    solicitar: bool
+    token: str = Field(description="impressão do token, para conferir qual é; não é o segredo")
+    expira_em: int | None
+    dias_restantes: int | None
+    aviso: str | None
+
+
+class Previsao(BaseModel):
+    tipico_minutos: int
+    ate_minutos: int = Field(description="95% das últimas entregas couberam neste tempo")
+
+
+class PecaPedida(BaseModel):
+    peca: str | None = Field(description="capa, movimentos, peticao_inicial, copia_integral...")
+    situacao: Situacao
+    motivo: str | None = None
+    previsao: Previsao | None = Field(default=None, description="nulo: ainda sem histórico")
+
+
+class Falta(BaseModel):
+    codigo: str
+    o_que: str
+    peca: str | None = Field(description="o que pedir; nulo: a fonte já foi consultada e não tem")
+
+
+class Confianca(BaseModel):
+    situacao: Literal["em_dia", "conferir", "recapturar", "restrito"]
+    motivos: list[str]
+    proximo_passo: str | None
+    ultima_captura: float | None = Field(description="segundos desde 1970")
+    idade_dias: float | None
+    parcial: bool
+    minima: bool
+    conflitos: list[str]
+    pedido_em_aberto: list[str]
+
+
+class Advogado(BaseModel):
+    nome: str | None = None
+    oab: str | None = None
+
+
+class Parte(BaseModel):
+    nome: str | None = None
+    polo: str | None = None
+    papel: str | None = None
+    documento: str | None = Field(default=None, description="CPF ou CNPJ, só os dígitos")
+    advogados: list[Advogado] = []
+
+
+class Texto(BaseModel):
+    data: str | None = None
+    texto: str | None = None
+
+
+class Publicacao(Texto):
+    orgao: str | None = None
+    link: str | None = None
+
+
+class Documento(BaseModel):
+    id: str | None = None
+    data: str | None = None
+    nome: str | None = None
+    tipo: str | None = None
+
+
+class Arquivo(BaseModel):
+    id: str
+    nome: str | None = None
+    paginas: int | None = None
+    baixar: str = Field(description="caminho do PDF, com o mesmo token")
+
+
+class Origem(BaseModel):
+    fonte: str | None = None
+    pesquisa: str | None = None
+
+
+class ValorDeFonte(BaseModel):
+    valor: Any
+    fontes: list[str]
+
+
+class Discordancia(BaseModel):
+    campo: str
+    valores: list[ValorDeFonte]
+
+
+class Totais(BaseModel):
+    andamentos: int
+    publicacoes: int
+    documentos: int
+
+
+class FichaSimples(BaseModel):
+    numero: str
+    dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
+    partes: list[Parte]
+    indicadores: dict[str, dict[str, Any]]
+    andamentos: list[Texto] = Field(description="os 20 mais novos; todos em /andamentos")
+    publicacoes: list[Publicacao] = Field(description="as 5 mais novas")
+    documentos: list[Documento]
+    arquivos: list[Arquivo]
+    totais: Totais
+    anotacoes: dict[str, Any]
+    etiquetas: list[str]
+    fontes: dict[str, list[str]] = Field(description="de onde veio cada item de dados")
+    origens: list[Origem]
+    discordam: list[Discordancia] = Field(description="o que cada fonte disse, quando difere")
+    falta: list[Falta]
+    confianca: Confianca | None
+
+
+class ProcessoPedido(BaseModel):
+    numero: str
+    situacao: Literal["pronto", "capturando", "em_analise", "nao_deu", "invalido"]
+    motivo: str | None = Field(default=None, description="só quando o número é inválido")
+    pedidos: list[PecaPedida] = []
+    aviso: str | None = None
+    ficha: FichaSimples | dict[str, Any] | str | None = Field(
+        default=None, description="no formato pedido; vem também enquanto a nova não chega"
+    )
+
+
+class Processos(BaseModel):
+    contagem: dict[str, int]
+    itens: list[ProcessoPedido]
+    faltam: list[str] = Field(description="a ficha não coube nesta resposta: peça à parte")
+
+
+class SemFicha(BaseModel):
+    detail: str
+    situacao: Situacao | None = Field(default=None, description="se você já pediu")
+    pedidos: list[PecaPedida] = []
+    proximo_passo: str | None = None
+
+
+class ProcessoListado(BaseModel):
+    entidade: str
+    atualizado_em: float
+    fontes: list[str]
+    tipos: list[str]
+    registros: int
+    conflitos: int
+    etiquetas: list[str]
+    ultimo_evento: str | None
+    resumo: dict[str, Any]
+    partes: list[str]
+    indicadores: list[Any]
+
+
+class Lista(BaseModel):
+    itens: list[ProcessoListado]
+    proximo: str | None = Field(description="mande em depois_de; nulo: acabou")
+
+
+class Fichas(BaseModel):
+    contagem: dict[str, int]
+    itens: list[dict[str, Any]]
+    faltam: list[str]
+
+
+class Andamentos(BaseModel):
+    entidade: str
+    lista: Literal["andamentos", "publicacoes"]
+    total: int
+    encontrados: int
+    itens: list[dict[str, Any]]
+    proximo: int | None = Field(description="mande em antes_de; nulo: acabou")
+
+
+class Arquivos(BaseModel):
+    entidade: str
+    arquivos: list[dict[str, Any]]
+
+
+class Evento(BaseModel):
+    id: int
+    quando: float
+    tipo: str
+    entidade: str | None
+    pessoa: str | None
+    detalhes: dict[str, Any]
+
+
+class Eventos(BaseModel):
+    itens: list[Evento]
+    proximo: int = Field(description="guarde e mande em desde")
+
+
+class PecaProtocolada(BaseModel):
+    id: int
+    peca: str
+    situacao: Situacao
+    motivo: str | None = None
+
+
+class Protocolo(BaseModel):
+    id: int
+    numero: str
+    situacao: Situacao
+    itens: list[PecaProtocolada] = []
+    aviso: str | None = None
+
+
+class Pedido(PecaPedida):
+    id: int
+    cliente: str
+    numero: str
+    criado_em: float
+    pedido_em: str
+    baixar: str | None = None
+
+
+class Pedidos(BaseModel):
+    itens: list[Pedido]
+    proximo: int | None
+
+
+class DadoAusente(BaseModel):
+    codigo: str
+    o_que: str
+    processos: int
+    da_para_pedir: int
+    pecas: list[str]
+
+
+class Faltas(BaseModel):
+    processos: int
+    minimas: int = Field(description="só com o número ou pouco mais")
+    itens: list[DadoAusente]
+
+
+# Na ordem em que alguém começa: nome da rota -> resposta de sucesso.
+ROTAS: dict[str, type[BaseModel] | None] = {
+    "quem_sou": QuemSou,
+    "obter_processos": Processos,
+    "entidade": FichaSimples,
+    "listar_entidades": Lista,
+    "varias_fichas": Fichas,
+    "andamentos": Andamentos,
+    "listar_arquivos": Arquivos,
+    "baixar_arquivo": None,
+    "ver_eventos": Eventos,
+    "solicitar_captura": Protocolo,
+    "listar_solicitacoes": Pedidos,
+    "o_que_falta": Faltas,
+}
+_REF = "#/components/schemas/"
+_INTRO = """\
+As rotas de quem consome os dados. Mande `Authorization: Bearer <token>` em toda chamada.
+
+Comece por `POST /v1/processos`: entrega o que está em dia e pede a captura do resto. Repetir a
+mesma chamada acompanha o pedido, sem duplicar. As respostas podem ganhar campos novos: ignore o
+que não conhecer. O passo a passo está em `/v1/receitas`.
+"""
+
+
+def _citados(no: Any) -> set[str]:
+    if isinstance(no, dict):
+        achados = set().union(*(_citados(v) for v in no.values()))
+        ref = no.get("$ref")
+        return achados | ({ref.removeprefix(_REF)} if isinstance(ref, str) else set())
+    if isinstance(no, list):
+        return set().union(*(_citados(v) for v in no))
+    return set()
+
+
+def montar(app: FastAPI) -> dict[str, Any]:
+    inteiro = app.openapi()
+    onde = {
+        rota.name: (rota.path_format, next(iter(rota.methods or ())).lower())
+        for rota in app.routes
+        if isinstance(rota, APIRoute) and rota.name in ROTAS
+    }
+    modelos = [m for m in ROTAS.values() if m is not None] + [SemFicha]
+    _, definicoes = models_json_schema(
+        [(m, "serialization") for m in modelos], ref_template=_REF + "{model}"
+    )
+    caminhos: dict[str, Any] = {}
+    for nome, modelo in ROTAS.items():
+        caminho, metodo = onde[nome]
+        operacao = copy.deepcopy(inteiro["paths"][caminho][metodo])
+        operacao["tags"] = ["cliente"]
+        operacao["operationId"] = nome
+        if modelo is not None:
+            certo = next(c for c in operacao["responses"] if c.startswith("2"))
+            esquema = {"$ref": _REF + modelo.__name__}
+            operacao["responses"][certo]["content"] = {"application/json": {"schema": esquema}}
+        if nome == "entidade":
+            for p in operacao["parameters"]:
+                if p["name"] == "formato":  # é o formato que este contrato descreve
+                    p["required"] = True
+                    p["example"] = "simples"
+            operacao["responses"]["404"] = {
+                "description": "Sem ficha para este token",
+                "content": {"application/json": {"schema": {"$ref": _REF + "SemFicha"}}},
+            }
+        caminhos.setdefault(caminho, {})[metodo] = operacao
+    disponiveis = {**inteiro["components"]["schemas"], **definicoes["$defs"]}
+    usados: set[str] = set()
+    novos = _citados(caminhos)
+    while novos:
+        usados |= novos
+        novos = _citados([disponiveis[n] for n in novos]) - usados
+    return {
+        "openapi": inteiro["openapi"],
+        "info": {**inteiro["info"], "title": "Datalake: consumo", "description": _INTRO},
+        "paths": caminhos,
+        "components": {
+            **inteiro["components"],
+            "schemas": {n: disponiveis[n] for n in sorted(usados)},
+        },
+    }
+
+
+def registrar(app: FastAPI) -> None:
+    pronto: dict[str, Any] = {}
+
+    @app.get("/openapi-cliente.json", include_in_schema=False)
+    def openapi_cliente() -> dict[str, Any]:
+        if not pronto:  # montado uma vez, já com todas as rotas registradas
+            pronto.update(montar(app))
+        return pronto
+
+    @app.get("/docs/cliente", include_in_schema=False)
+    def docs_cliente() -> HTMLResponse:
+        return get_swagger_ui_html(
+            openapi_url="/openapi-cliente.json", title="Datalake: rotas do cliente"
+        )

@@ -27,6 +27,8 @@ Use Authorization: Bearer <token> no cabeçalho. Nunca envie o token na URL.
 
 - [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
+- [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
+- [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
 Baixe e revise o arquivo antes de executar. Use `uv run integrar.py URL`
 para descobrir rotas sem autenticação. Com DATALAKE_TOKEN no ambiente,
@@ -89,6 +91,8 @@ def integracoes() -> dict[str, Any]:
         "guia": "/llms.txt",
         "cliente_python": "/integrar.py",
         "cliente_consumo": "/consumir.py",
+        "robo_modelo": "/robo.py",
+        "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
         "painel": "/ui",
     }
@@ -104,6 +108,12 @@ def cliente_python() -> PlainTextResponse:
 def cliente_consumo() -> PlainTextResponse:
     """Cliente de leitura para quem consome: buscar, fichas, andamentos e sincronizar."""
     return _baixar("consumir.py")
+
+
+@router.get("/robo.py", response_class=PlainTextResponse, tags=["descoberta"])
+def robo_modelo() -> PlainTextResponse:
+    """Robô pronto para adaptar: falta só a captura de cada tribunal."""
+    return _baixar("robo.py")
 
 
 def _baixar(nome: str) -> PlainTextResponse:

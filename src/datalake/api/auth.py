@@ -40,6 +40,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "documentos",
         "andamentos",
         "varias_fichas",
+        "o_que_falta",
         "ver_eventos",
         "contagem",
         "colunas",
@@ -58,7 +59,10 @@ LEITURAS_COMPARTILHADAS = frozenset(
     }
 )
 # O que o cliente grava: o próprio formato (D-105) e o aviso de dado errado (D-107).
-ESCRITAS_COMPARTILHADAS = frozenset({"definir_modelo", "remover_modelo", "registrar_sinal"})
+# ``obter_processos`` entrega a ficha a todos; só pede captura quem pode pedir (D-115).
+ESCRITAS_COMPARTILHADAS = frozenset(
+    {"definir_modelo", "remover_modelo", "registrar_sinal", "obter_processos"}
+)
 SOLICITAR_COMPARTILHADO = frozenset({"solicitar_captura", "solicitar_lote"})
 
 

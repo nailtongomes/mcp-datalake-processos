@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import eventos
+from . import estados, eventos
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
@@ -366,7 +366,7 @@ async def _recentes(
     limite: float,
 ) -> set[tuple[str, str, str]]:
     """(entidade, peça, alvo) que a base já tem desde ``limite``: atendido por pedido ou
-    publicado (uma versão limpa nova do tipo, com o item pedido)."""
+    capturado (e publicado no tipo, com o item pedido)."""
     saida: set[tuple[str, str, str]] = set()
     nomes = sorted({n.entidade for n in novos})
     pecas_usadas = {n.peca for n in novos}
@@ -388,11 +388,26 @@ async def _recentes(
         colunas = [limpos.c.entidade, limpos.c.tipo]
         if precisa_dados:
             colunas.append(limpos.c.dados)
+        # Vale quando o tribunal foi visto, e não quando foi publicado (D-115): captura que
+        # chegou igual confirma a que existe; reanálise e acervo antigo não deixam nada em dia.
+        origem, vista = brutos.alias("origem"), brutos.alias("vista")
+        confirmada = (
+            select(vista.c.id)
+            .where(
+                vista.c.chave == origem.c.chave,
+                vista.c.historico == 0,
+                vista.c.estado.in_(estados.TRATADOS),
+                vista.c.ultimo_recebimento >= limite,
+            )
+            .exists()
+        )
         linhas = await conn.execute(
-            select(*colunas).where(
+            select(*colunas)
+            .join(origem, origem.c.id == limpos.c.bruto_id)
+            .where(
                 limpos.c.entidade.in_(bloco),
                 limpos.c.tipo.in_(tipos),
-                limpos.c.publicado_em >= limite,
+                confirmada,
             )
         )
         for r in linhas.all():
@@ -408,6 +423,14 @@ async def _recentes(
                 saida.add((n.entidade, n.peca, n.alvo))
                 break
     return saida
+
+
+async def vencidos(
+    conn: AsyncConnection, bib: Biblioteca, novos: list[Novo], desde: float
+) -> list[Novo]:
+    """Os que a base não tem desde então: o que ainda vale a pena pedir."""
+    tem = await _recentes(conn, bib, novos, desde)
+    return [n for n in novos if (n.entidade, n.peca, n.alvo) not in tem]
 
 
 async def criar(

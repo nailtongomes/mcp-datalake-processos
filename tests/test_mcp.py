@@ -86,6 +86,9 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     assert not nomes & so_de_outros
     assert nomes | so_de_outros == {
+        "manter_atualizado",
+        "obter_processos",
+        "o_que_falta",
         "criar_compartilhamento",
         "alterar_compartilhamento",
         "arquivos_processo",
@@ -270,6 +273,8 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "anotar_processos",
             "enviar_relacao",
             "etiquetar_processos",
+            "manter_atualizado",
+            "obter_processos",
             "pedir_capturas",
             "resolver_conflitos_em_lote",
             "criar_compartilhamento",
@@ -300,6 +305,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert t["annotations"]["destructiveHint"] == (
             t["name"]
             in {
+                "manter_atualizado",
                 "resolver_conflitos_em_lote",
                 "criar_compartilhamento",
                 "alterar_compartilhamento",

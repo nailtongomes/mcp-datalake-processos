@@ -36,8 +36,10 @@ from .. import (
     consultas,
     contatos,
     curadoria,
+    entrega,
     estados,
     eventos,
+    faltas,
     leitura,
     modelos,
     pedidos,
@@ -61,6 +63,7 @@ from ..chaves import (
     FONTE_DESCOBERTA,
     chave_pessoa,
     normalizar_entidade,
+    numero_errado,
     problema_cnj,
 )
 from ..config import Settings
@@ -76,7 +79,8 @@ from ..schema import propostas as tabela_propostas
 from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
-from . import capacidades
+from ..simples import ficha_simples
+from . import capacidades, contrato, obter
 from .auth import Autenticador, Identidade, bearer, exigir
 from .portal import router as portal_router
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
@@ -341,6 +345,7 @@ class FiltroIn(BaseModel):
     valor_max: float | None = None
     parado_ha_dias: int | None = Field(default=None, ge=0, le=36500)
     sem_atualizacao_dias: int | None = Field(default=None, ge=0, le=36500)
+    falta: str | None = Field(default=None, max_length=40)
 
     def filtro(self) -> Filtro:
         return Filtro(**self.model_dump())
@@ -399,6 +404,9 @@ def _filtro_query(
     sem_atualizacao_dias: int | None = Query(
         None, ge=0, le=36500, description="ficha não atualizada há N dias ou mais"
     ),
+    falta: str | None = Query(
+        None, max_length=40, description=f"processos sem este dado: {', '.join(faltas.FALTAS)}"
+    ),
 ) -> Filtro:
     return Filtro(
         q=q,
@@ -422,6 +430,7 @@ def _filtro_query(
         valor_max=valor_max,
         parado_ha_dias=parado_ha_dias,
         sem_atualizacao_dias=sem_atualizacao_dias,
+        falta=falta,
     )
 
 
@@ -711,6 +720,7 @@ def create_app(
         if tarefas and settings.worker_enabled:
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
+            rodando.append(asyncio.create_task(obter.laco(servicos, parar)))
         try:
             yield
         finally:
@@ -879,7 +889,9 @@ def create_app(
         cache_telemetria.update(em=agora, retrato=retrato)
         return dict(retrato)
 
-    compartilhar.registrar(app, servicos)
+    atender = compartilhar.registrar(app, servicos)
+    obter.registrar(app, servicos, atender, _auditar)
+    contrato.registrar(app)
     consumo.registrar(app, servicos)
     agentes.registrar(app, servicos, _retrato)
 
@@ -1846,10 +1858,11 @@ def create_app(
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
-        formato: Literal["json", "md", "modelo"] = Query(
+        formato: Literal["json", "simples", "md", "modelo"] = Query(
             "json",
-            description="md: ficha objetiva em Markdown, para pessoas e agentes de IA; modelo: "
-            "no JSON Schema que o cliente cadastrou em /v1/modelo (D-105)",
+            description="simples: o valor direto em cada campo, com as fontes à parte; md: ficha "
+            "objetiva em Markdown, para pessoas e agentes de IA; modelo: no JSON Schema que o "
+            "cliente cadastrou em /v1/modelo (D-105)",
         ),
         cliente: str | None = Query(
             None, pattern=_TEXTO_CURTO, description="ia e curador, com formato=modelo"
@@ -1877,21 +1890,33 @@ def create_app(
             )
             if nota.get("consolidado"):
                 nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
+                nota["falta"] = faltas.da_ficha(nota)
+            else:
+                nome = nota["entidade"]
+                pedido = (await entrega.andamento(conn, [nome], ident.escopo)).get(nome)
         if not nota.get("consolidado"):
+            # Com captura esperando, a pendência já conta à equipe o que há de errado.
+            if numero_errado(nota["entidade"]) and not nota.get("pendentes"):
+                raise HTTPException(422, compartilhar.cnj_invalido(nota["entidade"]))
             # 200 só com ficha publicada (D-67): robô e software testam o status. O que espera
             # script (pendente) vai no corpo do 404, para a IA saber que há algo a tratar.
             corpo_404: dict[str, Any] = {"detail": "nada publicado para esta entidade"}
             if nota.get("pendentes"):
                 corpo_404["pendentes"] = nota["pendentes"]
-            if ident.escopo is not None and ident.solicitar:
-                # Mesmo texto exista ou não na base: não revela o que é de outro (D-107).
-                corpo_404["proximo_passo"] = "peça a captura em POST /v1/solicitacoes"
+            # Mesmo texto exista ou não na base: não revela o que é de outro (D-107). O pedido
+            # é o do próprio cliente (D-115).
+            if pedido is not None:
+                corpo_404 |= pedido
+            if pedido is not None and pedido["situacao"] in obter.ESPERANDO:
+                corpo_404["proximo_passo"] = "já foi pedido: aguarde, sem pedir de novo"
+            elif ident.solicitar and (ident.escopo is not None or ident.papel in ("ia", "curador")):
+                corpo_404["proximo_passo"] = "peça a captura em POST /v1/processos"
             return JSONResponse(corpo_404, status_code=404)
         cabecalhos = {}
         if (vista := nota["confianca"]["ultima_captura"]) is not None:
             instante = datetime.fromtimestamp(vista, UTC).isoformat(timespec="seconds")
             cabecalhos["X-Datalake-Ultima-Captura"] = instante
-        dados: Any = nota
+        dados: Any = ficha_simples(nota) if formato == "simples" else nota
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])
             cabecalhos["X-Datalake-Avisos"] = str(len(avisos))

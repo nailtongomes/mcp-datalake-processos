@@ -130,6 +130,16 @@ class Datalake:
             if len(pagina["itens"]) < 1000:
                 return itens, desde
 
+    def obter(
+        self, numeros: list[str], pecas: list[str] | None = None, **opcoes: Any
+    ) -> dict[str, Any]:
+        """Quero estes processos: entrega o que está em dia e pede a captura do resto.
+
+        Chame de novo mais tarde para acompanhar; repetir não duplica o pedido. Até 20 por vez.
+        Opções: ``max_dias``, ``atualizar``, ``etiqueta``, ``formato`` (simples, md, resumo)."""
+        corpo = {"numeros": numeros, "pecas": pecas or [], **opcoes}
+        return dict(self._chamar("POST", "/v1/processos", json=corpo).raise_for_status().json())
+
     def solicitar(self, numeros: list[str], pecas: list[str]) -> dict[str, Any]:
         """Pede captura: dados, peticao_inicial, copia_integral. Até 100 processos."""
         r = self._chamar("POST", "/v1/solicitacoes:lote", json={"numeros": numeros, "pecas": pecas})
@@ -190,6 +200,9 @@ def executar(d: Datalake, args: argparse.Namespace) -> Any:
         return list(d.buscar(q=args.texto))
     if args.comando == "ficha":
         return d.ficha(_numero(args.cnj))
+    if args.comando == "obter":
+        numeros = [_numero(n) for n in args.cnj]
+        return d.obter(numeros, args.pecas, max_dias=args.max_dias)
     if args.comando == "resumos":
         return list(d.fichas([_numero(n) for n in args.cnj], "resumo"))
     if args.comando == "andamentos":
@@ -207,6 +220,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Consumo do Datalake, com DATALAKE_TOKEN.")
     parser.add_argument("url", help="Origem HTTPS ou HTTP local")
     sub = parser.add_subparsers(dest="comando", required=True)
+    p = sub.add_parser("obter", help="Traz o processo; se faltar ou estiver velho, PEDE a captura")
+    p.add_argument("cnj", nargs="+")
+    p.add_argument("--pecas", nargs="+", help="dados (padrão), peticao_inicial, copia_integral")
+    p.add_argument("--max-dias", type=int, help="aceita captura de até N dias (padrão 7)")
     sub.add_parser("buscar", help="Processos por nome, número ou assunto").add_argument("texto")
     sub.add_parser("ficha", help="A ficha completa em JSON").add_argument("cnj")
     sub.add_parser("resumos", help="O essencial de vários").add_argument("cnj", nargs="+")

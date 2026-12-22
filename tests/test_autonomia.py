@@ -72,7 +72,9 @@ def eventos(c: Cliente, h: dict[str, str], **filtros: Any) -> list[dict[str, Any
 
 def responder(c: Cliente, numero: str, resultado: str, sistema: str = "pje") -> None:
     aberto = next(
-        p for p in c.get("/v1/pedidos", "ia").json()["pedidos"] if p["entidade"] == numero
+        p
+        for p in c.get("/v1/pedidos", "ia").json()["pedidos"]
+        if p["entidade"] == numero and p["estado"] in ("aberto", "reservado")
     )
     r = c.post(
         f"/v1/pedidos/{aberto['id']}/responder",
@@ -154,17 +156,17 @@ def test_fora_da_carteira_ensina_a_pedir(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, solicitar=True)
     de_outro = chamar(cliente, a, "ficha_processo", numero=OUTRO)
-    assert "solicitar_captura" in de_outro and OUTRO in de_outro
+    assert "obter_processos" in de_outro and OUTRO in de_outro
     # Existir na base de outro cliente e não existir dão a mesma resposta, no MCP e na API.
     inexistente = chamar(cliente, a, "ficha_processo", numero=FORA)
     assert inexistente == de_outro.replace(OUTRO, FORA)
     corpos = [
         cliente.http.get(f"/v1/entidades/{n}", headers=headers(a)).json() for n in (OUTRO, FORA)
     ]
-    assert corpos[0] == corpos[1] and "/v1/solicitacoes" in corpos[0]["proximo_passo"]
+    assert corpos[0] == corpos[1] and "/v1/processos" in corpos[0]["proximo_passo"]
     # Sem direito a pedir, não sugere o que daria 403.
     b = emitir(cliente, "b")
-    assert "solicitar_captura" not in chamar(cliente, b, "ficha_processo", numero=CNJ)
+    assert "obter_processos" not in chamar(cliente, b, "ficha_processo", numero=CNJ)
     corpo = cliente.http.get(f"/v1/entidades/{CNJ}", headers=headers(b)).json()
     assert corpo == {"detail": "nada publicado para esta entidade"}
 
@@ -174,10 +176,12 @@ def test_seguir_o_proximo_passo_funciona(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, solicitar=True)
     erro = chamar(cliente, a, "ficha_processo", numero=FORA)
-    achado = re.search(r'solicitar_captura\(numero="([^"]+)", pecas=\["(\w+)"\]\)', erro)
+    achado = re.search(r'obter_processos\(numeros=\["([^"]+)"\]\)', erro)
     assert achado
-    r = json.loads(chamar(cliente, a, "solicitar_captura", numero=achado[1], pecas=[achado[2]]))
-    assert r["numero"] == FORA and r["estado"] == "pendente"
+    r = chamar(cliente, a, "obter_processos", numeros=[achado[1]])
+    assert r.startswith(f"{FORA}: aguardando a equipe")
+    # Já pedido: o mesmo erro agora manda esperar, e não pedir de novo.
+    assert "sem pedir de novo" in chamar(cliente, a, "ficha_processo", numero=FORA)
 
 
 def test_numero_incompleto_ou_trocado(cliente: Cliente) -> None:
@@ -210,7 +214,7 @@ def test_lote_aproveita_o_que_da(cliente: Cliente) -> None:
     r = cliente.http.post(LOTE, headers=h, json=corpo)
     assert r.status_code == 202, r.text
     dados = r.json()
-    assert dados["contagem"] == {"pendente": 2, "invalido": 1}  # o repetido conta uma vez
+    assert dados["contagem"] == {"em_analise": 2, "invalido": 1}  # o repetido conta uma vez
     assert [i["numero"] for i in dados["itens"]] == [novos[0], "123", novos[1]]
     assert "20 dígitos" in dados["itens"][1]["motivo"]
     assert cliente.http.post(LOTE, headers=h, json=corpo).json() == dados  # repetir é seguro
@@ -223,7 +227,7 @@ def test_lote_direto_chega_aos_robos_e_a_carteira(cliente: Cliente) -> None:
     a = emitir(cliente, pedidos="direto")
     numeros = [_cnj(n) for n in (21, 22, 23)]
     r = json.loads(chamar(cliente, a, "solicitar_captura", numeros=numeros, pecas=["dados"]))
-    assert r["contagem"] == {"encaminhada": 3}
+    assert r["contagem"] == {"capturando": 3}
     assert abertos(cliente) == sorted((n, p) for n in numeros for p in ("capa", "movimentos"))
     recusa = chamar(cliente, a, "solicitar_captura", numeros=numeros, numero=FORA)
     assert "não os dois" in recusa
@@ -249,7 +253,7 @@ def test_lote_respeita_o_teto_diario(cliente: Cliente) -> None:
     h = headers(emitir(cliente, pedidos="direto"))
     numeros = [_cnj(n) for n in (31, 32)]
     r = cliente.http.post(LOTE, headers=h, json={"numeros": numeros, "pecas": ["dados"]}).json()
-    assert r["contagem"] == {"encaminhada": 1, "pendente": 1}
+    assert r["contagem"] == {"capturando": 1, "em_analise": 1}
     assert "limite diário" in r["itens"][1]["aviso"]
     assert {n for n, _ in abertos(cliente)} == {numeros[0]}
 
@@ -350,7 +354,7 @@ def test_decidir_varios_com_etiqueta_em_duvida(cliente: Cliente) -> None:
         _ferramenta(cliente, "ia", "decidir_solicitacao", codigos=[de_a, de_b], liberar=True)
     )
     assert [e["id"] for e in r["erros"]] == [de_a] and [d["id"] for d in r["decididos"]] == [de_b]
-    assert cliente.http.get(FILA, headers=a).json()["itens"][0]["estado"] == "pendente"
+    assert cliente.http.get(FILA, headers=a).json()["itens"][0]["situacao"] == "em_analise"
     assert "codigo ou codigos" in _ferramenta(cliente, "ia", "decidir_solicitacao")
 
 
@@ -414,7 +418,8 @@ def test_resposta_do_robo_avisa(cliente: Cliente, resultado: str, dito: str) -> 
     responder(cliente, FORA, resultado)
     (aviso,) = eventos(cliente, h)
     assert dito in aviso["detalhes"]["resultado"]
-    assert dito in cliente.http.get(FILA, headers=h).json()["itens"][0]["situacao"]
+    item = cliente.http.get(FILA, headers=h).json()["itens"][0]
+    assert item["situacao"] == "nao_deu" and dito in item["motivo"]
 
 
 def _esgotar(c: Cliente) -> None:
@@ -588,6 +593,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0011"
+        assert current_revision(settings) == "0012"
     finally:
         engine.dispose()

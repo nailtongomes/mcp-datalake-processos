@@ -25,14 +25,15 @@ CLIENTE = (
     _ABERTURA
     + """\
 Você consulta a carteira do cliente. minhas_capacidades mostra o que este token pode.
-1. buscar_processos acha (CNJ inteiro ou começo, nome de parte, classe); ficha_processo lê um
+1. obter_processos é o caminho curto: entrega o processo se está em dia; se não, pede a captura
+   e diz quanto costuma levar. Repetir a chamada acompanha, sem duplicar. A captura leva de
+   minutos a horas: não fique consultando em laço. Token que não faz pedidos recebe só o que há.
+2. buscar_processos acha (CNJ inteiro ou começo, nome de parte, classe); ficha_processo lê um
    processo inteiro: leia antes de concluir qualquer coisa. fichas_processos traz até 20 de uma
-   vez; andamentos_processo, todos os andamentos ou publicações. contar_processos dá a visão geral.
-2. Não achou, ou está velho? solicitar_captura pede, para um processo (numero) ou vários
-   (numeros): pecas "dados", "peticao_inicial", "copia_integral" (PDF). Se a ferramenta não
-   aparecer, este token não faz pedidos: fale com quem o forneceu.
-3. listar_solicitacoes mostra os pedidos, os mais novos primeiro, com a situação em palavras.
-   A captura leva de minutos a horas: não fique consultando em laço.
+   vez; andamentos_processo, todos os andamentos ou publicações. contar_processos dá a visão
+   geral e o_que_falta, os dados que faltam na carteira.
+3. Petição inicial e cópia em PDF: obter_processos com pecas=["peticao_inicial"] ou
+   ["copia_integral"]. listar_solicitacoes mostra todos os pedidos, os mais novos primeiro.
 4. arquivos_processo diz onde baixar os PDFs, com o mesmo token.
 5. o_que_mudou acompanha sem reler fichas; tipo="pedido_concluido" traz só os pedidos prontos.
 6. Dado errado, faltando ou velho: reportar_problema; acompanhar_sinal mostra a resposta.
@@ -61,13 +62,15 @@ o curador aplica. Certeza baixa pede leitura da ficha; padrão repetido pede reg
 Capturas: conferir_base diz o que falta ou está velho; pedir_capturas conta antes e só grava com
 aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a etiqueta
 abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com evidência.
+o_que_falta mostra os dados ausentes por carteira; manter_atualizado recaptura uma etiqueta a cada
+N dias (sempre simula antes).
 Vários processos de uma vez (planilha, CSV, resultado de busca): enviar_relacao, no formato que
 vier. Ela simula primeiro; não pede captura.
 situacao_do_servico(resumida=true) diz em seis sinais se o serviço está eficiente.
 """
 
 _USO = """\
-Como usar:
+Já tem o número? obter_processos entrega o que há e pede o que falta. Para o resto:
 1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta).
 2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa;
    fichas_processos para até 20 de uma vez; andamentos_processo para a lista completa, com filtro

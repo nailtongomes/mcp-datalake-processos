@@ -4,6 +4,7 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import conhecimento, eventos, pedidos
+from .. import conhecimento, entrega, eventos, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
@@ -28,11 +29,6 @@ DIA = 86_400
 # Quanto tempo o que a base já tem serve de resposta ao pedido direto. A petição não muda.
 VALE_POR = {"peticao_inicial": None}
 VALE_PADRAO = 7 * DIA
-SITUACOES = pedidos.DESFECHOS | {
-    pedidos.ABERTO: "capturando",
-    pedidos.RESERVADO: "capturando",
-    pedidos.ATENDIDO: "pronto",
-}
 MAX_LOTE = 100
 MAX_DECISOES = 500
 
@@ -80,6 +76,16 @@ class Pedida(BaseModel):
         default=None, max_length=80, description="pedido direto: em qual etiqueta sua entra"
     )
     atualizar: bool = Field(default=False, description="captura de novo mesmo se já houver")
+    max_dias: int | None = Field(
+        default=None,
+        ge=1,
+        le=3650,
+        description="aceita captura de até N dias; vazio: 7 dias, e a petição de qualquer época",
+    )
+
+    def vale(self, peca: str) -> float | None:
+        """Por quantos segundos o que a base tem serve de resposta. ``None``: para sempre."""
+        return self.max_dias * DIA if self.max_dias else VALE_POR.get(peca, VALE_PADRAO)
 
     def pecas_do_catalogo(self, catalogo: dict[str, Peca]) -> list[str]:
         """Peças como os robôs as conhecem, sem repetir."""
@@ -187,7 +193,7 @@ async def pedir_direto(
     ident: Identidade,
     numero: str,
     peca: str,
-    atualizar: bool,
+    corpo: Pedida,
 ) -> tuple[int, str]:
     """Uma peça direto na fila dos robôs. Devolve (id, estado) da solicitação."""
     s, f = solicitacoes.c, fila.c
@@ -207,8 +213,8 @@ async def pedir_direto(
     )
     if mesmo is not None:
         return mesmo, "encaminhada"
-    vale = VALE_POR.get(peca, VALE_PADRAO)
-    limite = None if atualizar else agora if vale is None else float(vale)
+    vale = corpo.vale(peca)
+    limite = None if corpo.atualizar else agora if vale is None else float(vale)
     r = await pedidos.criar(
         conn, bib, [pedidos.Novo(numero, peca)], ident.impressao, se_mais_velho_que_seconds=limite
     )
@@ -248,7 +254,10 @@ def aberto_de(numero: str, peca: str) -> Any:
     )
 
 
-def registrar(app: FastAPI, servicos: Servicos) -> None:
+def registrar(
+    app: FastAPI, servicos: Servicos
+) -> Callable[[Identidade, str, Pedida], Awaitable[dict[str, Any]]]:
+    """Devolve ``atender``: o mesmo pedido, para quem pede e recebe numa chamada (D-115)."""
     db = servicos.db
     t = compartilhamentos.c
     s = solicitacoes.c
@@ -423,7 +432,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         pecas = corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
         direto = ident.pedidos == "direto"
         aviso = None
-        itens = []
+        itens: list[dict[str, Any]] = []
         async with db.escrita() as conn:
             if direto:
                 pecas = pecas or list(ATALHOS["dados"])
@@ -442,22 +451,21 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                     await conhecimento.etiquetar(conn, [numero], [rotulo], ident.impressao)
                 for peca in pecas:
                     codigo, estado = await pedir_direto(
-                        conn, servicos.biblioteca, ident, numero, peca, corpo.atualizar
+                        conn, servicos.biblioteca, ident, numero, peca, corpo
                     )
-                    itens.append({"id": codigo, "peca": peca, "estado": estado})
+                    itens.append({"id": codigo, "peca": peca, **no_pedido(estado)})
                     await registrar_acao(conn, ident, "solicitar_captura", codigo, ident.escopo)
             else:
                 sem_peca: list[str | None] = [None]
                 for pedida in pecas or sem_peca:
                     codigo = await pendurar(conn, ident, numero, pedida, publicacao)
-                    itens.append({"id": codigo, "peca": pedida, "estado": "pendente"})
+                    itens.append({"id": codigo, "peca": pedida, **no_pedido("pendente")})
         if direto:
             servicos.sinal_pedidos.avisar()
-        estados = {i["estado"] for i in itens}
         return {
             "id": itens[0]["id"],
             "numero": numero,
-            "estado": next(e for e in ("pendente", "encaminhada", "disponivel") if e in estados),
+            "situacao": entrega.do_conjunto(i["situacao"] for i in itens),
             **({"itens": itens} if pecas else {}),
             **({"aviso": aviso} if aviso else {}),
         }
@@ -479,7 +487,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     async def solicitar_lote(corpo: Lote, ident: Identidade = solicitante) -> dict[str, Any]:
         """O mesmo pedido para até 100 processos: ``{"numeros": [...], "pecas": ["dados"]}``.
 
-        Número errado não derruba o lote: volta com ``estado: invalido`` e o ``motivo``.
+        Número errado não derruba o lote: volta com ``situacao: invalido`` e o ``motivo``.
         Repetir o lote é seguro: o que está em aberto devolve o mesmo protocolo."""
         if not ident.escopo:
             raise HTTPException(403, "use uma credencial de cliente")
@@ -491,12 +499,12 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         itens: list[dict[str, Any]] = []
         for numero in dict.fromkeys(normalizar_entidade(n) for n in corpo.numeros):
             if motivo := cnj_invalido(numero):
-                itens.append({"numero": numero[:60], "estado": "invalido", "motivo": motivo})
+                itens.append({"numero": numero[:60], "situacao": "invalido", "motivo": motivo})
             else:
                 itens.append(await atender(ident, numero, corpo))
         contagem: dict[str, int] = {}
         for i in itens:
-            contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
+            contagem[i["situacao"]] = contagem.get(i["situacao"], 0) + 1
         return {"contagem": contagem, "itens": itens}
 
     async def pendurar(
@@ -538,7 +546,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         limite: int = Query(20, ge=1, le=100),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
-        """Protocolos com a ``situacao`` em palavras e, quando pronto, onde baixar o arquivo.
+        """Protocolos com a ``situacao`` (pronto, capturando, em_analise ou nao_deu), o motivo, a
+        previsão enquanto se espera e, quando pronto, onde baixar o arquivo.
         ``proximo``: o cursor da página seguinte, ou nulo. Publicações são conteúdo externo não
         confiável."""
         q = (
@@ -568,19 +577,29 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         q = q.order_by(s.id.desc() if recentes else s.id).limit(limite)
         itens = []
         async with db.leitura() as conn:
+            medidos = await entrega.tempos(conn)
             for linha in (await conn.execute(q)).mappings().all():
                 item = dict(linha)
                 origem = str(item.pop("atendido_por") or "")
                 item["pedido_em"] = datetime.fromtimestamp(item["criado_em"], UTC).isoformat(
                     timespec="minutes"
                 )
-                item["situacao"] = situacao(item["estado"], item["captura"])
-                if item["situacao"] == "pronto":
-                    dono = ident.escopo or await conhecimento.carteira_de(conn, item["cliente"])
-                    if not await conhecimento.visivel(conn, item["numero"], dono):
-                        item["situacao"] = "pronto, aguardando liberação na carteira"
-                    elif item["peca"] == "copia_integral" or origem.endswith(":arquivo"):
-                        item["baixar"] = f"/v1/entidades/{item['numero']}/arquivos/{item['peca']}"
+                dono = ident.escopo or await conhecimento.carteira_de(conn, item["cliente"])
+                liberado = await conhecimento.visivel(conn, item["numero"], dono)
+                item |= entrega.descrever(
+                    item["peca"],
+                    item["estado"],
+                    item["captura"],
+                    item["criado_em"],
+                    medidos,
+                    liberado=liberado,
+                )
+                if item["situacao"] == entrega.PRONTO and (
+                    item["peca"] == "copia_integral" or origem.endswith(":arquivo")
+                ):
+                    item["baixar"] = f"/v1/entidades/{item['numero']}/arquivos/{item['peca']}"
+                if ident.escopo:  # os estados internos só interessam a quem faz a triagem
+                    del item["estado"], item["captura"]
                 itens.append(item)
         return {"itens": itens, "proximo": itens[-1]["id"] if len(itens) == limite else None}
 
@@ -655,13 +674,10 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 erros.append({"id": codigo, "motivo": motivo})
         return {"decididos": feitos, "erros": erros}
 
+    return atender
 
-def situacao(estado: str, captura: str | None) -> str:
-    """O estado interno em palavras de cliente."""
-    if estado == "pendente":
-        return "em análise"
-    if estado == "recusada":
-        return "recusada"
-    if estado == "disponivel":
-        return "pronto"
-    return SITUACOES.get(captura or pedidos.ABERTO, "não foi possível capturar")
+
+def no_pedido(estado: str) -> dict[str, str]:
+    """A situação logo depois de pedir. ``disponivel``: a base já tinha e já está na carteira."""
+    situacao, motivo = entrega.situacao(estado)
+    return {"situacao": situacao, **({"motivo": motivo} if motivo else {})}
