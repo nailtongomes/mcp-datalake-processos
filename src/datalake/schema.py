@@ -323,6 +323,7 @@ eventos = Table(
     Column("entidade", String(200), nullable=True),  # processo, quando o evento é de um
     Column("pessoa", String(140), nullable=True),  # cpf:, cnpj:, oab:, quando é de uma pessoa
     Column("detalhes", JSON, nullable=False),
+    Column("cliente", String(80)),  # evento só deste cliente (D-108); NULL: de quem vê o processo
 )
 Index("ix_eventos_entidade", eventos.c.entidade, eventos.c.id)
 Index("ix_eventos_pessoa", eventos.c.pessoa, eventos.c.id)

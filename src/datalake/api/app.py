@@ -574,6 +574,11 @@ class ResolucaoIn(BaseModel):
     motivo: str | None = Field(default=None, max_length=500)
 
 
+# Aviso de cliente (D-107): caixa de entrada da equipe, não depósito.
+SINAIS_CLIENTE_POR_DIA = 50
+SINAL_CONTEXTO_MAX = 4_000
+
+
 class SinalIn(BaseModel):
     categoria: Literal["dado_errado", "dado_faltando", "desatualizado", "erro", "lento", "sugestao"]
     texto: str = Field(min_length=3, max_length=4000, description="o que está errado ou falta")
@@ -885,18 +890,19 @@ def create_app(
 
     @app.get("/v1/receitas", tags=["saúde"], response_model=None)
     async def ver_receitas(
-        formato: Literal["md", "json"] = "md", _: Identidade = todos
+        formato: Literal["md", "json"] = "md", ident: Identidade = todos
     ) -> PlainTextResponse | dict[str, Any]:
         """Como fazer cada tarefa comum (enviar dados, cadastrar lote, descoberta, pessoa,
         advogado, IA, exportar e devolver, links...), com o pedido pronto para copiar."""
         if formato == "json":
-            return {"receitas": receitas.indice()}
-        return PlainTextResponse(receitas.texto(), media_type="text/markdown")
+            return {"receitas": receitas.indice(ident.compartilhado)}
+        guia = receitas.do_cliente() if ident.compartilhado else receitas.texto()
+        return PlainTextResponse(guia, media_type="text/markdown")
 
     @app.get("/v1/receitas/{caso}", tags=["saúde"], response_model=None)
-    async def ver_receita(caso: str, _: Identidade = todos) -> PlainTextResponse:
+    async def ver_receita(caso: str, ident: Identidade = todos) -> PlainTextResponse:
         """Uma receita só (o ``caso`` vem do índice de ``/v1/receitas?formato=json``)."""
-        trecho = receitas.receita(caso)
+        trecho = receitas.receita(caso, ident.compartilhado)
         if trecho is None:
             raise NaoEncontrado(f"receita {caso!r}: veja /v1/receitas?formato=json")
         return PlainTextResponse(trecho, media_type="text/markdown")
@@ -966,7 +972,14 @@ def create_app(
     ) -> dict[str, Any]:
         """Algo errado ou faltando numa ficha, na API ou no MCP: vira item de melhoria."""
         entidade = normalizar_entidade(corpo.entidade) if corpo.entidade else None
+        if ident.compartilhado and len(json.dumps(corpo.contexto)) > SINAL_CONTEXTO_MAX:
+            raise HTTPException(413, "contexto grande demais: descreva em texto")
         async with servicos.db.escrita() as conn:
+            if ident.compartilhado and (
+                await sinais.recentes(conn, ident.impressao, time.time() - 86_400)
+                >= SINAIS_CLIENTE_POR_DIA
+            ):
+                raise HTTPException(429, "limite diário de avisos atingido: tente amanhã")
             sinal_id = await sinais.registrar(
                 conn,
                 corpo.categoria,
@@ -1334,7 +1347,8 @@ def create_app(
     ) -> dict[str, Any]:
         """O que mudou (D-66): processo novo, ficha que enriqueceu, campo que mudou, marco,
         andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
-        varredura. Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
+        varredura; para o cliente, também o pedido dele que terminou (``pedido_concluido``, D-108).
+        Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
         tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
         if ident.compartilhado:
             privados = {"contato_novo", "varredura"}
@@ -1803,6 +1817,9 @@ def create_app(
             corpo_404: dict[str, Any] = {"detail": "nada publicado para esta entidade"}
             if nota.get("pendentes"):
                 corpo_404["pendentes"] = nota["pendentes"]
+            if ident.escopo is not None and ident.solicitar:
+                # Mesmo texto exista ou não na base: não revela o que é de outro (D-107).
+                corpo_404["proximo_passo"] = "peça a captura em POST /v1/solicitacoes"
             return JSONResponse(corpo_404, status_code=404)
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])

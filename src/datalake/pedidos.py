@@ -34,9 +34,10 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import eventos
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO
-from .schema import brutos, enderecos, entidades, limpos, pedidos
+from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
 
 ABERTO = "aberto"
 RESERVADO = "reservado"
@@ -48,6 +49,16 @@ FALHOU = "falhou"
 EXPIRADO = "expirado"
 CANCELADO = "cancelado"
 EM_ABERTO = (ABERTO, RESERVADO)
+# Como o pedido terminou, em palavras de cliente (D-104, D-108).
+DESFECHOS = {
+    ATENDIDO: "capturado",
+    SEM_ACESSO: "sem acesso (sigilo ou segredo de justiça)",
+    INEXISTENTE: "não existe neste processo",
+    NAO_LOCALIZADO: "processo não localizado nos sistemas",
+    FALHOU: "não foi possível capturar",
+    EXPIRADO: "não foi possível capturar",
+    CANCELADO: "cancelado pela equipe",
+}
 ESTADOS = (
     ABERTO,
     RESERVADO,
@@ -217,6 +228,7 @@ async def atender(
         if any(casa(bib.pecas[p.peca], p.alvo, t, d, bib.schemas.get(t)) for t, d in fragmentos)
     ]
     if ids:
+        await avisar_solicitantes(conn, ids, ATENDIDO)
         await conn.execute(
             update(pedidos)
             .where(pedidos.c.id.in_(ids))
@@ -229,6 +241,37 @@ async def atender(
             )
         )
     return len(ids)
+
+
+async def avisar_solicitantes(conn: AsyncConnection, ids: Iterable[int], estado: str) -> None:
+    """O pedido acabou: cada cliente que o solicitou ganha um evento só dele (D-108). Diz o que
+    aconteceu com a captura, não que o processo está na carteira."""
+    s = solicitacoes.c
+    lista = list(ids)
+    if estado not in DESFECHOS:
+        return
+    for i in range(0, len(lista), LOTE_CONSULTA):  # o SQLite limita as variáveis por consulta
+        linhas = await conn.execute(
+            select(s.id, s.cliente, s.numero, s.peca)
+            .where(s.pedido_id.in_(lista[i : i + LOTE_CONSULTA]))
+            .order_by(s.id)
+        )
+        await eventos.gravar(
+            conn,
+            [
+                {
+                    "tipo": "pedido_concluido",
+                    "entidade": r.numero,
+                    "cliente": r.cliente,
+                    "detalhes": {
+                        "solicitacao": r.id,
+                        "peca": r.peca,
+                        "resultado": DESFECHOS[estado],
+                    },
+                }
+                for r in linhas
+            ],
+        )
 
 
 async def atender_repetido(conn: AsyncConnection, bib: Biblioteca, bruto: Any, agora: float) -> int:
@@ -477,12 +520,14 @@ async def varrer(conn: AsyncConnection, agora: float, max_tentativas: int) -> No
             atualizado_em=agora,
         )
     )
-    await conn.execute(
+    falhos = await conn.scalars(
         update(pedidos)
         .where(pedidos.c.estado == ABERTO, pedidos.c.tentativas >= max_tentativas)
         .values(estado=FALHOU, atualizado_em=agora)
+        .returning(pedidos.c.id)
     )
-    await conn.execute(
+    await avisar_solicitantes(conn, falhos.all(), FALHOU)
+    vencidos = await conn.scalars(
         update(pedidos)
         .where(
             pedidos.c.estado == ABERTO,
@@ -490,7 +535,9 @@ async def varrer(conn: AsyncConnection, agora: float, max_tentativas: int) -> No
             pedidos.c.validade_ate < agora,
         )
         .values(estado=EXPIRADO, atualizado_em=agora)
+        .returning(pedidos.c.id)
     )
+    await avisar_solicitantes(conn, vencidos.all(), EXPIRADO)
 
 
 def tribunais_do_sistema(bib: Biblioteca, sistema: str) -> set[str]:
@@ -655,6 +702,7 @@ async def responder(
     else:
         valores["estado"] = SEM_ACESSO if resultado == "sem_acesso" else INEXISTENTE
     await conn.execute(update(pedidos).where(pedidos.c.id == pedido_id).values(**valores))
+    await avisar_solicitantes(conn, [pedido_id], valores["estado"])
     return {"id": pedido_id, "estado": valores["estado"], "sistema": valores.get("sistema")}
 
 
@@ -665,10 +713,14 @@ async def cancelar(
         raise PedidoInvalido("informe ids ou lote")
     q = update(pedidos).where(pedidos.c.estado.in_(EM_ABERTO))
     q = q.where(pedidos.c.id.in_(ids)) if ids else q.where(pedidos.c.lote == lote)
-    res = await conn.execute(
-        q.values(estado=CANCELADO, reservado_ate=None, atualizado_em=time.time())
+    res = await conn.scalars(
+        q.values(estado=CANCELADO, reservado_ate=None, atualizado_em=time.time()).returning(
+            pedidos.c.id
+        )
     )
-    return res.rowcount or 0
+    cancelados = res.all()
+    await avisar_solicitantes(conn, cancelados, CANCELADO)
+    return len(cancelados)
 
 
 # --- Consulta -----------------------------------------------------------------------------

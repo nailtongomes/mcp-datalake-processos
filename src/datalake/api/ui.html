@@ -73,6 +73,7 @@
   body:not(.autenticado) header :is(input,button) { padding:10px 12px }
   body:not(.autenticado) #versao { display:none }
   #credenciais textarea, #pedidoTexto { width:100%; resize:vertical; font:inherit; padding:10px; border:1px solid var(--borda); border-radius:6px }
+  #todosPendentes[hidden] { display:none }
   #credenciais label { display:block; margin:10px 0 }
   #credenciais li { padding:8px 0; border-bottom:1px solid var(--borda) }
   #credenciais label.opcao, .cartao label.opcao { display:block; margin:6px 0 }
@@ -539,7 +540,7 @@ function desenhar(nota) {
       ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
       <br><button class="mini" data-ficha="1">ficha em Markdown</button>
       <button class="mini" data-ab2l="1">Exportar AB2L</button>
-      ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button>' : ""}
+      ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button></p>
     <div id="ficha"></div>
     <div id="arquivos"></div>
@@ -604,6 +605,13 @@ $("detalhe").addEventListener("click", async (ev) => {
       $("ficha").innerHTML = `<div class="cartao"><h3>${b.dataset.ab2l ? "AB2L · processo-v2" : "Capturas e parsers · revise antes de compartilhar"} <button class="mini" data-copiar="1">copiar JSON</button></h3><pre class="texto"></pre></div>`;
       $("ficha").querySelector("pre").textContent = texto;
       $("ficha").dataset.md = texto;
+      return;
+    }
+    if (b.dataset.avisar) {
+      const texto = (prompt("O que está errado ou faltando neste processo?") || "").trim();
+      if (!texto) return;
+      const r = await enviar("/v1/sinais", {categoria: "dado_errado", texto, entidade: atual, contexto: {via: "painel"}});
+      $("ficha").innerHTML = `<p class="aviso info">Aviso #${r.id} registrado. A equipe vai conferir.</p>`;
       return;
     }
     if (b.dataset.modelo) {
@@ -860,8 +868,8 @@ const OPERACAO = {
     atual = null;
     op(`<h2>Solicitações de captura</h2>
       ${cliente && eu.solicitar !== false ? `<div class="cartao">
-        <label for="pedidoTexto">Número CNJ do processo (ou uma publicação DJEN em JSON)</label>
-        <textarea id="pedidoTexto" rows="2" style="min-height:48px" maxlength="65536" placeholder="0000000-00.0000.0.00.0000"></textarea>
+        <label for="pedidoTexto">Número CNJ do processo. Para vários, cole um por linha (até 100). Também aceita uma publicação DJEN em JSON.</label>
+        <textarea id="pedidoTexto" rows="3" style="min-height:64px" maxlength="65536" placeholder="0000000-00.0000.0.00.0000"></textarea>
         <label class="opcao"><input type="checkbox" name="peca" value="dados" checked> Dados do processo (capa e andamentos)</label>
         <label class="opcao"><input type="checkbox" name="peca" value="peticao_inicial"> Petição inicial</label>
         <label class="opcao"><input type="checkbox" name="peca" value="copia_integral"> Cópia integral em PDF</label>
@@ -869,12 +877,22 @@ const OPERACAO = {
         <button id="pedirCaptura" class="primario">Solicitar captura</button></div>` : ""}
       <label>Mostrar <select id="estadoFila"><option value="">Todas</option><option value="pendente">Pendentes</option>
         <option value="encaminhada">Encaminhadas</option><option value="disponivel">Já disponíveis</option><option value="recusada">Recusadas</option></select></label>
+      <div id="todosPendentes" class="bloco" hidden></div>
       <div id="pedidosLista"></div><button id="proxPedidos" hidden>Carregar mais</button>`);
     det('<p class="apagado">Escolha um protocolo para conferir os detalhes.</p>');
-    let cursor = 0;
+    let cursor = null;
+    const ESTADOS = {pendente: "em análise", encaminhada: "capturando", disponivel: "já disponível", invalido: "número inválido"};
     const filtro = $("estadoFila");
     filtro.value = cliente ? "" : "pendente";
     const vistos = [];
+    const grupos = new Map(); // um cartão por processo, com um protocolo por peça
+    // Decide vários de uma vez; o que não deu fica pendente, com o motivo à vista.
+    const decidirVarios = async (itens, corpo) => {
+      const falhas = [];
+      for (let k = 0; k < itens.length; k += 500) falhas.push(...(await enviar("/v1/solicitacoes:decidir", {...corpo, ids: itens.slice(k, k + 500).map((v) => v.id)})).erros);
+      trocar("solicitacoes");
+      if (falhas.length) det(`<h2>Não deu para decidir ${falhas.length}</h2><ul>${falhas.map((f) => `<li>#${f.id}: ${esc(f.motivo)}</li>`).join("")}</ul>`);
+    };
     const verProtocolo = (i) => {
       const decide = !cliente && i.estado === "pendente";
       // Um pedido do cliente vira um protocolo por peça: decide-se o processo de uma vez.
@@ -896,29 +914,47 @@ const OPERACAO = {
         const corpo = acao === "recusar" ? {acao} : {acao, liberar: $("liberarCarteira").checked, etiqueta: $("etiquetaLiberar").value.trim() || null};
         erro();
         try {
-          for (const v of [i, ...($("decidirTodas")?.checked ? irmaos : [])]) await enviar("/v1/solicitacoes/" + v.id + "/decidir", corpo);
-          trocar("solicitacoes");
+          await decidirVarios([i, ...($("decidirTodas")?.checked ? irmaos : [])], corpo);
         } catch(e) { erro(e); }
       };
     };
     const carregar = async () => {
       const estado = filtro.value;
-      const {itens} = await api("/v1/solicitacoes?depois_de=" + cursor + (estado ? "&estado=" + estado : ""));
+      const {itens, proximo} = await api("/v1/solicitacoes?recentes=true" + (cursor ? "&antes_de=" + cursor : "") + (estado ? "&estado=" + estado : ""));
       if ($("estadoFila") !== filtro || estado !== filtro.value) return;
       if (painel !== "solicitacoes") return;
       if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhuma solicitação nesta fila.";
+      cursor = proximo;
       for (const i of itens) {
-        cursor = i.id; vistos.push(i);
+        vistos.push(i);
+        const chave = i.cliente + " " + i.numero;
+        if (!grupos.has(chave)) {
+          const g = document.createElement("div");
+          g.className = "grupo";
+          g.innerHTML = `<b>${esc(i.numero)}</b> <span class="apagado">${cliente ? "" : esc(i.cliente) + " · "}${data(i.criado_em)}</span><div class="filtros" style="margin:6px 0 0"></div>`;
+          $("pedidosLista").append(g);
+          grupos.set(chave, g.lastElementChild);
+        }
         const b = document.createElement("button");
-        b.className = "bloco"; b.dataset.protocolo = i.id;
-        b.textContent = [`#${i.id}`, ...(cliente ? [] : [i.cliente]), i.numero, PECAS[i.peca] || i.peca || "captura", i.situacao].join(" · ");
+        b.dataset.protocolo = i.id; b.title = "Protocolo #" + i.id;
+        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${i.situacao}`;
         b.onclick = () => verProtocolo(i);
-        $("pedidosLista").append(b);
+        grupos.get(chave).append(b);
       }
-      $("proxPedidos").hidden = itens.length < 20;
+      $("proxPedidos").hidden = !proximo;
+      const pendentes = cliente ? [] : vistos.filter((v) => v.estado === "pendente");
+      $("todosPendentes").hidden = pendentes.length < 2;
+      if (pendentes.length > 1) {
+        const clientes = [...new Set(pendentes.map((v) => v.cliente))].join(", ");
+        $("todosPendentes").innerHTML = `<button id="encaminharTodos" class="primario">Encaminhar os ${pendentes.length} da lista</button><input id="etiquetaTodos" placeholder="etiqueta, se o cliente tiver mais de uma" size="34" list="etiquetasConhecidas"><span class="apagado">cada processo entra na carteira de quem pediu</span>`;
+        $("encaminharTodos").onclick = () => {
+          if (!confirm(`Encaminhar ${pendentes.length} pedidos de ${clientes} e liberar os processos na carteira de quem pediu?`)) return;
+          erro(); decidirVarios(pendentes, {acao: "encaminhar", liberar: true, etiqueta: $("etiquetaTodos").value.trim() || null}).catch(erro);
+        };
+      }
     };
     filtro.onchange = () => {
-      cursor = 0; vistos.length = 0; $("pedidosLista").replaceChildren(); det(""); carregar().catch(erro);
+      cursor = null; vistos.length = 0; grupos.clear(); $("todosPendentes").hidden = true; $("pedidosLista").replaceChildren(); det(""); carregar().catch(erro);
     };
     $("proxPedidos").onclick = () => carregar().catch(erro);
     if ($("pedirCaptura")) $("pedirCaptura").onclick = async () => {
@@ -928,10 +964,18 @@ const OPERACAO = {
       if (!pecas.length) { erro("Marque o que você precisa."); return; }
       $("pedirCaptura").disabled = true;
       try {
+        const numeros = texto.startsWith("{") ? [] : texto.split(/[\s,;]+/).filter(Boolean);
+        if (numeros.length > 1) {
+          const r = await enviar("/v1/solicitacoes:lote", {numeros, pecas});
+          trocar("solicitacoes");
+          det(`<h2>${r.itens.length} processos recebidos</h2><p>${Object.entries(r.contagem).map(([k, n]) => `${n} ${esc(ESTADOS[k] || k)}`).join(" · ")}</p>
+            <table>${r.itens.map((i) => `<tr><td>${esc(i.numero)}</td><td>${esc(i.motivo || ESTADOS[i.estado] || i.estado)}${i.aviso ? `<div class="aviso alerta">${esc(i.aviso)}</div>` : ""}</td></tr>`).join("")}</table>`);
+          return;
+        }
         const corpo = texto.startsWith("{") ? {publicacao:JSON.parse(texto)} : {numero:texto};
         const r = await enviar("/v1/solicitacoes", {...corpo, pecas});
         trocar("solicitacoes");
-        det(`<h2>Solicitação recebida</h2><p><b>${esc(r.numero)}</b></p><ul>${(r.itens || []).map((i) => `<li>#${i.id} · ${esc(PECAS[i.peca] || i.peca)}: ${esc({pendente: "em análise", encaminhada: "capturando", disponivel: "já disponível"}[i.estado] || i.estado)}</li>`).join("")}</ul>${r.aviso ? `<p class="aviso alerta">${esc(r.aviso)}</p>` : ""}`);
+        det(`<h2>Solicitação recebida</h2><p><b>${esc(r.numero)}</b></p><ul>${(r.itens || []).map((i) => `<li>#${i.id} · ${esc(PECAS[i.peca] || i.peca)}: ${esc(ESTADOS[i.estado] || i.estado)}</li>`).join("")}</ul>${r.aviso ? `<p class="aviso alerta">${esc(r.aviso)}</p>` : ""}`);
       } catch(e) { erro(e); } finally { if ($("pedirCaptura")) $("pedirCaptura").disabled = false; }
     };
     await carregar();

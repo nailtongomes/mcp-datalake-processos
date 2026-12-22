@@ -29,6 +29,10 @@ from .auth import Identidade, exigir
 CLIENTE = r"^[A-Za-z0-9._@-]{1,80}$"
 INICIAL = "Petição inicial"
 
+SEM_FORMATO = (
+    "nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo (MCP: definir_formato)"
+)
+
 
 class ModeloIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -66,7 +70,7 @@ async def modelo_de(
 ) -> modelos.Modelo:
     guardado = await modelos.ler(conn, _dono(ident, cliente))
     if guardado is None:
-        raise NaoEncontrado("nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo")
+        raise NaoEncontrado(SEM_FORMATO)
     return modelos.preparar(guardado["esquema"], bib)
 
 
@@ -123,7 +127,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         async with db.leitura() as conn:
             guardado = await modelos.ler(conn, dono)
         if guardado is None:
-            raise NaoEncontrado("nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo")
+            raise NaoEncontrado(SEM_FORMATO)
         m = modelos.preparar(guardado["esquema"], servicos.biblioteca)
         return {"cliente": dono, **guardado, "mapeados": m.mapeados, "sem_origem": m.sem_origem}
 

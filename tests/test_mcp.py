@@ -66,7 +66,26 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert r.status_code == 200, r.text
     assert "ficha_processo" in r.json()["result"]["instructions"]
     nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
-    assert nomes == {
+    # Curador e cliente têm outras; a lista mostra só o que o token pode chamar (D-107).
+    so_de_outros = {
+        "alterar_compartilhamento",
+        "amostras_recentes",
+        "consultar_auditoria",
+        "consultar_sql",
+        "criar_compartilhamento",
+        "decidir_adaptador",
+        "decidir_proposta",
+        "descartar_pendencia",
+        "listar_compartilhamentos",
+        "reprocessar_grupo",
+        "resolver_conflito",
+        "reverter_parser",
+        "revogar_compartilhamento",
+        "salvar_referencia",
+        "solicitar_captura",
+    }
+    assert not nomes & so_de_outros
+    assert nomes | so_de_outros == {
         "criar_compartilhamento",
         "alterar_compartilhamento",
         "arquivos_processo",

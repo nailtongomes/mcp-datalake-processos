@@ -195,9 +195,10 @@ def _ddl(com_escopo: bool) -> list[str]:
         return f"json_extract(e.resumo, '$.campos.{nome}')"
 
     eventos_escopo = (
-        " WHERE ev.entidade IN (SELECT entidade FROM temp._carteira) OR (ev.entidade IS NULL"
-        " AND ev.pessoa IN (SELECT v.chave FROM main.vinculos v"
-        " WHERE v.entidade IN (SELECT entidade FROM temp._carteira)))"
+        # Evento com dono (pedido de um cliente, D-108) não entra na visão de leitor nenhum.
+        " WHERE ev.cliente IS NULL AND (ev.entidade IN (SELECT entidade FROM temp._carteira)"
+        " OR (ev.entidade IS NULL AND ev.pessoa IN (SELECT v.chave FROM main.vinculos v"
+        " WHERE v.entidade IN (SELECT entidade FROM temp._carteira))))"
         if com_escopo
         else _sempre("ev.tipo")
     )

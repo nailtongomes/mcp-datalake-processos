@@ -39,12 +39,13 @@ def test_leitura_revogavel(cliente: Cliente) -> None:
     h = headers(r)
     assert cliente.http.get("/v1/entidades/" + CNJ, headers=h).status_code == 200
     assert cliente.http.get("/v1/entidades/" + OUTRO, headers=h).status_code == 404
-    for url in [URL, FILA, "/v1/pedidos:lote", "/v1/sinais", "/v1/brutos"]:
+    for url in [URL, FILA, FILA + ":lote", FILA + ":decidir", "/v1/pedidos:lote", "/v1/brutos"]:
         assert cliente.http.post(url, headers=h, json={}).status_code == 403
     ferramentas = rpc(cliente, r, "tools/list").json()["result"]["tools"]
     assert "buscar_processos" in {t["name"] for t in ferramentas}
     escrevem = {t["name"] for t in ferramentas if not t["annotations"]["readOnlyHint"]}
-    assert escrevem == {"definir_formato", "remover_formato"}  # só o formato dele (D-105)
+    # Só o formato dele (D-105) e o aviso de dado errado (D-107).
+    assert escrevem == {"definir_formato", "remover_formato", "reportar_problema"}
     assert r["token"] not in cliente.get(URL).text
     assert cliente.post(URL, "ia", json={"cliente": "a"}).status_code == 403
     assert cliente.post(URL, "supervisor", json={"cliente": "a"}).status_code == 403

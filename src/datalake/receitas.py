@@ -30,10 +30,23 @@ def _secoes() -> dict[str, tuple[str, str]]:
     return secoes
 
 
-def indice() -> list[dict[str, str]]:
-    return [{"caso": caso, "titulo": titulo} for caso, (titulo, _) in _secoes().items()]
+# O que serve a um cliente (D-107): o resto cita rotas que o token dele não alcança.
+CLIENTE = ("cliente", "carteira", "solicitar", "formato", "novidades", "problema")
 
 
-def receita(caso: str) -> str | None:
-    achado = _secoes().get(caso.strip().lower())
-    return achado[1] if achado else None
+def do_cliente() -> str:
+    return "# Guia do cliente\n\n" + "\n".join(_secoes()[caso][1] for caso in CLIENTE)
+
+
+def indice(cliente: bool = False) -> list[dict[str, str]]:
+    return [
+        {"caso": caso, "titulo": titulo}
+        for caso, (titulo, _) in _secoes().items()
+        if not cliente or caso in CLIENTE
+    ]
+
+
+def receita(caso: str, cliente: bool = False) -> str | None:
+    nome = caso.strip().lower()
+    achado = _secoes().get(nome)
+    return achado[1] if achado and (not cliente or nome in CLIENTE) else None
