@@ -71,6 +71,7 @@ VISOES: dict[str, dict[str, Any]] = {
             "nome": "como aparece",
             "documento": "CPF/CNPJ só dígitos, quando há",
             "representa": "advogado: nome da parte que representa",
+            "outras_oabs": "advogado: OABs de outras UFs do mesmo advogado, por vírgula (PB1,CE2)",
         },
     },
     "etiquetas": {
@@ -231,8 +232,11 @@ def _ddl(com_escopo: bool) -> list[str]:
         "e.resumo AS resumo, e.consolidado AS ficha FROM main.entidades e"
         + _carteira(com_escopo, "e.entidade"),
         "CREATE TEMP VIEW partes AS SELECT v.entidade AS cnj, v.chave, v.papel, v.polo, "
-        "v.nome, v.documento, v.representa FROM main.vinculos v"
-        + _carteira(com_escopo, "v.entidade"),
+        "v.nome, v.documento, v.representa, (SELECT group_concat(DISTINCT substr(o.chave, 5)) "
+        "FROM main.vinculos o WHERE o.entidade = v.entidade AND o.principal = v.chave) "
+        "AS outras_oabs FROM main.vinculos v"
+        + _carteira(com_escopo, "v.entidade")
+        + " AND v.principal IS NULL",
         "CREATE TEMP VIEW etiquetas AS SELECT t.entidade AS cnj, t.etiqueta "
         "FROM main.etiquetas t" + etiquetas_escopo,
         "CREATE TEMP VIEW eventos AS SELECT ev.id, datetime(ev.quando, 'unixepoch') AS quando, "

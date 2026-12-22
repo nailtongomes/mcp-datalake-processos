@@ -280,7 +280,12 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
     _script(pacote, 2, corrigido=True)
     cliente.post("/v1/biblioteca/recarregar")
     d = cliente.get("/v1/qualidade/defasadas", "ia").json()
-    assert d == {"por_script": {"robo_teste_json@2": 1}, "total": 1, "entidades": [CNJ]}
+    assert d == {
+        "por_script": {"robo_teste_json@2": 1},
+        "total": 1,
+        "entidades": [CNJ],
+        "proximo": None,
+    }
 
     sim = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia").json()
     assert sim["aplicado"] is False

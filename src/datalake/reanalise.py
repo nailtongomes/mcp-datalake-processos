@@ -315,9 +315,18 @@ async def _gravar(
 
 
 async def defasadas(
-    db: Database, bib: Biblioteca, script: str | None = None, limite: int = 200
+    db: Database,
+    bib: Biblioteca,
+    script: str | None = None,
+    limite: int = 200,
+    *,
+    fonte: str | None = None,
+    depois_de: str | None = None,
 ) -> dict[str, Any]:
-    """Entidades cuja versão vigente de alguma chave veio de um script mais velho que o atual."""
+    """Entidades cuja versão vigente de alguma chave veio de um script mais velho que o atual.
+
+    Em ordem de número. Ficha que a reanálise deixa igual continua na conta (nada é regravado),
+    por isso um lote grande avança por ``proximo`` e não repetindo a mesma chamada (D-109)."""
     vigentes = (
         select(limpos.c.chave, func.max(limpos.c.versao).label("versao"))
         .group_by(limpos.c.chave)
@@ -325,7 +334,7 @@ async def defasadas(
     )
     nomes = [script] if script else sorted(bib.scripts)
     por_script: dict[str, int] = {}
-    entidades: list[str] = []
+    entidades: set[str] = set()
     async with db.leitura() as conn:
         for nome in nomes:
             s = bib.scripts.get(nome)
@@ -336,12 +345,21 @@ async def defasadas(
                 and_(limpos.c.chave == vigentes.c.chave, limpos.c.versao == vigentes.c.versao),
             )
             filtro = filtro.where(limpos.c.script == nome, limpos.c.script_versao < s.versao)
+            if fonte:
+                filtro = filtro.where(limpos.c.fonte == fonte)
             achadas = (await conn.execute(filtro.distinct().order_by(limpos.c.entidade))).scalars()
             lista = list(achadas)
             if lista:
                 por_script[f"{nome}@{s.versao}"] = len(lista)
-            entidades.extend(e for e in lista if e not in entidades)
-    return {"por_script": por_script, "total": len(entidades), "entidades": entidades[:limite]}
+            entidades.update(lista)
+    restantes = sorted(e for e in entidades if depois_de is None or e > depois_de)
+    pagina = restantes[:limite]
+    return {
+        "por_script": por_script,
+        "total": len(entidades),
+        "entidades": pagina,
+        "proximo": pagina[-1] if len(restantes) > limite else None,
+    }
 
 
 async def reanalisar_lote(

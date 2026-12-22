@@ -219,7 +219,12 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
         for campo, valor in novo.items():
             if isinstance(valor, list):
                 resultado[campo] = _unir_lista(valor, anterior.get(campo) or [])
-            elif not _vazio(valor) or campo not in anterior:
+            elif (
+                not _vazio(valor)
+                or campo not in anterior
+                # Fala desta captura, não do processo: nulo dito pelo script apaga o de antes.
+                or campo in schema.documento.get("x-transitorio", ())
+            ):
                 resultado[campo] = valor
         return resultado
     assert schema.colecao is not None

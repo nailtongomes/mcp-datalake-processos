@@ -76,6 +76,7 @@ class Filtro:
     tem: list[str] = field(default_factory=list)  # indicadores presentes
     # D-56/D-57: ficha mínima (só descoberta) e pessoa por chave forte
     minima: bool = False
+    apenas_parciais: bool = False  # a última captura avisou que faltam páginas (D-109)
     documento: str | None = None  # CPF ou CNPJ (com ou sem máscara)
     oab: str | None = None  # RN12345, 12.345/RN
     polo: str | None = None  # ativo | passivo | outros, junto com documento ou oab
@@ -179,6 +180,10 @@ class Filtro:
         if self.minima:
             consulta = consulta.where(
                 func.json(entidades.c.fontes) == json.dumps([FONTE_DESCOBERTA])
+            )
+        if self.apenas_parciais:
+            consulta = consulta.where(
+                func.json_extract(entidades.c.resumo, "$.campos.aviso_captura").is_not(None)
             )
         for chave in self.chaves_pessoa():
             consulta = consulta.where(

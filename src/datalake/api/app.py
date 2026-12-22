@@ -49,6 +49,7 @@ from .. import (
     referencias,
     reparo,
     sinais,
+    sobreposicao,
     telemetria,
 )
 from ..analises import Colunas, Filtro
@@ -321,6 +322,7 @@ class FiltroIn(BaseModel):
     alterado_desde: str | None = Field(default=None, max_length=25)
     tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
     minima: bool = False
+    apenas_parciais: bool = False
     documento: str | None = Field(default=None, max_length=20)
     oab: str | None = Field(default=None, max_length=20)
     polo: Literal["ativo", "passivo", "outros"] | None = None
@@ -370,6 +372,9 @@ def _filtro_query(
     ),
     tem: list[str] = Query([], max_length=10, description="indicadores presentes (todos)"),
     minima: bool = Query(False, description="só ficha mínima: nada capturado além da descoberta"),
+    apenas_parciais: bool = Query(
+        False, description="só captura incompleta: a fonte avisou que faltam páginas"
+    ),
     documento: str | None = Query(None, max_length=20, description="CPF ou CNPJ de uma parte"),
     oab: str | None = Query(None, max_length=20, description="OAB de um advogado: RN12345"),
     polo: Literal["ativo", "passivo", "outros"] | None = Query(
@@ -398,6 +403,7 @@ def _filtro_query(
         alterado_desde=alterado_desde,
         tem=tem,
         minima=minima,
+        apenas_parciais=apenas_parciais,
         documento=documento,
         oab=oab,
         polo=polo,
@@ -564,6 +570,8 @@ class ReanaliseLoteIn(BaseModel):
     entidades: list[str] = Field(default_factory=list, max_length=200)
     script: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,120}$")
     defasadas: bool = False  # as entidades com chave vinda de versão velha de script
+    fonte: str | None = Field(default=None, pattern=_TEXTO_CURTO)  # defasadas desta fonte
+    depois_de: str | None = Field(default=None, max_length=200)  # o ``proximo`` da anterior
     aplicar: bool = False
     limite: int = Field(default=50, ge=1, le=200)
 
@@ -841,7 +849,8 @@ def create_app(
     @app.get("/health", tags=["saúde"])
     async def health() -> dict[str, str]:
         """Vivo, com a versão e o commit da imagem (D-77): diz o que estava no ar."""
-        return {"status": "ok", **_versao()}
+        aviso = sobreposicao.resumo(servicos.biblioteca)
+        return {"status": "ok", **_versao(), **({"aviso": aviso} if aviso else {})}
 
     @app.get("/ready", tags=["saúde"])
     async def ready() -> JSONResponse:
@@ -1573,7 +1582,8 @@ def create_app(
     ) -> dict[str, Any]:
         """Quem tem este nome: uma linha por chave forte e, à parte, quem só tem nome.
 
-        Nome não junta pessoas (D-57): duas linhas com o mesmo nome podem ser homônimos."""
+        Nome não junta pessoas (D-57): duas linhas com o mesmo nome podem ser homônimos.
+        Advogado com mais de uma OAB é uma linha, com todas em ``oabs`` (D-109)."""
         async with servicos.db.leitura() as conn:
             itens = await pessoas.buscar(conn, nome, ident.escopo, limite)
         return {"itens": itens}
@@ -1633,7 +1643,8 @@ def create_app(
         async with servicos.db.leitura() as conn:
             if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
                 raise NaoEncontrado("nenhum processo com esta pessoa")
-            return {"chave": alvo, "varreduras": await pessoas.varreduras(conn, alvo, limite)}
+            chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
+            return {"chave": alvo, "varreduras": await pessoas.varreduras(conn, chaves, limite)}
 
     @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
     async def perfil_da_pessoa(
@@ -1653,17 +1664,18 @@ def create_app(
         nela (D-64)."""
         alvo = _chave(chave)
         async with servicos.db.leitura() as conn:
+            chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
             achado = await pessoas.perfil(conn, alvo, ident.escopo, time.time())
             if achado is None:
-                lista = await contatos.da_pessoa(conn, alvo) if ident.escopo is None else []
+                lista = await contatos.da_pessoa(conn, chaves) if ident.escopo is None else []
                 if not lista:
                     raise NaoEncontrado("nenhum processo nem contato com esta pessoa")
                 achado = {"chave": alvo, "processos": 0, "sinais": []}
             elif contatos_:
-                lista = await contatos.da_pessoa(conn, alvo)
+                lista = await contatos.da_pessoa(conn, chaves)
             else:
                 lista = []
-            achado["varreduras"] = await pessoas.varreduras(conn, alvo, 5)
+            achado["varreduras"] = await pessoas.varreduras(conn, chaves, 5)
         if contatos_:
             achado["contatos"] = lista
             await _auditar(
@@ -1688,7 +1700,8 @@ def create_app(
         async with servicos.db.leitura() as conn:
             if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
                 raise NaoEncontrado("nenhum processo com esta pessoa")
-            lista = await contatos.da_pessoa(conn, alvo)
+            chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
+            lista = await contatos.da_pessoa(conn, chaves)
         await _auditar(
             servicos,
             ident,
@@ -1718,7 +1731,7 @@ def create_app(
     async def apagar_contato(contato_id: int, ident: Identidade = ia) -> dict[str, Any]:
         """Apaga um contato errado (de verdade, não só esconde)."""
         async with servicos.db.escrita() as conn:
-            n = await contatos.apagar(conn, contato_id, None)
+            n = await contatos.apagar(conn, contato_id)
         if not n:
             raise NaoEncontrado("contato não existe")
         await _auditar(servicos, ident, "apagar_contato", str(contato_id))
@@ -1726,11 +1739,15 @@ def create_app(
 
     @app.delete("/v1/pessoas/{chave}/contatos", tags=["pessoas"])
     async def eliminar_contatos(chave: str, ident: Identidade = curador) -> dict[str, Any]:
-        """Pedido de eliminação do titular (LGPD, art. 18): apaga todos os contatos dele."""
+        """Pedido de eliminação do titular (LGPD, art. 18): apaga todos os contatos dele,
+        em qualquer das OABs que a base sabe serem da mesma pessoa."""
         alvo = _chave(chave)
         async with servicos.db.escrita() as conn:
-            n = await contatos.apagar(conn, None, alvo)
-        await _auditar(servicos, ident, "eliminar_contatos", alvo, {"apagados": n})
+            chaves = await pessoas.chaves_da_pessoa(conn, alvo, None)
+            n = await contatos.apagar(conn, None, chaves)
+        await _auditar(
+            servicos, ident, "eliminar_contatos", alvo, {"apagados": n, "chaves": chaves}
+        )
         return {"chave": alvo, "apagados": n}
 
     @app.get("/v1/entidades/{entidade:path}/documentos", tags=["navegação"])
@@ -2549,20 +2566,28 @@ def create_app(
     async def reanalisar_lote(
         request: Request, corpo: ReanaliseLoteIn, ident: Identidade = ia
     ) -> dict[str, Any]:
-        """Várias entidades de uma vez: uma lista, ou as defasadas (de um script ou de todos)."""
+        """Várias entidades de uma vez: uma lista, ou as defasadas (de um script, de uma fonte
+        ou de todos). Sem ``aplicar`` só simula. Há mais? ``proximo`` volta em ``depois_de``."""
         if "aplicar" in request.query_params:
             raise ValueError("envie aplicar no corpo JSON")
         if corpo.aplicar and ident.papel != "curador":
             raise HTTPException(403, "somente o curador pode aplicar reanálise")
         alvos = list(corpo.entidades)
-        if corpo.defasadas or corpo.script:
-            d = await reanalise.defasadas(
-                servicos.db, servicos.biblioteca, corpo.script, limite=corpo.limite
-            )
-            alvos += [e for e in d["entidades"] if e not in alvos]
-        if not alvos:
-            raise ValueError("informe entidades, script ou defasadas")
-        return await reanalise.reanalisar_lote(
+        d: dict[str, Any] = {}
+        if corpo.defasadas or corpo.script or corpo.fonte:
+            if (vagas := corpo.limite - len(alvos)) > 0:
+                d = await reanalise.defasadas(
+                    servicos.db,
+                    servicos.biblioteca,
+                    corpo.script,
+                    vagas,
+                    fonte=corpo.fonte,
+                    depois_de=corpo.depois_de,
+                )
+                alvos += [e for e in d["entidades"] if e not in alvos]
+        elif not alvos:
+            raise ValueError("informe entidades, script, fonte ou defasadas")
+        r = await reanalise.reanalisar_lote(
             servicos.db,
             servicos.biblioteca,
             servicos.executor,
@@ -2570,15 +2595,20 @@ def create_app(
             aplicar=corpo.aplicar,
             quem=ident.impressao,
         )
+        return r | {k: d[k] for k in ("total", "proximo") if k in d}
 
     @app.get("/v1/qualidade/defasadas", tags=["qualidade"])
     async def defasadas(
         script: str | None = None,
         limite: Annotated[int, Query(ge=1, le=1000)] = 200,
+        fonte: str | None = Query(None, pattern=_TEXTO_CURTO),
+        depois_de: str | None = Query(None, max_length=200),
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Entidades cuja ficha ainda usa saída de uma versão velha de script (D-39)."""
-        return await reanalise.defasadas(servicos.db, servicos.biblioteca, script, limite)
+        return await reanalise.defasadas(
+            servicos.db, servicos.biblioteca, script, limite, fonte=fonte, depois_de=depois_de
+        )
 
     @app.post("/v1/entidades:reconsolidar", tags=["organização"])
     async def reconsolidar(ident: Identidade = curador) -> dict[str, int]:

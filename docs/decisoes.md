@@ -1218,3 +1218,58 @@ esgotado, vencido, cancelado ou recusado. Evento com dono não aparece para outr
 visão geral, nem na visão `eventos` do SQL de um leitor, porque quem pediu o quê é informação do
 cliente. O aviso não abre o processo: na revisão, ver a ficha continua dependendo de `liberar`.
 Evento sem dono segue como era. Webhook fica para quando houver quem o receba.
+
+## Uma pessoa, um registro; e o que olhar depois de atualizar (0.8.0)
+
+**D-109. OAB suplementar é apelido, rótulo não é divergência, e a operação vê o que ficou para trás.**
+Resolve a issue 57. Completa D-51, D-57 e D-102 e, em D-90, a acumulação da capa.
+
+*Advogado com OAB em mais de uma UF.* A ficha já juntava as inscrições (D-102), mas o índice de
+pessoas gravava uma linha solta por OAB, e a mesma pessoa saía duas vezes. A suplementar passa a
+apontar para a principal (`vinculos.principal`, migração 0011).
+
+- Busca por nome, homônimos, contagens e a visão SQL `partes` mostram um registro, com todas as
+  inscrições. Qualquer OAB acha a pessoa e soma os processos de todas.
+- A ligação vale entre processos: se a ficha de A junta RN e PB, o processo B, que só tem a PB, é da
+  mesma pessoa. A regra que junta continua a da D-102; nome igual sozinho não junta ninguém.
+- Um leitor só usa ligações feitas em processos que ele enxerga. Senão, a resposta contaria a ele o
+  que está na carteira de outro.
+- `chave` volta como foi pedida, para não quebrar quem compara; a principal é a primeira de `oabs`.
+  O filtro `oab` de `/v1/entidades` continua literal: processos em que aquela inscrição aparece.
+- Contatos e a eliminação do titular (D-58) alcançam todas as inscrições.
+- Na trilha, cada inscrição segue tendo o seu evento. Mudar isso na atualização viraria uma onda de
+  `pessoa_saiu` falsos.
+
+*Rótulo de documento.* Mesmo `id` em duas fontes, com o nome escrito de outro jeito, não é
+divergência: um texto contém todas as palavras do outro, é nome de arquivo contra descrição, ou só
+repete o tipo. Fica o mais informativo, e o nome do arquivo vai para `nome_arquivo`. "Sentença" e
+"Decisão", ou dois arquivos de nomes diferentes, continuam divergindo. `seqN` não conta como o mesmo
+`id`: é a posição na lista de uma fonte.
+
+*Script local sobre a biblioteca.* A D-102 deixou essa conferência para uma pessoa lembrar. Ao subir,
+o serviço passa a medir, com as fixtures e no executor isolado (D-08), qual script local reconhece o
+layout de um da biblioteca. Avisa em `/health` (só a contagem), na telemetria e nas melhorias. Não
+muda qual script vale.
+
+*Reprocessar depois de atualizar.* `datalake reanalisar`, `POST /v1/reanalises:lote` e a ferramenta
+`reanalisar_defasadas` aceitam `fonte` e avançam por cursor. Sem o cursor, a ficha que a reanálise
+deixava igual voltava em toda chamada e o lote não passava dela. Simular continua sendo o padrão, e
+só o curador aplica (D-39).
+
+*Captura sem data.* A ordenação já usava a chegada quando o robô não informa `capturado_em`. A ficha
+passa a mostrá-la como "estimado", e o JSON traz `recebido_em`. `capturado_em` continua nulo:
+estimativa não vira dado.
+
+*Captura parcial.* O aviso fala da última captura, não do processo, e a acumulação da D-90 o
+mantinha para sempre. Campo listado em `x-transitorio` pode ser apagado por um nulo explícito do
+script. `pje_autos_html@3` manda esse nulo quando a página é única; HTML sem a contagem de páginas não
+prova nada e deixa o aviso como está. Com isso, `capturas_parciais` e `apenas_parciais` contam o que
+falta de fato. Limite conhecido: quem captura página por página ainda vê o aviso da última.
+
+*Bytes do bruto.* Texto e HTML são guardados como chegaram, inclusive CRLF, e `hash_bruto` é o SHA-256
+desses bytes em UTF-8. As exceções já existiam: outro charset vira UTF-8, o caractere nulo sai
+(D-46), HTML acima do limite é cortado com aviso e JSON é regravado. Quem trocava CRLF por LF era
+`datalake ingerir`, ao ler o arquivo; corrigido.
+
+*Projeção.* `PROJECAO` entra no `regras_sha`. Mudança no código da consolidação passa a recalcular as
+fichas ao subir, como já acontecia com as regras do pacote (D-20).

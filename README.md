@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.7.0: pedidos em lote, avisos e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md)
 
@@ -339,7 +339,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
 | `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
 | `GET /v1/eventos?desde=&desde_data=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo` |
 | `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
@@ -391,8 +391,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
 | `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
 | `POST /v1/entidades/{entidade}/reanalisar` | ia simula, curador aplica | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
-| `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `aplicar` e `limite` (até 200) |
-| `GET /v1/qualidade/defasadas?script=` | ia | Entidades cuja versão vigente veio de versão velha de script |
+| `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `fonte`, `aplicar` e `limite` (até 200); há mais: `proximo` volta em `depois_de` (D-109) |
+| `GET /v1/qualidade/defasadas?script=&fonte=&depois_de=` | ia | Entidades cuja versão vigente veio de versão velha de script |
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
@@ -400,7 +400,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
 | `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |
-| `GET /health`, `GET /ready` | — | Saúde |
+| `GET /health`, `GET /ready` | — | Saúde; `aviso` quando há script local sobre a biblioteca (D-109) |
 
 Enviar do robô (ou use [`examples/cliente_robo.py`](examples/cliente_robo.py), que guarda
 localmente quando o serviço está fora do ar):
@@ -510,6 +510,7 @@ curl -X POST -H "Authorization: Bearer $CURADOR" -H "Content-Type: application/j
 uv run datalake backtest caminho/do/script_novo.py --amostra 500
 uv run datalake reanalisar --script robo_pje_capa_json          # simula
 uv run datalake reanalisar --script robo_pje_capa_json --aplicar
+uv run datalake reanalisar --fonte pje --tudo                   # todas as defasadas da fonte
 ```
 
 Chave cuja captura já perdeu o corpo (retenção) ou foi classificada por fora fica

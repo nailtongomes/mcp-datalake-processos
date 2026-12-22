@@ -148,6 +148,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "preparar_reparo",
         "inspecionar_captura",
         "reprocessar_grupo",
+        "reanalisar_defasadas",
         "reanalisar_processo",
         "testar_script",
         "testar_adaptador",
@@ -277,6 +278,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "decidir_adaptador",
             "reverter_parser",
             "reprocessar_grupo",
+            "reanalisar_defasadas",
             "reanalisar_processo",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
@@ -294,6 +296,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "decidir_adaptador",
                 "reverter_parser",
                 "reprocessar_grupo",
+                "reanalisar_defasadas",
                 "reanalisar_processo",
             }
         )

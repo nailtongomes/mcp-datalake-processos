@@ -186,7 +186,7 @@ async def listar(
     desde_data: str | None = None,
     tipos: list[str] | None = None,
     entidade: str | None = None,
-    pessoa: str | None = None,
+    pessoa: str | list[str] | None = None,
     etiqueta: str | None = None,
     limite: int = 200,
     recentes_primeiro: bool = False,
@@ -202,7 +202,7 @@ async def listar(
     if entidade:
         q = q.where(eventos.c.entidade == entidade)
     if pessoa:
-        q = q.where(eventos.c.pessoa == pessoa)
+        q = q.where(eventos.c.pessoa.in_([pessoa] if isinstance(pessoa, str) else pessoa))
     if etiqueta:
         q = q.where(
             eventos.c.entidade.in_(

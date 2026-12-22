@@ -10,6 +10,10 @@ Quem vem só com nome fica sem chave: não se junta a ninguém. Nome igual com d
 diferentes, ou nome igual com e sem documento, aparece em ``homonimos`` para o curador olhar;
 nada é unido por nome sozinho.
 
+Advogado com inscrição em mais de uma UF é um só (D-109): a ficha já juntou as OABs dele, e o
+índice guarda a suplementar como apelido da principal (``principal``). Qualquer uma acha a mesma
+pessoa, e as listas mostram um registro.
+
 Escopo (LGPD): o leitor só vê vínculos de processos da carteira dele. Buscar um CPF com token
 de cliente nunca revela processo de outro cliente, nem que ele existe.
 """
@@ -17,9 +21,10 @@ de cliente nunca revela processo de outro cliente, nem que ele existe.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Select, delete, func, insert, select
+from sqlalchemy import Select, delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .chaves import chave_pessoa, documento_forte, normalizar_oab
@@ -29,6 +34,7 @@ from .schema import entidades, vinculos
 
 POLOS = ("ativo", "passivo", "outros")
 PAPEIS = ("parte", "advogado", "busca")
+LOTE_CHAVES = 500  # chaves por consulta: o SQLite limita as variáveis
 
 
 def _curto(valor: Any, n: int = 300) -> str | None:
@@ -43,7 +49,7 @@ def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, An
     def acrescentar(**campos: Any) -> None:
         nome = _curto(campos.get("nome"))
         # Todas as linhas com as mesmas colunas: o insert vai em lote.
-        v = {"chave": None, "polo": None, "documento": None, "representa": None, **campos}
+        v = dict.fromkeys(("chave", "polo", "documento", "representa", "principal")) | campos
         v.update(entidade=entidade, nome=nome, nome_norm=normalizar(nome) if nome else None)
         k = (v["papel"], v.get("chave") or v["nome_norm"], v.get("polo"), v.get("representa"))
         if k[1] and k not in linhas:
@@ -61,23 +67,18 @@ def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, An
             documento=documento,
         )
         for a in p.get("advogados") or []:
-            oab = normalizar_oab(a.get("oab"))
-            acrescentar(
-                papel="advogado",
-                chave=f"oab:{oab}" if oab else None,
-                nome=a.get("nome"),
-                polo=polo,
-                representa=_curto(p.get("nome")),
-            )
-            for outra in a.get("oabs", []):
-                if suplementar := normalizar_oab(outra):
-                    acrescentar(
-                        papel="advogado",
-                        chave=f"oab:{suplementar}",
-                        nome=a.get("nome"),
-                        polo=polo,
-                        representa=_curto(p.get("nome")),
-                    )
+            validas = map(normalizar_oab, [a.get("oab"), *a.get("oabs", [])])
+            chaves: list[str | None] = [f"oab:{o}" for o in dict.fromkeys(validas) if o]
+            chaves = chaves or [None]
+            for inscricao in chaves:
+                acrescentar(
+                    papel="advogado",
+                    chave=inscricao,
+                    nome=a.get("nome"),
+                    polo=polo,
+                    representa=_curto(p.get("nome")),
+                    principal=chaves[0] if inscricao != chaves[0] else None,
+                )
     conhecidos = {v["chave"] for v in linhas.values()}
     for pub in listas.get("publicacoes", []):
         for a in pub.get("advogados") or []:
@@ -116,8 +117,79 @@ def entidades_com(
     return consulta
 
 
+async def _mesmas(
+    conn: AsyncConnection, chaves: Iterable[str], cliente: str | None
+) -> dict[str, list[str]]:
+    """Para cada OAB, todas as do mesmo advogado, a principal primeiro (D-109).
+
+    Só vale o que a própria ficha juntou, e só nos processos que ``cliente`` enxerga: a
+    ligação feita num processo de outra carteira não aparece aqui. Chave sem par fica de fora."""
+    vistas: set[str] = set()
+    vizinhas: dict[str, set[str]] = {}
+    novas = {c for c in chaves if c.startswith("oab:")}
+    while novas:
+        lista = sorted(novas)
+        vistas |= novas
+        novas = set()
+        for i in range(0, len(lista), LOTE_CHAVES):
+            parte = lista[i : i + LOTE_CHAVES]
+            pares = await conn.execute(
+                _no_escopo(
+                    select(vinculos.c.chave, vinculos.c.principal)
+                    .where(
+                        vinculos.c.principal.is_not(None),
+                        or_(vinculos.c.chave.in_(parte), vinculos.c.principal.in_(parte)),
+                    )
+                    .distinct(),
+                    cliente,
+                )
+            )
+            for r in pares:
+                vizinhas.setdefault(r.chave, set()).add(r.principal)
+                vizinhas.setdefault(r.principal, set()).add(r.chave)
+                novas |= {r.chave, r.principal} - vistas
+    if not vizinhas:
+        return {}
+    usos: dict[str, int] = {}
+    todas = sorted(vizinhas)
+    for i in range(0, len(todas), LOTE_CHAVES):
+        contadas = await conn.execute(
+            _no_escopo(
+                select(vinculos.c.chave, func.count(func.distinct(vinculos.c.entidade)).label("n"))
+                .where(vinculos.c.chave.in_(todas[i : i + LOTE_CHAVES]))
+                .where(vinculos.c.principal.is_(None), vinculos.c.papel == "advogado")
+                .group_by(vinculos.c.chave),
+                cliente,
+            )
+        )
+        usos.update({r.chave: r.n for r in contadas})
+    saida: dict[str, list[str]] = {}
+    for inicio in todas:
+        if inicio in saida:
+            continue
+        grupo, fila = {inicio}, [inicio]
+        while fila:
+            for outra in vizinhas[fila.pop()] - grupo:
+                grupo.add(outra)
+                fila.append(outra)
+        ordem = sorted(grupo, key=lambda c: (-usos.get(c, 0), c))
+        saida.update(dict.fromkeys(ordem, ordem))
+    return saida
+
+
+async def chaves_da_pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> list[str]:
+    """A chave pedida e as outras OABs do mesmo advogado; a principal vem primeiro."""
+    return (await _mesmas(conn, [chave], cliente)).get(chave, [chave])
+
+
+def _oabs(chaves: list[str]) -> dict[str, list[str]]:
+    return {"oabs": [c.removeprefix("oab:") for c in chaves]} if len(chaves) > 1 else {}
+
+
 async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict[str, Any] | None:
-    """A pessoa de uma chave: nomes como aparecem, papéis e quantos processos."""
+    """A pessoa de uma chave: nomes como aparecem, papéis e quantos processos. ``chave`` volta
+    como foi pedida; advogado com mais de uma inscrição traz todas em ``oabs``."""
+    chaves = await chaves_da_pessoa(conn, chave, cliente)
     linhas = (
         await conn.execute(
             _no_escopo(
@@ -127,7 +199,7 @@ async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict
                     vinculos.c.polo,
                     func.count(func.distinct(vinculos.c.entidade)).label("processos"),
                 )
-                .where(vinculos.c.chave == chave)
+                .where(vinculos.c.chave.in_(chaves))
                 .group_by(vinculos.c.nome, vinculos.c.papel, vinculos.c.polo),
                 cliente,
             )
@@ -139,7 +211,7 @@ async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict
         await conn.execute(
             _no_escopo(
                 select(func.count(func.distinct(vinculos.c.entidade))).where(
-                    vinculos.c.chave == chave
+                    vinculos.c.chave.in_(chaves)
                 ),
                 cliente,
             )
@@ -157,6 +229,7 @@ async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict
         "chave": chave,
         "tipo": tipo,
         "valor": valor,
+        **_oabs(chaves),
         "nome": max(nomes, key=lambda n: (nomes[n], n)) if nomes else None,
         "nomes": dict(sorted(nomes.items(), key=lambda kv: -kv[1])),
         "papeis": papeis,
@@ -175,7 +248,8 @@ async def processos_da_pessoa(
 ) -> dict[str, Any]:
     """Processos de uma chave, com o papel em cada um; de quem foi achado só pela busca
     (descoberta por OAB) aparece ``busca`` — onde ainda falta habilitar."""
-    consulta = select(vinculos.c.entidade).where(vinculos.c.chave == chave)
+    chaves = await chaves_da_pessoa(conn, chave, cliente)
+    consulta = select(vinculos.c.entidade).where(vinculos.c.chave.in_(chaves))
     if polo:
         consulta = consulta.where(vinculos.c.polo == polo)
     if papel:
@@ -203,7 +277,11 @@ async def processos_da_pessoa(
                 vinculos.c.polo,
                 vinculos.c.nome,
                 vinculos.c.representa,
-            ).where(vinculos.c.chave == chave, vinculos.c.entidade.in_(pagina))
+            ).where(
+                vinculos.c.chave.in_(chaves),
+                vinculos.c.principal.is_(None),
+                vinculos.c.entidade.in_(pagina),
+            )
         )
     ).all()
     resumos = {
@@ -241,10 +319,16 @@ async def buscar(
     conn: AsyncConnection, nome: str, cliente: str | None, limite: int = 50
 ) -> list[dict[str, Any]]:
     """Pessoas pelo nome (exato depois de normalizado): cada chave forte é uma linha, e quem
-    só tem nome vem agrupado em ``sem documento`` — o curador decide se é a mesma pessoa."""
+    só tem nome vem agrupado em ``sem documento`` — o curador decide se é a mesma pessoa.
+    Advogado com mais de uma OAB é uma linha só, com todas em ``oabs`` (D-109)."""
     alvo = normalizar(nome)
     if len(alvo) < 3:
         raise ValueError("nome curto demais para buscar pessoa (mínimo 3 letras)")
+    com_o_nome = (
+        vinculos.c.nome_norm.in_([alvo, alvo + " s a", alvo + " sa", alvo + " ltda"]),
+        vinculos.c.papel != "busca",
+        vinculos.c.principal.is_(None),
+    )
     linhas = (
         await conn.execute(
             _no_escopo(
@@ -254,10 +338,7 @@ async def buscar(
                     func.max(vinculos.c.nome).label("nome"),
                     func.count(func.distinct(vinculos.c.entidade)).label("processos"),
                 )
-                .where(
-                    vinculos.c.nome_norm.in_([alvo, alvo + " s a", alvo + " sa", alvo + " ltda"]),
-                    vinculos.c.papel != "busca",
-                )
+                .where(*com_o_nome)
                 .group_by(vinculos.c.chave, vinculos.c.papel)
                 .order_by(func.count(func.distinct(vinculos.c.entidade)).desc())
                 .limit(limite),
@@ -265,16 +346,43 @@ async def buscar(
             )
         )
     ).all()
-    return [
-        {
-            "chave": r.chave,
-            "papel": r.papel,
-            "nome": r.nome,
-            "processos": r.processos,
-            **({} if r.chave else {"sem_documento": True}),
-        }
-        for r in linhas
-    ]
+    mesmas = await _mesmas(conn, {r.chave for r in linhas if r.chave}, cliente)
+    itens: list[dict[str, Any]] = []
+    juntados: set[tuple[str, str]] = set()
+    for r in linhas:
+        chaves = mesmas.get(r.chave or "", [r.chave])
+        if len(chaves) == 1:
+            itens.append(
+                {
+                    "chave": r.chave,
+                    "papel": r.papel,
+                    "nome": r.nome,
+                    "processos": r.processos,
+                    **({} if r.chave else {"sem_documento": True}),
+                }
+            )
+            continue
+        if (chaves[0], r.papel) in juntados:
+            continue
+        juntados.add((chaves[0], r.papel))
+        total = await conn.scalar(
+            _no_escopo(
+                select(func.count(func.distinct(vinculos.c.entidade))).where(
+                    *com_o_nome, vinculos.c.chave.in_(chaves), vinculos.c.papel == r.papel
+                ),
+                cliente,
+            )
+        )
+        itens.append(
+            {
+                "chave": chaves[0],
+                "papel": r.papel,
+                "nome": r.nome,
+                "processos": int(total or 0),
+                **_oabs(chaves),
+            }
+        )
+    return itens
 
 
 async def homonimos(
@@ -292,7 +400,11 @@ async def homonimos(
             ),
             func.count(func.distinct(vinculos.c.entidade)).label("processos"),
         )
-        .where(vinculos.c.papel != "busca", vinculos.c.nome_norm.is_not(None))
+        .where(
+            vinculos.c.papel != "busca",
+            vinculos.c.nome_norm.is_not(None),
+            vinculos.c.principal.is_(None),
+        )
         .group_by(vinculos.c.nome_norm)
     )
     if depois_de:
@@ -316,10 +428,18 @@ async def homonimos(
                     func.max(vinculos.c.nome).label("nome"),
                     func.count(func.distinct(vinculos.c.entidade)).label("processos"),
                 )
-                .where(vinculos.c.nome_norm == r.nome_norm, vinculos.c.papel != "busca")
+                .where(
+                    vinculos.c.nome_norm == r.nome_norm,
+                    vinculos.c.papel != "busca",
+                    vinculos.c.principal.is_(None),
+                )
                 .group_by(vinculos.c.chave)
             )
         ).all()
+        # As inscrições de um advogado só não são homônimos: a própria ficha já as juntou.
+        mesmas = await _mesmas(conn, {c.chave for c in chaves if c.chave}, None)
+        if len({mesmas.get(c.chave, [c.chave])[0] if c.chave else None for c in chaves}) < 2:
+            continue
         itens.append(
             {
                 "nome": r.nome_norm,
@@ -344,7 +464,7 @@ async def contagem(conn: AsyncConnection) -> dict[str, int]:
                     func.substr(vinculos.c.chave, 1, func.instr(vinculos.c.chave, ":") - 1),
                     func.count(func.distinct(vinculos.c.chave)),
                 )
-                .where(vinculos.c.chave.is_not(None))
+                .where(vinculos.c.chave.is_not(None), vinculos.c.principal.is_(None))
                 .group_by(func.substr(vinculos.c.chave, 1, func.instr(vinculos.c.chave, ":") - 1))
             )
         ).all()
@@ -389,8 +509,9 @@ async def perfil(
     base = await pessoa(conn, chave, cliente)
     if base is None:
         return None
+    chaves = await chaves_da_pessoa(conn, chave, cliente)
     suas = _no_escopo(
-        select(vinculos.c.entidade).where(vinculos.c.chave == chave).distinct(), cliente
+        select(vinculos.c.entidade).where(vinculos.c.chave.in_(chaves)).distinct(), cliente
     ).subquery()
     alvo = (
         select(entidades.c.entidade, entidades.c.resumo, entidades.c.fontes)
@@ -451,7 +572,8 @@ async def perfil(
     meus = (
         await conn.execute(
             select(vinculos.c.entidade, vinculos.c.polo, vinculos.c.papel, vinculos.c.nome).where(
-                vinculos.c.chave == chave, vinculos.c.entidade.in_(select(suas.c.entidade))
+                vinculos.c.chave.in_(chaves),
+                vinculos.c.entidade.in_(select(suas.c.entidade)),
             )
         )
     ).all()
@@ -471,17 +593,19 @@ async def perfil(
                 ).where(
                     vinculos.c.entidade.in_(list(polo_em)),
                     vinculos.c.papel == papel,
-                    (vinculos.c.chave != chave) | vinculos.c.chave.is_(None),
+                    vinculos.c.principal.is_(None),
+                    vinculos.c.chave.not_in(chaves) | vinculos.c.chave.is_(None),
                 )
             )
         ).all()
+        mesmas = await _mesmas(conn, {r.chave for r in linhas if r.chave}, cliente)
         contagem_: dict[tuple[Any, ...], set[str]] = {}
         nomes_: dict[tuple[Any, ...], str | None] = {}
         for r in linhas:
             meu = polo_em.get(r.entidade) or ""
             if r.polo != (meu if mesmo_polo else _OPOSTO.get(meu)):
                 continue
-            k = (r.chave or f"nome:{normalizar(r.nome)}",)
+            k = (mesmas.get(r.chave, [r.chave])[0] if r.chave else f"nome:{normalizar(r.nome)}",)
             contagem_.setdefault(k, set()).add(r.entidade)
             nomes_[k] = r.nome
         ordem = sorted(contagem_, key=lambda k: (-len(contagem_[k]), k))[:_TOPO]
@@ -506,7 +630,7 @@ async def perfil(
         repres = (
             await conn.execute(
                 select(vinculos.c.entidade, vinculos.c.representa).where(
-                    vinculos.c.chave == chave,
+                    vinculos.c.chave.in_(chaves),
                     vinculos.c.papel == "advogado",
                     vinculos.c.entidade.in_(select(suas.c.entidade)),
                 )
@@ -627,10 +751,25 @@ async def registrar_varredura(
     return {"chave": chave, **detalhes}
 
 
-async def varreduras(conn: AsyncConnection, chave: str, limite: int = 20) -> list[dict[str, Any]]:
+async def varreduras(
+    conn: AsyncConnection, chaves: list[str], limite: int = 20
+) -> list[dict[str, Any]]:
+    """As varreduras de todas as inscrições; com mais de uma, cada linha diz a ``chave``."""
     from . import eventos
 
     r = await eventos.listar(
-        conn, cliente=None, tipos=["varredura"], pessoa=chave, limite=limite, recentes_primeiro=True
+        conn,
+        cliente=None,
+        tipos=["varredura"],
+        pessoa=chaves,
+        limite=limite,
+        recentes_primeiro=True,
     )
-    return [{"quando": e["quando"], **e["detalhes"]} for e in r["itens"]]
+    return [
+        {
+            "quando": e["quando"],
+            **({"chave": e["pessoa"]} if len(chaves) > 1 else {}),
+            **e["detalhes"],
+        }
+        for e in r["itens"]
+    ]

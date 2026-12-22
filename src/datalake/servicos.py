@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import propostas
+from . import propostas, sobreposicao
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
@@ -107,6 +107,7 @@ class Servicos:
             log.info("scripts novos: %s; %d pendentes de volta à fila", novos, reprocessados)
         # Regras da visão consolidada mudaram (x-entidade, prioridade): recalcula (D-20).
         reconsolidadas = await reconsolidar(self.db, bib)
+        await sobreposicao.conferir(bib, self.executor)
         return {
             "reconsolidadas": reconsolidadas,
             "scripts_novos": novos,
@@ -251,6 +252,7 @@ class Servicos:
         if n:
             self.pipeline.acordar.set()
         self.diario.unlink()
+        await sobreposicao.conferir(bib, self.executor)
         return {
             "id": pid,
             "estado": propostas.APROVADA,
