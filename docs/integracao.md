@@ -37,7 +37,7 @@ uv run integrar.py "$URL" ferramentas
 
 Comece por `capacidades`. O comando usa `GET /v1/capacidades` com Bearer.
 No MCP, chame `minhas_capacidades()` sem argumentos para obter o mesmo JSON.
-O comando `ferramentas` usa `tools/list` e mostra tudo que o servidor anuncia.
+O comando `ferramentas` usa `tools/list`, que anuncia só o que o token pode usar (D-107).
 Use os nomes de `ferramentas` **da resposta de capacidades** para selecionar
 quais ferramentas oferecer ao agente. Leia também `restricoes`.
 

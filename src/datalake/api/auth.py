@@ -48,10 +48,14 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "listar_arquivos",
         "baixar_arquivo",
         "ver_modelo",
+        "historico_sinal",
+        "ver_receitas",
+        "ver_receita",
     }
 )
-# O próprio formato de saída é a única configuração que o cliente grava (D-105).
-ESCRITAS_COMPARTILHADAS = frozenset({"definir_modelo", "remover_modelo"})
+# O que o cliente grava: o próprio formato (D-105) e o aviso de dado errado (D-107).
+ESCRITAS_COMPARTILHADAS = frozenset({"definir_modelo", "remover_modelo", "registrar_sinal"})
+SOLICITAR_COMPARTILHADO = frozenset({"solicitar_captura", "solicitar_lote"})
 
 
 @dataclass(frozen=True)
@@ -232,7 +236,9 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if ident.compartilhado:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
-            pedido = request.method == "POST" and ident.solicitar and rota == "solicitar_captura"
+            pedido = (
+                request.method == "POST" and ident.solicitar and rota in SOLICITAR_COMPARTILHADO
+            )
             if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
         if ident.papel not in autorizados:

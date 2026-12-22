@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.7.0: pedidos em lote, avisos e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md)
 

@@ -8,7 +8,12 @@ from fastapi.routing import APIRoute
 
 from .. import consulta_sql
 from ..config import Settings
-from .auth import ESCRITAS_COMPARTILHADAS, LEITURAS_COMPARTILHADAS, Identidade
+from .auth import (
+    ESCRITAS_COMPARTILHADAS,
+    LEITURAS_COMPARTILHADAS,
+    SOLICITAR_COMPARTILHADO,
+    Identidade,
+)
 
 # Uma ferramenta pode ter variantes com permissões diferentes (lista e detalhe).
 ROTAS = {
@@ -16,14 +21,14 @@ ROTAS = {
     "listar_compartilhamentos": ("listar_compartilhamentos",),
     "revogar_compartilhamento": ("revogar_compartilhamento",),
     "alterar_compartilhamento": ("alterar_compartilhamento",),
-    "solicitar_captura": ("solicitar_captura",),
+    "solicitar_captura": ("solicitar_captura", "solicitar_lote"),
     "arquivos_processo": ("listar_arquivos",),
     "anexar_arquivo": ("anexar_arquivo",),
     "meu_formato": ("ver_modelo",),
     "definir_formato": ("definir_modelo",),
     "remover_formato": ("remover_modelo",),
     "listar_solicitacoes": ("listar_solicitacoes",),
-    "decidir_solicitacao": ("decidir_solicitacao",),
+    "decidir_solicitacao": ("decidir_solicitacao", "decidir_lote"),
     "abrir_plantao": ("iniciar_plantao",),
     "acompanhar_lote": ("acompanhar_lote",),
     "acompanhar_sinal": ("historico_sinal",),
@@ -83,6 +88,94 @@ ROTAS = {
 }
 
 
+# ``/mcp?perfil=`` (D-107): o mesmo token, só as ferramentas do trabalho da vez. Vale para o que
+# é anunciado; a permissão continua sendo a do token.
+_CONSULTA = frozenset(
+    {
+        "arquivos_processo",
+        "buscar_pessoa",
+        "buscar_processos",
+        "colunas_disponiveis",
+        "consultar_sql",
+        "contar_processos",
+        "documentos_processo",
+        "esquema_sql",
+        "exportar_ab2l",
+        "ficha_processo",
+        "listar_solicitacoes",
+        "minhas_capacidades",
+        "o_que_mudou",
+        "perfil_pessoa",
+        "processos_da_pessoa",
+        "receitas",
+        "reportar_problema",
+        "solicitar_captura",
+    }
+)
+PERFIS = {
+    "consulta": _CONSULTA,
+    "curadoria": _CONSULTA
+    | {
+        "acompanhar_sinal",
+        "alterar_compartilhamento",
+        "anexar_arquivo",
+        "consultar_auditoria",
+        "criar_compartilhamento",
+        "decidir_solicitacao",
+        "definir_formato",
+        "ingerir_bruto",
+        "listar_compartilhamentos",
+        "listar_sinais",
+        "meu_formato",
+        "registrar_diagnostico",
+        "remover_formato",
+        "resolver_conflito",
+        "resumo_operacional",
+        "revogar_compartilhamento",
+    },
+    "parsers": frozenset(
+        {
+            "abrir_plantao",
+            "acompanhar_sinal",
+            "amostra_pendencia",
+            "buscar_processos",
+            "consultar_referencia",
+            "consultar_script",
+            "decidir_proposta",
+            "descartar_pendencia",
+            "diagnostico_operacional",
+            "exportar_ab2l",
+            "falhas_similares",
+            "ficha_processo",
+            "historico_script",
+            "ingerir_bruto",
+            "inspecionar_captura",
+            "listar_falhas",
+            "listar_referencias",
+            "listar_sinais",
+            "minhas_capacidades",
+            "monitorar_falhas",
+            "pacote_reparo",
+            "pendencias",
+            "preparar_reparo",
+            "propor_script",
+            "propostas_de_script",
+            "radar_parsers",
+            "reanalisar_processo",
+            "receitas",
+            "registrar_diagnostico",
+            "relatorios_radar",
+            "reprocessar_grupo",
+            "resumo_operacional",
+            "resumo_plantao",
+            "reverter_parser",
+            "salvar_referencia",
+            "testar_script",
+        }
+    ),
+}
+
+
 def _perfis(dep: Dependant) -> list[frozenset[str]]:
     regras = []
     if perfis := getattr(dep.call, "perfis_autorizados", None):
@@ -134,8 +227,13 @@ def catalogo(
     if ident.compartilhado:
         permitidas.intersection_update(LEITURAS_COMPARTILHADAS | ESCRITAS_COMPARTILHADAS)
         if ident.solicitar:
-            permitidas.add("solicitar_captura")
-        limites = {"o_que_mudou": {"somente_processos": True}}
+            permitidas |= SOLICITAR_COMPARTILHADO
+        limites = {
+            "o_que_mudou": {"somente_processos": True},
+            "acompanhar_sinal": {"somente_proprios": True},
+        }
+    elif ident.escopo is None:
+        permitidas -= SOLICITAR_COMPARTILHADO  # só cliente pede; quem cura usa a fila
     nomes = sorted(nome for nome, rotas in ROTAS.items() if permitidas.intersection(rotas))
     return {
         "papel": papel,

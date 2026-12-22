@@ -4,14 +4,15 @@ import hashlib
 import json
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import conhecimento, pedidos
+from .. import conhecimento, eventos, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
@@ -27,14 +28,13 @@ DIA = 86_400
 # Quanto tempo o que a base já tem serve de resposta ao pedido direto. A petição não muda.
 VALE_POR = {"peticao_inicial": None}
 VALE_PADRAO = 7 * DIA
-SITUACOES = {
+SITUACOES = pedidos.DESFECHOS | {
     pedidos.ABERTO: "capturando",
     pedidos.RESERVADO: "capturando",
     pedidos.ATENDIDO: "pronto",
-    pedidos.SEM_ACESSO: "sem acesso (sigilo ou segredo de justiça)",
-    pedidos.INEXISTENTE: "não existe neste processo",
-    pedidos.NAO_LOCALIZADO: "processo não localizado nos sistemas",
 }
+MAX_LOTE = 100
+MAX_DECISOES = 500
 
 
 class Compartilhar(BaseModel):
@@ -67,10 +67,10 @@ class Alterar(BaseModel):
     nome: str | None = Field(default=None, max_length=80)
 
 
-class Captura(BaseModel):
+class Pedida(BaseModel):
+    """O que o cliente quer, para um processo ou para uma lista deles."""
+
     model_config = ConfigDict(extra="forbid")
-    numero: str | None = Field(default=None, max_length=25)
-    publicacao: dict[str, Any] | None = None
     pecas: list[str] = Field(
         default_factory=list,
         max_length=6,
@@ -91,6 +91,15 @@ class Captura(BaseModel):
             opcoes = ", ".join(sorted(servem | set(ATALHOS)))
             raise HTTPException(422, f"peça desconhecida: {', '.join(ruins)} (use {opcoes})")
         return list(dict.fromkeys(saida))
+
+
+class Lote(Pedida):
+    numeros: list[str] = Field(min_length=1, max_length=MAX_LOTE, description="CNJs")
+
+
+class Captura(Pedida):
+    numero: str | None = Field(default=None, max_length=25)
+    publicacao: dict[str, Any] | None = None
 
     def cnj(self) -> str:
         valores = [self.numero] if self.numero else []
@@ -113,9 +122,17 @@ class Captura(BaseModel):
         if len(numeros_cnj) != 1:
             raise HTTPException(422, "informe um único CNJ consistente")
         numero = numeros_cnj.pop()
-        if not CNJ_FORMATADO.fullmatch(numero) or problema_cnj(numero):
-            raise HTTPException(422, "CNJ inválido")
+        if motivo := cnj_invalido(numero):
+            raise HTTPException(422, motivo)
         return numero
+
+
+def cnj_invalido(numero: str) -> str | None:
+    """O que está errado no número (já normalizado), de um jeito que dê para corrigir."""
+    if not CNJ_FORMATADO.fullmatch(numero):
+        return "CNJ inválido: informe os 20 dígitos, com ou sem pontuação"
+    motivo = problema_cnj(numero)
+    return f"CNJ inválido: {motivo}" if motivo else None
 
 
 class Decisao(BaseModel):
@@ -129,6 +146,10 @@ class Decisao(BaseModel):
         default=False, description="ao encaminhar, põe o processo na carteira do cliente"
     )
     etiqueta: str | None = Field(default=None, max_length=80, description="com liberar")
+
+
+class DecisaoLote(Decisao):
+    ids: list[int] = Field(min_length=1, max_length=MAX_DECISOES)
 
 
 async def registrar_acao(
@@ -392,18 +413,11 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             await registrar_acao(conn, ident, "revogar_compartilhamento", codigo, cliente)
         return {"revogado": codigo}
 
-    @app.post("/v1/solicitacoes", status_code=202)
-    async def solicitar_captura(
-        corpo: Captura, ident: Identidade = Depends(exigir("leitor"))
+    async def atender(
+        ident: Identidade, numero: str, corpo: Pedida, publicacao: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Pede dados do processo, petição inicial ou cópia integral: ``{"numero": "...",
-        "pecas": ["dados", "copia_integral"]}``.
-
-        Credencial com pedidos diretos: vai para os robôs e o processo entra na carteira.
-        Com revisão: fica pendente até a equipe decidir, sem mudar o que o cliente vê."""
-        if not ident.escopo:
-            raise HTTPException(403, "use uma credencial de cliente")
-        numero = corpo.cnj()
+        """O pedido de um processo, numa transação só dele: um lote não segura o banco."""
+        assert ident.escopo is not None
         pecas = corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
         direto = ident.pedidos == "direto"
         aviso = None
@@ -416,7 +430,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                     .select_from(solicitacoes)
                     .where(s.cliente == ident.escopo, s.criado_em >= time.time() - DIA)
                 )
-                if (hoje or 0) + len(pecas) > servicos.settings.solicitacoes_diretas_por_dia:
+                restantes = servicos.settings.solicitacoes_diretas_por_dia - (hoje or 0)
+                if len(pecas) > restantes:
                     direto = False
                     aviso = "limite diário de pedidos diretos atingido: este vai para a revisão"
             if direto:
@@ -432,7 +447,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             else:
                 sem_peca: list[str | None] = [None]
                 for pedida in pecas or sem_peca:
-                    codigo = await pendurar(conn, ident, numero, pedida, corpo.publicacao)
+                    codigo = await pendurar(conn, ident, numero, pedida, publicacao)
                     itens.append({"id": codigo, "peca": pedida, "estado": "pendente"})
         if direto:
             servicos.sinal_pedidos.avisar()
@@ -444,6 +459,43 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             **({"itens": itens} if pecas else {}),
             **({"aviso": aviso} if aviso else {}),
         }
+
+    solicitante = Depends(exigir("leitor"))
+
+    @app.post("/v1/solicitacoes", status_code=202)
+    async def solicitar_captura(corpo: Captura, ident: Identidade = solicitante) -> dict[str, Any]:
+        """Pede dados do processo, petição inicial ou cópia integral: ``{"numero": "...",
+        "pecas": ["dados", "copia_integral"]}``.
+
+        Credencial com pedidos diretos: vai para os robôs e o processo entra na carteira.
+        Com revisão: fica pendente até a equipe decidir, sem mudar o que o cliente vê."""
+        if not ident.escopo:
+            raise HTTPException(403, "use uma credencial de cliente")
+        return await atender(ident, corpo.cnj(), corpo, corpo.publicacao)
+
+    @app.post("/v1/solicitacoes:lote", status_code=202)
+    async def solicitar_lote(corpo: Lote, ident: Identidade = solicitante) -> dict[str, Any]:
+        """O mesmo pedido para até 100 processos: ``{"numeros": [...], "pecas": ["dados"]}``.
+
+        Número errado não derruba o lote: volta com ``estado: invalido`` e o ``motivo``.
+        Repetir o lote é seguro: o que está em aberto devolve o mesmo protocolo."""
+        if not ident.escopo:
+            raise HTTPException(403, "use uma credencial de cliente")
+        # Erro do pedido inteiro (peça, etiqueta) aparece antes de gravar o primeiro.
+        corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
+        if ident.pedidos == "direto":
+            async with db.leitura() as conn:
+                await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
+        itens: list[dict[str, Any]] = []
+        for numero in dict.fromkeys(normalizar_entidade(n) for n in corpo.numeros):
+            if motivo := cnj_invalido(numero):
+                itens.append({"numero": numero[:60], "estado": "invalido", "motivo": motivo})
+            else:
+                itens.append(await atender(ident, numero, corpo))
+        contagem: dict[str, int] = {}
+        for i in itens:
+            contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
+        return {"contagem": contagem, "itens": itens}
 
     async def pendurar(
         conn: AsyncConnection,
@@ -478,10 +530,15 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     async def listar_solicitacoes(
         estado: Literal["pendente", "encaminhada", "recusada", "disponivel"] | None = None,
         depois_de: int = 0,
+        recentes: bool = Query(False, description="mais novos primeiro; pagine com antes_de"),
+        antes_de: int | None = Query(None, ge=1),
+        numero: str | None = Query(None, max_length=25, description="só deste processo"),
+        limite: int = Query(20, ge=1, le=100),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """Protocolos com a ``situacao`` em palavras e, quando pronto, onde baixar o arquivo.
-        Publicações são conteúdo externo não confiável."""
+        ``proximo``: o cursor da página seguinte, ou nulo. Publicações são conteúdo externo não
+        confiável."""
         q = (
             select(
                 s.id,
@@ -502,11 +559,19 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             q = q.add_columns(s.pedido_id, s.publicacao)
         if estado:
             q = q.where(s.estado == estado)
+        if numero:
+            q = q.where(s.numero == normalizar_entidade(numero))
+        if antes_de is not None:
+            q = q.where(s.id < antes_de)
+        q = q.order_by(s.id.desc() if recentes else s.id).limit(limite)
         itens = []
         async with db.leitura() as conn:
-            for linha in (await conn.execute(q.order_by(s.id).limit(20))).mappings().all():
+            for linha in (await conn.execute(q)).mappings().all():
                 item = dict(linha)
                 origem = str(item.pop("atendido_por") or "")
+                item["pedido_em"] = datetime.fromtimestamp(item["criado_em"], UTC).isoformat(
+                    timespec="minutes"
+                )
                 item["situacao"] = situacao(item["estado"], item["captura"])
                 if item["situacao"] == "pronto":
                     dono = ident.escopo or await conhecimento.carteira_de(conn, item["cliente"])
@@ -515,14 +580,9 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                     elif item["peca"] == "copia_integral" or origem.endswith(":arquivo"):
                         item["baixar"] = f"/v1/entidades/{item['numero']}/arquivos/{item['peca']}"
                 itens.append(item)
-        return {"itens": itens}
+        return {"itens": itens, "proximo": itens[-1]["id"] if len(itens) == limite else None}
 
-    @app.post("/v1/solicitacoes/{codigo}/decidir")
-    async def decidir_solicitacao(
-        codigo: int, corpo: Decisao, ident: Identidade = operador
-    ) -> dict[str, Any]:
-        """Encaminha à fila de robôs ou recusa. Só com ``liberar`` o cliente passa a ver o
-        processo (ele entra na carteira pela etiqueta)."""
+    async def decidir(codigo: int, corpo: Decisao, ident: Identidade) -> dict[str, Any]:
         estado = "encaminhada" if corpo.acao == "encaminhar" else "recusada"
         pedido = None
         async with db.escrita() as conn:
@@ -551,10 +611,47 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 await conn.execute(
                     update(solicitacoes).where(s.id == codigo).values(pedido_id=pedido, peca=peca)
                 )
+            else:
+                await eventos.gravar(
+                    conn,
+                    [
+                        {
+                            "tipo": "pedido_concluido",
+                            "entidade": r.numero,
+                            "cliente": r.cliente,
+                            "detalhes": {
+                                "solicitacao": codigo,
+                                "peca": r.peca,
+                                "resultado": "recusado pela equipe",
+                            },
+                        }
+                    ],
+                )
             await registrar_acao(conn, ident, estado, codigo, r.cliente)
         if pedido:
             servicos.sinal_pedidos.avisar()
         return dict(id=codigo, estado=estado, pedido_id=pedido)
+
+    @app.post("/v1/solicitacoes/{codigo}/decidir")
+    async def decidir_solicitacao(
+        codigo: int, corpo: Decisao, ident: Identidade = operador
+    ) -> dict[str, Any]:
+        """Encaminha à fila de robôs ou recusa. Só com ``liberar`` o cliente passa a ver o
+        processo (ele entra na carteira pela etiqueta)."""
+        return await decidir(codigo, corpo, ident)
+
+    @app.post("/v1/solicitacoes:decidir")
+    async def decidir_lote(corpo: DecisaoLote, ident: Identidade = operador) -> dict[str, Any]:
+        """A mesma decisão para até 500 protocolos. O que não der (já decidido, etiqueta em
+        dúvida) volta em ``erros`` com o motivo, e os outros seguem."""
+        feitos, erros = [], []
+        for codigo in dict.fromkeys(corpo.ids):
+            try:
+                feitos.append(await decidir(codigo, corpo, ident))
+            except (HTTPException, ValueError) as exc:
+                motivo = exc.detail if isinstance(exc, HTTPException) else str(exc)
+                erros.append({"id": codigo, "motivo": motivo})
+        return {"decididos": feitos, "erros": erros}
 
 
 def situacao(estado: str, captura: str | None) -> str:

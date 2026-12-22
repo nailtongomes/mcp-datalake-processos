@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 
@@ -6,9 +7,10 @@ from fastapi.testclient import TestClient
 
 from datalake.api import capacidades, integrar
 from datalake.api.app import create_app
+from datalake.api.servidor_mcp import criar_servidor_mcp
 
 from .conftest import TOKENS, Cliente
-from .test_mcp import _ferramenta, _rpc
+from .test_mcp import _ferramenta
 
 URL = "/v1/capacidades"
 
@@ -16,13 +18,15 @@ URL = "/v1/capacidades"
 def test_contrato(cliente: Cliente) -> None:
     assert cliente.http.get(URL).status_code == 401
     assert cliente.http.get("/integracoes.json").json()["capacidades"] == URL
-    tools = _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]
-    assert {t["name"] for t in tools} == set(capacidades.ROTAS)
+    # Toda ferramenta tem rota mapeada, e toda rota mapeada tem ferramenta.
+    registradas = asyncio.run(criar_servidor_mcp(cliente.http.app).list_tools())
+    assert {t.name for t in registradas} == set(capacidades.ROTAS)
     indice = capacidades.indexar(cliente.http.app)
     mapeadas = {r for rotas in capacidades.ROTAS.values() for r in rotas}
     assert mapeadas - indice.keys() == {"ver_telemetria_md"}
     assert set(cliente.get(URL, "curador").json()["ferramentas"]) == set(capacidades.ROTAS) - {
-        "amostras_recentes"
+        "amostras_recentes",
+        "solicitar_captura",  # quem pede é o cliente; quem cura usa a fila
     }
 
 

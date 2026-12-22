@@ -1187,3 +1187,34 @@ isso espera um caso real. A API nunca busca a URL por conta própria.
 
 Petição inicial baixada como PDF fecha o pedido `peticao_inicial`: o catálogo passa a aceitar,
 para essa peça, um `arquivo` de nome "Petição inicial" (`por_tipo`), além do documento com texto.
+
+## Ninguém fica sem saída: agentes e clientes (0.7.0)
+
+**D-107. O MCP anuncia e explica só o que o token pode; erro diz o próximo passo.**
+Substitui, em D-49, a lista única de ferramentas e, em D-104, "é a única escrita". Um cliente lia
+instruções de curadoria e um robô recebia 68 ferramentas para usar 9. Lista longa custa contexto e
+faz o agente tentar o que dá 403.
+
+- `tools/list` e as instruções saem conforme o token, do mesmo catálogo de `minhas_capacidades`.
+  Isso só **esconde**: quem autoriza continua sendo a rota da API, então quem chamar pelo nome uma
+  ferramenta fora da lista recebe a resposta de sempre.
+- `/mcp?perfil=consulta|curadoria|parsers` encurta a lista de quem cura para o trabalho da vez.
+  Interseção com o que o token pode, nunca soma. Sem `perfil`, vem tudo o que o token alcança.
+- Ficha não encontrada diz o que fazer com as ferramentas que o token tem: completar o número,
+  corrigir o dígito ou pedir a captura. O texto é o mesmo exista ou não o processo na base, para
+  não contar a um cliente o que é de outro.
+- O cliente compartilhado passa a poder reportar problema e acompanhar a resposta do próprio
+  aviso. Sem isso, o dado errado só voltava por fora do sistema. Teto de 50 por dia por token.
+- As receitas que ele lê são só as dele; as demais citam rotas que o token não alcança.
+- Pedido em lote (`POST /v1/solicitacoes:lote`, até 100) e decisão em lote (`:decidir`, até 500):
+  cada item é uma transação, um errado não derruba os outros e repetir é seguro.
+- A lista de solicitações ganha `recentes` e `antes_de`. Sem eles, a API responde na ordem da
+  0.6.0; no painel e no MCP, os mais novos vêm primeiro.
+
+**D-108. O pedido que termina vira evento só de quem pediu.**
+O cliente só descobria que a captura terminou consultando a lista. `pedido_concluido` entra na
+trilha de D-66 com dono (`eventos.cliente`): capturado, sem acesso, inexistente, não localizado,
+esgotado, vencido, cancelado ou recusado. Evento com dono não aparece para outro cliente, nem com
+visão geral, nem na visão `eventos` do SQL de um leitor, porque quem pediu o quê é informação do
+cliente. O aviso não abre o processo: na revisão, ver a ficha continua dependendo de `liberar`.
+Evento sem dono segue como era. Webhook fica para quando houver quem o receba.

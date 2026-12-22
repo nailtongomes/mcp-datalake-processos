@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .pipeline import Conflito, NaoEncontrado
@@ -56,6 +56,12 @@ async def registrar(
     chave_primaria = resultado.inserted_primary_key
     assert chave_primaria is not None
     return int(chave_primaria[0])
+
+
+async def recentes(conn: AsyncConnection, autor: str, desde: float) -> int:
+    q = select(func.count()).select_from(sinais)
+    n = await conn.scalar(q.where(sinais.c.autor == autor, sinais.c.criado_em >= desde))
+    return int(n or 0)
 
 
 async def listar(

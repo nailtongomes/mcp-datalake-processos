@@ -35,6 +35,7 @@ TIPOS = (
     "pessoa_saiu",
     "contato_novo",
     "varredura",
+    "pedido_concluido",
 )
 MAX_POR_CONSOLIDACAO = 60  # reconsolidar por regra nova não pode inundar a trilha
 _TEXTO = 300
@@ -144,6 +145,7 @@ async def gravar(
     for v in valores:
         v.setdefault("entidade", None)
         v.setdefault("pessoa", None)
+        v.setdefault("cliente", None)
     if valores:
         await conn.execute(insert(eventos), valores)
     return len(valores)
@@ -161,7 +163,7 @@ def _desde_data(texto: str) -> float:
 
 def _escopo(cliente: str) -> Any:
     """Leitor: eventos dos processos que enxerga; os de pessoa (contato, varredura) quando a
-    pessoa aparece num processo da carteira dele."""
+    pessoa aparece num processo da carteira dele; e os que são só dele (D-108)."""
     da_carteira = or_(
         eventos.c.entidade.in_(entidades_do_cliente(cliente)),
         eventos.c.entidade.in_(entidades_da_visao(cliente)),
@@ -172,6 +174,7 @@ def _escopo(cliente: str) -> Any:
     return or_(
         da_carteira,
         and_(eventos.c.entidade.is_(None), eventos.c.pessoa.in_(pessoas_da_carteira)),
+        eventos.c.cliente == cliente,
     )
 
 
@@ -206,10 +209,16 @@ async def listar(
                 select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == etiqueta)
             )
         )
-    if cliente is not None and not ve_tudo(cliente):
-        q = q.where(_escopo(cliente))
+    if cliente is not None:
+        # Pedido de outro cliente não aparece nem para quem vê o mesmo processo.
+        q = q.where(or_(eventos.c.cliente.is_(None), eventos.c.cliente == cliente))
+        if not ve_tudo(cliente):
+            q = q.where(_escopo(cliente))
     q = q.order_by(desc(eventos.c.id) if recentes_primeiro else eventos.c.id).limit(limite)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]
+    for i in itens:
+        if (dono := i.pop("cliente")) and cliente is None:
+            i["cliente"] = dono
     proximo = max((i["id"] for i in itens), default=desde)
     return {"itens": itens, "proximo": proximo}
 
