@@ -1,0 +1,40 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "classe": "Procedimento comum",
+        "classe_codigo": "7",
+        "aviso_captura": null
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "4aaa70d6fb87e696e16d70e982e3f36c247a0b599222f6d5b5d3714cb829575a",
+            "descricao": "Publicado Intimação em 10/01/2025.",
+            "data_hora": "2025-01-10T12:10"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "documentos": [
+          {
+            "id": "123",
+            "nome": "Certidão",
+            "tipo": "Certidão",
+            "data_juntada": "2025-01-10T12:10"
+          }
+        ]
+      }
+    }
+  ]
+}

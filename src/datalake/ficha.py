@@ -375,18 +375,24 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             if script.get("versao"):
                 por += f" v{script['versao']}"
             bruto = r.get("bruto") or {}
-            instante = bruto.get("capturado_em")
-            quando = (
-                time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(instante))
-                if instante is not None
-                else "sem data"
-            )
+            quando = _instante_da_captura(bruto)
             linhas.append(
                 f"| `{r['chave']}` | {r['versao']} | {publicado} | {_celula(por)} | "
                 f"{bruto.get('id', '')} | {quando} |"
             )
         linhas.append("")
     return _limitar("\n".join(linhas).rstrip(), nota["entidade"]) + "\n"
+
+
+def _instante_da_captura(bruto: dict[str, Any]) -> str:
+    """Robô que não manda ``capturado_em``: vale a chegada, dita como estimativa (D-109). É a
+    mesma data que já ordenava as capturas."""
+    informado = bruto.get("capturado_em")
+    instante = bruto.get("recebido_em") if informado is None else informado
+    if instante is None:
+        return "sem data"
+    texto = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(instante))
+    return texto if informado is not None else f"{texto} (estimado: chegada)"
 
 
 def _limitar(texto: str, entidade: str) -> str:

@@ -172,18 +172,42 @@ def _reanalisar(args: argparse.Namespace) -> int:
         servicos = Servicos(get_settings())
         try:
             await servicos.iniciar()
+
+            async def lote(alvos: list[str]) -> dict[str, Any]:
+                return await reanalisar_lote(
+                    servicos.db,
+                    servicos.biblioteca,
+                    servicos.executor,
+                    alvos,
+                    aplicar=args.aplicar,
+                    quem="cli",
+                )
+
             alvos = list(args.entidades)
-            if args.defasadas or args.script:
-                d = await defasadas(servicos.db, servicos.biblioteca, args.script, args.limite)
-                alvos += [e for e in d["entidades"] if e not in alvos]
-            return await reanalisar_lote(
-                servicos.db,
-                servicos.biblioteca,
-                servicos.executor,
-                alvos[: args.limite],
-                aplicar=args.aplicar,
-                quem="cli",
-            )
+            if not (args.defasadas or args.script or args.fonte):
+                return await lote(alvos[: args.limite])
+            total: dict[str, Any] = {}
+            depois_de = args.depois_de
+            while True:
+                d = await defasadas(
+                    servicos.db,
+                    servicos.biblioteca,
+                    args.script,
+                    args.limite,
+                    fonte=args.fonte,
+                    depois_de=depois_de,
+                )
+                r = await lote([*alvos, *(e for e in d["entidades"] if e not in alvos)])
+                alvos = []
+                if total:
+                    r["entidades"] += total["entidades"]
+                    r["itens"] = total["itens"] + r["itens"]
+                    for k, v in total["resumo"].items():
+                        r["resumo"][k] = r["resumo"].get(k, 0) + v
+                total = r | {"proximo": d["proximo"]}
+                depois_de = d["proximo"]
+                if not (args.tudo and depois_de):
+                    return total
         finally:
             await servicos.fechar()
 
@@ -197,6 +221,8 @@ def _reanalisar(args: argparse.Namespace) -> int:
             print(f"{item['entidade']:28} {partes or item.get('erro', '')}")
         acao = "aplicada" if r["aplicado"] else "simulada (use --aplicar para gravar)"
         print(f"\n{r['entidades']} entidade(s), reanálise {acao}: {r['resumo']}")
+        if r.get("proximo"):
+            print(f"Há mais: continue com --depois-de {r['proximo']}, ou use --tudo.")
     return 0
 
 
@@ -353,7 +379,8 @@ def _ingerir(args: argparse.Namespace) -> int:
                         caminho = (pasta / item.pop("arquivo")).resolve()
                         if not caminho.is_relative_to(pasta) or not caminho.is_file():
                             raise ValueError("arquivo fora da pasta")
-                        item["conteudo"] = caminho.read_text(encoding="utf-8")
+                        # Sem traduzir CRLF: o bruto é o que o arquivo tem (D-109).
+                        item["conteudo"] = caminho.read_bytes().decode("utf-8")
                     if args.historico:
                         item["historico"] = True
                     itens.append(
@@ -404,8 +431,11 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("reanalisar", help="simula ou aplica a reanálise de fichas (D-39)")
     r.add_argument("entidades", nargs="*", help="números CNJ")
     r.add_argument("--script", help="as entidades com saída de versão velha deste script")
+    r.add_argument("--fonte", help="só as defasadas desta fonte (pje, pdpj...)")
     r.add_argument("--defasadas", action="store_true", help="as defasadas de qualquer script")
-    r.add_argument("--limite", type=int, default=200)
+    r.add_argument("--limite", type=int, default=200, help="processos por lote")
+    r.add_argument("--depois-de", help="continua a partir deste número")
+    r.add_argument("--tudo", action="store_true", help="todos os lotes, um depois do outro")
     r.add_argument("--aplicar", action="store_true", help="grava; sem isso só simula")
     r.add_argument("--json", action="store_true")
     r.set_defaults(func=_reanalisar)

@@ -4,6 +4,9 @@
   "description": "Dados de identificação do processo. v2: tribunal, comarca, grau e tipo_documento; documento de parte de preferência só com dígitos. v3: código da classe, data de autuação, competência, cargo judicial e as marcas da capa do PJe (segredo de justiça, justiça gratuita, tutela/liminar, prioridades), que pesam no risco e no acesso (segredo: o robô não vai conseguir ler).",
   "type": "object",
   "additionalProperties": false,
+  "x-transitorio": [
+    "aviso_captura"
+  ],
   "x-volatil": [
     "consultado_em"
   ],
@@ -308,7 +311,10 @@
       "type": "string"
     },
     "aviso_captura": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "processos_relacionados": {
       "type": "array",

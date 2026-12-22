@@ -234,6 +234,55 @@ def _equivalente(nome: str, sub: str, a: Any, b: Any) -> bool:
     return comparavel(a) == comparavel(b)
 
 
+_NOME_DE_ARQUIVO = re.compile(
+    r"(?i)^.+\.(?:pdf|html?|docx?|odt|rtf|txt|p7s|jpe?g|png|tiff?|xlsx?|zip|mp[34])$"
+    r"|^(?=\S*[_\d])\S+$"  # sem espaço, com sublinhado ou número: inicial_v2, DOC123
+)
+
+
+def _rotulos_do_documento(atual: dict[str, Any], item: dict[str, Any]) -> set[str]:
+    """Nome e tipo do mesmo documento (mesmo ``id``) em duas fontes: quando só muda o jeito de
+    rotular, fica o mais informativo e não há divergência (D-109). Devolve o que já resolveu.
+
+    Cosmético é: um texto conter todas as palavras do outro ("Petição (Petição inicial)" e
+    "Petição"); nome de arquivo contra descrição (o arquivo fica em ``nome_arquivo``); e nome que
+    só repete o tipo contra um título de verdade. Fora disso ("Sentença" e "Decisão") é
+    divergência e continua aparecendo."""
+    if atual.get("id") != item.get("id") or re.match(r"seq\d+$", str(item.get("id"))):
+        return set()  # "seq3" é a posição na lista de uma fonte, não um id do documento
+    resolvidos: set[str] = set()
+    # O tipo muda abaixo: antes, quem só repetia o próprio tipo no nome.
+    so_rotulo = [
+        bool(d.get("tipo")) and comparavel(d.get("nome")) == comparavel(d["tipo"])
+        for d in (atual, item)
+    ]
+    for sub in ("tipo", "nome"):
+        a, b = atual.get(sub), item.get(sub)
+        if not (isinstance(a, str) and isinstance(b, str) and a and b):
+            continue
+        if _equivalente("documentos", sub, a, b):
+            continue
+        if sub == "nome":
+            arquivo_a, arquivo_b = (bool(_NOME_DE_ARQUIVO.match(x.strip())) for x in (a, b))
+            if arquivo_a != arquivo_b:
+                atual["nome"], arquivo = (b, a) if arquivo_a else (a, b)
+                atual.setdefault("nome_arquivo", arquivo)
+                resolvidos.add(sub)
+                continue
+            if arquivo_a:
+                continue  # dois arquivos de nomes diferentes: pode não ser o mesmo
+        palavras_a, palavras_b = set(normalizar(a).split()), set(normalizar(b).split())
+        if palavras_a and palavras_b and (palavras_a <= palavras_b or palavras_b <= palavras_a):
+            if len(palavras_b) > len(palavras_a):
+                atual[sub] = b
+            resolvidos.add(sub)
+        elif sub == "nome" and so_rotulo[0] != so_rotulo[1]:
+            if so_rotulo[0]:
+                atual[sub] = b
+            resolvidos.add(sub)
+    return resolvidos
+
+
 def _juntar_listas(
     ordenados: list[Registro], bib: Biblioteca
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None]]:
@@ -330,7 +379,10 @@ def _juntar_listas(
                     continue
                 if r.fonte not in atual["fontes"]:
                     atual["fontes"].append(r.fonte)
+                rotulos = _rotulos_do_documento(atual, item) if nome == "documentos" else ()
                 for sub, valor in item.items():
+                    if sub in rotulos:
+                        continue
                     if isinstance(valor, dict) and sub in ("ids", "links"):
                         atual[sub] = {**valor, **(atual.get(sub) or {})}
                         continue

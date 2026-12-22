@@ -32,7 +32,9 @@ def _ref_bruto(linha: Any) -> dict[str, Any]:
         "hash": linha.hash_bruto,
         "origem": linha.origem,
         "trecho": linha.trecho,
+        # Nulo: o robô não disse quando capturou. ``recebido_em`` é a estimativa (D-109).
         "capturado_em": linha.capturado_em,
+        "recebido_em": linha.recebido_em,
         "historico": bool(linha.historico),
         "corpo_disponivel": linha.corpo_descartado_em is None,
     }
@@ -56,6 +58,7 @@ _COLS_LIMPO = (
     brutos.c.origem,
     brutos.c.trecho,
     brutos.c.capturado_em,
+    brutos.c.recebido_em,
     brutos.c.historico,
     brutos.c.corpo_descartado_em,
 )
@@ -236,6 +239,8 @@ async def listar_entidades(
             "partes": [p.get("nome") for p in res.get("partes", [])][:6],
             "indicadores": sorted(res.get("indicadores", {})),
         }
+        if campos.get("aviso_captura"):
+            item["aviso_captura"] = campos["aviso_captura"]
         itens.append(item)
     return {"itens": itens, "proximo": itens[-1]["entidade"] if mais and itens else None}
 
@@ -381,6 +386,9 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
     com_conflito = int(
         (await conn.execute(select(func.count()).where(entidades.c.conflitos > 0))).scalar_one()
     )
+    parciais = await contar(
+        func.json_extract(entidades.c.resumo, "$.campos.aviso_captura").is_not(None)
+    )
     pct = round(100 * automaticos / processados, 1) if processados else None
 
     texto = f"{_plural(tratados, 'tratado', 'tratados')}"
@@ -408,6 +416,7 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
         "na_fila": na_fila,
         "itens_parados": parados,
         "grupos_abertos": len(abertos),
+        "capturas_parciais": parciais,
         "formatos_novos": novos_formatos,
         "pendencia_mais_antiga_seconds": (
             round(agora - min(g.primeiro_visto for g in abertos), 1) if abertos else None
@@ -433,6 +442,9 @@ async def consolidado(conn: AsyncConnection, entidade: str) -> dict[str, Any] | 
     return None if linha is None else dict(linha.consolidado)
 
 
+_ROTULOS_DOCUMENTO = ("nome", "tipo", "nome_arquivo")
+
+
 def filtrar_documentos(
     entidade: str,
     c: dict[str, Any],
@@ -451,7 +463,11 @@ def filtrar_documentos(
         docs = [d for d in docs if alvo in normalizar(d.get("tipo"))]
     if q:
         alvo = normalizar(q)
-        docs = [d for d in docs if alvo in normalizar(f"{d.get('nome', '')} {d.get('tipo', '')}")]
+        docs = [
+            d
+            for d in docs
+            if alvo in normalizar(" ".join(str(d.get(k) or "") for k in _ROTULOS_DOCUMENTO))
+        ]
     if ident:
         docs = [
             d

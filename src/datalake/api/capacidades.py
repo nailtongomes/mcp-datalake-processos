@@ -71,6 +71,7 @@ ROTAS = {
     "propor_script": ("propor",),
     "propostas_de_script": ("listar_propostas", "ver_proposta"),
     "radar_parsers": ("ver_radar",),
+    "reanalisar_defasadas": ("reanalisar_lote",),
     "reanalisar_processo": ("reanalisar",),
     "receitas": ("ver_receita", "ver_receitas"),
     "registrar_diagnostico": ("andamento_sinal",),
@@ -161,6 +162,7 @@ PERFIS = {
             "propor_script",
             "propostas_de_script",
             "radar_parsers",
+            "reanalisar_defasadas",
             "reanalisar_processo",
             "receitas",
             "registrar_diagnostico",
@@ -218,6 +220,7 @@ def catalogo(
         limites["amostra_pendencia"] = {"sanitizar": True}
         limites["inspecionar_captura"] = {"sanitizar": True}
     if papel == "ia":
+        limites["reanalisar_defasadas"] = {"aplicar": False}
         limites["reanalisar_processo"] = {"aplicar": False}
     if papel == "leitor":
         limites["consultar_script"] = {"nome": None}

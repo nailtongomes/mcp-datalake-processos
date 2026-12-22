@@ -286,10 +286,18 @@ vinculos = Table(
     Column("polo", String(10), nullable=True),
     Column("documento", String(20), nullable=True),  # como veio (só dígitos), mesmo inválido
     Column("representa", String(300), nullable=True),  # advogado: nome da parte
+    # OAB suplementar: a chave principal do mesmo advogado neste processo (D-109). A linha só
+    # serve para achar por ela; quem conta e lista usa as linhas sem ``principal``.
+    Column("principal", String(140), nullable=True),
 )
 Index("ix_vinculos_chave", vinculos.c.chave, vinculos.c.entidade)
 Index("ix_vinculos_nome", vinculos.c.nome_norm)
 Index("ix_vinculos_entidade", vinculos.c.entidade)
+Index(
+    "ix_vinculos_principal",
+    vinculos.c.principal,
+    sqlite_where=vinculos.c.principal.is_not(None),
+)
 
 # D-58: contato de pessoa (telefone, e-mail, endereço) com a origem; só ia e curador leem.
 contatos = Table(

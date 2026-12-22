@@ -247,6 +247,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         parado_ha_dias: int | None = None,
         sem_atualizacao_dias: int | None = None,
         minima: bool = False,
+        apenas_parciais: bool = False,
         limite: int = 20,
         depois_de: str | None = None,
     ) -> str | CallToolResult:
@@ -258,7 +259,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         (ativo, passivo, outros). ``distribuido_desde``/``ate`` (AAAA-MM-DD),
         ``valor_min``/``max`` (valor da causa), ``parado_ha_dias`` (sem andamento há N dias),
         ``sem_atualizacao_dias`` (ficha velha: peça captura), ``minima`` (só descoberta, nada
-        capturado). Pagine com ``depois_de`` = o último CNJ recebido. Uma linha por processo."""
+        capturado), ``apenas_parciais`` (a captura avisou que faltam páginas: peça de novo).
+        Pagine com ``depois_de`` = o último CNJ recebido. Uma linha por processo."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         for nome, valor in (
             ("q", q),
@@ -283,6 +285,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             params["conflitos"] = "true"
         if minima:
             params["minima"] = "true"
+        if apenas_parciais:
+            params["apenas_parciais"] = "true"
         status, r = await api.chamar(ctx, "GET", "/v1/entidades", params=params)
         if status != 200:
             return _erro(r)
@@ -299,6 +303,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 extra.append("indicadores: " + ", ".join(i["indicadores"]))
             if i.get("conflitos"):
                 extra.append(f"{i['conflitos']} conflito(s) entre fontes")
+            if i.get("aviso_captura"):
+                extra.append(f"captura parcial: {i['aviso_captura']}")
             if i.get("etiquetas"):
                 extra.append("etiquetas: " + ", ".join(i["etiquetas"]))
             linhas.append(f"- {i['entidade']}" + (f" — {'; '.join(extra)}" if extra else ""))
@@ -336,6 +342,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         dados = r.json()
         outros = [n for n in p["nomes"] if n != p["nome"]]
         cabeca = f"{p['chave']} — {p['nome'] or 'sem nome'}: {p['processos']} processo(s)"
+        if p.get("oabs"):
+            cabeca += f" · OABs: {', '.join(p['oabs'])}"
         if outros:
             cabeca += f" (também escrito: {'; '.join(outros[:5])})"
         linhas = []
@@ -358,8 +366,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def buscar_pessoa(ctx: Context, nome_completo: str) -> str | CallToolResult:
         """Pessoas e advogados com este nome (aceita omitir S.A. e Ltda.). Cada
-        documento é uma pessoa diferente; quem aparece sem documento fica à parte. Não conclua
-        que dois registros com o mesmo nome são a mesma pessoa."""
+        documento é uma pessoa diferente; quem aparece sem documento fica à parte. Advogado com
+        OAB em mais de uma UF vem num registro só, com todas. Não conclua que dois registros com
+        o mesmo nome são a mesma pessoa."""
         status, r = await api.chamar(ctx, "GET", "/v1/pessoas", params={"nome": nome_completo})
         if status != 200:
             return _erro(r)
@@ -369,6 +378,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         linhas = [
             f"- {i['chave'] or 'sem documento'} ({i['papel']}) — {i['nome']}: "
             f"{i['processos']} processo(s)"
+            + (f" · OABs: {', '.join(i['oabs'])}" if i.get("oabs") else "")
             for i in itens
         ]
         return f"{len(itens)} registro(s):\n" + "\n".join(linhas)
@@ -1047,6 +1057,30 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     ) -> str | CallToolResult:
         """Simula com a biblioteca ativa. Só curador pode aplicar mudanças históricas."""
         return await postar(ctx, f"/v1/entidades/{_cnj(numero)}/reanalisar", aplicar=aplicar)
+
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def reanalisar_defasadas(
+        ctx: Context,
+        script: str | None = None,
+        fonte: str | None = None,
+        aplicar: bool = False,
+        limite: int = 20,
+        depois_de: str | None = None,
+    ) -> str | CallToolResult:
+        """Refaz as fichas cuja saída veio de versão antiga de um parser, depois de atualizar o
+        serviço. Filtre por ``script`` ou ``fonte``; sem filtro, todas. ``aplicar=false`` só
+        simula e mostra o que mudaria. Só curador aplica. Repita com ``depois_de`` = o
+        ``proximo`` recebido até ele vir nulo."""
+        return await postar(
+            ctx,
+            "/v1/reanalises:lote",
+            script=script,
+            fonte=fonte,
+            defasadas=True,
+            aplicar=aplicar,
+            limite=max(1, min(limite, 200)),
+            depois_de=depois_de,
+        )
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def testar_script(

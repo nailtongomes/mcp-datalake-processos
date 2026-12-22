@@ -150,12 +150,13 @@ async def _conhecidos(conn: AsyncConnection, chaves: set[str]) -> set[tuple[str,
     return achados
 
 
-async def da_pessoa(conn: AsyncConnection, chave: str) -> list[dict[str, Any]]:
-    """Contatos da chave, agrupados pelo valor: cada um com as fontes que o confirmam."""
+async def da_pessoa(conn: AsyncConnection, chaves: list[str]) -> list[dict[str, Any]]:
+    """Contatos da pessoa (todas as OABs dela, D-109), agrupados pelo valor: cada um com as
+    fontes que o confirmam."""
     linhas = (
         await conn.execute(
             select(contatos)
-            .where(contatos.c.chave == chave)
+            .where(contatos.c.chave.in_(chaves))
             .order_by(contatos.c.tipo, contatos.c.atualizado_em.desc())
         )
     ).all()
@@ -186,15 +187,17 @@ async def da_pessoa(conn: AsyncConnection, chave: str) -> list[dict[str, Any]]:
     )
 
 
-async def apagar(conn: AsyncConnection, contato_id: int | None, chave: str | None) -> int:
+async def apagar(
+    conn: AsyncConnection, contato_id: int | None, chaves: list[str] | None = None
+) -> int:
     """Um contato pelo id, ou todos de uma pessoa (pedido de eliminação do titular)."""
-    if contato_id is None and chave is None:
+    if contato_id is None and not chaves:
         raise ValueError("informe o id do contato ou a pessoa")
     consulta = delete(contatos)
     if contato_id is not None:
         consulta = consulta.where(contatos.c.id == contato_id)
-    if chave is not None:
-        consulta = consulta.where(contatos.c.chave == chave)
+    if chaves:
+        consulta = consulta.where(contatos.c.chave.in_(chaves))
     return (await conn.execute(consulta)).rowcount or 0
 
 

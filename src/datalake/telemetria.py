@@ -374,6 +374,7 @@ async def coletar(
             "agora": _iso(agora),
             "scripts": sorted(f"{s.nome}@{s.versao}" for s in biblioteca.scripts.values()),
             "schemas": len(biblioteca.schemas),
+            "scripts_sobrepostos": biblioteca.sobreposicoes,
             "robos_dias_uteis": settings.robos_dias_uteis,
         },
         "volume_24h": {
@@ -540,6 +541,40 @@ def _m(
         "evidencia": evidencia,
         "onde": rota,
     }
+
+
+_SOBREPOSTOS = {
+    "concorre": (
+        "media",
+        "script(s) local(is) reconhecem o mesmo layout de um script da biblioteca",
+        "Comparar os dois numa amostra (testar_script com bruto_id). Se o da biblioteca basta, "
+        "retirar o local; se não, corrigir o da biblioteca. Vale o tentado_primeiro.",
+    ),
+    "substitui": (
+        "baixa",
+        "script(s) local(is) no lugar do da imagem",
+        "É a correção aprovada pela API em uso. Levar para o repositório para a próxima imagem.",
+    ),
+    "ignorado": (
+        "baixa",
+        "script(s) local(is) parados: a imagem já tem versão igual ou maior",
+        "Nada muda na esteira. Pode apagar o arquivo em pacote-local/scripts.",
+    ),
+}
+
+
+def _sobrepostos(lista: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    saida = []
+    for situacao, (gravidade, titulo, acao) in _SOBREPOSTOS.items():
+        achados = [x for x in lista if x["situacao"] == situacao]
+        if achados:
+            evidencia = {
+                "scripts": [{k: v for k, v in x.items() if k != "situacao"} for x in achados[:10]],
+                "total": len(achados),
+            }
+            codigo = f"script_{situacao}"
+            saida.append(_m(codigo, gravidade, f"{len(achados)} {titulo}", acao, evidencia, None))
+    return saida
 
 
 def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, Any]]:
@@ -748,6 +783,8 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "/v1/auditoria?acao=suspeito",
             )
         )
+
+    saida.extend(_sobrepostos(t["servico"].get("scripts_sobrepostos") or []))
 
     if paradas := (t.get("descoberta") or {}).get("minimas_paradas_7d"):
         saida.append(

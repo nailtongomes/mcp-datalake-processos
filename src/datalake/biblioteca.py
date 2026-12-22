@@ -263,11 +263,20 @@ class Candidato:
     rank: tuple[int, int]  # (casa com o motor, prioridade): maior vem primeiro
 
 
+# Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
+# recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
+PROJECAO = 1
+
+
 @dataclass
 class Biblioteca:
     schemas: dict[str, Schema] = field(default_factory=dict)  # tipo -> versão vigente
     scripts: dict[str, Script] = field(default_factory=dict)
     pastas: list[Path] = field(default_factory=list)
+    # Script local de mesmo nome que um da imagem, e o que a conferência ao subir achou (D-109).
+    # Fora da comparação: a publicação confere se a biblioteca carregada é a prevista.
+    locais: list[dict[str, Any]] = field(default_factory=list, compare=False)
+    sobreposicoes: list[dict[str, Any]] = field(default_factory=list, compare=False)
     prioridade_fontes: list[str] = field(default_factory=list)
     # Quem só leva a captura (n8n): a fonte dos fragmentos é a que o script deduz (D-50).
     transportes: set[str] = field(default_factory=set)
@@ -292,6 +301,7 @@ class Biblioteca:
     def regras_sha(self) -> str:
         """Muda quando muda o que a visão consolidada lê: reconsolidar as entidades (D-20)."""
         regras = {
+            "projecao": PROJECAO,
             "prioridade": self.prioridade_fontes,
             "provisorias": sorted(self.provisorias),
             "pacotes": self.regras_pacote,
@@ -730,7 +740,16 @@ def carregar(pastas: Iterable[Path], local: Path | None = None) -> Biblioteca:
             script = _ler_script(caminho, pasta.name)
             existente = bib.scripts.get(script.nome)
             if existente is not None and pasta == local:
-                if script.versao > existente.versao:
+                vale = script.versao > existente.versao
+                bib.locais.append(
+                    {
+                        "script": script.nome,
+                        "versao": script.versao,
+                        "situacao": "substitui" if vale else "ignorado",
+                        "com": f"{existente.nome}@{existente.versao}",
+                    }
+                )
+                if vale:
                     bib.scripts[script.nome] = script
                 continue
             if existente is not None:

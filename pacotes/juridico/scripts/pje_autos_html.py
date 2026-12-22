@@ -1,4 +1,7 @@
-"""Autos do PJe. Cada página acrescenta apenas os eventos nela visíveis."""
+"""Autos do PJe. Cada página acrescenta apenas os eventos nela visíveis.
+
+(v3) Página única declarada: ``aviso_captura`` sai nulo e apaga o aviso da captura parcial
+anterior. Sem a contagem de páginas no HTML, o aviso anterior fica."""
 
 import hashlib
 import re
@@ -6,7 +9,7 @@ import re
 from selectolax.lexbor import LexborHTMLParser
 
 TIPO = "captura"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("html",)
 MOTORES = ("pje",)
 _MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
@@ -50,10 +53,13 @@ def extrai(item):
                 capa[flag] = valor.lower() == "sim"
     paginas = dom.css_first("#totalPaginas")
     atual = dom.css_first("#paginaAtual")
-    if paginas and int(paginas.attributes["value"]) > 1:
+    if paginas:
+        # Nulo quando veio tudo: apaga o aviso de uma captura parcial anterior.
         capa["aviso_captura"] = (
             f"PJe parcial, página {atual.attributes['value'] if atual else '?'} "
             f"de {paginas.attributes['value']}"
+            if int(paginas.attributes["value"]) > 1
+            else None
         )
     frag = [{"tipo": "capa", "dados": capa}] if capa.get("classe") else []
     movimentos = []
