@@ -26,6 +26,7 @@ from sqlalchemy import Select, and_, case, delete, func, insert, literal, or_, s
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
+from . import faltas
 from .biblioteca import Biblioteca
 from .chaves import (
     CNJ_FORMATADO,
@@ -89,6 +90,7 @@ class Filtro:
     valor_max: float | None = None
     parado_ha_dias: int | None = None  # último andamento/publicação há pelo menos N dias
     sem_atualizacao_dias: int | None = None  # ficha sem consolidar há pelo menos N dias
+    falta: str | None = None  # processos sem este dado (códigos em faltas.FALTAS, D-116)
 
     def chaves_pessoa(self) -> list[str]:
         chaves = []
@@ -230,6 +232,8 @@ class Filtro:
             consulta = consulta.where(
                 entidades.c.atualizado_em < agora - self.sem_atualizacao_dias * 86_400
             )
+        if self.falta:
+            consulta = consulta.where(faltas.condicao(self.falta))
         return consulta
 
 

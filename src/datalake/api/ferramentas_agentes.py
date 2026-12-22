@@ -38,6 +38,14 @@ class Anotacao(BaseModel):
     documento: str | None = Field(default=None, description="id do documento lido")
 
 
+SITUACAO_DO_PEDIDO = {
+    "pronto": "em dia",
+    "capturando": "captura pedida, ainda não chegou",
+    "em_analise": "aguardando a equipe",
+    "nao_deu": "não deu para obter tudo",
+}
+
+
 class DecisaoConflito(BaseModel):
     model_config = ConfigDict(extra="forbid")
     entidade: str = Field(description="CNJ")
@@ -87,6 +95,27 @@ def _resumo(i: dict[str, Any]) -> str:
     return f"- {i['numero']} [{confia}] — " + "; ".join(partes)
 
 
+def _entrega(i: dict[str, Any]) -> str:
+    """Um processo pedido: em que pé está e, se houver, a ficha."""
+    if i["situacao"] == "invalido":
+        return f"{_texto(i['numero'], 40)}: {i['motivo']}"
+    linhas = [f"{i['numero']}: {SITUACAO_DO_PEDIDO[i['situacao']]}"]
+    for p in i["pedidos"]:
+        if p["situacao"] == "pronto":
+            continue
+        texto = f"- {p['peca']}: {p.get('motivo', '')}"
+        if p.get("previsao"):
+            texto += f" (costuma levar {p['previsao']['tipico_minutos']} min)"
+        linhas.append(texto)
+    if "aviso" in i:
+        linhas.append(f"- aviso: {i['aviso']}")
+    if isinstance(conteudo := i.get("ficha"), str):
+        linhas.append("\n" + conteudo)
+    elif conteudo:
+        linhas.append(_resumo({"numero": i["numero"], **conteudo}))
+    return "\n".join(linhas)
+
+
 def registrar(servidor: MCPServer, api: Api) -> None:
     leitura = ToolAnnotations(read_only_hint=True, destructive_hint=False)
     registro = ToolAnnotations(read_only_hint=False, destructive_hint=False)
@@ -98,6 +127,107 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     async def postar(ctx: Context, caminho: str, dados: dict[str, Any]) -> httpx.Response:
         return (await api.chamar(ctx, "POST", caminho, json=dados))[1]
+
+    @servidor.tool(annotations=registro, structured_output=False)
+    async def obter_processos(
+        ctx: Context,
+        numeros: list[str] | str,
+        pecas: list[str] | None = None,
+        max_dias: int | None = None,
+        atualizar: bool = False,
+        etiqueta: str | None = None,
+        formato: Literal["auto", "completa", "resumo", "json"] = "auto",
+    ) -> str | CallToolResult:
+        """Quero este processo: comece por aqui. Entrega a ficha se está em dia; se falta ou está
+        velha, pede a captura e diz quanto costuma levar. Até 20 CNJs. Repetir a chamada
+        acompanha o pedido, sem duplicar. ``pecas``: dados (o padrão), peticao_inicial,
+        copia_integral. ``max_dias``: aceita captura de até N dias (padrão 7). ``atualizar``:
+        captura nova mesmo assim, ou insiste no que não deu. ``etiqueta``: cliente com mais de
+        uma. ``auto``: um número traz a ficha inteira; vários, o resumo. ``json``: a ficha com o
+        valor direto em cada campo, para programa ler."""
+        lista = [numeros] if isinstance(numeros, str) else numeros
+        completa = formato == "completa" or (formato == "auto" and len(lista) == 1)
+        r = await postar(
+            ctx,
+            "/v1/processos",
+            {
+                "numeros": lista,
+                "pecas": pecas or [],
+                "max_dias": max_dias,
+                "atualizar": atualizar,
+                "etiqueta": etiqueta,
+                "formato": "simples" if formato == "json" else "md" if completa else "resumo",
+            },
+        )
+        if r.status_code != 200:
+            return erro(r)
+        if formato == "json":
+            return r.text
+        d = r.json()
+        partes = [_entrega(i) for i in d["itens"]]
+        if d["contagem"].get("capturando"):
+            partes.append("Leva de minutos a horas: não consulte em laço, volte mais tarde.")
+        if d["faltam"]:
+            partes.append(f"A ficha não coube; peça à parte: {', '.join(d['faltam'])}.")
+        return "\n\n".join(partes)
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def o_que_falta(ctx: Context, etiqueta: str | None = None) -> str | CallToolResult:
+        """Quantos processos da carteira (ou da ``etiqueta``) estão sem classe, valor da causa,
+        partes, andamentos..., e em quantos vale pedir captura. A lista de cada um sai em
+        buscar_processos(falta="valor_causa"); pedir_capturas(falta="valor_causa") pede."""
+        r = await ler(ctx, "/v1/faltas", etiqueta=etiqueta)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        linhas = [f"{d['processos']} processo(s), {d['minimas']} só com o número ou pouco mais."]
+        for i in d["itens"]:
+            if i["processos"]:
+                linhas.append(
+                    f"- sem {i['o_que']} (falta={i['codigo']}): {i['processos']}; "
+                    f"vale pedir em {i['da_para_pedir']} (peças: {', '.join(i['pecas'])})"
+                )
+        return "\n".join(linhas) if len(linhas) > 1 else linhas[0] + " Nada falta."
+
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def manter_atualizado(
+        ctx: Context,
+        etiqueta: str | None = None,
+        numero: str | None = None,
+        dias: int = 30,
+        pecas: list[str] | None = None,
+        aplicar: bool = False,
+        parar: int | None = None,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Recaptura a cada ``dias`` um processo (``numero``) ou tudo o que tiver
+        a ``etiqueta``, inclusive o que a ganhar depois. Por padrão só diz quantos pedidos por dia
+        isso cria; ``aplicar=true`` grava. Sem argumentos: as regras em vigor. ``parar`` = o id de
+        uma regra: remove."""
+        if parar is not None:
+            _, r = await api.chamar(ctx, "DELETE", f"/v1/acompanhamentos/{parar}")
+            return f"Regra {parar} removida: {r.json()['alvo']}." if r.is_success else erro(r)
+        if not etiqueta and not numero:
+            r = await ler(ctx, "/v1/acompanhamentos")
+            return r.text if r.status_code == 200 else erro(r)
+        corpo: dict[str, Any] = {
+            "etiqueta": etiqueta,
+            "numero": numero,
+            "dias": dias,
+            "simular": not aplicar,
+        }
+        if pecas:
+            corpo["pecas"] = pecas
+        _, r = await api.chamar(ctx, "PUT", "/v1/acompanhamentos", json=corpo)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        texto = (
+            f"{d['etiqueta'] or d['numero']}: {d['processos']} processo(s) a cada {d['dias']} "
+            f"dia(s), peças {', '.join(d['pecas'])}; cerca de {d['pedidos_por_dia']} pedidos/dia."
+        )
+        if d["simulado"]:
+            return f"Simulação, nada gravado. {texto} Se estiver certo, repita com aplicar=true."
+        return f"Gravado (regra {d['id']}). {texto} Pedidos feitos agora: {d['pedidos_agora']}."
 
     @servidor.tool(annotations=leitura, structured_output=False)
     async def andamentos_processo(
@@ -170,6 +300,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         for i in d["itens"]:
             if i["estado"] == "invalido":
                 linhas.append(f"- {i['numero']}: número inválido ({i['motivo']})")
+            elif "situacao" in i:
+                linhas.append(
+                    f"- {i['numero']}: sem ficha ainda, {SITUACAO_DO_PEDIDO[i['situacao']]}"
+                )
             elif i["estado"] != "ok":
                 linhas.append(f"- {i['numero']}: sem ficha para este token")
             else:
@@ -399,21 +533,27 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         numeros: list[str] | None = None,
         etiqueta: str | None = None,
         parciais: bool = False,
+        falta: str | None = None,
         pecas: list[str] | None = None,
         se_mais_velho_que_dias: float | None = None,
         prioridade: int = 5,
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta`` ou ``parciais=true`` (fichas em que faltaram páginas; pode somar
-        ``etiqueta``). ``pecas``: dados (capa e andamentos, o padrão), documentos,
-        peticao_inicial, copia_integral. Por padrão só conta quantos pedidos seriam;
-        ``aplicar=true`` grava. Pedido igual em aberto não duplica; use
-        ``se_mais_velho_que_dias`` para não repetir o que é recente."""
-        if numeros and (etiqueta or parciais):
-            return falha("Use numeros ou etiqueta/parciais, não os dois.", "Faça duas chamadas.")
-        if not (numeros or etiqueta or parciais):
-            return falha("Diga o que capturar.", "Informe numeros, etiqueta ou parciais=true.")
+        ``etiqueta`` ou ``parciais=true`` (fichas em que faltaram páginas) ou
+        ``falta`` (só o que pode trazer este dado, com o código de o_que_falta; a peça é
+        escolhida sozinha); os dois últimos podem somar ``etiqueta``. ``pecas``: dados (capa e
+        andamentos, o padrão), documentos, peticao_inicial, copia_integral. Por padrão só
+        conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
+        não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
+        if numeros and (etiqueta or parciais or falta):
+            return falha(
+                "Use numeros ou etiqueta/parciais/falta, não os dois.", "Faça duas chamadas."
+            )
+        if not (numeros or etiqueta or parciais or falta):
+            return falha(
+                "Diga o que capturar.", "Informe numeros, etiqueta, falta ou parciais=true."
+            )
         if len(numeros or []) > 5000:
             return falha("Informe até 5000 números.", "Divida a lista.")
         r = await postar(
@@ -423,7 +563,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "numeros": numeros or [],
                 "etiqueta": etiqueta,
                 "parciais": parciais,
-                "pecas": pecas or ["dados"],
+                "falta": falta,
+                "pecas": [] if falta else pecas or ["dados"],
                 "se_mais_velho_que_dias": se_mais_velho_que_dias,
                 "prioridade": prioridade,
                 "simular": not aplicar,

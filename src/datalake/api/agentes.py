@@ -13,20 +13,30 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert
 
-from .. import conhecimento, consultas, curadoria, eficiencia, leitura, relacoes
+from .. import (
+    conhecimento,
+    consultas,
+    curadoria,
+    eficiencia,
+    entrega,
+    faltas,
+    leitura,
+    relacoes,
+)
 from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
 from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..pipeline import NaoEncontrado
 from ..schema import auditoria
 from ..servicos import Servicos
+from ..simples import ficha_simples
 from .auth import Identidade, exigir
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
 # Vinte fichas inteiras não cabem no contexto de um modelo: o que passar do teto fica em
 # ``faltam`` para a chamada seguinte. Em JSON o teto só protege a memória do serviço.
-TETO = {"md": 60_000, "json": 8_000_000}
+TETO = {"md": 60_000, "simples": 2_000_000, "json": 8_000_000}
 MAX_DECISOES = 200
 LOTE_RELACAO = 100  # por transação: planilha grande não faz a captura dos robôs esperar
 
@@ -215,13 +225,14 @@ def registrar(
     @app.get("/v1/fichas", tags=["consumo"], response_model=None)
     async def varias_fichas(
         numeros: str = Query(max_length=1000, description=f"até {MAX_FICHAS} CNJs, com vírgula"),
-        formato: Literal["resumo", "md", "json"] = "resumo",
+        formato: Literal["resumo", "simples", "md", "json"] = "resumo",
         ident: Identidade = consumidor,
     ) -> JSONResponse:
-        """Várias fichas numa chamada. ``resumo``: o essencial e se dá para confiar; ``md`` e
-        ``json``: a ficha inteira, até o teto de tamanho (o que não coube volta em ``faltam``,
-        para a próxima chamada). Número errado ou fora da carteira vem com o estado dele e não
-        derruba os outros."""
+        """Várias fichas numa chamada. ``resumo``: o essencial e se dá para confiar; ``simples``
+        (valor direto, fontes à parte), ``md`` e ``json``: a ficha inteira, até o teto de tamanho
+        (o que não coube volta em ``faltam``, para a próxima chamada). Número errado ou fora da
+        carteira vem com o estado dele, e com o pedido em andamento se houver, e não derruba os
+        outros."""
         pedidos = list(dict.fromkeys(n.strip() for n in numeros.split(",") if n.strip()))
         if not 1 <= len(pedidos) <= MAX_FICHAS:
             raise HTTPException(422, f"informe de 1 a {MAX_FICHAS} números, separados por vírgula")
@@ -238,6 +249,7 @@ def registrar(
             curtos = (
                 await leitura.resumos(conn, visiveis, ident.escopo) if formato == "resumo" else {}
             )
+            em_pe = await entrega.andamento(conn, list(nomes.values()), ident.escopo)
             for nome in dict.fromkeys(nomes.values()):
                 if formato == "resumo":
                     conteudo = curtos.get(nome)
@@ -256,7 +268,11 @@ def registrar(
                         nota["confianca"] = await leitura.confianca_da_nota(
                             conn, nota, ident.escopo
                         )
-                        if formato == "md":
+                        nota["falta"] = faltas.da_ficha(nota)
+                        if formato == "simples":
+                            conteudo = {"ficha": ficha_simples(nota)}
+                            tamanho = len(json.dumps(conteudo, default=str))
+                        elif formato == "md":
                             conteudo = {"texto": ficha_markdown(nota)}
                             tamanho = len(conteudo["texto"])
                         else:
@@ -277,7 +293,7 @@ def registrar(
                 itens.append(
                     {"numero": nome[:60], "estado": "invalido", "motivo": motivo}
                     if motivo
-                    else {"numero": nome, "estado": "nao_encontrada"}
+                    else {"numero": nome, "estado": "nao_encontrada", **em_pe.get(nome, {})}
                 )
         contagem: dict[str, int] = {}
         for i in itens:

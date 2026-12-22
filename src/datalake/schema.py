@@ -371,6 +371,23 @@ pedidos = Table(
 Index("ix_pedidos_fila", pedidos.c.estado, pedidos.c.sistema, pedidos.c.prioridade)
 Index("ix_pedidos_entidade", pedidos.c.entidade, pedidos.c.peca, pedidos.c.estado)
 Index("ix_pedidos_lote", pedidos.c.lote)
+Index("ix_pedidos_atendido", pedidos.c.atendido_em)  # as últimas entregas, para a previsão
+
+# Manter atualizado (D-117): recaptura periódica de um processo ou de uma etiqueta.
+acompanhamentos = Table(
+    "acompanhamentos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("alvo", String(220), nullable=False, unique=True),  # etiqueta:x ou processo:CNJ
+    Column("etiqueta", String(80), nullable=True),
+    Column("entidade", String(200), nullable=True),
+    Column("dias", Integer, nullable=False),
+    Column("pecas", JSON, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("ultima_em", Float, nullable=True),
+    Column("ultimos_pedidos", Integer, nullable=True),
+)
 
 # Sinais de melhoria (D-42): quem consome (agente, pessoa, robô) diz o que está errado ou falta.
 # O texto pode citar dados do processo; por isso só as contagens vão para a telemetria pública.

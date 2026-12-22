@@ -44,8 +44,13 @@ def test_leitura_revogavel(cliente: Cliente) -> None:
     ferramentas = rpc(cliente, r, "tools/list").json()["result"]["tools"]
     assert "buscar_processos" in {t["name"] for t in ferramentas}
     escrevem = {t["name"] for t in ferramentas if not t["annotations"]["readOnlyHint"]}
-    # Só o formato dele (D-105) e o aviso de dado errado (D-107).
-    assert escrevem == {"definir_formato", "remover_formato", "reportar_problema"}
+    # O formato dele (D-105), a entrega (D-115, aqui sem pedir) e o aviso de erro (D-107).
+    assert escrevem == {
+        "definir_formato",
+        "obter_processos",
+        "remover_formato",
+        "reportar_problema",
+    }
     assert r["token"] not in cliente.get(URL).text
     assert cliente.post(URL, "ia", json={"cliente": "a"}).status_code == 403
     assert cliente.post(URL, "supervisor", json={"cliente": "a"}).status_code == 403
@@ -89,7 +94,7 @@ def test_triagem_cliente(cliente: Cliente) -> None:
     assert decisao["pedido_id"]
     assert cliente.post(url, "ia", json={"acao": "encaminhar"}).status_code == 409
     assert cliente.http.get("/v1/entidades/" + OUTRO, headers=h).status_code == 404
-    assert cliente.http.get(FILA, headers=h).json()["itens"][0]["captura"]
+    assert cliente.http.get(FILA, headers=h).json()["itens"][0]["situacao"] == "capturando"
     segundo = cliente.http.post(FILA, headers=headers(b), json={"numero": CNJ}).json()
     assert (
         cliente.post(f"{FILA}/{segundo['id']}/decidir", "ia", json={"acao": "recusar"}).json()[

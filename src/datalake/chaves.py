@@ -65,6 +65,15 @@ def problema_cnj(entidade: str) -> str | None:
     return f"dígito verificador do CNJ não confere (seria {certo:02d}): número digitado errado?"
 
 
+def numero_errado(entidade: str) -> bool:
+    """Parece um número de processo (só dígitos e pontuação) e não é um CNJ válido: quase sempre
+    é erro de digitação. Entidade com letras é outra coisa e não passa por aqui."""
+    digitos = re.sub(r"[\s./-]", "", entidade)
+    if not digitos.isdigit():
+        return False
+    return not CNJ_FORMATADO.fullmatch(entidade) or problema_cnj(entidade) is not None
+
+
 # --- Pessoas (D-57) -------------------------------------------------------------------------
 
 # Fonte do serviço de descoberta: provisória no pacote jurídico (D-56).

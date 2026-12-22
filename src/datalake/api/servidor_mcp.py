@@ -62,11 +62,19 @@ def falha(texto: str, acao: str) -> CallToolResult:
     )
 
 
+def _corpo(r: httpx.Response) -> dict[str, Any]:
+    try:
+        corpo = r.json()
+    except ValueError:
+        return {}
+    return corpo if isinstance(corpo, dict) else {}
+
+
 def _acao(r: httpx.Response) -> str:
     """O próximo passo, com uma ferramenta que este token tem (D-107)."""
     tem = _visiveis.get() or frozenset()
     partes = r.request.url.path.split("/")
-    if r.status_code == 404 and partes[1:3] == ["v1", "entidades"] and len(partes) > 3:
+    if r.status_code in (404, 422) and partes[1:3] == ["v1", "entidades"] and len(partes) > 3:
         numero = normalizar_entidade(partes[3])
         if CNJ_FORMATADO.match(numero) and problema_cnj(numero):
             return "O dígito verificador não confere: revise o número com quem o informou."
@@ -76,13 +84,20 @@ def _acao(r: httpx.Response) -> str:
                 f'buscar_processos(q="{numero[:40]}") e repita com os 20 dígitos.'
             )
         # Mesma resposta exista ou não na base: não conta ao cliente o que é dos outros.
+        if "aguarde" in str(_corpo(r).get("proximo_passo")):
+            return (
+                "A captura já foi pedida e ainda não chegou: volte mais tarde, sem pedir de novo."
+            )
         if "solicitar_captura" in tem:
             return (
                 "Este processo não está na sua carteira ou ainda não foi capturado. Peça com "
-                f'solicitar_captura(numero="{numero}", pecas=["dados"]).'
+                f'obter_processos(numeros=["{numero}"]).'
             )
         if "ingerir_bruto" in tem:
-            return "Nada publicado ainda. Veja se há captura esperando script em pendencias."
+            return (
+                "Nada publicado ainda. Veja se há captura esperando script em pendencias ou peça "
+                f'com obter_processos(numeros=["{numero}"]).'
+            )
         return "Confira o número com buscar_processos; se faltar, fale com quem forneceu o token."
     if r.status_code == 404:
         return "Confira o identificador e o escopo de acesso."
@@ -248,6 +263,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         sem_atualizacao_dias: int | None = None,
         minima: bool = False,
         apenas_parciais: bool = False,
+        falta: str | None = None,
         limite: int = 20,
         depois_de: str | None = None,
         formato: Literal["texto", "json"] = "texto",
@@ -260,7 +276,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         (ativo, passivo, outros). ``distribuido_desde``/``ate`` (AAAA-MM-DD),
         ``valor_min``/``max`` (valor da causa), ``parado_ha_dias`` (sem andamento há N dias),
         ``sem_atualizacao_dias`` (ficha velha: peça captura), ``minima`` (só descoberta, nada
-        capturado), ``apenas_parciais`` (a captura avisou que faltam páginas: peça de novo).
+        capturado), ``apenas_parciais`` (a captura avisou que faltam páginas: peça de novo),
+        ``falta`` (sem este dado: códigos em o_que_falta).
         Pagine com ``depois_de`` = o último CNJ recebido. Uma linha por processo;
         ``formato="json"`` para programa ler."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
@@ -280,6 +297,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             ("valor_max", valor_max),
             ("parado_ha_dias", parado_ha_dias),
             ("sem_atualizacao_dias", sem_atualizacao_dias),
+            ("falta", falta),
         ):
             if valor not in (None, ""):
                 params[nome] = valor
@@ -774,12 +792,12 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def ficha_processo(
-        ctx: Context, numero: str, formato: Literal["md", "modelo"] = "md"
+        ctx: Context, numero: str, formato: Literal["md", "simples", "modelo"] = "md"
     ) -> str | CallToolResult:
         """A ficha completa de um processo em Markdown: capa, partes, indicadores, andamentos,
         publicações, documentos, conflitos entre fontes e de onde veio cada dado. Leia antes
-        de concluir qualquer coisa sobre o processo. ``formato="modelo"``: em JSON, no schema
-        que o cliente cadastrou com definir_formato."""
+        de concluir qualquer coisa sobre o processo. ``simples``: em JSON, com o valor direto em
+        cada campo; ``modelo``: no schema que o cliente cadastrou com definir_formato."""
         status, r = await api.chamar(
             ctx, "GET", f"/v1/entidades/{cnj_no_caminho(numero)}", params={"formato": formato}
         )

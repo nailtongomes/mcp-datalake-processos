@@ -180,7 +180,7 @@ def test_pedido_direto_vai_ao_robo_e_entra_na_carteira(cliente: Cliente) -> None
     novo = "0801235-94.2024.8.20.0001"
     h = headers(emitir(cliente, "a", pedidos="direto"))
     r = pedir(cliente, h, novo, "dados", "copia_integral")
-    assert r["estado"] == "encaminhada"
+    assert r["situacao"] == "capturando"
     assert [i["peca"] for i in r["itens"]] == ["capa", "movimentos", "copia_integral"]
     assert abertos(cliente) == [(novo, "capa"), (novo, "copia_integral"), (novo, "movimentos")]
     # Repetir devolve os mesmos protocolos e não duplica a fila.
@@ -203,8 +203,8 @@ def test_o_que_a_base_ja_tem_volta_disponivel(cliente: Cliente) -> None:
     _base(cliente)
     h = headers(emitir(cliente, "a", pedidos="direto"))
     r = pedir(cliente, h, CNJ, "capa")
-    assert r["estado"] == "disponivel" and not abertos(cliente)
-    assert pedir(cliente, h, CNJ, "capa", atualizar=True)["estado"] == "encaminhada"
+    assert r["situacao"] == "pronto" and not abertos(cliente)
+    assert pedir(cliente, h, CNJ, "capa", atualizar=True)["situacao"] == "capturando"
     assert abertos(cliente) == [(CNJ, "capa")]
 
 
@@ -212,9 +212,9 @@ def test_limite_diario_cai_na_revisao(cliente: Cliente) -> None:
     _base(cliente)
     cliente.servicos.settings.solicitacoes_diretas_por_dia = 2
     h = headers(emitir(cliente, "a", pedidos="direto"))
-    assert pedir(cliente, h, OUTRO, "dados", atualizar=True)["estado"] == "encaminhada"
+    assert pedir(cliente, h, OUTRO, "dados", atualizar=True)["situacao"] == "capturando"
     r = pedir(cliente, h, "0801235-94.2024.8.20.0001", "capa")
-    assert r["estado"] == "pendente" and "limite" in r["aviso"]
+    assert r["situacao"] == "em_analise" and "limite" in r["aviso"]
     assert len(abertos(cliente)) == 2
 
 
@@ -239,7 +239,7 @@ def test_revisao_por_peca_e_liberar(cliente: Cliente) -> None:
     r = cliente.http.post(FILA, headers=h, json=corpo)
     assert r.status_code == 422 and "copia_integral" in r.text
     r = pedir(cliente, h, OUTRO, "peticao_inicial", "copia_integral")
-    assert r["estado"] == "pendente" and len(r["itens"]) == 2 and not abertos(cliente)
+    assert r["situacao"] == "em_analise" and len(r["itens"]) == 2 and not abertos(cliente)
     primeira, segunda = (i["id"] for i in r["itens"])
     url = f"{FILA}/{primeira}/decidir"
     assert cliente.post(url, "ia", json={"acao": "encaminhar"}).status_code == 200

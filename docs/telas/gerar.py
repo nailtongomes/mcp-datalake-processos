@@ -183,6 +183,11 @@ def capturar(url: str) -> list[str]:
             feitas.append(nome)
 
         def aba(nome: str) -> None:
+            botao = pagina.locator(f'#abas button[data-aba="{nome}"]')
+            if not botao.is_visible():  # está em outra área
+                area = (botao.get_attribute("data-area") or "").split()[0]
+                pagina.click(f'#areas button[data-area="{area}"]')
+                pagina.wait_for_timeout(300)
             pagina.click(f'#abas button[data-aba="{nome}"]')
             pagina.wait_for_timeout(700)
 
@@ -212,12 +217,19 @@ def capturar(url: str) -> list[str]:
         aba("eventos")
         pagina.click("#evLista tr.linha >> nth=0")
         foto("07-eventos")
+        aba("faltas")
+        foto("12-o-que-falta")
         entrar("leitor@a")
+        pagina.fill("#buscaTexto", _cnj("0800001", "2024.8.20.0001"))
+        pagina.click("#busca button")
         foto("08-cliente-carteira")
-        pagina.click("[data-novidades] >> nth=0")
+        aba("eventos")
         foto("09-cliente-novidades")
         aba("base")
         foto("10-cliente-processos")
+        pagina.set_viewport_size({"width": 390, "height": 844})
+        entrar("leitor@a")
+        foto("13-celular")
         navegador.close()
         if erros:
             raise RuntimeError(f"erros de JavaScript no painel: {erros}")

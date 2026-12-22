@@ -1,0 +1,83 @@
+"""A ficha simples (D-116): o valor direto em cada campo e, à parte, de quais fontes ele veio.
+
+``classe: "Execução"`` em vez de um objeto com fonte, critério e alternativas; e sem repetir, por
+fonte, o que já está consolidado. É o que um software grava e o que um agente lê gastando pouco.
+A ficha completa continua em ``formato=json``.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+from urllib.parse import quote
+
+ANDAMENTOS = 20
+PUBLICACOES = 5
+DOCUMENTOS = 20
+
+
+def _so(item: dict[str, Any], **nomes: str) -> dict[str, Any]:
+    """Os campos pedidos, com o nome novo, sem os vazios."""
+    return {novo: item[velho] for novo, velho in nomes.items() if item.get(velho) not in (None, "")}
+
+
+def _parte(p: dict[str, Any]) -> dict[str, Any]:
+    saida = _so(p, nome="nome", polo="polo", papel="papel", documento="documento")
+    if len(digitos := re.sub(r"\D", "", str(saida.get("documento", "")))) in (11, 14):
+        saida["documento"] = digitos  # cada fonte pontua de um jeito; mascarado fica como veio
+    advogados = [_so(a, nome="nome", oab="oab") for a in p.get("advogados") or []]
+    return {**saida, "advogados": advogados} if advogados else saida
+
+
+def _valores(conflito: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"valor": v["valor"], "fontes": v["fontes"]} for v in conflito.get("valores", [])]
+
+
+def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
+    c = nota["consolidado"]
+    listas: dict[str, list[dict[str, Any]]] = c.get("listas", {})
+    campos: dict[str, dict[str, Any]] = c["campos"]
+    movimentos = listas.get("movimentos", [])
+    publicacoes = listas.get("publicacoes", [])
+    documentos = listas.get("documentos", [])
+    base = f"/v1/entidades/{quote(nota['entidade'], safe='')}/arquivos/"
+    return {
+        "numero": nota["entidade"],
+        "dados": {k: v["valor"] for k, v in campos.items() if k != "numero"},
+        "partes": [_parte(p) for p in listas.get("partes", [])],
+        "indicadores": {
+            nome: _so(i, valor="valor", data="data") for nome, i in c.get("indicadores", {}).items()
+        },
+        # Do mais novo para o mais antigo; o resto está em /andamentos e /documentos.
+        "andamentos": [
+            _so(m, data="data_hora", texto="descricao") for m in reversed(movimentos[-ANDAMENTOS:])
+        ],
+        "publicacoes": [
+            _so(p, data="data_disponibilizacao", orgao="orgao", texto="texto", link="link")
+            for p in reversed(publicacoes[-PUBLICACOES:])
+        ],
+        "documentos": [
+            _so(d, id="id", data="data_juntada", nome="nome", tipo="tipo")
+            for d in reversed(documentos[-DOCUMENTOS:])
+        ],
+        "arquivos": [
+            {
+                **_so(a, id="id", nome="nome", paginas="paginas"),
+                "baixar": base + quote(str(a["id"]), safe=":"),
+            }
+            for a in listas.get("arquivos", [])
+        ],
+        "totais": {
+            "andamentos": len(movimentos),
+            "publicacoes": len(publicacoes),
+            "documentos": len(documentos),
+        },
+        "anotacoes": {k: v[0]["valor"] for k, v in (c.get("anotacoes") or {}).items() if v},
+        "etiquetas": nota.get("etiquetas", []),
+        # De onde veio cada dado: quem consome decide em quem confiar.
+        "fontes": {k: v.get("fontes") or [v["fonte"]] for k, v in campos.items() if k != "numero"},
+        "origens": [_so(o, fonte="fonte", pesquisa="pesquisa") for o in listas.get("origens", [])],
+        "discordam": [{"campo": x["campo"], "valores": _valores(x)} for x in c["conflitos"]],
+        "falta": nota.get("falta", []),
+        "confianca": nota.get("confianca"),
+    }
