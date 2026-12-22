@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -329,6 +329,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
 | `POST /v1/classificados:lote` | ia | Serviço de IA externo publica até 500 `{fonte, entidade, tipo, dados, autor?, etiquetas?}` já no schema do tipo: consolida na hora; o inválido volta em `recusados` (D-65) |
+| `POST /v1/relacoes` | robo, ia | Planilha colada, CSV, array ou dataframe em `dados`, com `busca`, `fonte`, `etiquetas`, `colunas`, `simular`: até 5 mil processos viram ficha mínima; responde `novos`, `novas_buscas` e `recusados` (D-114) |
 | `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56). Com `varredura: {tribunal?, sistema?, total?}` (itens podem faltar): registra a varredura, com novos e variação (D-66) |
 | `GET /v1/pessoas/{chave}/varreduras` | leitor, ia | Histórico das varreduras por CPF, CNPJ ou OAB (D-66) |
 | `GET /v1/pessoas?nome=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57) |
@@ -422,6 +423,10 @@ de `GET /v1/propostas/{id}/codigo` **sem mudar nada** (com fixtures), para a ima
 mesma versão.
 
 ### Descoberta, ficha mínima e pessoas (D-56, D-57)
+
+Tem uma planilha, um CSV ou um dataframe? Mande como está para `POST /v1/relacoes`
+([receita](src/datalake/receitas.md), D-114). O formato abaixo é para o software que já fala o
+nosso.
 
 O serviço de descoberta (por CPF, CNPJ, OAB ou uma planilha de CNJs) manda o que achou; cada
 processo vira uma **ficha mínima**, que a captura completa substitui campo a campo, sem conflito.

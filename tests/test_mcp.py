@@ -142,6 +142,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "andamentos_processo",
         "anotar_processos",
         "conferir_base",
+        "enviar_relacao",
         "etiquetar_processos",
         "fichas_processos",
         "listar_conflitos",
@@ -267,6 +268,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
             "anotar_processos",
+            "enviar_relacao",
             "etiquetar_processos",
             "pedir_capturas",
             "resolver_conflitos_em_lote",

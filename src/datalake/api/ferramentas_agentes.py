@@ -23,6 +23,7 @@ SITUACOES = {
     "em_dia": "em dia",
     "conferir": "conferir conflitos",
     "recapturar": "pedir nova captura",
+    "restrito": "segredo de justiça",
 }
 
 
@@ -324,6 +325,72 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 linhas.append(f"{estado}: {', '.join(nomes[:100])}{resto}")
         if pedidos:
             linhas.append(f"já pedidos: {', '.join(pedidos[:100])}")
+        return "\n".join(linhas)
+
+    @servidor.tool(annotations=registro, structured_output=False)
+    async def enviar_relacao(
+        ctx: Context,
+        dados: str | list[Any] | dict[str, Any],
+        busca: str | None = None,
+        fonte: str | None = None,
+        etiquetas: list[str] | None = None,
+        colunas: dict[str, str] | None = None,
+        aplicar: bool = False,
+        liberar_cliente: bool = False,
+    ) -> str | CallToolResult:
+        """(robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier:
+        planilha colada, CSV, lista de objetos ou de linhas. Basta o número; bom ter o que foi
+        pesquisado e de onde saiu, por linha ou para todas: ``busca`` (cnpj:..., cpf:...,
+        oab:RN12345, nome:...) e ``fonte`` ("certidão do TJRN"). Por padrão só mostra o que
+        entendeu e o que é novo; confira e repita com ``aplicar=true``. Coluna errada: corrija em
+        ``colunas`` ({"Feito": "numero"}). Não pede captura: para isso, pedir_capturas."""
+        r = await postar(
+            ctx,
+            "/v1/relacoes",
+            {
+                "dados": dados,
+                "busca": busca,
+                "fonte": fonte,
+                "etiquetas": etiquetas or [],
+                "colunas": colunas or {},
+                "simular": not aplicar,
+                "avisar_clientes": not liberar_cliente,
+            },
+        )
+        if r.status_code == 409:
+            return falha(
+                f"Nada gravado: {r.json()['detail']}.",
+                "Confirme com quem pediu e repita com liberar_cliente=true.",
+            )
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        c = d["contagem"]
+        lidas = ", ".join(f"{_texto(k, 60)} = {v}" for k, v in d["colunas"].items())
+        linhas = [
+            f"{'Simulação, nada gravado' if d['simulado'] else 'Gravado'}: {c['processos']} "
+            f"processo(s) em {c['linhas']} linha(s). Novos: {c['novo']}; já na base, com pesquisa "
+            f"ou fonte nova: {c['nova_busca']}; repetidos: {c['repetido']}; "
+            f"linhas recusadas: {c['recusado']}.",
+            f"Colunas: {lidas}.",
+        ]
+        if d["colunas_ignoradas"]:
+            nomes = ", ".join(_texto(x, 60) for x in d["colunas_ignoradas"][:20])
+            linhas.append(f"Colunas não reconhecidas (ficam só na captura guardada): {nomes}.")
+        for titulo, campo in (("Novos", "novos"), ("Pesquisa ou fonte nova", "novas_buscas")):
+            if nomes_ := d[campo]:
+                resto = f" (+{len(nomes_) - 100})" if len(nomes_) > 100 else ""
+                linhas.append(f"{titulo}: {', '.join(nomes_[:100])}{resto}")
+        linhas += [
+            f"- recusada, linha {x['linha']}: {_texto(x['numero'], 60)}: {x['motivo']}"
+            for x in d["recusados"][:20]
+        ]
+        linhas += [f"- aviso: {_texto(a, 200)}" for a in d["avisos"][:20]]
+        if d["clientes_que_veem"] and d["simulado"]:
+            quem = "; ".join(f"{e}: {', '.join(v)}" for e, v in d["clientes_que_veem"].items())
+            linhas.append(f"Atenção: a etiqueta abre os processos a cliente ({quem}).")
+        if d["simulado"]:
+            linhas.append("Se estiver certo, repita com aplicar=true.")
         return "\n".join(linhas)
 
     @servidor.tool(annotations=registro, structured_output=False)

@@ -485,3 +485,60 @@ def test_leitura_com_volume_e_sincronizacao(servico: Servico, tmp_path: Path) ->
         f"baixou a carteira de {minhas} fichas em {tempo:.1f} s; a segunda vez não baixou nada."
         f"\n\n{medir.tabela()}",
     )
+
+
+def test_relacao_grande_nao_para_os_outros(servico: Servico) -> None:
+    """Uma planilha inteira numa chamada (D-114), com robô enviando captura e cliente lendo; no
+    dia seguinte, a mesma planilha não pode entrar na fila de novo."""
+    n = min(800 * ESCALA, 5000)
+    _cadastrar_clientes(servico.url)
+    planilha = "Processo;CNPJ;Fonte\n" + "\n".join(
+        f"{_cnj(f'{900_000 + i:07d}', '2024.8.20.0001')};11.222.333/0001-81;Certidão"
+        for i in range(n)
+    )
+    medir = Medida()
+    pronta = asyncio.Event()
+
+    async def relacao(http: httpx.AsyncClient) -> tuple[float, float, dict[str, Any]]:
+        cab = {"Authorization": f"Bearer {TOKENS['robo']}"}
+        corpo = {"dados": planilha, "etiquetas": "planilha_grande"}
+        tempos = []
+        for _ in range(2):
+            inicio = time.perf_counter()
+            r = await http.post("/v1/relacoes", json=corpo, headers=cab, timeout=120)
+            tempos.append(time.perf_counter() - inicio)
+            assert r.status_code == 200, r.text[:500]
+            contagem: dict[str, Any] = r.json()["contagem"]
+            if len(tempos) == 1:
+                assert contagem["novo"] == n
+                pronta.set()
+                await _esvaziar_fila(http, 60 + 60 * ESCALA)
+        return tempos[0], tempos[1], contagem
+
+    async def outros(http: httpx.AsyncClient) -> None:
+        k = 0
+        while not pronta.is_set():
+            await medir(http, "robo", "robô: captura", "POST", "/v1/brutos", json=_captura(k))
+            await medir(http, "leitor_a", "cliente: listar", "GET", "/v1/entidades")
+            k += 1
+
+    async def tudo() -> tuple[float, float, dict[str, Any]]:
+        async with _http(servico.url) as http:
+            resultado, _ = await asyncio.gather(relacao(http), outros(http))
+            return resultado
+
+    primeira, segunda, contagem = asyncio.run(tudo())
+    assert not medir.falhas, medir.falhas[:5]
+    assert contagem["repetido"] == n and contagem["novo"] == contagem["nova_busca"] == 0
+    recebidas = "SELECT count(*) FROM brutos WHERE tipo = 'descoberta'"
+    assert servico.ler(recebidas) == [(n,)]  # o reenvio não virou captura
+    fichas = "SELECT count(*) FROM etiquetas WHERE etiqueta = 'planilha_grande'"
+    assert servico.ler(fichas) == [(n,)]
+    lentas = {r: round(medir.p(r, 0.95)) for r in medir.tempos if medir.p(r, 0.95) > P95_MS}
+    assert not lentas, lentas
+    servico.conferir()
+    _relatar(
+        f"Relação de {n} processos numa chamada",
+        f"Cadastrada em {primeira:.1f} s com robô e cliente trabalhando ao mesmo tempo; reenviar "
+        f"a mesma relação levou {segunda:.1f} s e não criou captura.\n\n{medir.tabela()}",
+    )

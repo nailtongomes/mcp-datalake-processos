@@ -66,6 +66,35 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
 - Conferir: `GET /v1/entidades/{cnj}` mostra a ficha; se o dado não aparecer, ele está em
   pendências (`pendentes` na resposta) esperando script.
 
+## `relacao` — Enviar uma planilha, CSV ou resultado de busca, sem formato fixo
+
+Vários processos de uma vez, do jeito que vierem. Só o número é obrigatório; o que foi pesquisado
+(CPF, CNPJ, OAB ou nome) e a fonte (certidão, site) ficam registrados na ficha. Papel `robo` ou
+`ia`. No MCP: `enviar_relacao`; no painel: **Processos → Colar relação de processos**.
+
+```bash
+curl -X POST $URL/v1/relacoes -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "simular": true, "etiquetas": "cnpj:11222333000181",
+  "dados": "Número do processo;Pesquisado;Fonte\n0801234-56.2024.8.20.0001;11.222.333/0001-81;Certidão negativa do TJRN"}'
+```
+
+Dataframe, em Python: `requests.post(f"{URL}/v1/relacoes", headers=..., json={"dados":
+json.loads(df.to_json(orient="records")), "fonte": "e-SAJ"})`.
+
+- `dados`: texto (CSV ou colado do Excel), lista de objetos, lista de linhas ou o JSON do pandas.
+- `busca` e `fonte` valem para as linhas que não trazem as suas: `"busca": "nome:Maria Exemplo"`.
+- `simular: true` mostra as colunas entendidas, o que é novo e o que seria recusado, sem gravar.
+  Coluna não entendida: `"colunas": {"Feito": "numero"}`. As outras ficam na captura guardada.
+- **Worker que varre todo dia:** mande tudo o que achou. `novos` são os processos que a base não
+  tinha; `novas_buscas`, os que ela tinha, mas não por aquela pesquisa ou fonte. O resto é
+  `repetido` e não ocupa a fila. Se a chamada cair no meio, repita; os novos do dia também saem em
+  `GET /v1/eventos?tipo=processo_novo`.
+- **Segredo de justiça:** número e fonte bastam. Com uma coluna `segredo` (`sim`), a ficha diz que
+  só se conhece o número e a origem, e não sugere nova captura.
+- **Enriquecer é outra chamada**, quando quiser: `POST /v1/pedidos:lote` com
+  `{"etiqueta": "cnpj:11222333000181", "peca": "capa"}`.
+- Até 5 mil processos por chamada (uns 30 segundos). Excel: deixe a coluna do número como texto.
+
 ## `lote-cnj` — Cadastrar um lote de processos por CNJ e etiqueta de serviço
 
 Planilha do cliente (ex.: 5 mil processos para conferir arquivamento). Papel `robo` ou `ia`.

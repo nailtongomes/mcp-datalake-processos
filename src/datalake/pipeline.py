@@ -218,7 +218,13 @@ def _mesclar(anterior: dict[str, Any], novo: dict[str, Any], schema: Schema) -> 
             resultado["outras_instancias"] = outras
         for campo, valor in novo.items():
             if isinstance(valor, list):
-                resultado[campo] = _unir_lista(valor, anterior.get(campo) or [])
+                antes = anterior.get(campo) or []
+                # Duas buscas que se alternam todo dia não podem trocar a ordem e virar uma versão
+                # por dia (D-114). Nos demais esquemas, a captura nova vem na frente.
+                estavel = schema.documento.get("x-ordem-estavel")
+                resultado[campo] = (
+                    _unir_lista(antes, valor) if estavel else _unir_lista(valor, antes)
+                )
             elif (
                 not _vazio(valor)
                 or campo not in anterior

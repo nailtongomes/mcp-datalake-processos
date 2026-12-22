@@ -865,7 +865,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "fichas_minimas_paradas",
                 "baixa",
                 f"{paradas} ficha(s) mínima(s) da descoberta sem captura há mais de 7 dias",
-                "Pedir a capa aos robôs: POST /v1/pedidos:lote com a etiqueta do serviço, ou "
+                "Se for para enriquecer, pedir a capa: POST /v1/pedidos:lote com a etiqueta, ou "
                 "listar com GET /v1/entidades?minima=true.",
                 {"minimas_paradas_7d": paradas},
                 "/v1/entidades?minima=true",

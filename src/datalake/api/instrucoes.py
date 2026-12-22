@@ -61,6 +61,8 @@ o curador aplica. Certeza baixa pede leitura da ficha; padrão repetido pede reg
 Capturas: conferir_base diz o que falta ou está velho; pedir_capturas conta antes e só grava com
 aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a etiqueta
 abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com evidência.
+Vários processos de uma vez (planilha, CSV, resultado de busca): enviar_relacao, no formato que
+vier. Ela simula primeiro; não pede captura.
 situacao_do_servico(resumida=true) diz em seis sinais se o serviço está eficiente.
 """
 

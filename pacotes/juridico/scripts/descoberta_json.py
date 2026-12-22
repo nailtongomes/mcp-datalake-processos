@@ -8,10 +8,12 @@ ele. O resto é opcional e entra quando a busca acha::
      "polo_ativo": ["FULANA DE TAL", {"nome": "EMPRESA X", "documento": "11.222.333/0001-81",
                    "advogados": [{"nome": "BELTRANO", "oab": "12.345/RN"}]}],
      "polo_passivo": ["BANCO Y"],
-     "busca": {"por": "oab", "valor": "RN 12345"}}
+     "busca": {"por": "oab", "valor": "RN 12345"}, "fonte": "certidão do TJRN"}
 
 Também aceita ``partes`` no formato da capa (``polo``, ``nome``, ``documento``...), ``cnj`` ou
 ``numero_processo`` no lugar de ``numero``, e ``busca`` como texto (``"oab:RN12345"``) ou lista.
+``fonte`` diz de onde a informação saiu e vale para as buscas do item; quando cada busca tem a
+sua, ``origens``: ``[{"fonte": "...", "pesquisa": "cpf:..."}]``.
 OAB vira ``UF`` + número (``12.345/RN`` -> ``RN12345``); documento fica só com os dígitos.
 """
 
@@ -19,7 +21,7 @@ import json
 import re
 
 TIPO = "descoberta"
-VERSAO = 1
+VERSAO = 2
 FORMATOS = ("json",)
 
 _CNJ = re.compile(r"^(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})$")
@@ -138,6 +140,21 @@ def _buscas(valor):
     return sorted(saida.values(), key=lambda b: b["id"])
 
 
+def _origens(d, buscas):
+    itens = d.get("origens") if isinstance(d.get("origens"), list) else []
+    if fonte := _texto(d.get("fonte")):
+        itens = [*itens, *({"fonte": fonte, "pesquisa": b["id"]} for b in buscas or [{"id": None}])]
+    saida = {}
+    for o in itens:
+        fonte = _texto(o.get("fonte") if isinstance(o, dict) else o)[:200]
+        if len(fonte) < 2:
+            continue
+        pesquisa = _texto(o.get("pesquisa") if isinstance(o, dict) else "")[:130] or None
+        chave = f"{fonte.casefold()}|{pesquisa or ''}"[:330]
+        saida.setdefault(chave, {"id": chave, "fonte": fonte, "pesquisa": pesquisa})
+    return [saida[k] for k in sorted(saida)]
+
+
 def extrai(item):
     d = json.loads(item)
     numero = _numero(d) if isinstance(d, dict) else None
@@ -157,4 +174,6 @@ def extrai(item):
         saida["partes"] = partes
     if buscas := _buscas(d.get("busca") or d.get("buscas")):
         saida["buscas"] = buscas
+    if origens := _origens(d, buscas):
+        saida["origens"] = origens
     return saida

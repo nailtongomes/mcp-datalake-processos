@@ -152,7 +152,7 @@
         <button id="apagarEtiqueta" title="tira a etiqueta de todos os processos da base">Apagar etiqueta da base</button>
       </div>
       <div class="bloco">
-        <button id="relacao" class="so-admin">Colar relação de casos</button>
+        <button id="relacao" class="so-admin">Colar relação de processos</button>
         <input id="parte" placeholder="cliente (regex): banco x|empresa y" size="26" title="quem é o cliente: preenche parte_polo e <indicador>_parte na tabela">
         <label><input type="checkbox" id="evidencias"> com evidências</label>
         <button id="csv">Baixar CSV do filtro</button>
@@ -439,10 +439,21 @@ async function apagarEtiqueta() {
   } catch (e) { erro(e); }
 }
 
-// --- Relação de casos: colar 30 mil CNJs, etiquetar e saber o que falta consultar ---------
+// --- Relação de processos: cadastrar o que uma busca achou, ou etiquetar e saber o que falta ---
 function relacao() {
   atual = null;
-  $("detalhe").innerHTML = `<h2 style="margin:0 0 4px">Relação de casos</h2>
+  $("detalhe").innerHTML = `<h2 style="margin:0 0 4px">Cadastrar processos achados</h2>
+    <p class="apagado">Cole da planilha, com o cabeçalho: o número do processo e, se houver, o que foi pesquisado (CPF, CNPJ, OAB ou nome)
+      e a fonte. Só o número já serve. Nada é gravado antes de você conferir, e nada é pedido aos robôs.</p>
+    <div class="cartao">
+      <textarea id="achTexto" placeholder="Número do processo&#9;CNPJ&#9;Fonte"></textarea>
+      <div class="filtros"><input id="achBusca" placeholder="pesquisado, se for igual para todos" size="30">
+        <input id="achFonte" placeholder="fonte, se for igual para todos (ex.: certidão do TJRN)" size="44">
+        <input id="achEtiquetas" placeholder="etiquetas (opcional)" size="24"></div>
+      <p><button class="primario" id="achConferir">Conferir</button></p>
+      <div id="achResultado"></div>
+    </div>
+    <h2 style="margin:16px 0 4px">Etiquetar e ver o que falta capturar</h2>
     <p class="apagado">Cole os números (de uma planilha, um por linha ou com qualquer separador). Todos recebem a etiqueta, inclusive
       os que ainda não estão na base: quando o robô trouxer, eles já caem na relação.</p>
     <div class="cartao">
@@ -452,6 +463,24 @@ function relacao() {
       <p><button class="primario" id="relEnviar">Etiquetar e conferir</button></p>
       <div id="relResultado"></div>
     </div>`;
+}
+
+async function processosAchados(gravar) {
+  if (!$("achTexto").value.trim()) { erro("cole a relação"); return; }
+  try {
+    const r = await api("/v1/relacoes", {method: "POST", body: JSON.stringify({dados: $("achTexto").value, busca: $("achBusca").value.trim() || null, fonte: $("achFonte").value.trim() || null, etiquetas: $("achEtiquetas").value, simular: !gravar})});
+    erro();
+    const n = r.contagem;
+    const abre = Object.entries(r.clientes_que_veem).map(([e, c]) => `${e}: ${c.join(", ")}`).join("; ");
+    const lista = (titulo, itens) => itens.length ? `<details><summary>${titulo} (${itens.length})</summary><div class="texto">${esc(itens.join("\n"))}</div></details>` : "";
+    $("achResultado").innerHTML = `<div class="numeros">
+        <div>processos<b>${n.processos}</b></div><div>novos<b>${n.novo}</b></div><div>pesquisa ou fonte nova<b>${n.nova_busca}</b></div>
+        <div>repetidos<b>${n.repetido}</b></div><div>linhas recusadas<b>${n.recusado}</b></div></div>
+      <p class="apagado">Colunas: ${esc(Object.entries(r.colunas).map(([k, v]) => `${k} = ${v}`).join(", "))}.${r.colunas_ignoradas.length ? ` Não reconhecidas: ${esc(r.colunas_ignoradas.join(", "))}.` : ""}</p>
+      ${lista("Novos", r.novos)}${lista("Pesquisa ou fonte nova", r.novas_buscas)}
+      ${lista("Recusadas", r.recusados.map((x) => `linha ${x.linha}: ${x.numero} · ${x.motivo}`))}${lista("Avisos", r.avisos)}
+      ${gravar ? "<p>Cadastrados. As fichas aparecem em instantes.</p>" : `<p>${abre ? `<span class="chip conflito">a etiqueta abre os processos a cliente: ${esc(abre)}</span> ` : ""}<button class="primario" id="achGravar">Cadastrar ${n.processos}</button></p>`}`;
+  } catch (e) { erro(e); }
 }
 
 async function enviarRelacao() {
@@ -568,6 +597,7 @@ function desenhar(nota) {
   $("detalhe").innerHTML = `
     <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
     <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}
+      ${(listas.origens || []).length ? `<br>de onde veio: ${esc(listas.origens.map((o) => o.fonte + (o.pesquisa ? ` (${o.pesquisa})` : "")).join("; "))}` : ""}
       ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
       <br><button class="mini" data-ficha="1">ficha em Markdown</button>
       <button class="mini" data-ab2l="1">Exportar AB2L</button>
@@ -606,8 +636,11 @@ async function mostrarArquivos(entidade) {
   }).join("") || '<p class="apagado">nenhum arquivo</p>'}</div>`;
 }
 
+// Mudou depois de conferir: o que seria gravado já não é o que está na tela.
+$("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ach")) $("achResultado").innerHTML = ""; });
 $("detalhe").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
+  if (b.id === "achConferir" || b.id === "achGravar") { b.disabled = true; await processosAchados(b.id === "achGravar"); b.disabled = false; return; }
   if (b.id === "relEnviar") { enviarRelacao(); return; }
   if (b.dataset.arquivo) { ev.stopImmediatePropagation(); erro(); try { await baixar(b.dataset.arquivo, b.dataset.nome); } catch (e) { erro(e); } return; }
   if (b.dataset.baixarConsultar) {
@@ -733,7 +766,7 @@ const enviar = (caminho, corpo, metodo = "POST") => api(caminho, {method: metodo
 
 function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
 const BOLA = {verde: "🟢", amarelo: "🟡", vermelho: "🔴", sem_dados: "⚪"};
-const CONFIA = {em_dia: ["confirmado", "Sim, está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"]};
+const CONFIA = {em_dia: ["confirmado", "Sim, está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
 function confianca(c) {
   if (!c) return "";
   const [cor, texto] = CONFIA[c.situacao];
