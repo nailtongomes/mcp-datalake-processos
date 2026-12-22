@@ -187,3 +187,24 @@ def test_html_longo_limpa_css_js_e_recorta_miolo(cliente: Cliente) -> None:
     assert "DEFIRO A TUTELA PROVISÓRIA DE URGÊNCIA" in texto
     assert len(texto) <= 50_000
     assert "TRUNC" in texto.upper() or "…" in texto or "[...]" in texto
+
+
+@pytest.mark.parametrize("nome", [*CASOS, "caso_varias_publicacoes"])
+def test_a_mesma_publicacao_por_dois_caminhos_e_uma_so(cliente: Cliente, nome: str) -> None:
+    """A captura do processo e a das publicações passam por parsers diferentes: o mesmo ato tem
+    de sair igual nos dois, senão a ficha o mostra em dobro (0.15.0)."""
+    pasta = PASTA if nome in CASOS else FIXTURES / "djen_captura_json"
+    caso = json.loads((pasta / f"{nome}.json").read_text(encoding="utf-8"))
+    cnj = _cnj(caso)
+
+    def publicacoes(tipo: str) -> dict[str, str]:
+        cliente.enviar(f"djen:{cnj}:{tipo}", caso, motor="djen")
+        cliente.processar()
+        ficha = cliente.get(f"/v1/entidades/{cnj}").json()["consolidado"]
+        assert ficha["campos"]["orgao_julgador"]
+        lista = ficha["listas"]["publicacoes"]
+        assert len({p["id"] for p in lista}) == len(lista)
+        return {p["id"]: p["texto"] for p in lista}
+
+    pela_captura = publicacoes("captura")
+    assert pela_captura and publicacoes("publicacao") == pela_captura

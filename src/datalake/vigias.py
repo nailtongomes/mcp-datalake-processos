@@ -3,6 +3,9 @@
 O serviço não busca nada: diz o que está na hora de buscar, com qual coletor e com o comando
 pronto, junto do que falta capturar (D-131). Quem roda devolve os números achados; cada processo
 ganha a etiqueta da vigia e, se ainda não existia, a ficha mínima (D-56).
+
+O cliente também vigia, dentro da carteira dele (D-144): algumas sem pedir licença, e o que
+passar do limite, em vigias ou em processos trazidos, espera a aprovação do curador.
 """
 
 from __future__ import annotations
@@ -12,12 +15,13 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import coletores
 from .chaves import chave_pessoa
 from .db import inserir
+from .erros import Conflito
 from .schema import etiquetas, vigias
 
 DIA = 86_400
@@ -30,8 +34,16 @@ FOLGA = 2 * 3_600  # rodar às 8h01 num dia e às 8h00 no outro ainda é "todo d
 _NOME = re.compile(r"\w[\w .&/,'()+-]{4,119}")
 
 
+ATIVA, EM_ANALISE, RECUSADA, PARADA = "ativa", "em_analise", "recusada", "parada"
+MAX_ESPERANDO = 20  # por cliente: a fila do curador não é lugar para uma lista inteira
+
+
 class VigiaInvalida(ValueError):
     pass
+
+
+class LimiteAtingido(Exception):
+    """Pedidos demais esperando decisão (vira 429 na API)."""
 
 
 def ler_alvo(texto: str) -> tuple[str, str]:
@@ -63,7 +75,8 @@ async def definir(
     desde: date | None,
     autor: str,
 ) -> int:
-    """Uma vigia por alvo: enviar de novo muda a etiqueta e o prazo, sem esquecer as buscas."""
+    """Da equipe. Uma por alvo: enviar de novo muda etiqueta e prazo, sem esquecer as buscas."""
+    agora = time.time()
     mudaveis: dict[str, Any] = {"etiqueta": etiqueta, "dias": dias, "autor": autor}
     if desde is not None:
         mudaveis["desde"] = desde.isoformat()
@@ -75,21 +88,143 @@ async def definir(
             alvo=f"{por}:{valor.casefold()}",
             por=por,
             valor=valor,
-            criado_em=time.time(),
+            cliente="",
+            criado_em=agora,
+            estado=ATIVA,
+            trazidos=0,
+            mudou_em=agora,
             **{"desde": inicio.isoformat(), "buscas": {}, **mudaveis},
         )
-        .on_conflict_do_update(index_elements=["alvo"], set_=mudaveis)
+        .on_conflict_do_update(index_elements=["cliente", "alvo"], set_=mudaveis)
         .returning(vigias.c.id)
     )
     assert codigo is not None
     return int(codigo)
 
 
-async def remover(conn: AsyncConnection, codigo: int) -> str | None:
-    alvo: str | None = await conn.scalar(
-        delete(vigias).where(vigias.c.id == codigo).returning(vigias.c.alvo)
+async def do_cliente(
+    conn: AsyncConnection,
+    *,
+    cliente: str,
+    por: str,
+    valor: str,
+    etiqueta: str,
+    dias: int,
+    desde: date | None,
+    autor: str,
+    livres: int,
+    teto: int,
+    revisar: bool,
+) -> int:
+    """A vigia que o cliente pede. Até ``livres`` começam na hora; o resto espera o curador."""
+    v = vigias.c
+    agora = time.time()
+    alvo = f"{por}:{valor.casefold()}"
+    mudaveis: dict[str, Any] = {"etiqueta": etiqueta, "dias": dias, "autor": autor}
+    if desde is not None:
+        mudaveis |= {"desde": desde.isoformat(), "buscas": {}}
+    meu = (
+        (await conn.execute(select(vigias).where(v.cliente == cliente, v.alvo == alvo)))
+        .mappings()
+        .first()
     )
-    return alvo
+    if meu is not None and meu["estado"] == RECUSADA:
+        raise Conflito("a equipe recusou esta vigia: fale com quem forneceu o acesso")
+    if meu is not None and (meu["estado"] in (ATIVA, EM_ANALISE) or meu["teto"] is None):
+        # Já decidida, ou aprovada antes e parada pelo cliente: volta como estava.
+        estado = ATIVA if meu["estado"] == PARADA else meu["estado"]
+        mudou = {"estado": estado, "mudou_em": agora} if estado != meu["estado"] else {}
+        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**mudaveis, **mudou))
+        return int(meu["id"])
+    # Parar e trocar o alvo não abre vaga na hora: senão o limite não limitaria nada.
+    ocupadas = await conn.scalar(
+        select(func.count()).where(
+            v.cliente == cliente,
+            v.alvo != alvo,
+            v.teto.is_not(None),
+            or_(v.estado == ATIVA, (v.estado == PARADA) & (v.mudou_em > agora - DIA)),
+        )
+    )
+    motivo = None
+    if revisar:
+        motivo = "os pedidos deste acesso passam pela equipe"
+    elif (ocupadas or 0) >= livres:
+        motivo = f"acima das {livres} vigias sem aprovação"
+    if motivo:
+        esperando = await conn.scalar(
+            select(func.count()).where(v.cliente == cliente, v.estado == EM_ANALISE)
+        )
+        if (esperando or 0) >= MAX_ESPERANDO:
+            raise LimiteAtingido(f"já há {esperando} vigias suas esperando a aprovação da equipe")
+    estados = {"estado": EM_ANALISE if motivo else ATIVA, "motivo": motivo, "mudou_em": agora}
+    if meu is not None:
+        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**mudaveis, **estados))
+        return int(meu["id"])
+    inicio = desde or datetime.now(UTC).date() - timedelta(days=DESDE_PADRAO_DIAS)
+    codigo = await conn.scalar(
+        inserir(conn, vigias)
+        .values(
+            alvo=alvo,
+            cliente=cliente,
+            por=por,
+            valor=valor,
+            criado_em=agora,
+            trazidos=0,
+            teto=teto,
+            **{"desde": inicio.isoformat(), "buscas": {}, **mudaveis, **estados},
+        )
+        .returning(v.id)
+    )
+    assert codigo is not None
+    return int(codigo)
+
+
+async def remover(conn: AsyncConnection, codigo: int, cliente: str | None = None) -> str | None:
+    """``cliente``: só a dele, e a que já rodou fica parada, para o limite continuar valendo."""
+    v = vigias.c
+    if cliente is None:
+        q = delete(vigias).where(v.id == codigo).returning(v.alvo)
+        alvo: str | None = await conn.scalar(q)
+        return alvo
+    minha = (v.id == codigo) & (v.cliente == cliente)
+    apagada: str | None = await conn.scalar(
+        delete(vigias).where(minha, v.estado == EM_ANALISE, v.trazidos == 0).returning(v.alvo)
+    )
+    parada: str | None = await conn.scalar(
+        update(vigias)
+        .where(minha, v.estado.in_((ATIVA, EM_ANALISE)))
+        .values(estado=PARADA, mudou_em=time.time())
+        .returning(v.alvo)
+    )
+    return apagada or parada
+
+
+async def decidir(
+    conn: AsyncConnection, codigo: int, aprovar: bool, motivo: str | None
+) -> dict[str, Any] | None:
+    """Aprovar tira o teto e refaz a busca, porque o que ela trouxe a mais não foi gravado."""
+    valores: dict[str, Any] = (
+        {"estado": ATIVA, "motivo": None, "teto": None, "buscas": {}}
+        if aprovar
+        else {"estado": RECUSADA, "motivo": motivo}
+    )
+    r = (
+        await conn.execute(
+            update(vigias)
+            .where(vigias.c.id == codigo, vigias.c.cliente != "", vigias.c.estado != PARADA)
+            .values(**valores, mudou_em=time.time())
+            .returning(vigias.c.id, vigias.c.cliente, vigias.c.estado)
+        )
+    ).first()
+    return dict(r._mapping) if r else None
+
+
+async def suspender(conn: AsyncConnection, codigo: int, motivo: str) -> None:
+    await conn.execute(
+        update(vigias)
+        .where(vigias.c.id == codigo)
+        .values(estado=EM_ANALISE, motivo=motivo, mudou_em=time.time())
+    )
 
 
 def _ultima(v: Any) -> float | None:
@@ -106,15 +241,26 @@ def atrasada(v: Any, agora: float) -> bool:
     return bool(agora - referencia > (2 * v["dias"]) * DIA + FOLGA)
 
 
-async def listar(conn: AsyncConnection, agora: float | None = None) -> list[dict[str, Any]]:
+async def listar(
+    conn: AsyncConnection, agora: float | None = None, cliente: str | None = None
+) -> list[dict[str, Any]]:
+    """``cliente``: só as dele, sem falar de coletor, que é assunto da equipe."""
     agora = time.time() if agora is None else agora
     disponiveis = await coletores.listar(conn, rascunhos=False)
     saida = []
-    for r in (await conn.execute(select(vigias).order_by(vigias.c.id))).mappings():
-        v = {k: x for k, x in r.items() if k not in ("autor", "alvo")}
+    q = select(vigias).where(vigias.c.estado != PARADA).order_by(vigias.c.id)
+    if cliente is not None:
+        q = q.where(vigias.c.cliente == cliente)
+    for r in (await conn.execute(q)).mappings():
+        fora = ("autor", "alvo", "mudou_em") + (("cliente", "buscas", "teto") if cliente else ())
+        v = {k: x for k, x in r.items() if k not in fora}
         v["ultima_em"] = _ultima(r)
-        v["atrasada"] = atrasada(r, agora)
-        v["coletores"] = [c["nome"] for c in _servem(r, disponiveis)]
+        v["atrasada"] = r["estado"] == ATIVA and atrasada(r, agora)
+        servem = [c["nome"] for c in _servem(r, disponiveis)]
+        if cliente is None:
+            v["coletores"] = servem
+        else:
+            v["busca_automatica"] = bool(servem)
         saida.append(v)
     return saida
 
@@ -132,7 +278,8 @@ def _comando(modelo: str, v: Any, desde: str) -> str:
 async def a_buscar(conn: AsyncConnection, agora: float | None = None) -> dict[str, Any]:
     """As buscas que venceram, uma por coletor que sabe fazê-la, e as que ninguém sabe."""
     agora = time.time() if agora is None else agora
-    linhas = (await conn.execute(select(vigias).order_by(vigias.c.id))).mappings().all()
+    ativas = select(vigias).where(vigias.c.estado == ATIVA).order_by(vigias.c.id)
+    linhas = (await conn.execute(ativas)).mappings().all()
     if not linhas:
         return {"buscas": [], "buscas_sem_coletor": []}
     disponiveis = await coletores.listar(conn, rascunhos=False)
@@ -187,4 +334,8 @@ async def registrar_busca(
     if v is None:  # removida enquanto a busca rodava
         return
     buscas = {**v["buscas"], coletor: {"em": time.time(), "achados": achados, "novos": novos}}
-    await conn.execute(update(vigias).where(vigias.c.id == codigo).values(buscas=buscas))
+    await conn.execute(
+        update(vigias)
+        .where(vigias.c.id == codigo)
+        .values(buscas=buscas, trazidos=vigias.c.trazidos + novos)
+    )

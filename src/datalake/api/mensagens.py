@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -51,3 +52,34 @@ def curtos(erros: Iterable[Mapping[str, Any]], maximo: int = 4) -> str:
     itens = [f"{c}: {m}" for c, m in linhas.items()]
     resto = f"; e mais {len(itens) - maximo}" if len(itens) > maximo else ""
     return "; ".join(itens[:maximo]) + resto
+
+
+# Como outros sistemas chamam a mesma coisa. Vale o primeiro que a ferramenta tiver.
+_SINONIMOS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        ("numero", "cnj", "processo", "numero_processo", "numeros", "cnjs", "processos"),
+        ("numeros", "numero", "entidade", "q"),
+    ),
+    (
+        ("cpf", "cnpj", "cpf_cnpj", "oab", "documento", "pessoa"),
+        ("documento_ou_oab", "documento", "pessoa", "alvo"),
+    ),
+    (
+        ("nome", "query", "busca", "termo", "texto", "parte", "search"),
+        ("q", "nome_completo", "alvo"),
+    ),
+    (("limit", "max", "top", "quantidade"), ("limite",)),
+    (("cursor", "offset", "pagina", "page", "proximo"), ("depois_de", "antes_de", "desde")),
+    (("data", "data_inicio", "inicio", "since"), ("desde", "desde_data", "distribuido_desde")),
+    (("peca", "tipo", "pedido"), ("pecas",)),
+)
+
+
+def parecido(recebido: str, aceitos: list[str]) -> str | None:
+    """O nome que quem chamou provavelmente queria."""
+    texto = recebido.strip().lower()
+    for nomes, alvos in _SINONIMOS:
+        if texto in nomes and (alvo := next((a for a in alvos if a in aceitos), None)):
+            return alvo
+    perto = difflib.get_close_matches(texto, aceitos, n=1, cutoff=0.6)
+    return perto[0] if perto else None

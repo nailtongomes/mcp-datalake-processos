@@ -39,8 +39,11 @@ Regras que valem sempre:
    com `"acesso": "geral"`, a base inteira. `"pedidos": "direto"` ou `"revisar"` deixa pedir
    capturas. Renove com `PATCH /v1/compartilhamentos/{id}`, sem trocar o token.
 4. Teste: `curl $URL/v1/quem-sou -H "$AUTH"`.
-5. Agente de IA (Claude e outros): conecte o MCP em `$URL/mcp` com o mesmo cabeçalho
-   `Authorization`. As ferramentas já trazem estas receitas (`receitas`).
+5. Agente de IA: mande o endereço `$URL/mcp` e o token, que é o **código de acesso**. O agente abre uma
+   página onde a pessoa digita o código (D-140). Passo a passo de cada um: `$URL/conectar`. Quem programa
+   pode mandar o token no cabeçalho `Authorization`.
+6. Aplicativo conectado aparece em **Clientes**, no acesso dele. Desligue um só com
+   `DELETE /v1/conexoes/{id}`; revogar o acesso desliga todos.
 
 ## `enviar` — Enviar dados de um processo (consolidar ou acompanhar)
 
@@ -473,6 +476,14 @@ curl -X PUT "$URL/v1/vigias" -H "$AUTH" -H 'Content-Type: application/json' \
 
 No MCP, `vigiar`. Uma vigia atrasada aparece em **Hoje**.
 
+O cliente também vigia, sem dizer a etiqueta: o achado entra na carteira dele (D-144). Acima do limite de
+vigias ou de processos trazidos, o `estado` fica `em_analise` até o curador decidir:
+
+```bash
+curl -X POST "$URL/v1/vigias/7/decidir" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"acao": "aprovar"}'
+```
+
 ## `sintese` — O processo em poucas linhas, para um agente
 
 ```bash
@@ -559,8 +570,9 @@ curl -X POST "$URL/v1/processos" -H "$AUTH" -H 'Content-Type: application/json' 
 - Para programa: `?formato=simples` (valor direto em cada campo) e o contrato em `$URL/docs/cliente`.
 - `falta` diz o que não está na ficha e que peça pedir; `GET /v1/faltas` soma a carteira.
 
-- Os mesmos dados saem por API (`/v1`), por agente de IA (`/mcp`, com o mesmo cabeçalho) e no
-  navegador (`/ui`). As ferramentas do agente são só as que este token pode usar.
+- Os mesmos dados saem por API (`/v1`), por agente de IA (`/mcp`; veja `$URL/conectar`) e no
+  navegador (`/ui`). O agente recebe as ferramentas do dia a dia; `/mcp?perfil=completo` traz todas.
+- Filtro que não existe é erro 422, com o nome certo: nunca é ignorado.
 - A ficha abre com "Posso confiar?" (em JSON, `confianca`): idade da captura, se é parcial, conflitos.
 - Todos os andamentos: `/v1/entidades/{cnj}/andamentos?q=sentenca&desde=2024-01` (publicações:
   `lista=publicacoes`). Até 20 processos: `/v1/fichas?numeros=a,b`.
@@ -584,6 +596,7 @@ curl -X POST $URL/v1/solicitacoes:decidir -H "$AUTH" -H 'Content-Type: applicati
 
 Sem `liberar`, o cliente não passa a ver o processo. O que não der volta em `erros`, com o motivo.
 Um só: `POST /v1/solicitacoes/{id}/decidir`, com o mesmo corpo sem `ids`.
+Pedido com `"excedente": true` passou do limite diário do cliente: só o curador decide (D-144).
 
 ## `carteira` — Software ou pessoa do cliente: o que eu enxergo
 
@@ -604,7 +617,8 @@ curl -s "$URL/v1/eventos?etiqueta=cliente_acme&desde=0" -H "$AUTH"   # guarde "p
 ## `solicitar` — Cliente: pedir um processo, a petição inicial ou a cópia em PDF
 
 O caminho curto (D-115): uma chamada entrega o que está em dia e pede o resto. Repita a mesma
-chamada para acompanhar; ela não duplica o pedido. MCP: `obter_processos`.
+chamada para acompanhar; ela não duplica o pedido. Com `"pedir": false`, ela só lê (`nao_pedido`). No MCP
+são duas ferramentas: `obter_processos` lê e `solicitar_captura` pede.
 
 ```bash
 curl -X POST $URL/v1/processos -H "$AUTH" -H 'Content-Type: application/json' \

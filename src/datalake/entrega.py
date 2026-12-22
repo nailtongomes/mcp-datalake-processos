@@ -21,8 +21,9 @@ from .schema import solicitacoes
 
 DIA = 86_400
 PRONTO, CAPTURANDO, EM_ANALISE, NAO_DEU = "pronto", "capturando", "em_analise", "nao_deu"
+NAO_PEDIDO = "nao_pedido"  # só para quem lê sem pedir (D-143)
 # Do que ainda pode mudar ao que já acabou: a situação do conjunto é a primeira que aparecer.
-ORDEM = (CAPTURANDO, EM_ANALISE, NAO_DEU, PRONTO)
+ORDEM = (CAPTURANDO, EM_ANALISE, NAO_PEDIDO, NAO_DEU, PRONTO)
 AMOSTRA = 300  # últimas entregas olhadas para a previsão
 AMOSTRA_MIN = 5  # com menos que isso, melhor não prometer
 DEMORA = DIA  # sem histórico, um dia na fila já é demora

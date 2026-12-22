@@ -508,6 +508,9 @@ def test_mcp_obter_acompanha_ate_a_ficha(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, pedidos="direto")
     texto = chamar(cliente, a, "obter_processos", numeros=FORA, pecas=["capa"])
+    assert texto.startswith(f"{FORA}: falta capturar") and "solicitar_captura" in texto
+    chamar(cliente, a, "solicitar_captura", numeros=[FORA], pecas=["capa"])
+    texto = chamar(cliente, a, "obter_processos", numeros=FORA, pecas=["capa"])
     assert texto.startswith(f"{FORA}: captura pedida") and "não consulte em laço" in texto
     capturar_capa(cliente, FORA)
     texto = chamar(cliente, a, "obter_processos", numeros=[FORA], pecas=["capa"])
@@ -584,6 +587,9 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         "listar_arquivos": cliente.http.get(f + "/arquivos", headers=h),
         "ver_eventos": cliente.http.get("/v1/eventos", headers=h),
         "listar_solicitacoes": cliente.http.get(FILA, headers=h),
+        "vigiar": cliente.http.put("/v1/vigias", headers=h, json={"alvo": "RN1234"}),
+        "listar_vigias": cliente.http.get("/v1/vigias", headers=h),
+        "parar_de_vigiar": cliente.http.delete("/v1/vigias/1", headers=h),
         "o_que_falta": cliente.http.get("/v1/faltas", headers=h),
     }
     doc = cliente.http.get("/openapi-cliente.json").json()
@@ -609,6 +615,8 @@ def test_contrato_so_tem_o_que_o_cliente_pode(cliente: Cliente) -> None:
     assert nomes <= LEITURAS_COMPARTILHADAS | ESCRITAS_COMPARTILHADAS | {
         "solicitar_captura",
         "quem_sou",
+        "vigiar",
+        "parar_de_vigiar",
     }
     # Todo modelo citado existe, e nada sobra.
     texto = json.dumps(doc)

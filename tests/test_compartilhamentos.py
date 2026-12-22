@@ -41,13 +41,16 @@ def test_leitura_revogavel(cliente: Cliente) -> None:
     assert cliente.http.get("/v1/entidades/" + OUTRO, headers=h).status_code == 404
     for url in [URL, FILA, FILA + ":lote", FILA + ":decidir", "/v1/pedidos:lote", "/v1/brutos"]:
         assert cliente.http.post(url, headers=h, json={}).status_code == 403
-    ferramentas = rpc(cliente, r, "tools/list").json()["result"]["tools"]
+    ferramentas = cliente.http.post(
+        "/mcp?perfil=completo",
+        headers={**ACEITA, **h},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+    ).json()["result"]["tools"]
     assert "buscar_processos" in {t["name"] for t in ferramentas}
     escrevem = {t["name"] for t in ferramentas if not t["annotations"]["readOnlyHint"]}
-    # O formato dele (D-105), a entrega (D-115, aqui sem pedir) e o aviso de erro (D-107).
+    # O formato dele (D-105) e o aviso de erro (D-107); obter_processos só lê (D-143).
     assert escrevem == {
         "definir_formato",
-        "obter_processos",
         "remover_formato",
         "reportar_problema",
     }

@@ -182,10 +182,12 @@ def test_salvar_sem_buscas_mantem_as_de_antes(cliente: Cliente) -> None:
 
 
 def test_quem_pode(cliente: Cliente) -> None:
-    for papel in ("robo", "leitor_a"):
-        assert _vigiar(cliente, papel=papel).status_code == 403
-        assert cliente.get("/v1/vigias", papel).status_code == 403
+    assert _vigiar(cliente, papel="robo").status_code == 403
+    assert cliente.get("/v1/vigias", "robo").status_code == 403
+    # O cliente vigia (D-144), mas só com etiqueta da carteira dele, e só vê as suas.
+    assert _vigiar(cliente, papel="leitor_a").status_code == 422
     codigo = _vigiar(cliente).json()["id"]
+    assert cliente.get("/v1/vigias", "leitor_a").json() == {"itens": []}
     corpo = {"coletor": "djen", "numeros": []}
     assert cliente.post(f"/v1/vigias/{codigo}/achados", "leitor_a", json=corpo).status_code == 403
     assert cliente.post("/v1/vigias/999/achados", "robo", json=corpo).status_code == 404

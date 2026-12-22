@@ -402,7 +402,8 @@ vigias = Table(
     "vigias",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("alvo", String(140), nullable=False, unique=True),  # por:valor, para comparar
+    Column("alvo", String(140), nullable=False),  # por:valor, para comparar
+    Column("cliente", String(80), nullable=False),  # vazio: da equipe (D-144)
     Column("por", String(8), nullable=False),  # oab, cpf, cnpj, nome
     Column("valor", String(130), nullable=False),
     Column("etiqueta", String(80), nullable=False),  # vai em todo processo achado
@@ -411,6 +412,12 @@ vigias = Table(
     Column("buscas", JSON, nullable=False),  # coletor -> {em, achados, novos}
     Column("autor", String(40), nullable=False),
     Column("criado_em", Float, nullable=False),
+    Column("estado", String(12), nullable=False),  # ativa, em_analise, recusada, parada
+    Column("motivo", String(200)),  # por que espera o curador
+    Column("teto", Integer),  # processos novos sem aprovação; NULL: sem teto
+    Column("trazidos", Integer, nullable=False),  # processos novos até aqui
+    Column("mudou_em", Float, nullable=False),
+    UniqueConstraint("cliente", "alvo", name="uq_vigias_cliente_alvo"),
 )
 
 # Sinais de melhoria (D-42): quem consome (agente, pessoa, robô) diz o que está errado ou falta.
@@ -518,6 +525,29 @@ compartilhamentos = Table(
     Column("revogado", Integer, nullable=False),
     Column("nome", String(80)),  # de quem é a chave: "ERP", "Claude da Ana"
 )
+# Aplicativos conectados por OAuth (D-140). Cada linha pende de um compartilhamento: revogado ou
+# vencido ele, nenhuma entra. Só resumos (SHA-256) dos segredos.
+conexoes = Table(
+    "conexoes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("compartilhamento_id", Integer, nullable=False),
+    Column("aplicativo", String(80), nullable=False),  # como o aplicativo se apresentou
+    Column("destino", String(200), nullable=False),  # para onde o acesso foi entregue
+    Column("client_id", String(64), nullable=False),  # resumo
+    Column("sal", String(64), nullable=False),  # de onde saem os próximos segredos
+    Column("codigo", String(64), unique=True),  # uso único; NULL depois da troca
+    Column("desafio", String(128)),  # PKCE S256
+    Column("retorno", String(500)),
+    Column("codigo_expira", Float),
+    Column("acesso", String(64), unique=True),
+    Column("acesso_expira", Float),
+    Column("renovacao", String(64), unique=True),
+    Column("renovacao_anterior", String(64), unique=True),
+    Column("criada_em", Float, nullable=False),
+    Column("renovada_em", Float),
+)
+Index("ix_conexoes_compartilhamento", conexoes.c.compartilhamento_id)
 solicitacoes = Table(
     "solicitacoes",
     metadata,
@@ -530,6 +560,7 @@ solicitacoes = Table(
     Column("pedido_id", Integer),
     Column("aberta", String(120), unique=True),
     Column("peca", String(40)),  # NULL: pedido da 0.5.0, a peça sai na triagem
+    Column("excedente", Integer, nullable=False, server_default="0"),  # 1: só o curador aprova
 )
 # O formato de saída de cada cliente (D-105): um JSON Schema por cliente, nunca código.
 modelos = Table(

@@ -52,6 +52,7 @@ FORA = (
     "acessos",
     "visoes",
     "compartilhamentos",
+    "conexoes",
     "solicitacoes",
     "modelos",
     "adaptadores",

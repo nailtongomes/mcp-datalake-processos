@@ -1,0 +1,50 @@
+{
+  "fragmentos": [
+    {
+      "fonte": "djen",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0807777-31.2024.8.19.0001",
+        "tribunal": "TJRJ",
+        "orgao_julgador": "1ª Vara Cível",
+        "partes": [
+          {
+            "polo": "passivo",
+            "nome": "SICRANO DE EXEMPLO"
+          }
+        ]
+      }
+    },
+    {
+      "fonte": "djen",
+      "tipo": "publicacao",
+      "dados": {
+        "numero_processo": "0807777-31.2024.8.19.0001",
+        "publicacoes": [
+          {
+            "id": "t8d11489d46327957",
+            "id_origem": "900010",
+            "data_disponibilizacao": "2026-06-05",
+            "tribunal": "TJRJ",
+            "orgao": "1ª Vara Cível",
+            "tipo_comunicacao": null,
+            "tipo_documento": null,
+            "classe": null,
+            "texto": "Ato ordinatório praticado: ciência às partes.",
+            "destinatarios": [
+              "SICRANO DE EXEMPLO"
+            ],
+            "partes": [
+              {
+                "nome": "SICRANO DE EXEMPLO",
+                "polo": "passivo"
+              }
+            ],
+            "advogados": [],
+            "link": null
+          }
+        ]
+      }
+    }
+  ]
+}

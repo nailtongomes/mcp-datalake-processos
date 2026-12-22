@@ -8,9 +8,10 @@ from urllib.parse import quote
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_types import CallToolResult, ToolAnnotations
+from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
+from .declaracao import declarar
 from .servidor_mcp import Api, Limite, erro, falha
 
 CERCA = "````"
@@ -93,9 +94,6 @@ def _medida(b: dict[str, Any]) -> str:
 
 
 def registrar(servidor: MCPServer, api: Api) -> None:
-    leitura = ToolAnnotations(read_only_hint=True, destructive_hint=False)
-    registro = ToolAnnotations(read_only_hint=False, destructive_hint=False)
-    decisao = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
     async def ler(ctx: Context, caminho: str, **filtros: Any) -> httpx.Response:
         params = {k: v for k, v in filtros.items() if v not in (None, "")}
@@ -106,7 +104,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Coletores ------------------------------------------------------------------------
 
-    @servidor.tool(annotations=leitura, structured_output=False)
+    @declarar(servidor, "leitura", "listar_coletores", "ver_coletor", perfis="parsers")
     async def coletores(
         ctx: Context,
         nome: str | None = None,
@@ -174,7 +172,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 partes.append(f"Há também o roteiro {t['nome']} ({t['titulo']}): peça em roteiros.")
         return "\n".join(partes)
 
-    @servidor.tool(annotations=registro, structured_output=False)
+    @declarar(servidor, "registro", "salvar_coletor", perfis="parsers")
     async def salvar_coletor(
         ctx: Context,
         nome: str,
@@ -232,7 +230,15 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             texto += f"\nAviso: {d['aviso']}."
         return f"{texto}\n{_ensaio(d['teste'])}" if d.get("teste") else texto
 
-    @servidor.tool(annotations=decisao, structured_output=False)
+    @declarar(
+        servidor,
+        "decisao",
+        "usar_coletor",
+        "recusar_coletor",
+        "usar_roteiro",
+        "recusar_roteiro",
+        perfis="parsers",
+    )
     async def decidir_versao(
         ctx: Context,
         tipo: Literal["coletor", "roteiro"],
@@ -254,7 +260,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         fim = f" Para desfazer: versao={antes}." if antes and antes != versao else ""
         return f"{nome} v{versao} está em uso.{fim}"
 
-    @servidor.tool(annotations=leitura, structured_output=False)
+    @declarar(servidor, "leitura", "testar_captura", perfis="parsers")
     async def testar_captura(ctx: Context, itens: list[Captura]) -> str | CallToolResult:
         """(robô, ia ou curador) Algum parser entende esta saída? Passa até 20 capturas pelo
         mesmo caminho de verdade e diz qual parser leu e o que tirou, sem gravar nada."""
@@ -262,7 +268,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         r = await mandar(ctx, "POST", "/v1/testes/captura", corpo)
         return _ensaio(r.json()) if r.status_code == 200 else erro(r)
 
-    @servidor.tool(annotations=leitura, structured_output=False)
+    @declarar(servidor, "leitura", "o_que_capturar", perfis="parsers")
     async def capturas_pendentes(
         ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
     ) -> str | CallToolResult:
@@ -306,7 +312,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Roteiros -------------------------------------------------------------------------
 
-    @servidor.tool(annotations=leitura, structured_output=False)
+    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="parsers")
     async def roteiros(
         ctx: Context,
         nome: str | None = None,
@@ -340,7 +346,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             for t in itens
         )
 
-    @servidor.tool(annotations=registro, structured_output=False)
+    @declarar(servidor, "registro", "salvar_roteiro", perfis="parsers")
     async def salvar_roteiro(
         ctx: Context,
         nome: str,
@@ -378,7 +384,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Ajustes em produção --------------------------------------------------------------
 
-    @servidor.tool(annotations=leitura, structured_output=False)
+    @declarar(servidor, "leitura", "listar_regras", "ver_regras", perfis="parsers")
     async def regras_de_indicador(
         ctx: Context, indicador: str | None = None
     ) -> str | CallToolResult:
@@ -399,7 +405,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         r = await ler(ctx, f"/v1/indicadores/regras/{quote(indicador, safe='')}")
         return r.text if r.status_code == 200 else erro(r)
 
-    @servidor.tool(annotations=registro, structured_output=False)
+    @declarar(servidor, "registro", "testar_regras", "propor_regras", perfis="parsers")
     async def propor_regra_de_indicador(
         ctx: Context,
         indicador: str,
@@ -443,7 +449,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"com decidir_regra_de_indicador.\n{_medida(d['avaliacao'])}"
         )
 
-    @servidor.tool(annotations=decisao, structured_output=False)
+    @declarar(servidor, "decisao", "decidir_regras", "voltar_ao_pacote", perfis="parsers")
     async def decidir_regra_de_indicador(
         ctx: Context,
         acao: Literal["aprovar", "recusar", "voltar_ao_pacote"],
@@ -473,7 +479,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         onde = "do pacote" if d["estado"] == "pacote" else f"da v{d['versao']}"
         return f"{d['indicador']}: em uso as regras {onde}; {fichas}."
 
-    @servidor.tool(annotations=decisao, structured_output=False)
+    @declarar(servidor, "decisao", "scripts_locais", "arquivar_script_local", perfis="parsers")
     async def arquivar_script_local(
         ctx: Context, nome: str | None = None, aplicar: bool = False
     ) -> str | CallToolResult:

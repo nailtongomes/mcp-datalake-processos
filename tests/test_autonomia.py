@@ -13,9 +13,9 @@ import pytest
 from sqlalchemy import insert, text
 
 from datalake import receitas
-from datalake.api import capacidades
 from datalake.api.app import SINAIS_CLIENTE_POR_DIA
 from datalake.api.compartilhar import MAX_LOTE
+from datalake.api.declaracao import FERRAMENTAS, PERFIS, do_perfil
 from datalake.api.instrucoes import guia
 from datalake.config import Settings
 from datalake.db import current_revision, make_sync_engine, migrate
@@ -60,7 +60,7 @@ def ferramentas(c: Cliente, token: str, perfil: str = "") -> set[str]:
 
 
 def citadas(texto: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9_]+", texto)) & set(capacidades.ROTAS)
+    return set(re.findall(r"[a-z0-9_]+", texto)) & set(FERRAMENTAS)
 
 
 def eventos(c: Cliente, h: dict[str, str], **filtros: Any) -> list[dict[str, Any]]:
@@ -90,13 +90,15 @@ def responder(c: Cliente, numero: str, resultado: str, sistema: str = "pje") -> 
 @pytest.mark.parametrize("papel", ["ia", "curador", "robo", "supervisor", "leitor_a"])
 def test_lista_e_a_do_token(cliente: Cliente, papel: str) -> None:
     pode = set(cliente.get("/v1/capacidades", papel).json()["ferramentas"])
-    assert ferramentas(cliente, TOKENS[papel]) == pode
+    if papel == "leitor_a":  # o cliente começa pelo essencial (D-142)
+        assert ferramentas(cliente, TOKENS[papel]) == pode & do_perfil("essencial")
+    assert ferramentas(cliente, TOKENS[papel], "completo") == pode
 
 
 def test_quem_cura_nao_ve_o_que_e_so_do_cliente(cliente: Cliente) -> None:
     """E o inverso: a lista curta não tira nada de quem usava."""
     ia, curador = (ferramentas(cliente, TOKENS[p]) for p in ("ia", "curador"))
-    assert set(capacidades.ROTAS) - curador == {"amostras_recentes", "solicitar_captura"}
+    assert set(FERRAMENTAS) - curador == {"amostras_recentes", "solicitar_captura"}
     assert {"ingerir_bruto", "propor_script", "decidir_solicitacao", "testar_script"} <= ia
     assert not {"decidir_proposta", "criar_compartilhamento"} & ia
 
@@ -110,11 +112,13 @@ def test_esconder_nao_e_autorizar(cliente: Cliente) -> None:
 def test_perfil_encurta_sem_ampliar(cliente: Cliente) -> None:
     _base(cliente)
     todas = ferramentas(cliente, TOKENS["ia"])
-    for nome, conjunto in capacidades.PERFIS.items():
-        assert conjunto <= set(capacidades.ROTAS), nome
+    for nome in PERFIS:
+        conjunto = do_perfil(nome)
+        assert conjunto <= set(FERRAMENTAS), nome
         assert ferramentas(cliente, TOKENS["ia"], nome) == todas & conjunto
     a = emitir(cliente)
-    assert ferramentas(cliente, a["token"], "parsers") <= ferramentas(cliente, a["token"])
+    completo = ferramentas(cliente, a["token"], "completo")
+    assert ferramentas(cliente, a["token"], "parsers") <= completo
     r = cliente.http.post(
         "/mcp?perfil=errado",
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
@@ -130,14 +134,16 @@ def test_instrucoes_so_citam_o_que_existe_para_o_token(cliente: Cliente) -> None
     a = emitir(cliente, pedidos="direto")
     texto = rpc(cliente, a, "initialize", **INICIAR).json()["result"]["instructions"]
     assert citadas(texto) and citadas(texto) <= ferramentas(cliente, a["token"])
-    assert "propor_script" not in texto and "ficha_processo" in texto
+    assert "propor_script" not in texto and "obter_processos" in texto
     completo = _rpc(cliente, "ia", "initialize", INICIAR).json()["result"]["instructions"]
     assert "propor_script" in completo and len(texto) < len(completo) * 0.7
     # O leitor do ambiente também é cliente.
     leitor = _rpc(cliente, "leitor_a", "initialize", INICIAR).json()["result"]["instructions"]
     assert leitor == texto
-    for perfil, conjunto in capacidades.PERFIS.items():
-        assert citadas(guia(False, perfil)) <= conjunto, perfil
+    for perfil in PERFIS:
+        assert citadas(guia(False, perfil)) <= do_perfil(perfil), perfil
+    completo_dele = citadas(guia(True, "completo"))
+    assert completo_dele <= ferramentas(cliente, a["token"], "completo") | {"reportar_problema"}
 
 
 def test_guia_do_mcp_acompanha_o_token(cliente: Cliente) -> None:
@@ -146,7 +152,7 @@ def test_guia_do_mcp_acompanha_o_token(cliente: Cliente) -> None:
     uri = "datalake://guias/operacao"
     do_cliente = rpc(cliente, a, "resources/read", uri=uri).json()["result"]["contents"][0]["text"]
     da_ia = _rpc(cliente, "ia", "resources/read", {"uri": uri}).json()["result"]["contents"][0]
-    assert do_cliente == guia(cliente=True) and da_ia["text"] == guia()
+    assert do_cliente == guia(True, "essencial") and da_ia["text"] == guia()
 
 
 # --- O próximo passo de cada erro -------------------------------------------------------------
@@ -156,7 +162,7 @@ def test_fora_da_carteira_ensina_a_pedir(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, solicitar=True)
     de_outro = chamar(cliente, a, "ficha_processo", numero=OUTRO)
-    assert "obter_processos" in de_outro and OUTRO in de_outro
+    assert f'solicitar_captura(numeros=["{OUTRO}"])' in de_outro
     # Existir na base de outro cliente e não existir dão a mesma resposta, no MCP e na API.
     inexistente = chamar(cliente, a, "ficha_processo", numero=FORA)
     assert inexistente == de_outro.replace(OUTRO, FORA)
@@ -166,7 +172,7 @@ def test_fora_da_carteira_ensina_a_pedir(cliente: Cliente) -> None:
     assert corpos[0] == corpos[1] and "/v1/processos" in corpos[0]["proximo_passo"]
     # Sem direito a pedir, não sugere o que daria 403.
     b = emitir(cliente, "b")
-    assert "obter_processos" not in chamar(cliente, b, "ficha_processo", numero=CNJ)
+    assert "solicitar_captura" not in chamar(cliente, b, "ficha_processo", numero=CNJ)
     corpo = cliente.http.get(f"/v1/entidades/{CNJ}", headers=headers(b)).json()
     assert corpo == {"detail": "nada publicado para esta entidade"}
 
@@ -176,10 +182,13 @@ def test_seguir_o_proximo_passo_funciona(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, solicitar=True)
     erro = chamar(cliente, a, "ficha_processo", numero=FORA)
-    achado = re.search(r'obter_processos\(numeros=\["([^"]+)"\]\)', erro)
+    achado = re.search(r'solicitar_captura\(numeros=\["([^"]+)"\]\)', erro)
     assert achado
-    r = chamar(cliente, a, "obter_processos", numeros=[achado[1]])
-    assert r.startswith(f"{FORA}: aguardando a equipe")
+    r = json.loads(chamar(cliente, a, "solicitar_captura", numeros=[achado[1]]))
+    assert r["contagem"] == {"em_analise": 1}
+    assert chamar(cliente, a, "obter_processos", numeros=FORA).startswith(
+        f"{FORA}: aguardando a equipe"
+    )
     # Já pedido: o mesmo erro agora manda esperar, e não pedir de novo.
     assert "sem pedir de novo" in chamar(cliente, a, "ficha_processo", numero=FORA)
 
@@ -230,7 +239,7 @@ def test_lote_direto_chega_aos_robos_e_a_carteira(cliente: Cliente) -> None:
     assert r["contagem"] == {"capturando": 3}
     assert abertos(cliente) == sorted((n, p) for n in numeros for p in ("capa", "movimentos"))
     recusa = chamar(cliente, a, "solicitar_captura", numeros=numeros, numero=FORA)
-    assert "não os dois" in recusa
+    assert "Use numeros sozinho" in recusa
 
 
 def test_lote_errado_nao_grava_nada(cliente: Cliente) -> None:
@@ -593,6 +602,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0015"
+        assert current_revision(settings) == "0016"
     finally:
         engine.dispose()

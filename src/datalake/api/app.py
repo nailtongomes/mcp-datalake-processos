@@ -82,7 +82,7 @@ from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from ..simples import ficha_simples
 from ..sintese import sintese
-from . import ajustes, capacidades, contrato, obter, oficina, vigiar
+from . import ajustes, capacidades, conectar, contrato, oauth, obter, oficina, vigiar
 from .auth import Autenticador, Identidade, bearer, exigir
 from .entradas import TEXTO_CURTO, BrutoIn
 from .portal import router as portal_router
@@ -707,6 +707,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.include_router(portal_router)
+    app.include_router(conectar.router)
     app.state.servicos = servicos
     app.state.settings = settings
     app.state.autenticador = Autenticador(settings, servicos.db)
@@ -864,6 +865,7 @@ def create_app(
     consumo.registrar(app, servicos)
     oficina.registrar(app, servicos, _auditar)
     vigiar.registrar(app, servicos, _auditar)
+    oauth.registrar(app, servicos, _auditar)
     agentes.registrar(app, servicos, _retrato)
 
     # --- Saúde ----------------------------------------------------------------------------
