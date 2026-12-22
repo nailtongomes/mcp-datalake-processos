@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from . import remoto
 from .config import Settings, problema_token
 
 ERRO, ALERTA, INFO = "erro", "alerta", "info"
@@ -55,6 +56,14 @@ def verificar_config(s: Settings) -> list[Aviso]:
         add(ALERTA, "sql_sem_cota", "DATALAKE_CONSULTA_SQL_POR_DIA=0: consulta SQL sem teto")
     if not s.backup_diario:
         add(ALERTA, "sem_backup", "DATALAKE_BACKUP_DIARIO=false: nenhuma cópia local do banco")
+    if not remoto.ligado(s):
+        add(
+            ALERTA,
+            "sem_backup_remoto",
+            "sem DATALAKE_BACKUP_S3_*: se o servidor se perder, o backup vai junto (D-138)",
+        )
+    elif motivo := remoto.problema(s):
+        add(ERRO, "backup_remoto", f"a cópia fora do servidor não vai sair: {motivo}")
     if s.arquivo_frio is None:
         add(
             INFO,

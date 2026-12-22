@@ -506,7 +506,7 @@ async def _publicar(
             bruto.entidade,
             recebido,
             bruto.chave,
-            [(f.tipo, f.dados) for f in r.fragmentos],
+            [(f.tipo, f.dados, fonte_do_fragmento(f, bruto.fonte, bib)) for f in r.fragmentos],
             agora,
         )
     if bruto.grupo_id is not None:

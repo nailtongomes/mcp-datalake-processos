@@ -8,6 +8,9 @@
     uv run djen.py --oab RN1234 --desde 2026-01-01 --enviar
     uv run djen.py --parte "EMPRESA EXEMPLO LTDA" --tribunal TJRN --desde 2026-01-01
 
+Com ``--vigia N --enviar``, diz à vigia N do Datalake quais processos achou: eles ganham a
+etiqueta dela.
+
 A saída tem uma captura por processo, pronta para o Datalake. ``--enviar`` entrega direto.
 
 Variáveis, só para ``--enviar`` (no ambiente ou num ``.env`` da pasta atual): DATALAKE_URL e
@@ -86,6 +89,18 @@ def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
             print(x["chave"], x["status"], x.get("erro") or x.get("aviso") or "", file=sys.stderr)
 
 
+def informar_vigia(http: httpx.Client, vigia: int, numeros: list[str]) -> None:
+    """Conta à vigia o que a busca achou, mesmo que nada: é o que diz que a busca foi feita."""
+    r = chamar(
+        http,
+        "POST",
+        f"{os.environ['DATALAKE_URL'].rstrip('/')}/v1/vigias/{vigia}/achados",
+        json={"coletor": identidade(), "numeros": numeros},
+        headers={"Authorization": f"Bearer {os.environ['DATALAKE_TOKEN']}"},
+    )
+    print(f"vigia {vigia}: {len(r.json()['novos'])} processo(s) novo(s)", file=sys.stderr)
+
+
 def buscar(http: httpx.Client, filtros: dict[str, Any], maximo: int) -> list[dict[str, Any]]:
     itens: list[dict[str, Any]] = []
     pagina = 1
@@ -133,6 +148,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     parser.add_argument("--ate", help="disponibilizada até AAAA-MM-DD")
     parser.add_argument("--max", type=int, default=2000, help="teto de publicações")
     parser.add_argument("--enviar", action="store_true", help="entrega ao Datalake")
+    parser.add_argument("--vigia", type=int, help="com --enviar: a vigia que pediu a busca")
     args = parser.parse_args(argv)
     if not (args.processo or args.oab or args.advogado or args.parte):
         parser.error("informe --processo, --oab, --advogado ou --parte")
@@ -161,6 +177,8 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
         print(f"{len(achados)} publicação(ões) de {len(itens)} processo(s)", file=sys.stderr)
         if args.enviar:
             enviar(cliente, itens)
+            if args.vigia:
+                informar_vigia(cliente, args.vigia, [i["entidade"] for i in itens])
         else:
             for item in itens:
                 print(json.dumps(item, ensure_ascii=False))

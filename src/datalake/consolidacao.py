@@ -875,6 +875,49 @@ def _sem_provisorias(
     return saida
 
 
+# O mesmo primeiro ou segundo grau, com o nome que cada sistema dá.
+_MESMO_GRAU = {"JE": "G1", "TR": "G2"}
+
+
+def _mesmo_grau(item: dict[str, Any]) -> str:
+    grau = str(item.get("grau") or "")
+    return _MESMO_GRAU.get(grau, grau)
+
+
+def _so_novidade(
+    listas: dict[str, list[dict[str, Any]]], complementares: set[str], datas: dict[str, str]
+) -> dict[str, list[dict[str, Any]]]:
+    """Item que só a fonte complementar traz (D-135). O mesmo andamento sai com outro texto e às
+    vezes outro segundo, então comparar um a um duplicaria a lista: numa lista com data, dela só
+    entra o que é mais novo que o último item das outras fontes no mesmo grau. Lista sem data
+    fica como nas provisórias."""
+    saida = {}
+    for nome, itens in listas.items():
+        so_dela = [set(i.get("fontes") or []) <= complementares for i in itens]
+        campo = datas.get(nome, "")
+        ultimo: dict[str, str] = {}
+        for i, dela in zip(itens, so_dela, strict=True):
+            if not dela:
+                grau = _mesmo_grau(i)
+                ultimo[grau] = max(ultimo.get(grau, ""), str(i.get(campo) or "")[:16])
+        if not ultimo or not any(so_dela):
+            saida[nome] = itens
+            continue
+        ficam = []
+        for i, dela in zip(itens, so_dela, strict=True):
+            if dela:
+                grau = _mesmo_grau(i)
+                # Quem não diz o grau pode ser de qualquer um: compara com todos.
+                antes = max(
+                    (d for g, d in ultimo.items() if not grau or g in (grau, "")), default=""
+                )
+                if not campo or str(i.get(campo) or "")[:16] <= antes:
+                    continue
+            ficam.append(i)
+        saida[nome] = ficam
+    return saida
+
+
 def consolidar(
     registros: list[Registro],
     bib: Biblioteca,
@@ -889,6 +932,18 @@ def consolidar(
         # O nome lido da publicação não tira o que a descoberta sabe (o CNPJ, por exemplo).
         listas |= _sem_provisorias(
             {n: i for n, i in listas.items() if n not in complementadas}, bib.provisorias
+        )
+    if bib.complementares:
+        listas = _so_novidade(
+            listas,
+            bib.complementares,
+            {
+                nome: s.colecao.ordem
+                for s in bib.schemas.values()
+                if s.colecao and s.colecao.ordem
+                for nome, regra in s.listas.items()
+                if regra.caminho == s.colecao.campo
+            },
         )
     instancias: dict[str, dict[str, Any]] = {}
     principais: dict[str, str] = {}
@@ -939,7 +994,13 @@ def consolidar(
             for valor, data in _valores_de(r, campo):
                 if not _vazio(valor):
                     candidatos.setdefault(nome, []).append(
-                        _Candidato(valor, r.fonte, data, i, campo.complementar)
+                        _Candidato(
+                            valor,
+                            r.fonte,
+                            data,
+                            i,
+                            campo.complementar or r.fonte in bib.complementares,
+                        )
                     )
     # Na presença de acervo, uma captura sem data do fato usa a data original.
     # Sem acervo preservamos a regra de empate da D-22.
@@ -977,7 +1038,9 @@ def consolidar(
     conflitos: list[dict[str, Any]] = []
     for nome, lista in sorted(candidatos.items()):
         criterio = bib.criterios.get(nome, "prioridade")
-        if all(c.complementar for c in lista):
+        if all(c.complementar for c in lista) and any(
+            c.fonte not in bib.complementares for c in lista
+        ):
             criterio = "recente"
         valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio, nome)
         if nome in principais:
@@ -1033,8 +1096,20 @@ def consolidar(
 
     fontes = sorted({r.fonte for r in registros})
     notas = _anotacoes(anotacoes or [])
+    # Tipos que só vieram de fonte que não traz a peça inteira (D-135): ainda há o que pedir.
+    parciais = sorted(
+        {
+            t
+            for p in bib.pecas.values()
+            if p.exceto_fontes
+            for t in p.tipos
+            if (vieram := {r.fonte for r in registros if r.tipo == t})
+            and vieram <= set(p.exceto_fontes)
+        }
+    )
     return {
         **({"instancias": instancias} if instancias else {}),
+        **({"parciais": parciais} if parciais else {}),
         "fontes": fontes,
         "campos": campos,
         "conflitos": conflitos,
@@ -1076,6 +1151,7 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
             for nome, info in consolidado.get("campos", {}).items()
             if not isinstance(info["valor"], list | dict)
         },
+        **({"parciais": consolidado["parciais"]} if consolidado.get("parciais") else {}),
         "conflitos": [c["campo"] for c in consolidado.get("conflitos", [])],
         "partes": [
             {k: p.get(k) for k in ("polo", "nome", "documento")} for p in listas.get("partes", [])

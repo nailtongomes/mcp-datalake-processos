@@ -6,6 +6,7 @@ Como as demais (D-49), cada uma só chama a rota da API com o token de quem cham
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Literal
 
 import httpx
@@ -95,6 +96,20 @@ def _resumo(i: dict[str, Any]) -> str:
     return f"- {i['numero']} [{confia}] — " + "; ".join(partes)
 
 
+def _vigia(v: dict[str, Any]) -> str:
+    """Uma vigia: quem, de quanto em quanto tempo e o que a última busca trouxe."""
+    texto = f"Vigia {v['id']}: {v['por']} {v['valor']}, etiqueta {v['etiqueta']}, "
+    texto += f"a cada {v['dias']} dia(s)"
+    for nome, b in v["buscas"].items():
+        dia = time.strftime("%Y-%m-%d", time.gmtime(b["em"]))
+        texto += f"; {nome} em {dia}: {b['achados']} processo(s), {b['novos']} novo(s)"
+    if not v["buscas"]:
+        texto += "; ainda sem busca"
+    if not v["coletores"]:
+        texto += "; nenhum coletor em uso sabe buscar isto"
+    return texto + (" (ATRASADA)" if v["atrasada"] else "")
+
+
 def _entrega(i: dict[str, Any]) -> str:
     """Um processo pedido: em que pé está e, se houver, a ficha."""
     if i["situacao"] == "invalido":
@@ -136,15 +151,15 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         max_dias: int | None = None,
         atualizar: bool = False,
         etiqueta: str | None = None,
-        formato: Literal["auto", "completa", "resumo", "json"] = "auto",
+        formato: Literal["auto", "completa", "sintese", "resumo", "json"] = "auto",
     ) -> str | CallToolResult:
         """Quero este processo: comece por aqui. Entrega a ficha se está em dia; se falta ou está
         velha, pede a captura e diz quanto costuma levar. Até 20 CNJs. Repetir a chamada
         acompanha o pedido, sem duplicar. ``pecas``: dados (o padrão), peticao_inicial,
         copia_integral. ``max_dias``: aceita captura de até N dias (padrão 7). ``atualizar``:
         captura nova mesmo assim, ou insiste no que não deu. ``etiqueta``: cliente com mais de
-        uma. ``auto``: um número traz a ficha inteira; vários, o resumo. ``json``: a ficha com o
-        valor direto em cada campo, para programa ler."""
+        uma. ``auto``: um número traz a ficha inteira; vários, o resumo. ``sintese``: meia página
+        de cada um. ``json``: a ficha com o valor direto em cada campo, para programa ler."""
         lista = [numeros] if isinstance(numeros, str) else numeros
         completa = formato == "completa" or (formato == "auto" and len(lista) == 1)
         r = await postar(
@@ -156,7 +171,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "max_dias": max_dias,
                 "atualizar": atualizar,
                 "etiqueta": etiqueta,
-                "formato": "simples" if formato == "json" else "md" if completa else "resumo",
+                "formato": {"json": "simples", "sintese": "sintese"}.get(
+                    formato, "md" if completa else "resumo"
+                ),
             },
         )
         if r.status_code != 200:
@@ -229,6 +246,38 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             return f"Simulação, nada gravado. {texto} Se estiver certo, repita com aplicar=true."
         return f"Gravado (regra {d['id']}). {texto} Pedidos feitos agora: {d['pedidos_agora']}."
 
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def vigiar(
+        ctx: Context,
+        alvo: str | None = None,
+        etiqueta: str | None = None,
+        dias: int = 1,
+        desde: str | None = None,
+        parar: int | None = None,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Acompanha uma OAB (RN1234), CPF, CNPJ ou nome: a cada ``dias`` a busca
+        entra em capturas_pendentes, e todo processo achado ganha a ``etiqueta`` (o novo é
+        cadastrado). ``desde`` (AAAA-MM-DD): busca de novo a partir daí. Sem argumentos: quem está
+        sendo vigiado. ``parar`` = o id de uma vigia: remove, e os processos ficam. Nome comum
+        traz homônimos: prefira OAB ou documento."""
+        if parar is not None:
+            _, r = await api.chamar(ctx, "DELETE", f"/v1/vigias/{parar}")
+            return f"Vigia {parar} removida: {r.json()['alvo']}." if r.is_success else erro(r)
+        if alvo is None:
+            r = await ler(ctx, "/v1/vigias")
+            if r.status_code != 200:
+                return erro(r)
+            itens = r.json()["itens"]
+            return "\n".join(map(_vigia, itens)) or "Ninguém vigiado ainda."
+        if etiqueta is None:
+            return falha("Falta a etiqueta.", "É ela que marca os processos achados.")
+        corpo = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
+        _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
+        if r.status_code != 200:
+            return erro(r)
+        v = r.json()
+        return _vigia(v) + (f"\nAviso: {v['aviso']}." if v.get("aviso") else "")
+
     @servidor.tool(annotations=leitura, structured_output=False)
     async def andamentos_processo(
         ctx: Context,
@@ -280,16 +329,17 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def fichas_processos(
         ctx: Context,
         numeros: list[str],
-        formato: Literal["resumo", "completa", "json"] = "resumo",
+        formato: Literal["resumo", "sintese", "completa", "json"] = "resumo",
     ) -> str | CallToolResult:
         """Até 20 processos numa chamada. ``resumo``: uma linha por processo, com o último
-        andamento e se dá para confiar; ``completa``: a ficha inteira de cada um (o que não
+        andamento e se dá para confiar; ``sintese``: meia página de cada um, com a fonte de cada
+        linha; ``completa``: a ficha inteira de cada um (o que não
         couber é listado para a próxima chamada); ``json``: o resumo para programa ler."""
         r = await ler(
             ctx,
             "/v1/fichas",
             numeros=",".join(numeros),
-            formato="md" if formato == "completa" else "resumo",
+            formato={"completa": "md", "sintese": "sintese"}.get(formato, "resumo"),
         )
         if r.status_code != 200:
             return erro(r)
@@ -307,7 +357,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             elif i["estado"] != "ok":
                 linhas.append(f"- {i['numero']}: sem ficha para este token")
             else:
-                linhas.append(i["texto"] if formato == "completa" else _resumo(i))
+                linhas.append(_resumo(i) if formato == "resumo" else i["texto"])
         if d["faltam"]:
             linhas.append(f"\nNão couberam; chame de novo com numeros={json.dumps(d['faltam'])}")
         return "\n".join(linhas)

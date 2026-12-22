@@ -48,16 +48,17 @@ PADRAO: dict[str, dict[str, Any]] = {
     "datajud": {
         "versao": 2,
         "descricao": "API pública DataJud (CNJ): classe, assuntos, órgão e andamentos por número. "
-        "Lê sozinho a chave pública vigente. Não traz nome de parte.",
+        "Lê sozinho a chave pública vigente. Não traz partes nem valor, então não encerra um "
+        "pedido de capa.",
         "fonte": "datajud",
         "acesso": "publica",
         "uso": "uv run datajud.py 0801234-12.2024.8.20.0001 --enviar",
         "variaveis": ["DATAJUD_API_KEY", *_DATALAKE],
-        "pecas": ["capa", "movimentos"],
+        "pecas": ["movimentos"],
         "comando": "uv run datajud.py {numeros} --enviar",
     },
     "djen": {
-        "versao": 2,
+        "versao": 3,
         "descricao": "API pública do DJEN (CNJ): publicações por processo, OAB, advogado ou "
         "parte. Só responde a acesso a partir do Brasil.",
         "fonte": "djen",
@@ -66,6 +67,10 @@ PADRAO: dict[str, dict[str, Any]] = {
         "variaveis": _DATALAKE,
         "pecas": ["publicacoes"],
         "comando": "uv run djen.py --processo {numero} --enviar",
+        "buscas": {
+            "oab": "uv run djen.py --oab {valor} --desde {desde} --vigia {vigia} --enviar",
+            "nome": "uv run djen.py --parte {valor} --desde {desde} --vigia {vigia} --enviar",
+        },
     },
     "modelo_privado": {
         "versao": 2,
@@ -149,6 +154,7 @@ def _padrao(nome: str) -> dict[str, Any]:
         "pecas": [],
         "sistemas": [],
         "comando": None,
+        "buscas": None,
         "teste": None,
         **PADRAO[nome],
         "digital": digital(codigo),
@@ -259,7 +265,10 @@ async def comparar(
     if com is None:
         raise NaoEncontrado(f"{nome} ainda não tem versão em uso para comparar")
     antes = await obter(conn, nome, com, rascunhos=rascunhos)
-    ficha = ("descricao", "acesso", "fonte", "arquivo", "uso", "comando", "pecas", "sistemas")
+    ficha = (
+        *("descricao", "acesso", "fonte", "arquivo", "uso"),
+        *("comando", "pecas", "sistemas", "buscas"),
+    )
     de, para = f"{nome} v{com}", f"{nome} v{versao}"
     return {
         "nome": nome,
@@ -276,6 +285,7 @@ async def comparar(
 
 
 _CAMPOS_COMANDO = {"numero", "numeros", "alvo"}
+_CAMPOS_BUSCA = {"valor", "desde", "vigia", "etiqueta"}
 
 
 def _conferir(dados: dict[str, Any], codigo: str) -> None:
@@ -290,9 +300,17 @@ def _conferir(dados: dict[str, Any], codigo: str) -> None:
                 "comando: escreva {numero} (um processo por vez) ou {numeros} (vários) onde o "
                 "número entra e, se a peça pedir, {alvo}"
             )
+    for por, busca in (dados["buscas"] or {}).items():
+        campos = set(re.findall(r"\{(\w*)\}", busca))
+        if "valor" not in campos or campos - _CAMPOS_BUSCA:
+            raise ColetorInvalido(
+                f"buscas.{por}: escreva {{valor}} onde entra o que se busca e, se servir, "
+                "{desde} (AAAA-MM-DD), {vigia} e {etiqueta}"
+            )
     if dados["pecas"] and not comando:
         raise ColetorInvalido("com pecas, diga o comando: uv run x.py {numero} --enviar")
-    for texto in (codigo, dados["uso"] or "", comando or "", dados["descricao"]):
+    exemplos = (dados["uso"] or "", comando or "", *(dados["buscas"] or {}).values())
+    for texto in (codigo, *exemplos, dados["descricao"]):
         if linhas := segredos(texto):
             onde = "no código" if texto is codigo else "na descrição ou no exemplo de uso"
             raise ColetorInvalido(
@@ -317,6 +335,7 @@ async def salvar(
     pecas: list[str] | None = None,
     sistemas: list[str] | None = None,
     comando: str | None = None,
+    buscas: dict[str, str] | None = None,
     versao_base: int | None = None,
     teste: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -346,6 +365,7 @@ async def salvar(
                 "comando": comando,
                 "pecas": pecas,
                 "sistemas": sistemas,
+                "buscas": buscas,
             }.items()
         },
     }
@@ -531,6 +551,12 @@ def escolher(
         key=lambda c: (not c["sistemas"], c["origem"] == "padrao", c["nome"]),
         default=None,
     )
+
+
+def para_rodar(coletor: dict[str, Any]) -> dict[str, Any]:
+    """O que quem vai rodar precisa saber, sem o código."""
+    nomes = ("nome", "versao", "descricao", "acesso", "variaveis", "arquivo")
+    return {k: coletor[k] for k in nomes}
 
 
 def comandos(coletor: dict[str, Any], alvos: list[tuple[str, str | None]]) -> list[str]:

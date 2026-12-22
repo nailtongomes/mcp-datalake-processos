@@ -27,6 +27,7 @@ Use Authorization: Bearer <token> no cabeçalho. Nunca envie o token na URL.
 
 - [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
+- [Captura local](/captura.py): rodar na sua máquina tudo o que falta, importar uma pasta, Jupyter
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
@@ -91,6 +92,7 @@ def integracoes() -> dict[str, Any]:
         "guia": "/llms.txt",
         "cliente_python": "/integrar.py",
         "cliente_consumo": "/consumir.py",
+        "captura_local": "/captura.py",
         "robo_modelo": "/robo.py",
         "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
@@ -114,6 +116,12 @@ def cliente_consumo() -> PlainTextResponse:
 def robo_modelo() -> PlainTextResponse:
     """Robô pronto para adaptar: falta só a captura de cada tribunal."""
     return _baixar("robo.py")
+
+
+@router.get("/captura.py", response_class=PlainTextResponse, tags=["descoberta"])
+def captura_local() -> PlainTextResponse:
+    """Um comando na sua máquina: busca o que falta, roda os scripts aprovados e entrega."""
+    return _baixar("captura.py")
 
 
 def _baixar(nome: str) -> PlainTextResponse:

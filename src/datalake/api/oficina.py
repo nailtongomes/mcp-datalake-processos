@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, update
 from starlette.background import BackgroundTask
 
-from .. import amostras, coletores, ensaio, pedidos, roteiros, versionados
+from .. import amostras, coletores, ensaio, pedidos, roteiros, versionados, vigias
 from .. import schema as tabelas
 from ..chaves import normalizar_entidade
 from ..schema import links_amostras
@@ -53,6 +53,17 @@ class ColetorIn(BaseModel):
         default=None,
         max_length=500,
         description="comando que atende um pedido, com {numero}, {numeros} ou {alvo}",
+    )
+    buscas: (
+        dict[
+            Literal["oab", "cpf", "cnpj", "nome"],
+            Annotated[str, Field(min_length=5, max_length=500)],
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="comando que busca processos por OAB, CPF, CNPJ ou nome, com {valor} e, se "
+        "servir, {desde}, {vigia} e {etiqueta}: atende as vigias (D-136)",
     )
     versao_base: int | None = Field(
         default=None, ge=1, description="a versão de onde você partiu: se já houver outra, 409"
@@ -234,11 +245,15 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         limite: int = Query(100, ge=1, le=1000),
         _: Identidade = leitura,
     ) -> dict[str, Any]:
-        """Pedidos em aberto por coletor, com o comando pronto para rodar na sua máquina."""
+        """O que falta capturar, com o comando pronto para rodar na sua máquina: ``grupos`` são
+        os pedidos em aberto por coletor; ``buscas``, as vigias que venceram (D-136)."""
         async with db.leitura() as conn:
-            return await pedidos.a_capturar(
+            saida = await pedidos.a_capturar(
                 conn, servicos.biblioteca, sistema=sistema, peca=peca, limite=limite
             )
+            if sistema or peca:  # quem filtra quer só os pedidos
+                return saida | {"buscas": [], "buscas_sem_coletor": []}
+            return saida | await vigias.a_buscar(conn)
 
     # --- Roteiros -------------------------------------------------------------------------
 

@@ -432,6 +432,20 @@ uv run datajud.py 0801234-12.2024.8.20.0001 --enviar
 
 ## `capturar` — O que falta capturar, com o comando pronto
 
+O caminho curto: `captura.py` busca a lista, baixa os scripts em uso, roda, guarda cada captura no disco e
+entrega. Se cair no meio, rode de novo: continua de onde parou (D-134).
+
+```bash
+curl -sO "$URL/captura.py"
+uv run captura.py --conferir     # só mostra o que faria
+uv run captura.py
+```
+
+Já tem capturas numa pasta (HTML, JSON, JSONL, CSV)? `uv run captura.py importar PASTA` mostra o que
+reconheceu; com `--enviar`, entrega. No Jupyter: `from captura import coletar, entregar`.
+
+Passo a passo, sem o programa:
+
 1. `capturas_pendentes` traz os pedidos em aberto por coletor, com o comando:
 
 ```bash
@@ -443,6 +457,30 @@ curl -s "$URL/v1/pedidos/a-capturar?peca=movimentos" -H "$AUTH"
 3. Para muitos processos, divida a lista entre poucas tarefas ao mesmo tempo e respeite o limite da fonte
    (está no roteiro dela). Capturar de novo o mesmo conteúdo não duplica.
 4. O que aparece em "sem coletor" espera um script que declare trazer aquela peça.
+
+## `vigiar` — Saber de processo novo de uma OAB, CPF, CNPJ ou nome
+
+1. Crie a vigia. `alvo` aceita `RN1234`, um CPF, um CNPJ ou um nome:
+
+```bash
+curl -X PUT "$URL/v1/vigias" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"alvo": "RN1234", "etiqueta": "adv_rn1234"}'
+```
+
+2. Quando vence, a busca aparece em `capturas_pendentes` com o comando pronto. `captura.py` já a roda.
+3. Cada processo achado ganha a etiqueta. O que não existia entra só com o número e a origem (D-136).
+4. Busca sem coletor aparece em `buscas_sem_coletor`: salve um que declare `buscas` para aquele tipo.
+
+No MCP, `vigiar`. Uma vigia atrasada aparece em **Hoje**.
+
+## `sintese` — O processo em poucas linhas, para um agente
+
+```bash
+curl -s "$URL/v1/entidades/0801234-12.2024.8.20.0001?formato=sintese" -H "$AUTH"
+```
+
+Situação, últimos fatos, o que falta e a fonte de cada linha (D-137). É montada por regra, sem modelo de
+linguagem. No MCP, `ficha_processo(formato="sintese")`. Para o conteúdo inteiro, peça a ficha.
 
 ## `roteiros` — Guardar e achar o jeito de usar uma fonte
 
@@ -481,7 +519,9 @@ porque a imagem traz versão igual ou mais nova. Com `nome`, mostra o que passa 
 2. No repositório: `uv run datalake amostras baixar "LINK"` e `uv run datalake amostras comparar`. A
    comparação diz o que o seu código ganha ou perde em relação à produção.
 3. `uv run datalake amostras subir` abre um serviço local com esses dados.
-4. São dados reais, sem máscara: nada deles vai para o Git, para fixture, issue ou PR sem anonimizar.
+4. `uv run datalake amostras promover NOME` traz para o repositório um parser que só a produção tem, com
+   casos de teste anonimizados. Confira os nomes que ele lista antes do commit (D-139).
+5. São dados reais, sem máscara: nada deles vai para o Git, para fixture, issue ou PR sem anonimizar.
 
 ## `hoje` — Curadoria do dia: o que decidir e como
 

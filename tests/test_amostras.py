@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from datalake import amostras, cli, desenvolvimento
+from datalake.anonimizar import dados_que_parecem_reais
 from datalake.api.app import create_app
 from datalake.schema import links_amostras
 
@@ -144,7 +145,7 @@ def test_pacote_traz_os_processos_inteiros_e_sem_mascara(
     m = desenvolvimento.ler_manifesto(pacote_baixado)
     assert (m["processos"], m["processos_na_base"]) == (2, 2)
     assert m["capturas"] == m["capturas_com_conteudo"] == 3
-    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0014"
+    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0015"
     assert {c["script"] for c in m["cobertura"]} == {"pje_capa_html", "capa_nova", None}
     ficha = producao.get(f"/v1/entidades/{CNJ}").json()["consolidado"]
     ((la,),) = _linhas(
@@ -347,42 +348,6 @@ def test_hoje_avisa_do_script_que_so_a_producao_tem(producao: Cliente) -> None:
 
 
 # --- O repositório é público: nada real entra nele ---------------------------------------------
-
-
-def _dv(numeros: str, pesos: range | list[int]) -> str:
-    resto = sum(int(n) * p for n, p in zip(numeros, pesos, strict=True)) % 11
-    return "0" if resto < 2 else str(11 - resto)
-
-
-def _documento_valido(n: str) -> bool:
-    if len(set(n)) == 1:
-        return False
-    if len(n) == 11:
-        return n[9] == _dv(n[:9], range(10, 1, -1)) and n[10] == _dv(n[:10], range(11, 1, -1))
-    pesos = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-    return n[12] == _dv(n[:12], pesos[1:]) and n[13] == _dv(n[:13], pesos)
-
-
-# Exemplos conhecidos, usados em documentação e geradores de teste.
-_DE_EXEMPLO = {"52998224725", "11222333000181"}
-_DOCUMENTO = re.compile(
-    r"(?<![\d.\-/])(?:\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2})(?![\d\-/])"
-)
-_EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.[\w.-]+)")
-_TELEFONE = re.compile(r"\(\d{2}\)\s?(?:9\s?)?\d{4}-?\d{4}")
-
-
-def dados_que_parecem_reais(texto: str) -> list[str]:
-    """CPF ou CNPJ com dígito certo (fora os de exemplo e os que começam por zeros), e-mail fora
-    de domínio de exemplo e telefone. Nome de pessoa não dá para reconhecer: fica com a revisão."""
-    achados = []
-    for m in _DOCUMENTO.finditer(texto):
-        n = re.sub(r"\D", "", m[0])
-        if _documento_valido(n) and n not in _DE_EXEMPLO and not n.startswith("0000000"):
-            achados.append(f"documento {m[0][:4]}…")
-    achados += [f"e-mail em {d}" for d in _EMAIL.findall(texto) if "exempl" not in d.lower()]
-    achados += ["telefone" for t in _TELEFONE.findall(texto) if len(set(re.sub(r"\D", "", t))) > 3]
-    return achados
 
 
 def test_fixtures_sem_dado_real() -> None:

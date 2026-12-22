@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, conhecimento, plantao, regras, versionados
+from . import coletores, conhecimento, plantao, regras, versionados, vigias
 from . import schema as tabelas
 from .analises import Filtro
 from .consolidacao import comparavel, normalizar
@@ -367,6 +367,21 @@ async def hoje(
                 "decidir_versao" if voltar else "coletores",
                 {"tipo": "coletor", "nome": nome, "versao": voltar} if voltar else {"nome": nome},
                 decide="curador" if voltar else "ia",
+            )
+        )
+
+    if atrasadas := [v for v in await vigias.listar(conn, agora) if v["atrasada"]]:
+        sem_coletor = sum(not v["coletores"] for v in atrasadas)
+        itens.append(
+            _item(
+                "vigias_atrasadas",
+                2,
+                f"{len(atrasadas)} vigia(s) sem busca há mais de dois prazos"
+                + (f"; {sem_coletor} sem coletor que saiba buscar" if sem_coletor else ""),
+                len(atrasadas),
+                [{k: v[k] for k in ("id", "por", "ultima_em", "coletores")} for v in atrasadas],
+                "capturas_pendentes",
+                {},
             )
         )
 

@@ -51,6 +51,7 @@ from .. import (
     reanalise,
     receitas,
     referencias,
+    remoto,
     reparo,
     sinais,
     sobreposicao,
@@ -80,7 +81,8 @@ from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from ..simples import ficha_simples
-from . import ajustes, capacidades, contrato, obter, oficina
+from ..sintese import sintese
+from . import ajustes, capacidades, contrato, obter, oficina, vigiar
 from .auth import Autenticador, Identidade, bearer, exigir
 from .entradas import TEXTO_CURTO, BrutoIn
 from .portal import router as portal_router
@@ -638,8 +640,16 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
                 await _auditar_sistema(servicos, "backup", {"arquivo": feito["arquivo"]})
             except Exception:
                 log.exception("falha no backup")
+        espera = intervalo
+        try:
+            if fora := await asyncio.to_thread(remoto.rotina, servicos.settings):
+                log.info("backup remoto: %s", fora)
+                await _auditar_sistema(servicos, "backup_remoto", fora)
+        except Exception as exc:
+            espera = min(intervalo, 3600)  # rede ou chave: tenta de novo em uma hora
+            log.error("falha no backup remoto: %s", exc)
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(parar.wait(), intervalo)
+            await asyncio.wait_for(parar.wait(), espera)
 
 
 def _decodificar(corpo: bytes, charset: str | None) -> str:
@@ -853,6 +863,7 @@ def create_app(
     contrato.registrar(app)
     consumo.registrar(app, servicos)
     oficina.registrar(app, servicos, _auditar)
+    vigiar.registrar(app, servicos, _auditar)
     agentes.registrar(app, servicos, _retrato)
 
     # --- Saúde ----------------------------------------------------------------------------
@@ -1820,11 +1831,12 @@ def create_app(
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
-        formato: Literal["json", "simples", "md", "modelo"] = Query(
+        formato: Literal["json", "simples", "md", "sintese", "modelo"] = Query(
             "json",
-            description="simples: o valor direto em cada campo, com as fontes à parte; md: ficha "
-            "objetiva em Markdown, para pessoas e agentes de IA; modelo: no JSON Schema que o "
-            "cliente cadastrou em /v1/modelo (D-105)",
+            description="sintese: meia página em texto, situação, últimos fatos e o que falta, com "
+            "a fonte de cada linha (D-137); simples: o valor direto em cada campo, com as fontes à "
+            "parte; md: ficha objetiva em Markdown, para pessoas e agentes de IA; modelo: no JSON "
+            "Schema que o cliente cadastrou em /v1/modelo (D-105)",
         ),
         cliente: str | None = Query(
             None, pattern=TEXTO_CURTO, description="ia e curador, com formato=modelo"
@@ -1885,8 +1897,8 @@ def create_app(
         cabecalhos["ETag"] = leitura.etag(dados, formato)
         if leitura.etag_confere(se_mudou, cabecalhos["ETag"]):
             return Response(status_code=304, headers=cabecalhos)
-        if formato == "md":
-            texto = ficha_markdown(nota)
+        if formato in ("md", "sintese"):
+            texto = ficha_markdown(nota) if formato == "md" else sintese(nota)
             return PlainTextResponse(texto, media_type="text/markdown", headers=cabecalhos)
         return JSONResponse(dados, headers=cabecalhos)
 
@@ -2007,6 +2019,7 @@ def create_app(
                     "item": dict(p.item),
                     "alvo": p.alvo,
                     **({"por_tipo": {t: dict(i) for t, i in p.por_tipo}} if p.por_tipo else {}),
+                    **({"exceto_fontes": list(p.exceto_fontes)} if p.exceto_fontes else {}),
                 }
                 for n, p in sorted(bib.pecas.items())
             },

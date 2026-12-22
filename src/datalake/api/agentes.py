@@ -30,13 +30,14 @@ from ..pipeline import NaoEncontrado
 from ..schema import auditoria
 from ..servicos import Servicos
 from ..simples import ficha_simples
+from ..sintese import sintese
 from .auth import Identidade, exigir
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
 # Vinte fichas inteiras não cabem no contexto de um modelo: o que passar do teto fica em
 # ``faltam`` para a chamada seguinte. Em JSON o teto só protege a memória do serviço.
-TETO = {"md": 60_000, "simples": 2_000_000, "json": 8_000_000}
+TETO = {"md": 60_000, "sintese": 60_000, "simples": 2_000_000, "json": 8_000_000}
 MAX_DECISOES = 200
 LOTE_RELACAO = 100  # por transação: planilha grande não faz a captura dos robôs esperar
 
@@ -225,10 +226,11 @@ def registrar(
     @app.get("/v1/fichas", tags=["consumo"], response_model=None)
     async def varias_fichas(
         numeros: str = Query(max_length=1000, description=f"até {MAX_FICHAS} CNJs, com vírgula"),
-        formato: Literal["resumo", "simples", "md", "json"] = "resumo",
+        formato: Literal["resumo", "sintese", "simples", "md", "json"] = "resumo",
         ident: Identidade = consumidor,
     ) -> JSONResponse:
-        """Várias fichas numa chamada. ``resumo``: o essencial e se dá para confiar; ``simples``
+        """Várias fichas numa chamada. ``resumo``: o essencial e se dá para confiar; ``sintese``:
+        meia página de texto por processo, com a fonte de cada linha; ``simples``
         (valor direto, fontes à parte), ``md`` e ``json``: a ficha inteira, até o teto de tamanho
         (o que não coube volta em ``faltam``, para a próxima chamada). Número errado ou fora da
         carteira vem com o estado dele, e com o pedido em andamento se houver, e não derruba os
@@ -272,8 +274,9 @@ def registrar(
                         if formato == "simples":
                             conteudo = {"ficha": ficha_simples(nota)}
                             tamanho = len(json.dumps(conteudo, default=str))
-                        elif formato == "md":
-                            conteudo = {"texto": ficha_markdown(nota)}
+                        elif formato in ("md", "sintese"):
+                            montar = ficha_markdown if formato == "md" else sintese
+                            conteudo = {"texto": montar(nota)}
                             tamanho = len(conteudo["texto"])
                         else:
                             conteudo = {"ficha": nota}

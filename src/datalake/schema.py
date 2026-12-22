@@ -397,6 +397,22 @@ acompanhamentos = Table(
     Column("ultimos_pedidos", Integer, nullable=True),
 )
 
+# Vigia de OAB, CPF, CNPJ ou nome (D-136): quem acompanhar e quando cada coletor buscou.
+vigias = Table(
+    "vigias",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("alvo", String(140), nullable=False, unique=True),  # por:valor, para comparar
+    Column("por", String(8), nullable=False),  # oab, cpf, cnpj, nome
+    Column("valor", String(130), nullable=False),
+    Column("etiqueta", String(80), nullable=False),  # vai em todo processo achado
+    Column("dias", Integer, nullable=False),
+    Column("desde", String(10), nullable=False),  # início da primeira busca, AAAA-MM-DD
+    Column("buscas", JSON, nullable=False),  # coletor -> {em, achados, novos}
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+)
+
 # Sinais de melhoria (D-42): quem consome (agente, pessoa, robô) diz o que está errado ou falta.
 # O texto pode citar dados do processo; por isso só as contagens vão para a telemetria pública.
 sinais = Table(
@@ -553,6 +569,7 @@ coletores = Table(
     Column("sistemas", JSON, nullable=True),  # vazio: qualquer sistema
     Column("comando", Text, nullable=True),  # com {numero}, {numeros} ou {alvo}
     Column("teste", JSON, nullable=True),  # resultado da amostra enviada junto, sem o conteúdo
+    Column("buscas", JSON, nullable=True),  # oab, cpf, cnpj ou nome -> comando (D-136)
     UniqueConstraint("nome", "versao", name="uq_coletores_nome_versao"),
 )
 

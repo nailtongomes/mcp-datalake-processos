@@ -181,9 +181,11 @@ def solto(valor: Any) -> str:
     return " ".join(sem.casefold().split())
 
 
-def casa(peca: Peca, alvo: str, tipo: str, dados: Any, schema: Schema | None) -> bool:
-    """A captura (um fragmento ``tipo``/``dados``) traz a peça pedida?"""
-    if tipo not in peca.tipos:
+def casa(
+    peca: Peca, alvo: str, tipo: str, dados: Any, schema: Schema | None, fonte: str = ""
+) -> bool:
+    """A captura (um fragmento ``tipo``/``dados`` da ``fonte``) traz a peça pedida?"""
+    if tipo not in peca.tipos or fonte in peca.exceto_fontes:
         return False
     exigido = peca.exigido(tipo)
     if not exigido and not peca.alvo:
@@ -203,12 +205,13 @@ async def atender(
     entidade: str,
     recebido_em: float,
     origem: str,
-    fragmentos: list[tuple[str, Any]],
+    fragmentos: list[tuple[str, Any, str]],
     agora: float,
 ) -> int:
     """Fecha os pedidos em aberto da entidade que a captura atende. Pedido criado depois da
-    captura não conta: quem pediu quer algo mais novo do que já havia."""
-    tipos = {t for t, _ in fragmentos}
+    captura não conta: quem pediu quer algo mais novo do que já havia. ``fragmentos``: tipo,
+    dados e fonte."""
+    tipos = {t for t, _, _ in fragmentos}
     pecas = [n for n, p in bib.pecas.items() if tipos & set(p.tipos)]
     if not pecas:
         return 0
@@ -225,7 +228,10 @@ async def atender(
     ids = [
         p.id
         for p in abertos
-        if any(casa(bib.pecas[p.peca], p.alvo, t, d, bib.schemas.get(t)) for t, d in fragmentos)
+        if any(
+            casa(bib.pecas[p.peca], p.alvo, t, d, bib.schemas.get(t), fonte)
+            for t, d, fonte in fragmentos
+        )
     ]
     if ids:
         await avisar_solicitantes(conn, ids, ATENDIDO)
@@ -288,11 +294,11 @@ async def atender_repetido(conn: AsyncConnection, bib: Biblioteca, bruto: Any, a
         .subquery()
     )
     linhas = await conn.execute(
-        select(limpos.c.tipo, limpos.c.dados).join(
+        select(limpos.c.tipo, limpos.c.dados, limpos.c.fonte).join(
             ultimas, and_(ultimas.c.chave == limpos.c.chave, ultimas.c.versao == limpos.c.versao)
         )
     )
-    fragmentos = [(r.tipo, r.dados) for r in linhas.all()]
+    fragmentos = [(r.tipo, r.dados, r.fonte) for r in linhas.all()]
     if not fragmentos:
         return 0
     return await atender(conn, bib, bruto.entidade, agora, bruto.chave, fragmentos, agora)
@@ -374,7 +380,7 @@ async def _recentes(
     precisa_dados = any(
         bib.pecas[p].item or bib.pecas[p].alvo or bib.pecas[p].por_tipo for p in pecas_usadas
     )
-    publicados: dict[str, list[tuple[str, Any]]] = {}
+    publicados: dict[str, list[tuple[str, Any, str]]] = {}
     for i in range(0, len(nomes), LOTE_CONSULTA):
         bloco = nomes[i : i + LOTE_CONSULTA]
         atendidos = await conn.execute(
@@ -385,7 +391,7 @@ async def _recentes(
             )
         )
         saida.update((e, p, a) for e, p, a in atendidos.all())
-        colunas = [limpos.c.entidade, limpos.c.tipo]
+        colunas = [limpos.c.entidade, limpos.c.tipo, limpos.c.fonte]
         if precisa_dados:
             colunas.append(limpos.c.dados)
         # Vale quando o tribunal foi visto, e não quando foi publicado (D-115): captura que
@@ -412,14 +418,12 @@ async def _recentes(
         )
         for r in linhas.all():
             publicados.setdefault(r.entidade, []).append(
-                (r.tipo, r.dados if precisa_dados else None)
+                (r.tipo, r.dados if precisa_dados else None, r.fonte)
             )
     for n in novos:
         peca = bib.pecas[n.peca]
-        for tipo, dados in publicados.get(n.entidade, []):
-            if (not peca.exigido(tipo) and not peca.alvo and tipo in peca.tipos) or (
-                dados is not None and casa(peca, n.alvo, tipo, dados, bib.schemas.get(tipo))
-            ):
+        for tipo, dados, fonte in publicados.get(n.entidade, []):
+            if casa(peca, n.alvo, tipo, dados, bib.schemas.get(tipo), fonte):
                 saida.add((n.entidade, n.peca, n.alvo))
                 break
     return saida
@@ -731,10 +735,7 @@ async def a_capturar(
         g = grupos.setdefault(
             c["nome"],
             {
-                "coletor": {
-                    k: c[k]
-                    for k in ("nome", "versao", "descricao", "acesso", "variaveis", "arquivo")
-                },
+                "coletor": coletores.para_rodar(c),
                 "pedidos": [],
                 "comandos": [],
             },

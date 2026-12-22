@@ -822,12 +822,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @servidor.tool(annotations=leitura_segura, structured_output=False)
     async def ficha_processo(
-        ctx: Context, numero: str, formato: Literal["md", "simples", "modelo"] = "md"
+        ctx: Context, numero: str, formato: Literal["md", "sintese", "simples", "modelo"] = "md"
     ) -> str | CallToolResult:
         """A ficha completa de um processo em Markdown: capa, partes, indicadores, andamentos,
         publicações, documentos, conflitos entre fontes e de onde veio cada dado. Leia antes
-        de concluir qualquer coisa sobre o processo. ``simples``: em JSON, com o valor direto em
-        cada campo; ``modelo``: no schema que o cliente cadastrou com definir_formato."""
+        de concluir qualquer coisa sobre o processo. ``sintese``: meia página, com a situação, os
+        últimos fatos, o que falta e a fonte de cada linha. ``simples``: em JSON, com o valor
+        direto em cada campo; ``modelo``: no schema que o cliente cadastrou com definir_formato."""
         status, r = await api.chamar(
             ctx, "GET", f"/v1/entidades/{cnj_no_caminho(numero)}", params={"formato": formato}
         )

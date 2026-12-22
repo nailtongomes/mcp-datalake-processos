@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, backup, contatos, eficiencia, estados, pedidos, pessoas
+from . import __version__, backup, contatos, eficiencia, estados, pedidos, pessoas, remoto
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
 from .config import Settings
@@ -596,7 +596,11 @@ def _infra(settings: Settings) -> dict[str, Any]:
     return {
         "banco_bytes": tamanho,
         "disco": disco,
-        "backup": {"ativo": settings.backup_diario, "ultimo": backup.ultimo(settings)},
+        "backup": {
+            "ativo": settings.backup_diario,
+            "ultimo": backup.ultimo(settings),
+            "remoto": remoto.situacao(settings),
+        },
     }
 
 
@@ -920,6 +924,19 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "Sem backup nas últimas 26 h",
                 "Rodar `datalake backup` e ver o log da manutenção diária.",
                 {"ultimo": ultimo},
+                None,
+            )
+        )
+    fora = infra["backup"].get("remoto") or {}
+    enviado = fora.get("enviado_ha_seconds")
+    if fora.get("ativo") and (fora["falhou"] or enviado is None or enviado > 50 * HORA):
+        saida.append(
+            _m(
+                "backup_remoto",
+                "media",
+                "A cópia do backup fora do servidor falhou ou está atrasada",
+                "Rodar `datalake backup-remoto enviar` no contêiner: ele diz o motivo.",
+                fora,
                 None,
             )
         )

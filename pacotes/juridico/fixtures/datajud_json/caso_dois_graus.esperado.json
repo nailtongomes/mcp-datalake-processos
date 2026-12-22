@@ -1,0 +1,247 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "fonte": "datajud",
+      "dados": {
+        "numero": "1000003-05.2020.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Recurso Inominado Cível",
+        "classe_codigo": "460",
+        "orgao_julgador": "1ª TURMA RECURSAL DE EXEMPLO",
+        "assuntos": [
+          "Equivalência salarial",
+          "Cartão de Crédito"
+        ],
+        "grau": "TR",
+        "data_distribuicao": "2026-02-18",
+        "consultado_em": "2026-12-04T09:50:26"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "fonte": "datajud",
+      "dados": {
+        "numero_processo": "1000003-05.2020.8.20.0001",
+        "movimentos": [
+          {
+            "id": "m893c84b1c82b2c7f",
+            "data_hora": "2026-02-18T06:42:37",
+            "descricao": "Distribuição (sorteio)",
+            "grau": "G1"
+          },
+          {
+            "id": "m3512adb36ee39900",
+            "data_hora": "2026-02-19T06:42:38",
+            "descricao": "Conclusão para despacho",
+            "grau": "G1"
+          },
+          {
+            "id": "m09a4fab8fc58a582",
+            "data_hora": "2026-02-20T06:42:39",
+            "descricao": "Conclusão para despacho",
+            "grau": "G1"
+          },
+          {
+            "id": "m58cae823941eefad",
+            "data_hora": "2026-02-21T06:42:40",
+            "descricao": "Mero expediente",
+            "grau": "G1"
+          },
+          {
+            "id": "m50d26d345173a647",
+            "data_hora": "2026-02-22T06:42:41",
+            "descricao": "Documento",
+            "grau": "G1"
+          },
+          {
+            "id": "mb7b2a4aed57b9ec1",
+            "data_hora": "2026-02-23T06:42:42",
+            "descricao": "Documento",
+            "grau": "G1"
+          },
+          {
+            "id": "mf36324ee400c125f",
+            "data_hora": "2026-02-24T06:42:43",
+            "descricao": "Petição",
+            "grau": "G1"
+          },
+          {
+            "id": "m1f31ba504fadc5f7",
+            "data_hora": "2026-08-14T10:44:56",
+            "descricao": "Conclusão para julgamento",
+            "grau": "TR"
+          },
+          {
+            "id": "mb8e72a818160504e",
+            "data_hora": "2026-08-14T10:44:56",
+            "descricao": "Distribuição (sorteio)",
+            "grau": "TR"
+          },
+          {
+            "id": "md6c2c21013086ea0",
+            "data_hora": "2026-08-14T10:44:57",
+            "descricao": "Recebimento",
+            "grau": "TR"
+          },
+          {
+            "id": "mc0efaee887a2d1b6",
+            "data_hora": "2026-08-27T00:15:22",
+            "descricao": "Provimento",
+            "grau": "TR"
+          },
+          {
+            "id": "m8e16d5321f580dbd",
+            "data_hora": "2026-08-29T08:13:27",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "mc9fa44bc7650d686",
+            "data_hora": "2026-08-29T08:13:28",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "m1ce860d979b340bf",
+            "data_hora": "2026-08-31T02:09:44",
+            "descricao": "Disponibilização no Diário da Justiça Eletrônico",
+            "grau": "TR"
+          },
+          {
+            "id": "m27da559c2509bfcd",
+            "data_hora": "2026-08-31T02:09:45",
+            "descricao": "Publicação",
+            "grau": "TR"
+          },
+          {
+            "id": "m6891078131972102",
+            "data_hora": "2026-09-10T06:01:56",
+            "descricao": "Petição",
+            "grau": "TR"
+          },
+          {
+            "id": "m4a89ca028f49104f",
+            "data_hora": "2026-09-10T06:17:37",
+            "descricao": "Documento",
+            "grau": "TR"
+          },
+          {
+            "id": "m4d2a524bc47b67ed",
+            "data_hora": "2026-09-10T11:30:54",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "m082c821159332e0c",
+            "data_hora": "2026-09-12T01:21:18",
+            "descricao": "Publicação",
+            "grau": "TR"
+          },
+          {
+            "id": "mbdee27996f8343f9",
+            "data_hora": "2026-09-12T01:21:18",
+            "descricao": "Disponibilização no Diário da Justiça Eletrônico",
+            "grau": "TR"
+          },
+          {
+            "id": "m25cb4d6ff9f626c6",
+            "data_hora": "2026-09-21T01:01:14",
+            "descricao": "Decurso de Prazo",
+            "grau": "TR"
+          },
+          {
+            "id": "m2b031ade4ff30f6e",
+            "data_hora": "2026-09-26T14:23:18",
+            "descricao": "Petição",
+            "grau": "TR"
+          },
+          {
+            "id": "m806cb2be57681ad9",
+            "data_hora": "2026-09-27T05:07:39",
+            "descricao": "Conclusão para julgamento",
+            "grau": "TR"
+          },
+          {
+            "id": "m2ffe88fdf59b1c35",
+            "data_hora": "2026-10-14T17:10:36",
+            "descricao": "Outras Decisões",
+            "grau": "TR"
+          },
+          {
+            "id": "m7240e147bf84f002",
+            "data_hora": "2026-10-15T10:42:15",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "mf8074cf6e3ab7a08",
+            "data_hora": "2026-10-15T10:42:16",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "m1134950a7dfd30b2",
+            "data_hora": "2026-10-17T02:36:39",
+            "descricao": "Disponibilização no Diário da Justiça Eletrônico",
+            "grau": "TR"
+          },
+          {
+            "id": "mc01d34e5c798dfaa",
+            "data_hora": "2026-10-17T02:36:40",
+            "descricao": "Publicação",
+            "grau": "TR"
+          },
+          {
+            "id": "m719d5f227fc449fb",
+            "data_hora": "2026-11-13T01:02:18",
+            "descricao": "Decurso de Prazo",
+            "grau": "TR"
+          },
+          {
+            "id": "mb00e994de1a2e0a4",
+            "data_hora": "2026-11-16T01:05:40",
+            "descricao": "Decurso de Prazo",
+            "grau": "TR"
+          },
+          {
+            "id": "mb4c0c9f3ad32a318",
+            "data_hora": "2026-11-20T11:36:22",
+            "descricao": "Conclusão para julgamento",
+            "grau": "TR"
+          },
+          {
+            "id": "m88477f805c8a4239",
+            "data_hora": "2026-11-27T18:41:36",
+            "descricao": "Pedido de inclusão em pauta virtual",
+            "grau": "TR"
+          },
+          {
+            "id": "m58f2070b29464927",
+            "data_hora": "2026-11-28T14:27:21",
+            "descricao": "Expedição de documento",
+            "grau": "TR"
+          },
+          {
+            "id": "m7586bb4b2d13388c",
+            "data_hora": "2026-11-28T14:27:21",
+            "descricao": "Para julgamento de mérito",
+            "grau": "TR"
+          },
+          {
+            "id": "m11182da8305c002e",
+            "data_hora": "2026-11-30T10:01:04",
+            "descricao": "Publicação",
+            "grau": "TR"
+          },
+          {
+            "id": "m22963bb7d66420a5",
+            "data_hora": "2026-11-30T10:01:04",
+            "descricao": "Disponibilização no Diário da Justiça Eletrônico",
+            "grau": "TR"
+          }
+        ]
+      }
+    }
+  ]
+}

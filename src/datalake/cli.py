@@ -1,6 +1,6 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
-``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``restaurar``, ``openapi``,
-``verificar-config``, ``smoke`` e ``amostras``."""
+``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``backup-remoto``, ``restaurar``,
+``openapi``, ``verificar-config``, ``smoke``, ``amostras``, ``capturar`` e ``importar``."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from .api import captura
 from .biblioteca import BibliotecaInvalida, carregar
 from .config import get_settings
 from .executor import Executor
@@ -304,6 +305,29 @@ def _restaurar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _backup_remoto(args: argparse.Namespace) -> int:
+    from . import remoto
+    from .backup import BackupInvalido
+
+    s = get_settings()
+    try:
+        if args.acao == "enviar":
+            r: Any = remoto.enviar(s)
+        elif args.acao == "listar":
+            for p in remoto.Deposito(s).listar():
+                print(f"{p['nome']}  {p['bytes'] / 1e6:.1f} MB")
+            return 0
+        elif args.acao == "testar":
+            r = remoto.testar(s, args.nome)
+        else:
+            r = remoto.restaurar(s, args.nome)
+    except (remoto.RemotoInvalido, BackupInvalido) as exc:
+        print(f"backup remoto: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _openapi(_: argparse.Namespace) -> int:
     from .api.app import create_app
     from .config import Settings
@@ -422,6 +446,12 @@ def _amostras(args: argparse.Namespace) -> int:
             r = asyncio.run(dev.comparar(pacote, pacotes))
             print(json.dumps(r, ensure_ascii=False, indent=2) if args.json else dev.texto(r))
             return int(r["regressao"])
+        if args.acao == "promover":
+            from . import promover
+
+            r = asyncio.run(promover.promover(pacote, pacotes[0], args.nome, args.casos))
+            print(promover.texto(r))
+            return int(bool(r["falhas"]))
         dev.subir(dev.ambiente(pacote, pacotes, args.porta, args.recomecar))
         return 0
     except dev.ErroAmostras as exc:
@@ -476,6 +506,10 @@ def main(argv: list[str] | None = None) -> int:
     bk = sub.add_parser("backup", help="cópia consistente do banco em <data>/backups (D-43)")
     bk.add_argument("--motivo", default="manual", choices=["manual", "diario", "atualizacao"])
     bk.set_defaults(func=_backup)
+    br = sub.add_parser("backup-remoto", help="cópia cifrada fora do servidor: R2 ou S3 (D-138)")
+    br.add_argument("acao", choices=("enviar", "listar", "testar", "restaurar"))
+    br.add_argument("nome", nargs="?", help="testar e restaurar: outro que não o mais novo")
+    br.set_defaults(func=_backup_remoto)
     rs = sub.add_parser("restaurar", help="põe um backup no lugar do banco (serviço parado)")
     rs.add_argument("arquivo")
     rs.set_defaults(func=_restaurar)
@@ -499,9 +533,21 @@ def main(argv: list[str] | None = None) -> int:
     sobe = acoes.add_parser("subir", help="serviço local com as amostras: painel, API e MCP")
     sobe.add_argument("--porta", type=int, default=8100)
     sobe.add_argument("--recomecar", action="store_true", help="descarta o que foi feito nele")
-    for x in (acao, comp, sobe):
+    prom = acoes.add_parser(
+        "promover", help="traz para o repositório um parser aprovado na produção (D-139)"
+    )
+    prom.add_argument("nome", help="o parser, como aparece em comparar")
+    prom.add_argument("--casos", type=int, default=2, help="quantas capturas viram teste")
+    for x in (acao, comp, sobe, prom):
         x.add_argument("--pasta", type=Path, default=Path("amostras"))
         x.set_defaults(func=_amostras)
+    for nome, ajuda in (
+        ("capturar", "roda nesta máquina tudo o que falta capturar e entrega (D-134)"),
+        ("importar", "reconhece e envia uma pasta de capturas que você já tem (D-134)"),
+    ):
+        local = sub.add_parser(nome, help=ajuda)
+        captura.opcoes(local, nome)
+        local.set_defaults(func=captura.rodar)
     args = parser.parse_args(argv)
     result: int = args.func(args)
     return result

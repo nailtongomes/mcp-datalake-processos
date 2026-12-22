@@ -130,6 +130,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                     marcas.append(f"há rascunho v{c['rascunho']}")
                 if c["pecas"]:
                     marcas.append("traz " + ", ".join(c["pecas"]))
+                if c["buscas"]:
+                    marcas.append("busca por " + ", ".join(c["buscas"]))
                 if (c["saude"] or {}).get("nao_entendidas"):
                     marcas.append(_saude(c["saude"]))
                 linhas.append(
@@ -186,6 +188,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         pecas: list[str] | None = None,
         sistemas: list[str] | None = None,
         comando: str | None = None,
+        buscas: dict[Literal["oab", "cpf", "cnpj", "nome"], str] | None = None,
         amostra: list[Captura] | None = None,
     ) -> str | CallToolResult:
         """(ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina.
@@ -193,9 +196,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         recusa se já houver outra. Credencial sai do código e vem do ambiente
         (``os.environ["NOME"]``): código com segredo é recusado. ``amostra``: a saída do
         script, para saber se algum parser entende (não é gravada). ``pecas`` e ``comando`` (com
-        {numero} ou {numeros}) ligam o script aos pedidos de captura. Salvo pela ia, fica em
-        rascunho até o curador aprovar. O que não for informado fica como na versão anterior. Para
-        começar, veja coletores(nome="modelo_privado")."""
+        {numero} ou {numeros}) ligam o script aos pedidos de captura; ``buscas`` (comando com
+        {valor} e {desde}), às vigias de OAB, CPF, CNPJ e nome. Salvo pela ia, fica em rascunho
+        até o curador aprovar. O que não for informado fica como na versão anterior. Para começar,
+        veja coletores(nome="modelo_privado")."""
         r = await mandar(
             ctx,
             "PUT",
@@ -211,6 +215,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "pecas": pecas,
                 "sistemas": sistemas,
                 "comando": comando,
+                "buscas": buscas,
                 "amostra": [i.model_dump(exclude_none=True) for i in amostra] if amostra else None,
             },
         )
@@ -261,16 +266,29 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def capturas_pendentes(
         ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
     ) -> str | CallToolResult:
-        """(robô, ia ou curador) O que falta capturar: os pedidos em aberto, já com o coletor e o
-        comando para você rodar na sua máquina. Baixe o script em coletores; ao entregar com
-        --enviar, o pedido fecha sozinho."""
+        """(robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia
+        que venceram, já com o coletor e o comando para rodar na sua máquina. Baixe o script em
+        coletores; ao entregar com --enviar, o pedido fecha sozinho. Para fazer tudo de uma vez:
+        ``uv run <endereço do serviço>/captura.py``."""
         r = await ler(ctx, "/v1/pedidos/a-capturar", sistema=sistema, peca=peca, limite=limite)
         if r.status_code != 200:
             return erro(r)
         d = r.json()
+        linhas = []
+        for b in d["buscas"]:
+            linhas.append(
+                f"\nVigia {b['id']}, {b['por']} {b['valor']} (etiqueta {b['etiqueta']}), "
+                f"com {b['coletor']['nome']} v{b['coletor']['versao']}:"
+            )
+            linhas += [f"{CERCA}bash", b["comando"], CERCA]
+        for b in d["buscas_sem_coletor"]:
+            linhas.append(
+                f"\nVigia {b['id']}, {b['por']} {b['valor']}: nenhum coletor busca por "
+                f"{b['por']} (campo buscas em salvar_coletor)."
+            )
         if not d["total"]:
-            return "Nenhum pedido de captura em aberto."
-        linhas = [f"{d['total']} pedido(s) em aberto; abaixo, os {d['lidos']} primeiros."]
+            return "\n".join(["Nenhum pedido de captura em aberto.", *linhas])
+        linhas.append(f"{d['total']} pedido(s) em aberto; abaixo, os {d['lidos']} primeiros.")
         for g in d["grupos"]:
             c = g["coletor"]
             linhas.append(f"\n{c['nome']} v{c['versao']}: {len(g['pedidos'])} pedido(s)")
