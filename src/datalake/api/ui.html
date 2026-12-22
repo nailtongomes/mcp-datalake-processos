@@ -36,6 +36,7 @@
   :is(nav.abas,nav.areas) .cont { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#e5e7eb; color:var(--texto); font-size:11px; }
   :is(nav.abas,nav.areas) .cont.alerta { background:var(--alerta-bg); color:var(--alerta); }
   .gravidade-alta { border-left:4px solid #b91c1c; } .gravidade-media { border-left:4px solid var(--alerta); } .gravidade-baixa { border-left:4px solid var(--borda); }
+  pre.codigo .c { color:#94a3b8; } pre.codigo .s { color:#86efac; } pre.codigo .k { color:#93c5fd; } pre.codigo .n { color:#64748b; user-select:none; }
   pre.codigo { white-space:pre; overflow:auto; max-height:480px; font-size:12px; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; }
   table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
@@ -60,6 +61,7 @@
   .apagado { color:var(--apagado); font-size:12px; }
   .cartao { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
   .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); display:flex; gap:8px; align-items:center; }
+  .cartao h3.nome { text-transform:none; letter-spacing:0; font-size:15px; color:inherit; }
   .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); }
   .campo:last-child { border:0; } .alt { margin:3px 0 0; }
   details { margin:4px 0; } summary { cursor:pointer; }
@@ -125,6 +127,7 @@
   <button data-area="hoje">Hoje <span class="cont" id="cHoje">–</span></button>
   <button data-area="processos">Processos</button>
   <button data-area="clientes">Clientes</button>
+  <button data-area="scripts">Scripts <span class="cont" id="cScripts">–</span></button>
   <button data-area="operacao">Operação <span class="cont" id="cOperacao">–</span></button>
 </nav>
 <div class="esteira so-admin" id="esteira" hidden>
@@ -151,7 +154,10 @@
   <button data-aba="formato" data-area="clientes cliente">Formato</button>
   <button data-aba="sql" data-area="processos cliente" id="abaSql">Consulta SQL</button>
   <button data-aba="pendencias" data-area="operacao">Pendências</button>
-  <button data-aba="propostas" data-area="operacao">Propostas <span class="cont" id="cPropostas">–</span></button>
+  <button data-aba="parsers" data-area="scripts">Parsers</button>
+  <button data-aba="coletores" data-area="scripts">Coletores <span class="cont" id="cColetores">–</span></button>
+  <button data-aba="amostras" data-area="scripts">Amostras</button>
+  <button data-aba="propostas" data-area="scripts">Propostas <span class="cont" id="cPropostas">–</span></button>
   <button data-aba="sinais" data-area="operacao">Avisos <span class="cont" id="cSinais">–</span></button>
   <button data-aba="saude" data-area="operacao">Saúde <span class="cont" id="cSaude">–</span></button>
   <button data-aba="manutencao" data-area="operacao">Manutenção</button>
@@ -357,7 +363,7 @@ async function verPedidos() {
 // Uma aba vale para a área dela; "cliente" é a barra única do token de cliente.
 const areaDe = (b) => b.dataset.area.split(" ");
 const abas = () => [...document.querySelectorAll("#abas button")];
-const permitida = (b) => !(b.dataset.aba === "visoes" && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
+const permitida = (b) => !(["visoes", "amostras"].includes(b.dataset.aba) && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
 const daArea = (area) => abas().filter((b) => areaDe(b).includes(area) && permitida(b));
 let semSql = false;
 const ultimaAba = {};
@@ -856,6 +862,20 @@ const copiarDe = async (botao, area) => {
 };
 const enviar = (caminho, corpo, metodo = "POST") => api(caminho, {method: metodo, body: JSON.stringify(corpo ?? {})});
 
+// Código com número de linha e cores básicas; tudo passa por esc().
+const FICHAS = /("""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(#[^\n]*|\/\/[^\n]*)|\b(def|class|return|import|from|for|while|if|elif|else|try|except|finally|raise|with|as|in|is|not|and|or|None|True|False|lambda|yield|async|await|const|let|var|function|new|null|true|false|export)\b/g;
+function codigoHtml(texto) {
+  let html = "", fim = 0;
+  const marca = (t, c) => t.split("\n").map((l) => `<span class="${c}">${esc(l)}</span>`).join("\n");
+  for (const m of texto.matchAll(FICHAS)) { html += esc(texto.slice(fim, m.index)) + marca(m[0], m[1] ? "s" : m[2] ? "c" : "k"); fim = m.index + m[0].length; }
+  const linhas = (html + esc(texto.slice(fim))).replace(/\n$/, "").split("\n"); const largura = String(linhas.length).length;
+  return `<pre class="codigo" style="max-height:70vh">${linhas.map((l, i) => `<span class="n">${String(i + 1).padStart(largura)}  </span>${l}`).join("\n")}</pre>`;
+}
+function salvarArquivo(texto, nome) {
+  const url = URL.createObjectURL(new Blob([texto], {type: "text/plain"}));
+  const a = document.createElement("a"); a.href = url; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
 const BOLA = {verde: "🟢", amarelo: "🟡", vermelho: "🔴", sem_dados: "⚪"};
 const CONFIA = {em_dia: ["confirmado", "Sim, está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
@@ -867,16 +887,17 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", scripts_fora_do_repositorio: "parsers"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
-  let soma = 0; let alerta = false;
-  const contar = async (id, ler) => { try { const [n, a] = await ler(); contador(id, n, a); soma += n; alerta ||= a; } catch (e) { contador(id, null); } };
-  await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
-  await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });
-  await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
-  contador("cOperacao", soma, alerta);
+  const contar = async (id, ler) => { try { const [n, a] = await ler(); contador(id, n, a); return [n, a]; } catch (e) { contador(id, null); return [0, false]; } };
+  const [nSaude, aSaude] = await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
+  const [nPropostas, aPropostas] = await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });
+  const [nColetores] = await contar("cColetores", async () => { const n = (await api("/v1/coletores")).coletores.filter((c) => c.rascunho).length; return [n, n > 0]; });
+  const [nSinais, aSinais] = await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
+  contador("cScripts", nPropostas + nColetores, aPropostas || nColetores > 0);
+  contador("cOperacao", nSaude + nSinais, aSaude || aSinais);
 }
 
 const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
@@ -1032,6 +1053,110 @@ const OPERACAO = {
         `<div class="aviso ${esc(a.nivel)}"><b>${esc(a.codigo)}</b> ${esc(a.mensagem)}</div>`).join("") || `<p class="apagado">nada a apontar</p>`}</div>`;
     } catch (e) { /* só curador */ }
     det(`${config}<div class="cartao"><h3>retrato</h3><details><summary>ver JSON</summary>${json(retrato)}</details></div>${consumo}`);
+  },
+
+  // Parsers: o que lê cada captura. O código aparece como está valendo agora.
+  async parsers() {
+    const [{scripts}, saude] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers")]);
+    const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
+    const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
+    op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste.</p>
+      ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
+      <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}</td>
+        <td>${esc(s.tipo)} <span class="apagado">${esc((s.formatos || []).join(", "))}${s.motores.length ? " · " + esc(s.motores.join(", ")) : ""}</span></td><td>${u ? `${u.total} · <span class="chip ${u.falhas ? "conflito" : "confirmado"}">${u.sucesso_pct}%</span>` : '<span class="apagado">–</span>'}</td></tr>`; }).join("")}</tbody></table>`);
+    det('<p class="apagado">Escolha um parser.</p>');
+    $("painelOp").onclick = async (ev) => {
+      const tr = ev.target.closest("[data-parser]"); if (!tr) return; erro();
+      try {
+        const s = await api("/v1/operacao/scripts/" + encodeURIComponent(tr.dataset.parser));
+        const campos = Object.keys(s.schema.properties || {});
+        det(`<div class="cartao"><h3 class="nome">${esc(s.nome)} v${s.versao}</h3>
+            <div class="campo"><span>entrega</span><span>${campos.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</span></div>
+            <div class="campo"><span>versões</span><span>${s.historico.map((v) => `v${v.versao} <span class="apagado">${data(v.registrado_em)}</span>`).join(" · ")}</span></div>
+            <div class="filtros" style="margin-top:8px"><button id="cBaixar">Baixar ${esc(s.nome)}.py</button></div></div>${codigoHtml(s.codigo)}`);
+        $("cBaixar").onclick = () => salvarArquivo(s.codigo, s.nome + ".py");
+      } catch (e) { erro(e); }
+    };
+  },
+
+  // Coletores (D-121): scripts que rodam fora daqui. O serviço guarda, mostra e entrega.
+  async coletores(aberto) {
+    const curador = eu.papel === "curador";
+    const {coletores} = await api("/v1/coletores");
+    op(`<p class="apagado">Scripts que buscam dados e rodam na sua máquina, com o seu .env. Seu agente pede pela ferramenta <code>coletores</code>. O serviço não os executa.</p>
+      <div class="filtros"><button class="primario" id="colNovo">Novo coletor</button></div>
+      ${coletores.map((c) => `<div class="grupo" data-coletor="${esc(c.nome)}" style="cursor:pointer"><b>${esc(c.nome)}</b> v${c.versao} <span class="chip">${c.acesso === "publica" ? "API pública" : "API privada"}</span>${c.origem === "padrao" ? ' <span class="chip">padrão</span>' : ""}${c.rascunho ? ` <span class="chip conflito">rascunho v${c.rascunho}</span>` : ""}
+        <div class="apagado">${esc(c.descricao)}</div></div>`).join("")}`);
+    // ``c``: ponto de partida. Sem ``c.nome`` é um coletor novo (em branco ou cópia de um padrão).
+    const editar = (c) => {
+      det(`<div class="cartao"><h3${c?.nome ? ' class="nome"' : ""}>${c?.nome ? `Nova versão de ${esc(c.nome)}` : "Novo coletor"}</h3>
+        <div class="filtros"><input type="file" id="colArquivo" aria-label="arquivo do script"><span class="apagado">ou cole o código abaixo</span></div>
+        <label>Nome<br><input id="colNome" size="30" value="${esc(c?.nome || "")}" ${c?.nome ? "readonly" : ""} placeholder="minha_api"></label>
+        <label style="display:block;margin-top:8px">O que busca e de onde<br><input id="colDescricao" style="width:100%" value="${esc(c?.descricao || "")}"></label>
+        <div class="filtros" style="margin-top:8px"><select id="colAcesso"><option value="publica">API pública</option><option value="privada" ${c?.acesso === "privada" ? "selected" : ""}>API privada (credencial no .env)</option></select>
+          <input id="colFonte" placeholder="fonte (ex.: datajud)" value="${esc(c?.fonte || "")}"></div>
+        <label>Como rodar<br><input id="colUso" style="width:100%" value="${esc(c?.uso || "")}" placeholder="uv run minha_api.py NUMERO --enviar"></label>
+        <label style="display:block;margin-top:8px">Código<br><textarea id="colCodigo" class="sql" spellcheck="false" style="min-height:320px">${esc(c?.codigo || "")}</textarea></label>
+        <p class="apagado">Senha, token e chave ficam no .env da sua máquina. Código com segredo escrito é recusado.</p>
+        <button class="primario" id="colSalvar">Salvar${curador ? "" : " rascunho"}</button></div>`);
+      let arquivo = c?.arquivo || null;
+      $("colArquivo").onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; arquivo = f.name; $("colCodigo").value = await f.text(); if (!$("colNome").value) $("colNome").value = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "_"); };
+      $("colSalvar").onclick = async () => {
+        erro(); $("colSalvar").disabled = true;
+        const nome = $("colNome").value.trim();
+        try {
+          await enviar("/v1/coletores/" + encodeURIComponent(nome), {codigo: $("colCodigo").value, descricao: $("colDescricao").value.trim(), acesso: $("colAcesso").value, fonte: $("colFonte").value.trim() || null, uso: $("colUso").value.trim() || null, arquivo}, "PUT");
+          await OPERACAO.coletores(nome);
+        } catch (e) { erro(e); $("erro").scrollIntoView({block: "nearest"}); $("colSalvar").disabled = false; }
+      };
+    };
+    const ver = async (nome, versao) => {
+      const c = await api(`/v1/coletores/${encodeURIComponent(nome)}${versao ? "?versao=" + versao : ""}`);
+      const rascunho = c.situacao === "rascunho";
+      det(`<div class="cartao"><h3 class="nome">${esc(c.nome)} v${c.versao}${rascunho ? ' <span class="chip conflito">rascunho</span>' : ""}</h3>
+          <p>${esc(c.descricao)}</p>
+          ${c.uso ? `<div class="campo"><span>como rodar</span><code>${esc(c.uso)}</code></div>` : ""}
+          <div class="campo"><span>lê do .env</span><span>${c.variaveis.map((v) => `<span class="chip">${esc(v)}</span>`).join("") || "nada"}</span></div>
+          ${c.versoes.length ? `<div class="campo"><span>versões</span><span>${c.versoes.map((v) => `<button class="mini" data-versao="${v.versao}">v${v.versao}${v.situacao === "rascunho" ? " (rascunho)" : ""}</button>`).join(" ")}</span></div>` : ""}
+          <div class="filtros" style="margin-top:8px">${rascunho && curador ? '<button class="primario" id="colAprovar">Aprovar esta versão</button>' : ""}
+            <button id="colEditar">${c.origem === "padrao" ? "Copiar e adaptar" : "Nova versão"}</button><button id="colBaixar">Baixar</button>
+            ${c.origem === "seu" && curador ? '<button id="colArquivar">Arquivar</button>' : ""}</div></div>${codigoHtml(c.codigo)}`);
+      $("colEditar").onclick = () => editar(c.origem === "padrao" ? {...c, nome: "", arquivo: null, uso: ""} : c);
+      $("colBaixar").onclick = () => salvarArquivo(c.codigo, c.arquivo);
+      if ($("colAprovar")) $("colAprovar").onclick = async () => { try { await enviar(`/v1/coletores/${encodeURIComponent(c.nome)}/aprovar`, {versao: c.versao}); await OPERACAO.coletores(c.nome); } catch (e) { erro(e); } };
+      if ($("colArquivar")) $("colArquivar").onclick = async () => { if (!confirm(`Tirar ${c.nome} da lista? As versões ficam guardadas.`)) return; try { await enviar(`/v1/coletores/${encodeURIComponent(c.nome)}/arquivar`); await OPERACAO.coletores(); } catch (e) { erro(e); } };
+      $("detalhe").onclick = (ev) => { const b = ev.target.closest("[data-versao]"); if (b) ver(c.nome, b.dataset.versao).catch(erro); };
+    };
+    $("colNovo").onclick = () => editar(null);
+    $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-coletor]"); if (g) { erro(); const c = coletores.find((x) => x.nome === g.dataset.coletor); ver(c.nome, c.situacao === "rascunho" ? c.versao : null).catch(erro); } };
+    const mostrar = coletores.find((c) => c.nome === aberto);
+    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null); else det('<p class="apagado">Escolha um coletor ou envie um novo.</p>');
+  },
+
+  // Amostras (D-120): o link do dia, para o ambiente de desenvolvimento.
+  async amostras() {
+    op(`<div class="cartao"><h3>Link do dia</h3>
+        <p>Processos reais, um de cada formato, com os parsers que valem aqui. Cole a mensagem no chat do agente que vai programar: ele baixa, reproduz e compara sem tocar na produção.</p>
+        <p class="aviso alerta">Vai sem máscara: quem tiver o link baixa os dados até ele vencer.</p>
+        <div class="filtros"><select id="amHoras" aria-label="validade"><option value="8">8 horas</option><option value="24" selected>24 horas</option><option value="72">3 dias</option></select><button class="primario" id="amGerar">Gerar link</button></div>
+        <div id="segredo"></div></div>
+      <div class="cartao"><h3>Links valendo</h3><div id="amLinks"></div></div>`);
+    det("");
+    const reler = async () => {
+      const {links} = await api("/v1/amostras/links");
+      $("amLinks").innerHTML = links.map((l) => `<div class="campo"><span>nº ${l.id}</span><span>vence ${data(l.expira)} · ${l.usos ? `baixado ${l.usos} vez(es), a última ${data(l.ultimo_uso)}` : "ainda não usado"} <button class="mini" data-revogar="${l.id}">Cancelar</button></span></div>`).join("") || '<p class="apagado">Nenhum.</p>';
+    };
+    $("amGerar").onclick = async () => {
+      erro();
+      try {
+        const l = await enviar("/v1/amostras/links", {horas: +$("amHoras").value});
+        await reler();
+        $("segredo").innerHTML = `<textarea id="amTexto" readonly rows="4">Amostras da produção (dados reais, até ${data(l.expira_em)}). No repositório do datalake, rode:\nuv run datalake amostras baixar "${esc(location.origin + l.caminho)}"\nuv run datalake amostras comparar</textarea><button id="amCopiar">Copiar mensagem</button>`;
+        $("amCopiar").onclick = () => copiarDe($("amCopiar"), $("amTexto"));
+      } catch (e) { erro(e); }
+    };
+    $("amLinks").onclick = async (ev) => { const b = ev.target.closest("[data-revogar]"); if (!b) return; try { await enviar(`/v1/amostras/links/${b.dataset.revogar}/revogar`); $("segredo").replaceChildren(); await reler(); } catch (e) { erro(e); } };
+    await reler();
   },
 
   async propostas() {
@@ -1477,7 +1602,7 @@ async function verProposta(id) {
   const aberta = p.estado === "avaliada";
   const podeAprovar = a.aprovavel && (!aberta || a.isolamento);
   const teste = a.backtest || {};
-  det(`<div class="cartao"><h3>proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : "bloqueada"}</span></h3>
+  det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
@@ -1489,7 +1614,7 @@ async function verProposta(id) {
       ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
     ${lista("Campos alterados", teste.exemplos?.mudou)}
     <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
-    <div class="cartao"><h3>código</h3><pre class="codigo">${esc(codigo)}</pre></div>`);
+    <div class="cartao"><h3>código</h3>${codigoHtml(codigo)}</div>`);
   if (!aberta) return;
   const decidir = async (caminho, corpo, pergunta) => {
     if (!confirm(pergunta)) return;

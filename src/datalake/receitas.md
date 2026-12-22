@@ -408,6 +408,33 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
 - Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
 
+## `coletores` — Buscar dados numa API pública ou privada com um script guardado aqui
+
+O serviço guarda e entrega o script; quem roda é você, na sua máquina, com o `.env` local (D-121).
+
+1. `coletores` lista os que existem (`datajud`, `djen` e os do dono); `coletores(nome="datajud")` traz
+   o código, o comando e os nomes das variáveis. Pela API:
+
+```bash
+curl -s "$URL/v1/coletores/datajud/codigo" -H "$AUTH" -o datajud.py
+uv run datajud.py 0801234-12.2024.8.20.0001 --enviar
+```
+
+2. Falta uma variável? Quem usa a põe no `.env` da máquina. Não peça nem cole o valor na conversa.
+3. Fonte nova: parta de `coletores(nome="modelo_privado")`, teste na sua máquina e guarde com
+   `salvar_coletor`. Credencial vem de `os.environ`; código com segredo escrito é recusado.
+4. Salvo por `ia`, fica em rascunho até o curador aprovar em **Scripts → Coletores**.
+5. `--enviar` entrega à esteira. Formato que nenhum parser conhece fica em pendência (receita
+   `formato-novo`).
+
+## `amostras` — Programar e testar com dados reais da produção
+
+1. O curador gera o link do dia em **Scripts → Amostras** e o cola na conversa.
+2. No repositório: `uv run datalake amostras baixar "LINK"` e `uv run datalake amostras comparar`. A
+   comparação diz o que o seu código ganha ou perde em relação à produção.
+3. `uv run datalake amostras subir` abre um serviço local com esses dados.
+4. São dados reais, sem máscara: nada deles vai para o Git, para fixture, issue ou PR sem anonimizar.
+
 ## `hoje` — Curadoria do dia: o que decidir e como
 
 Papel `ia` ou curador. No painel, a aba **Hoje**; no MCP, `o_que_fazer_hoje`.

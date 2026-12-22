@@ -8,7 +8,9 @@
 - Script da biblioteca mudou? Aumente `VERSAO` e acrescente ou atualize as fixtures ao lado.
   Nunca ajuste um `esperado.json` só para o teste passar: ele é o caso aprovado.
 - O processo da API não executa código de script (D-08): não importe scripts em `src/`.
-- Antes de abrir PR: `uv run ruff format src tests pacotes examples`,
-  `uv run ruff check src tests pacotes examples`, `uv run mypy`, `uv run datalake biblioteca`
-  e `uv run pytest`.
+- Antes de abrir PR: `uv run ruff format src tests pacotes examples` e `./verificar.sh` (lint, tipos,
+  biblioteca e a suíte em paralelo; é o que o CI roda).
+- Recebeu um link de amostras? `uv run datalake amostras baixar "LINK"` e, depois de mexer em parser,
+  schema ou consolidação, `uv run datalake amostras comparar`. São dados reais: ficam em `amostras/` e
+  não vão para commit, PR, issue nem log.
 - Fixtures com dados reais: anonimize nomes, CPF/CNPJ e OAB antes de commitar.

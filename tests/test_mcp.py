@@ -86,6 +86,8 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     assert not nomes & so_de_outros
     assert nomes | so_de_outros == {
+        "coletores",
+        "salvar_coletor",
         "manter_atualizado",
         "obter_processos",
         "o_que_falta",
@@ -270,6 +272,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
     for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
         escrita = t["name"] in {
+            "salvar_coletor",
             "anotar_processos",
             "enviar_relacao",
             "etiquetar_processos",
