@@ -220,6 +220,9 @@ class Peca:
     # D-106: exigência só de um dos tipos. A petição inicial chega como texto extraído ou como
     # PDF anexado; no PDF (tipo arquivo) é preciso conferir qual documento é.
     por_tipo: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+    # D-135: fontes que trazem o tipo, mas não a peça inteira. A capa do DataJud vem sem partes e
+    # sem valor: ajuda a ficha e não encerra o pedido de capa.
+    exceto_fontes: tuple[str, ...] = ()
 
     def exigido(self, tipo: str) -> tuple[tuple[str, str], ...]:
         return self.item + dict(self.por_tipo).get(tipo, ())
@@ -307,6 +310,8 @@ class Biblioteca:
     transportes: set[str] = field(default_factory=set)
     # Fonte que só vale enquanto nenhuma captura de verdade traz o dado (descoberta, D-56).
     provisorias: set[str] = field(default_factory=set)
+    # Completa o que falta sem disputar com a captura do tribunal (D-135).
+    complementares: set[str] = field(default_factory=set)
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> CRITERIOS
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
@@ -331,6 +336,7 @@ class Biblioteca:
             "projecao": PROJECAO,
             "prioridade": self.prioridade_fontes,
             "provisorias": sorted(self.provisorias),
+            "complementares": sorted(self.complementares),
             "pacotes": self.regras_pacote,
             "trocas": self.trocas,
             "tipos": {
@@ -552,10 +558,14 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if not isinstance(transportes, list) or not all(isinstance(t, str) for t in transportes):
         raise BibliotecaInvalida(f"{config}: transportes deve ser lista de textos")
     bib.transportes |= set(transportes)
-    provisorias = dados.get("fontes_provisorias", [])
-    if not isinstance(provisorias, list) or not all(isinstance(t, str) for t in provisorias):
-        raise BibliotecaInvalida(f"{config}: fontes_provisorias deve ser lista de textos")
-    bib.provisorias |= set(provisorias)
+    for chave, destino in (
+        ("fontes_provisorias", bib.provisorias),
+        ("fontes_complementares", bib.complementares),
+    ):
+        fontes = dados.get(chave, [])
+        if not isinstance(fontes, list) or not all(isinstance(t, str) for t in fontes):
+            raise BibliotecaInvalida(f"{config}: {chave} deve ser lista de textos")
+        destino |= set(fontes)
 
     criterios = dados.get("criterios", {})
     if not isinstance(criterios, dict) or any(c not in CRITERIOS for c in criterios.values()):
@@ -639,15 +649,18 @@ def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
         item = regra.get("item", {}) if isinstance(regra, dict) else None
         alvo = regra.get("alvo") if isinstance(regra, dict) else None
         por_tipo = regra.get("por_tipo", {}) if isinstance(regra, dict) else None
+        exceto = regra.get("exceto_fontes", []) if isinstance(regra, dict) else None
         if (
             not isinstance(regra, dict)
-            or not set(regra) <= {"tipos", "item", "alvo", "por_tipo"}
+            or not set(regra) <= {"tipos", "item", "alvo", "por_tipo", "exceto_fontes"}
             or not isinstance(tipos, list)
             or not tipos
             or not all(isinstance(t, str) for t in tipos)
             or not isinstance(item, dict)
             or not all(_CAMPO.match(str(k)) and isinstance(v, str) for k, v in item.items())
             or (alvo is not None and not (isinstance(alvo, str) and _CAMPO.match(alvo)))
+            or not isinstance(exceto, list)
+            or not all(isinstance(f, str) for f in exceto)
             or not isinstance(por_tipo, dict)
             or not set(por_tipo) <= set(tipos)
             or not all(
@@ -658,13 +671,14 @@ def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
         ):
             raise BibliotecaInvalida(
                 f"{onde}: {{tipos: [...], item?: {{campo: valor}}, alvo?: campo, "
-                "por_tipo?: {tipo: {campo: valor}}}"
+                "por_tipo?: {tipo: {campo: valor}}, exceto_fontes?: [...]}"
             )
         bib.pecas[nome] = Peca(
             tuple(tipos),
             tuple(sorted(item.items())),
             alvo,
             tuple((t, tuple(sorted(r.items()))) for t, r in sorted(por_tipo.items())),
+            tuple(exceto),
         )
     tribunais = dados.get("tribunais", {})
     if not isinstance(tribunais, dict):

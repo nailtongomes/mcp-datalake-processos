@@ -12,10 +12,14 @@
     "*-pje", "*-pje-*", "pje-*",
     "autos",
     "djen",
+    "datajud",
     "descoberta"
   ],
   "fontes_provisorias": [
     "descoberta"
+  ],
+  "fontes_complementares": [
+    "datajud"
   ],
   "criterios": {
     "classe": "recente",
@@ -39,7 +43,7 @@
     "regras": [
       {
         "marco": "distribuição",
-        "padrao": "^distribuid[oa]"
+        "padrao": "^distribui(d[oa]|cao)"
       },
       {
         "marco": "trânsito em julgado",
@@ -55,11 +59,11 @@
       },
       {
         "marco": "acórdão",
-        "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido"
+        "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido|^(nao )?provimento|^(nao )?conhecimento de recurso"
       },
       {
         "marco": "sentença",
-        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^sentenca|homologad|resolucao do merito"
+        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^(im)?procedencia|^sentenca|homologad|^homologacao de transacao|resolucao do merito"
       },
       {
         "marco": "extinção",
@@ -91,7 +95,7 @@
       },
       {
         "marco": "arquivamento",
-        "padrao": "arquivad|baixa definitiva"
+        "padrao": "arquivad|^arquivamento|baixa definitiva"
       },
       {
         "marco": "reativação",
@@ -316,7 +320,7 @@
       {
         "indicador": "desfecho",
         "valor": "extinto sem mérito",
-        "padrao": "^extint[oa] o processo|^extincao|indeferida a peticao inicial|^homologada a desistencia",
+        "padrao": "^extint[oa] o processo|^extincao(?! d[ao] (execucao|cumprimento|punibilidade))|indeferida a peticao inicial|^homologada a desistencia",
         "em": [
           "movimentos"
         ]
@@ -460,7 +464,7 @@
       },
       {
         "indicador": "alvara",
-        "padrao": "alvara (expedido|de levantamento|eletronico)|expedicao de alvara|expedido alvara",
+        "padrao": "alvara (expedido|de levantamento|eletronico)|expedicao de (documento \\(?)?alvara|expedido alvara",
         "em": [
           "movimentos"
         ]
@@ -479,6 +483,9 @@
       "capa": {
         "tipos": [
           "capa"
+        ],
+        "exceto_fontes": [
+          "datajud"
         ]
       },
       "movimentos": {

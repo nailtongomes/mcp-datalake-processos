@@ -65,6 +65,7 @@ def da_ficha(nota: dict[str, Any]) -> list[dict[str, Any]]:
     partes = listas.get("partes", [])
     # Captura incompleta não prova que a fonte não tem o dado.
     parcial = "aviso_captura" in campos
+    tipos = [t for t in nota["tipos"] if t not in c.get("parciais", [])]
     saida = []
     for f in FALTAS.values():
         if f.onde == "campo":
@@ -76,7 +77,7 @@ def da_ficha(nota: dict[str, Any]) -> list[dict[str, Any]]:
         else:
             falta = not listas.get(f.codigo)
         if falta:
-            peca = _a_pedir(f, nota["tipos"], parcial)
+            peca = _a_pedir(f, tipos, parcial)
             saida.append({"codigo": f.codigo, "o_que": f.texto, "peca": peca})
     return saida
 
@@ -111,8 +112,12 @@ def condicao(codigo: str) -> ColumnElement[bool]:
 
 def pedivel(codigo: str) -> ColumnElement[bool]:
     """Ainda há uma peça não consultada que pode trazer o dado."""
+    parciais = func.coalesce(_json("$.parciais"), "")
     tem = [
-        func.instr(func.json(entidades.c.tipos), f'"{TIPO_DA_PECA[p]}"') > 0
+        and_(
+            func.instr(func.json(entidades.c.tipos), f'"{TIPO_DA_PECA[p]}"') > 0,
+            func.instr(parciais, f'"{TIPO_DA_PECA[p]}"') == 0,
+        )
         for p in FALTAS[codigo].pecas
     ]
     return or_(_json("$.campos.aviso_captura").is_not(None), not_(and_(*tem)))
@@ -122,9 +127,21 @@ async def pedidos_de(conn: AsyncConnection, codigo: str, filtro: Filtro) -> list
     """(processo, peça) que ainda podem trazer o dado que falta."""
     e = entidades.c
     aviso = _json("$.campos.aviso_captura").is_not(None)
-    q = filtro.aplicar(select(e.entidade, e.tipos, aviso.label("parcial")))
+    q = filtro.aplicar(
+        select(e.entidade, e.tipos, _json("$.parciais").label("parciais"), aviso.label("parcial"))
+    )
     linhas = await conn.execute(q.where(condicao(codigo), pedivel(codigo)))
-    escolhas = [(r.entidade, _a_pedir(FALTAS[codigo], r.tipos, bool(r.parcial))) for r in linhas]
+    escolhas = [
+        (
+            r.entidade,
+            _a_pedir(
+                FALTAS[codigo],
+                [t for t in r.tipos if t not in json.loads(r.parciais or "[]")],
+                bool(r.parcial),
+            ),
+        )
+        for r in linhas
+    ]
     return [(nome, peca) for nome, peca in escolhas if peca]
 
 

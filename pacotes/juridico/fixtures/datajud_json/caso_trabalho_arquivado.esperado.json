@@ -1,0 +1,204 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "fonte": "datajud",
+      "dados": {
+        "numero": "0000003-34.2026.5.21.0001",
+        "tribunal": "TRT21",
+        "classe": "Ação Trabalhista - Rito Sumaríssimo",
+        "classe_codigo": "1125",
+        "orgao_julgador": "1ª VARA DO TRABALHO DE EXEMPLO",
+        "assuntos": [
+          "Salário / Pagamento"
+        ],
+        "grau": "G1",
+        "data_distribuicao": "2026-03-02",
+        "consultado_em": "2026-11-28T12:41:27"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "fonte": "datajud",
+      "dados": {
+        "numero_processo": "0000003-34.2026.5.21.0001",
+        "movimentos": [
+          {
+            "id": "m7957544e18208e66",
+            "data_hora": "2026-03-02T07:15:29",
+            "descricao": "Distribuição (sorteio)",
+            "grau": "G1"
+          },
+          {
+            "id": "mf12d2727171aee92",
+            "data_hora": "2026-03-02T08:18:37",
+            "descricao": "Audiência de Conciliação designada",
+            "grau": "G1"
+          },
+          {
+            "id": "m9b242ae7dad7dc09",
+            "data_hora": "2026-03-02T08:20:10",
+            "descricao": "Expedição de documento (Outros documentos)",
+            "grau": "G1"
+          },
+          {
+            "id": "m0298b861886ad2c7",
+            "data_hora": "2026-03-05T02:35:19",
+            "descricao": "Disponibilização no Diário da Justiça Eletrônico",
+            "grau": "G1"
+          },
+          {
+            "id": "m07ea6108601f33f1",
+            "data_hora": "2026-03-05T02:35:19",
+            "descricao": "Publicação",
+            "grau": "G1"
+          },
+          {
+            "id": "md5abe244b8cf2716",
+            "data_hora": "2026-03-13T11:58:25",
+            "descricao": "Conclusão para despacho",
+            "grau": "G1"
+          },
+          {
+            "id": "m2c765d32f00017f9",
+            "data_hora": "2026-03-14T05:46:18",
+            "descricao": "Mero expediente",
+            "grau": "G1"
+          },
+          {
+            "id": "mb2136f9944833caa",
+            "data_hora": "2026-03-15T05:49:43",
+            "descricao": "Expedição de documento (Mandado)",
+            "grau": "G1"
+          },
+          {
+            "id": "me0de2c053bbe2a62",
+            "data_hora": "2026-03-15T11:55:59",
+            "descricao": "Mandado",
+            "grau": "G1"
+          },
+          {
+            "id": "m297cf3ba9e68ee5e",
+            "data_hora": "2026-03-20T00:03:33",
+            "descricao": "Decurso de Prazo",
+            "grau": "G1"
+          },
+          {
+            "id": "m9cdf2ab33e0dc654",
+            "data_hora": "2026-03-26T14:34:42",
+            "descricao": "Mandado (entregue ao destinatário)",
+            "grau": "G1"
+          },
+          {
+            "id": "m1cfd02c425222523",
+            "data_hora": "2026-04-17T14:29:19",
+            "descricao": "Petição (Petição (outras))",
+            "grau": "G1"
+          },
+          {
+            "id": "m7e588143dfa96a4c",
+            "data_hora": "2026-04-17T14:34:31",
+            "descricao": "Petição (Contestação)",
+            "grau": "G1"
+          },
+          {
+            "id": "mf5655ca10295e74f",
+            "data_hora": "2026-04-18T08:24:46",
+            "descricao": "Audiência de Conciliação realizada",
+            "grau": "G1"
+          },
+          {
+            "id": "m5a9e01a4f47b1e75",
+            "data_hora": "2026-04-18T13:12:36",
+            "descricao": "Conclusão para julgamento",
+            "grau": "G1"
+          },
+          {
+            "id": "m4d070a9a0713869c",
+            "data_hora": "2026-05-22T08:33:48",
+            "descricao": "Procedência em Parte",
+            "grau": "G1"
+          },
+          {
+            "id": "m4427d1b57003df53",
+            "data_hora": "2026-06-06T14:52:01",
+            "descricao": "Petição (Recurso ordinário)",
+            "grau": "G1"
+          },
+          {
+            "id": "m2a5836f8592b3821",
+            "data_hora": "2026-06-07T10:51:21",
+            "descricao": "Conclusão para admissibilidade recursal",
+            "grau": "G1"
+          },
+          {
+            "id": "m54d820066f7dc90f",
+            "data_hora": "2026-06-07T10:54:20",
+            "descricao": "Sem efeito suspensivo",
+            "grau": "G1"
+          },
+          {
+            "id": "me9e867476b332fd9",
+            "data_hora": "2026-06-12T05:55:01",
+            "descricao": "Petição (Contra-razões)",
+            "grau": "G1"
+          },
+          {
+            "id": "m9e7daf0daebd92d4",
+            "data_hora": "2026-06-12T07:34:52",
+            "descricao": "Ato ordinatório",
+            "grau": "G1"
+          },
+          {
+            "id": "ma2bd1ddb38688b16",
+            "data_hora": "2026-06-12T07:43:08",
+            "descricao": "Remessa em grau de recurso",
+            "grau": "G1"
+          },
+          {
+            "id": "m07eaf710e7fceb99",
+            "data_hora": "2026-10-16T13:43:02",
+            "descricao": "Recebimento",
+            "grau": "G1"
+          },
+          {
+            "id": "m755d2c424e5fbc01",
+            "data_hora": "2026-10-16T16:20:51",
+            "descricao": "Trânsito em julgado",
+            "grau": "G1"
+          },
+          {
+            "id": "m8c646650ac69642d",
+            "data_hora": "2026-10-16T16:20:55",
+            "descricao": "Liquidação iniciada",
+            "grau": "G1"
+          },
+          {
+            "id": "m1b54982437ed3e9b",
+            "data_hora": "2026-10-26T15:26:11",
+            "descricao": "Convenção das Partes",
+            "grau": "G1"
+          },
+          {
+            "id": "m2405d5b894bbf0bd",
+            "data_hora": "2026-11-14T12:10:48",
+            "descricao": "Cumprimento de Levantamento da Suspensão",
+            "grau": "G1"
+          },
+          {
+            "id": "me2e9b057105aba73",
+            "data_hora": "2026-11-14T17:52:46",
+            "descricao": "Extinção da execução ou do cumprimento da sentença",
+            "grau": "G1"
+          },
+          {
+            "id": "m7b802a26117234a2",
+            "data_hora": "2026-11-15T12:09:30",
+            "descricao": "Arquivamento definitivo",
+            "grau": "G1"
+          }
+        ]
+      }
+    }
+  ]
+}

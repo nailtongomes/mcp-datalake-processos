@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DIA = 86_400
@@ -145,9 +145,20 @@ class Settings(BaseSettings):
 
     # --- Backup local (D-43) ------------------------------------------------
     # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N.
-    # Fora da VPS é com rclone/cron no host: a API não acessa a rede.
     backup_diario: bool = True
     backup_manter: int = 3
+    # --- Backup fora da VPS (D-138) ------------------------------------------
+    # Cloudflare R2 ou outro armazenamento compatível com S3. Vazio: nada sai daqui. A senha
+    # cifra o pacote antes do envio; sem ela ninguém abre, nem você: guarde fora da VPS.
+    backup_s3_endpoint: str | None = None
+    backup_s3_bucket: str | None = None
+    backup_s3_chave_id: str | None = None
+    backup_s3_chave_secreta: SecretStr | None = None
+    backup_s3_regiao: str = "auto"
+    backup_s3_pasta: str = "datalake"
+    backup_senha: SecretStr | None = None
+    backup_remoto_manter: int = 14  # diárias; além delas, a última de cada mês por um ano
+    backup_remoto_frio: bool = True  # inclui o arquivo frio (D-68), só o que é novo
 
     # --- Telemetria (D-41) ---------------------------------------------------
     # Pública: só agregados (contagens, tempos, nomes de fonte/tipo/script), nunca conteúdo,

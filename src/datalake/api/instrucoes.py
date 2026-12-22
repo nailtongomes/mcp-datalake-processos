@@ -29,7 +29,8 @@ Você consulta a carteira do cliente. minhas_capacidades mostra o que este token
    e diz quanto costuma levar. Repetir a chamada acompanha, sem duplicar. A captura leva de
    minutos a horas: não fique consultando em laço. Token que não faz pedidos recebe só o que há.
 2. buscar_processos acha (CNJ inteiro ou começo, nome de parte, classe); ficha_processo lê um
-   processo inteiro: leia antes de concluir qualquer coisa. fichas_processos traz até 20 de uma
+   processo inteiro (formato="sintese": meia página com a fonte de cada linha): leia antes de
+   concluir qualquer coisa. fichas_processos traz até 20 de uma
    vez; andamentos_processo, todos os andamentos ou publicações. contar_processos dá a visão
    geral e o_que_falta, os dados que faltam na carteira.
 3. Petição inicial e cópia em PDF: obter_processos com pecas=["peticao_inicial"] ou
@@ -63,7 +64,8 @@ Capturas: conferir_base diz o que falta ou está velho; pedir_capturas conta ant
 aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a etiqueta
 abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com evidência.
 o_que_falta mostra os dados ausentes por carteira; manter_atualizado recaptura uma etiqueta a cada
-N dias (sempre simula antes).
+N dias (sempre simula antes). vigiar acompanha uma OAB, CPF, CNPJ ou nome: a busca entra na lista
+do que capturar, e o processo novo já vem com a etiqueta.
 Vários processos de uma vez (planilha, CSV, resultado de busca): enviar_relacao, no formato que
 vier. Ela simula primeiro; não pede captura.
 situacao_do_servico(resumida=true) diz em seis sinais se o serviço está eficiente.

@@ -458,6 +458,7 @@ corpo, cada cópia tem alguns GB). `datalake backup` faz o mesmo à mão; `datal
 com o serviço parado, confere a cópia, guarda o banco atual como `.antes` e apaga `-wal`/`-shm`.
 O teste do CI faz backup, muda o banco, restaura e confere. A cópia para fora da VPS é do host
 (rclone no cron), porque a API não acessa a rede; 24 h de perda máxima foi o combinado.
+*Atualizado por D-138: a cópia para fora da VPS é feita pelo próprio serviço, cifrada.*
 
 **D-44. Imagem no GHCR depois do CI verde; a VPS se atualiza sozinha, com volta automática.**
 Cada push na `main` com CI verde publica `ghcr.io/<repo>:latest` e `:sha-<commit>` (tags `v*`
@@ -1575,3 +1576,64 @@ que tirou, sem gravar. Ao salvar um coletor, a `amostra` faz o mesmo: fica guard
 Parser aprovado em produção continuava no volume depois de a imagem trazer versão igual ou mais nova.
 Aparece em **Hoje**, e arquivar mostra antes o que passa a valer. O arquivo vai para
 `pacote-local/arquivados`: não é apagado. Só o curador arquiva.
+
+## Capturar com um comando e não perder nada (0.14.0)
+
+**D-134. Um programa só para a máquina que captura.**
+Completa D-131: a lista já dizia o comando, mas alguém tinha de rodar um a um.
+
+- `captura.py` é um arquivo, servido em `/captura.py`: pega o que falta, baixa o script **em uso**, roda
+  em paralelo com limite por minuto e entrega. `datalake capturar` é o mesmo código.
+- **Disco antes da rede.** Cada captura é gravada antes de ser enviada. Se cair no meio, a próxima vez
+  envia o que está no disco e só captura o que falta. O que não trouxe resultado descansa um dia.
+- Só roda `uv` ou `python` sobre o arquivo do coletor, sem terminal no meio. Rascunho não roda.
+- **Importar mostra antes.** O que a pasta tem é reconhecido por conteúdo e passa pelo ensaio (D-132).
+  Nada sai sem `--enviar`, e o que não se reconhece é dito.
+- No Jupyter, `coletar` devolve um DataFrame e não envia; `entregar` envia.
+
+**D-135. DataJud completa, não substitui.**
+O DataJud é oficial, mas não traz partes nem valor, chega com atraso e resume.
+
+- A captura dele é lida por `datajud_json`. Preenche o que falta e nunca ganha de quem leu o processo.
+- Um andamento que outra fonte já trouxe não aparece duas vezes.
+- Sozinho, não fecha um pedido de capa: a ficha continua dizendo que faltam partes e valor.
+
+**D-136. Vigia: acompanhar uma OAB, um CPF, um CNPJ ou um nome.**
+O serviço não busca (D-40). Ele diz o que está na hora de buscar, junto do que falta capturar.
+
+- O coletor declara em `buscas` o comando para cada tipo. O padrão `djen` atende OAB e nome.
+- O processo achado ganha a etiqueta da vigia. O que não existia entra só com número e origem (D-56), e
+  **não é enriquecido** sozinho.
+- A busca recua três dias, porque o diário publica com atraso. Vigia que passou da hora aparece em **Hoje**.
+- O valor buscado só entra no comando se couber num formato estrito (D-131).
+
+**D-137. Síntese: o processo em poucas linhas, por regra.**
+`formato=sintese` traz situação, últimos fatos e o que falta, com a fonte de cada linha. É montada por
+regra, sem modelo de linguagem, então não inventa: o que não se sabe é dito. Não troca o formato `resumo`,
+que é JSON e já tem quem o use.
+
+**D-138. Cópia do backup fora da VPS, cifrada e testada.**
+Substitui a última frase de D-43 e a recomendação de rclone de D-68. A API passa a acessar a rede num caso
+só, se for configurado, e só no endereço configurado.
+
+- **Sai cifrada.** AES-256-GCM, com chave derivada da senha de quem opera. O provedor não lê, e arquivo
+  cortado ou adulterado não abre. **Sem a senha não há volta:** ela precisa estar guardada fora da VPS.
+- **Vai tudo o que não se refaz:** o banco conferido, os scripts aprovados na produção e o arquivo frio.
+  Deste, só o que é novo desde o último envio.
+- **Backup que nunca voltou não é backup.** Uma vez por semana a cópia mais nova é baixada, aberta e
+  conferida.
+- Ficam 14 dias e a última de cada mês por 12 meses. O arquivo frio não é apagado de lá.
+- Falha de envio ou de teste aparece na telemetria, que não mostra endereço nem chave. Configuração pela
+  metade é erro no `verificar-config`; sem configuração, só um alerta.
+- Escolhido no lugar de rclone no cron: o serviço sabe se funcionou, e avisa.
+
+**D-139. Da produção para o repositório, com uma pessoa no meio.**
+Um parser aprovado lá (D-48) vale sem teste aqui. `datalake amostras promover` traz o código e casos de
+teste, a partir do pacote de amostras (D-120).
+
+- Roda na máquina de quem desenvolve. O servidor não tem chave do GitHub e não abre PR.
+- **Anonimiza guardando a forma:** o mesmo dado vira sempre o mesmo valor, o número de processo continua
+  válido e a pontuação fica. Se o parser deixar de ler a captura, nada é gravado.
+- **Nome solto no texto não tem forma.** O que sobrou com cara de nome é listado, e uma pessoa confere: o
+  repositório é público.
+- Não passa por cima: versão igual ou maior aqui é recusada, e caso que já existe não é tocado.

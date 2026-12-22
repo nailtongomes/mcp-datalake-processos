@@ -22,6 +22,7 @@ from ..ficha import ficha_markdown
 from ..pipeline import NaoEncontrado
 from ..servicos import Servicos
 from ..simples import ficha_simples
+from ..sintese import sintese
 from .auth import Identidade, exigir
 from .compartilhar import ATALHOS, VALE_PADRAO, Pedida, cnj_invalido
 
@@ -37,7 +38,7 @@ class Obter(Pedida):
     numeros: list[Annotated[str, Field(max_length=60)]] = Field(
         min_length=1, max_length=MAX_NUMEROS, description="CNJs, com ou sem pontuação"
     )
-    formato: Literal["simples", "md", "resumo", "nenhum"] = Field(
+    formato: Literal["simples", "md", "sintese", "resumo", "nenhum"] = Field(
         default="simples", description="como vem a ficha; nenhum: só a situação"
     )
 
@@ -160,6 +161,8 @@ def registrar(
             return None
         nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
         nota["falta"] = faltas.da_ficha(nota)
+        if formato == "sintese":
+            return sintese(nota)
         return ficha_markdown(nota) if formato == "md" else ficha_simples(nota)
 
     async def um(texto: str, corpo: Obter, ident: Identidade, pecas: list[str]) -> dict[str, Any]:

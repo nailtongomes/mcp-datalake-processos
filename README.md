@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -560,14 +560,47 @@ docker compose -f compose.producao.yaml --profile https up -d   # API + HTTPS (C
 
 `atualizar.sh` só age quando sai imagem nova: backup, troca, espera `/ready` e roda o
 `datalake smoke` (painel, SQL, MCP e receitas, sem gravar nada); se não subir ou o smoke
-falhar, volta imagem e banco sozinho (D-77). Backup local diário em `/data/backups` (D-43); para mandar para
-fora da VPS, um `rclone copy` no cron do host sobre o volume (`docker volume inspect
-datalake_datalake-data`). Restaurar à mão:
+falhar, volta imagem e banco sozinho (D-77). Backup local diário em `/data/backups` (D-43). Restaurar à mão:
 
 ```bash
 docker compose -f compose.producao.yaml stop datalake
 docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/<arquivo>.db
 docker compose -f compose.producao.yaml up -d datalake
+```
+
+### Backup fora da VPS (D-138)
+
+Todo dia o serviço manda uma cópia **cifrada** do banco, dos scripts aprovados e das capturas antigas para
+um armazenamento compatível com S3. Uma vez por semana ele baixa a cópia mais nova e confere se ela abre. No Cloudflare R2:
+
+1. Crie um bucket privado, só para isto.
+2. Em **R2 → Manage API tokens**, crie um token com **Object Read & Write**, restrito a esse bucket. Anote
+   o Access Key ID, o Secret Access Key e o endereço S3 da conta.
+3. Gere a senha da cifra e **guarde-a também fora da VPS**, num gerenciador de senhas. Sem ela ninguém
+   abre a cópia, nem você:
+
+```bash
+openssl rand -base64 32
+```
+
+4. Preencha os cinco `DATALAKE_BACKUP_...` do `.env`, suba de novo e faça o primeiro envio e o teste:
+
+```bash
+docker compose -f compose.producao.yaml up -d
+docker compose -f compose.producao.yaml exec datalake datalake backup-remoto enviar
+docker compose -f compose.producao.yaml exec datalake datalake backup-remoto testar
+```
+
+Ficam as cópias dos últimos 14 dias e a última de cada mês por 12 meses. Se um envio ou um teste falhar,
+aparece na telemetria. Contra invasão da VPS, ligue também um **bucket lock** no R2 com prazo menor que a
+retenção (por exemplo, 7 dias): nem a chave da VPS apaga antes disso.
+
+Para voltar a um dia anterior na mesma VPS, pare o serviço, rode o `restaurar` abaixo com o nome que
+`backup-remoto listar` mostra, e suba de novo. Perdeu a VPS? Numa nova, com o mesmo `.env`:
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake backup-remoto restaurar
+docker compose -f compose.producao.yaml up -d
 ```
 
 **Checklist de Go Live (D-77):**
@@ -646,7 +679,16 @@ uv run datalake amostras comparar
 `comparar` sai com 1 se o código daqui perder algum dado que a produção tem. `datalake amostras subir`
 abre painel, API e MCP em `http://127.0.0.1:8100` com esses dados.
 
-São dados reais e o repositório é público: nada dali vira fixture sem anonimizar à mão.
+Um parser aprovado na produção e que ainda não está aqui (`comparar` mostra) vem com:
+
+```bash
+uv run datalake amostras promover NOME
+```
+
+Ele traz o código e até duas capturas como caso de teste, com número de processo, documentos, OAB,
+contatos e nomes conhecidos trocados. Depois lista o que sobrou com cara de nome (D-139).
+
+São dados reais e o repositório é público: leia os casos inteiros antes do commit.
 
 ### Coletores: buscar os dados (D-121)
 
@@ -654,6 +696,9 @@ Scripts que consultam uma fonte e rodam na sua máquina, com o seu `.env`. O ser
 entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo
 para API privada, em `src/datalake/api/coletores/`.
 
+- `uv run captura.py`, baixado do próprio serviço, roda tudo o que falta e entrega; também importa pastas e
+  funciona no Jupyter (D-134).
+- **Vigias** acompanham OAB, CPF, CNPJ ou nome e cadastram processo novo com a etiqueta (D-136).
 - `capturas_pendentes` diz o que falta capturar, com o script e o comando (D-131).
 - Uma versão fica em uso e as cinco últimas aprovadas ficam guardadas, para voltar (D-128).
 - **Roteiros** guardam como usar cada fonte e vão junto com o coletor (D-127).
@@ -665,10 +710,7 @@ para API privada, em `src/datalake/api/coletores/`.
   e eproc no TJRJ, eSAJ e eproc no TJSP): `desde_ano`/`origens` encurtam as tentativas. Token
   por robô se for preciso restringir quem atende qual sistema (hoje o worker se declara).
 
-- **Cópia do backup para fora da VPS** pronta no compose (rclone para B2/R2) e retenção
-  semanal, quando o destino estiver escolhido.
-- **Proposta aprovada que vira PR sozinha** (hoje o commit do arquivo é manual, D-48) e
-  contêiner sem rede para avaliar código de terceiros, se o token `ia` sair da equipe (D-15).
+- **Contêiner sem rede** para avaliar código de terceiros, se o token `ia` sair da equipe (D-15).
 - **Webhook de mudanças** quando houver quem o receba (D-108); até lá, eventos com cursor.
 - **Perfis de análise por cliente** (prioridade "revelia: agir / arquivar / perdemos"),
   declarativos sobre os indicadores, se a triagem se repetir entre clientes; hoje ela fica no
