@@ -18,7 +18,10 @@
     "descoberta"
   ],
   "criterios": {
-    "classe": "recente"
+    "classe": "recente",
+    "justica_gratuita": "afirmativo",
+    "segredo_justica": "afirmativo",
+    "tutela_liminar": "afirmativo"
   },
   "transicoes": [
     {
@@ -108,7 +111,18 @@
       },
       "publicacoes": {
         "texto": "texto",
-        "data": "data_disponibilizacao"
+        "data": "data_disponibilizacao",
+        "tipo": "tipo_documento",
+        "inferido": true,
+        "dispositivo": "\\b(isto posto|isso posto|posto iss?t?o|ante (ao|o|todo o) exposto|diante (do|de todo o) exposto|(pelo|do|face ao) exposto|a vista do exposto|acordam)\\b|\\bdispositivo\\s*:|\\biii\\s*[-.)]?\\s*dispositivo\\b",
+        "final": 4000,
+        "citacoes": [
+          "[“«][^”»]{40,6000}[”»]",
+          "(?<![\\w\"])\"(?=\\S)[^\"]{40,6000}\"(?!\\w)",
+          "(?<![\\w'])'(?=\\S)[^']{40,6000}'(?!\\w)",
+          "\\bementa\\s*:(?:(?!\\b(?:isto posto|ante o exposto|diante do exposto|acordam)\\b).){0,3000}?\\((?:stj|stf|tst|tj[a-z]{2}|tj-|trf|trt)[^)]{0,400}\\)",
+          "\\((?:stj|stf|tst|tj[a-z]{2}|tj-|trf|trt)[^)]{10,400}\\)"
+        ]
       }
     },
     "ruido": "^(juntado\\(a\\) - )?expedicao de (outros documentos|informacoes|certidao)\\.?$|^disponibilizacao no diario|^publicado .{0,40}diario da justica",
@@ -167,6 +181,15 @@
         ]
       },
       {
+        "indicador": "audiencia",
+        "padrao": "\\bdesigno [^.;]{0,40}audiencia|\\bfica designad[ao] [^.;]{0,20}audiencia|audiencia [^.;]{0,60}\\bdesignada para",
+        "ignorar": "cancelad|redesignacao indeferida",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
         "indicador": "liminar",
         "valor": "indeferida",
         "padrao": "nao concedida a (medida liminar|antecipacao de tutela|tutela)|indeferid[oa] (a )?(medida )?(liminar|tutela|pedido (de tutela|liminar))",
@@ -191,6 +214,33 @@
         ]
       },
       {
+        "indicador": "liminar",
+        "valor": "indeferida",
+        "padrao": "\\bindefiro\\b ?(?:,? ?(?:por ora|portanto|pois|assim),? )?(?:,? ?(?:o|a) )?(?:pedido |requerimento |pleito )?(?:de |da )?(?:concessao (?:de|da) )?(?:medida )?(?:liminar|tutela|antecipacao d[aeo]s? (?:efeitos d[ae] )?tutela)|\\bnao (?:defiro|concedo)\\b ?(?:,? ?(?:por ora|portanto|pois|assim),? )?(?:,? ?(?:o|a) )?(?:pedido |requerimento |pleito )?(?:de |da )?(?:concessao (?:de|da) )?(?:medida )?(?:liminar|tutela|antecipacao d[aeo]s? (?:efeitos d[ae] )?tutela)|\\bnego (?:a )?(?:medida )?(?:liminar|tutela)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "liminar",
+        "valor": "deferida em parte",
+        "padrao": "(?<!nao )\\b(?:defiro|concedo)\\b,? (?:parcialmente|em parte),? ?(?:,? ?(?:por ora|portanto|pois|assim),? )?(?:,? ?(?:o|a) )?(?:pedido |requerimento |pleito )?(?:de |da )?(?:concessao (?:de|da) )?(?:medida )?(?:liminar|tutela|antecipacao d[aeo]s? (?:efeitos d[ae] )?tutela)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "liminar",
+        "valor": "deferida",
+        "padrao": "(?<!nao )\\b(?:defiro|concedo)\\b ?(?:,? ?(?:por ora|portanto|pois|assim),? )?(?:,? ?(?:o|a) )?(?:pedido |requerimento |pleito )?(?:de |da )?(?:concessao (?:de|da) )?(?:medida )?(?:liminar|tutela|antecipacao d[aeo]s? (?:efeitos d[ae] )?tutela)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
         "indicador": "desfecho",
         "valor": "procedente em parte",
         "padrao": "procedente em parte|parcialmente procedente|procedencia em parte",
@@ -202,6 +252,8 @@
         "indicador": "desfecho",
         "valor": "procedente em parte",
         "padrao": "julgo parcial\\w* procedente|julgo procedente em parte",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]
@@ -217,7 +269,10 @@
       {
         "indicador": "desfecho",
         "valor": "procedente",
-        "padrao": "julgo procedente|condeno (a|o) (re|requerid)",
+        "padrao": "julgo procedente|condeno (a|o) (re|requerid[ao])\\b",
+        "ignorar": "julgo improcedente",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]
@@ -225,7 +280,7 @@
       {
         "indicador": "desfecho",
         "valor": "acordo",
-        "padrao": "homologad[ao] a transacao|homologacao de (transacao|acordo)|homologad[ao] (o )?acordo",
+        "padrao": "homologad[ao] a transacao|homologacao d[aeo] (transacao|acordo)|homologad[ao] (o )?acordo",
         "em": [
           "movimentos"
         ]
@@ -233,7 +288,9 @@
       {
         "indicador": "desfecho",
         "valor": "acordo",
-        "padrao": "homologo (a )?(transacao|acordo)",
+        "padrao": "\\bhomologo\\b(?![^.;]{0,80}(?:calculo|desistencia|laudo|pericia))[^.;]{0,90}?\\b(?:transacao|acordo|pacto|composicao|avenca)\\b|\\b(?:defiro|procedo a|decreto) (?:a )?homologacao d[aeo] (?:transacao|acordo)",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]
@@ -250,6 +307,8 @@
         "indicador": "desfecho",
         "valor": "improcedente",
         "padrao": "julgo improcedente",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]
@@ -266,6 +325,9 @@
         "indicador": "desfecho",
         "valor": "extinto sem mérito",
         "padrao": "julgo extinto o processo|extingo o processo|indefiro a (peticao )?inicial|homologo (a )?desistencia",
+        "ignorar": "com (?:resolucao|julgamento|analise) d[eo] merito|\\bart\\w*\\.? ?487",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]
@@ -279,10 +341,25 @@
         ]
       },
       {
+        "indicador": "recurso",
+        "padrao": "\\brecebo (?:o|a) (?:recurso|apelacao)|\\bconheco d[oa]s? (?:recurso|apelacao|agravo|embargos)|\\b(?:dou|nego)(?:-lhe)? (?:parcial )?provimento",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
         "indicador": "transito_em_julgado",
         "padrao": "transitad[oa] em julgado|transito em julgado",
         "em": [
           "movimentos"
+        ]
+      },
+      {
+        "indicador": "transito_em_julgado",
+        "padrao": "\\bcertifico\\b[^.;]{0,160}?\\btransit(?:ou|o|ada|ado) em julgado|\\btransit(?:ou|ada|ado) em julgado (?:em|no dia) \\d",
+        "em": [
+          "publicacoes"
         ]
       },
       {
@@ -299,6 +376,16 @@
         "padrao": "arquivado provisoriamente|arquivamento provisorio",
         "em": [
           "movimentos"
+        ]
+      },
+      {
+        "indicador": "arquivamento",
+        "valor": "determinado",
+        "padrao": "\\bdetermino o (?:imediato )?arquivamento|\\barquivem-se (?:os (?:presentes )?autos,? )?(?:definitivamente|com baixa|imediatamente)",
+        "ignorar": "transito em julgado|transitad[oa] em julgado|decorrid[oa]|oportunamente|\\bapos\\b|nada (?:mais )?(?:sendo )?requerid",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
         ]
       },
       {
@@ -325,6 +412,7 @@
       {
         "indicador": "valor_condenacao",
         "padrao": "condeno .{0,250}?(pagamento|pagar|quantia|importancia|valor|indenizacao)[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "trecho": "dispositivo",
         "em": [
           "publicacoes"
         ]

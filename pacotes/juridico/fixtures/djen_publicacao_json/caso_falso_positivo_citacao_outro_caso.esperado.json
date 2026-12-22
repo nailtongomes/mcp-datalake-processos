@@ -1,0 +1,37 @@
+{
+  "numero_processo": "1004567-35.2025.8.26.0114",
+  "publicacoes": [
+    {
+      "id": "ta9d9d3844cf149eb",
+      "id_origem": "900200001",
+      "data_disponibilizacao": "2026-11-20",
+      "tribunal": "TJSP",
+      "orgao": "2ª Vara Cível da Comarca de Campinas",
+      "tipo_comunicacao": "Intimação",
+      "tipo_documento": "Despacho",
+      "classe": "PROCEDIMENTO COMUM CÍVEL",
+      "texto": "TRIBUNAL DE JUSTIÇA DO ESTADO DE SÃO PAULO 2ª Vara Cível da Comarca de Campinas Processo nº 1004567-35.2025.8.26.0114 DESPACHO Vistos. A parte autora mencionou em réplica o precedente julgado no processo nº 1009999-82.2022.8.26.0100, citando a seguinte ementa: 'EMENTA: APELAÇÃO CÍVEL. LIMINAR DEFERIDA. TUTELA DE URGÊNCIA CONCEDIDA. SENTENÇA QUE JULGO PROCEDENTE O PEDIDO E HOMOLOGO O ACORDO CELEBRADO. APÓS O TRÂNSITO EM JULGADO, ARQUIVEM-SE OS AUTOS. (TJSP; Apelação 1009999-82.2022.8.26.0100; Rel. Des. Fulano de Tal)'. Todavia, o presente feito ainda se encontra em fase instrutória, não havendo pedido de liminar pendente nem acordo firmado nestes autos. Isto posto, especifiquem as partes, no prazo comum de 10 (dez) dias, as provas que efetivamente pretendem produzir, justificando sua pertinência sob pena de preclusão. Intimem-se.",
+      "destinatarios": [
+        "ALFA TECNOLOGIA S.A.",
+        "OMEGA LOGISTICA LTDA"
+      ],
+      "partes": [
+        {
+          "nome": "ALFA TECNOLOGIA S.A.",
+          "polo": "ativo"
+        },
+        {
+          "nome": "OMEGA LOGISTICA LTDA",
+          "polo": "passivo"
+        }
+      ],
+      "advogados": [
+        {
+          "nome": "RAFAEL MENDES ROCHA",
+          "oab": "SP88101"
+        }
+      ],
+      "link": ""
+    }
+  ]
+}

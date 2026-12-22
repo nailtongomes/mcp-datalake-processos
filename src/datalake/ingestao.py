@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, profundidade
+from . import coletores, estados, profundidade
 from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
@@ -45,6 +45,8 @@ class Entrada:
     metadados: dict[str, Any] | None = None
     capturado_em: datetime | None = None
     historico: bool = False
+    coletor: str | None = None  # nome, nome@versao ou nome#digital (D-130)
+    coletor_versao: int | None = None
 
 
 @dataclass
@@ -163,6 +165,10 @@ async def gravar(
     estado: str = estados.RECEBIDO,
 ) -> dict[str, Any]:
     chave = p.chave.texto
+    # Repetida: a versão que a trouxe agora também funciona.
+    quem: dict[str, Any] = {}
+    if p.entrada.coletor:
+        quem = {"coletor": p.entrada.coletor, "coletor_versao": p.entrada.coletor_versao}
     ultimo = (
         await conn.execute(
             select(brutos.c.id, brutos.c.hash_bruto)
@@ -176,7 +182,7 @@ async def gravar(
         await conn.execute(
             update(brutos)
             .where(brutos.c.id == ultimo.id)
-            .values(repeticoes=brutos.c.repeticoes + 1, ultimo_recebimento=agora)
+            .values(repeticoes=brutos.c.repeticoes + 1, ultimo_recebimento=agora, **quem)
         )
         return {"chave": chave, "status": "repetido", "id": ultimo.id}
 
@@ -214,6 +220,7 @@ async def gravar(
             recebido_em=agora,
             ultimo_recebimento=agora,
             robo=robo,
+            **quem,
         )
     )
     return {
@@ -249,11 +256,18 @@ async def ingerir(
     resultados: list[dict[str, Any]] = []
     async with db.escrita() as conn:
         agora = time.time()
+        origens = await coletores.procedencia(conn, (e.coletor for e in entradas if e.coletor))
         for entrada, p in zip(entradas, preparados, strict=True):
             if isinstance(p, str):
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
             else:
+                aviso = None
+                if origem := origens.get(entrada.coletor or ""):
+                    entrada.coletor, entrada.coletor_versao, _ = origem
+                    aviso = coletores.aviso_de_versao(*origem)
                 gravado = await gravar(conn, p, robo, agora)
+                if aviso:
+                    gravado["aviso"] = aviso
                 if p.etiquetas_ignoradas:
                     gravado["etiquetas_ignoradas"] = p.etiquetas_ignoradas
                 if p.truncado_de:

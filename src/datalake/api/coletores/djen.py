@@ -16,6 +16,7 @@ de fora do Brasil: rode de uma máquina no país.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import httpx
 API = "https://comunicaapi.pje.jus.br/api/v1/comunicacao"
 POR_PAGINA = 100
 TENTATIVAS = 4
+COLETOR = "djen"
 
 
 def ler_env(caminho: Path = Path(".env")) -> None:
@@ -59,6 +61,15 @@ def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Respon
     raise AssertionError
 
 
+def identidade() -> str:
+    """Nome e resumo deste arquivo: o Datalake descobre a versão e avisa se houver outra em uso."""
+    try:
+        codigo = Path(__file__).read_text(encoding="utf-8").strip()
+    except (NameError, OSError):  # colado num notebook
+        return COLETOR
+    return f"{COLETOR}#{hashlib.sha256(codigo.encode()).hexdigest()[:12]}"
+
+
 def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
     url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
     if not url or not token:
@@ -72,7 +83,7 @@ def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
             headers={"Authorization": f"Bearer {token}"},
         )
         for x in r.json()["resultados"]:
-            print(x["chave"], x["status"], x.get("erro", ""), file=sys.stderr)
+            print(x["chave"], x["status"], x.get("erro") or x.get("aviso") or "", file=sys.stderr)
 
 
 def buscar(http: httpx.Client, filtros: dict[str, Any], maximo: int) -> list[dict[str, Any]]:
@@ -103,6 +114,7 @@ def por_processo(itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "entidade": numero,
             "tipo": "publicacao",
             "motor": "djen",
+            "coletor": identidade(),
             "origem": API,
             "conteudo": {"status": "success", "count": len(lista), "items": lista},
         }

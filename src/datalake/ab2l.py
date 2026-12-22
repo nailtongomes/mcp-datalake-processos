@@ -3,6 +3,43 @@
 import re
 from typing import Any
 
+_MIDIAS = {"PDF": "application/pdf", "HTML": "text/html", "TXT": "text/plain"}
+
+
+def midia(valor: Any) -> str:
+    """``APPLICATION_PDF`` (PDPJ) ou ``PDF`` -> ``application/pdf``."""
+    texto = str(valor or "").strip()
+    if not texto or "/" in texto:
+        return texto.lower()
+    familia, _, resto = texto.upper().partition("_")
+    if familia in ("APPLICATION", "TEXT", "IMAGE", "AUDIO", "VIDEO") and resto:
+        return f"{familia}/{resto}".lower().replace("_", "-")
+    return _MIDIAS.get(texto.upper(), texto)
+
+
+def oab_e_uf(advogado: dict[str, Any]) -> tuple[str, str]:
+    """A UF é a da inscrição que vai em ``oab``: MA12345 é MA, mesmo que a fonte diga outra UF
+    para o advogado (a da suplementar, por exemplo)."""
+    oab = str(advogado.get("oab") or "").upper()
+    if m := re.match(r"([A-Z]{2})(\d.*)", oab):
+        return m[2], m[1]
+    uf = advogado.get("uf") or advogado.get("uf_oab") or advogado.get("ufOab") or ""
+    return oab, str(uf).upper()
+
+
+def instancia(ficha: dict[str, Any]) -> str:
+    """Grau da capa; se a fonte não o declara (eproc, autos do PJe), o do sistema que trouxe o
+    órgão julgador (``tjrn-pje-1g`` é G1) e, por fim, o do andamento mais recente."""
+    campos = ficha["campos"]
+    if grau := (campos.get("grau") or {}).get("valor"):
+        return str(grau)
+    for nome in ("orgao_julgador", "classe"):
+        for fonte in (campos.get(nome) or {}).get("fontes") or []:
+            if m := re.search(r"(?:^|-)([12])g(?:-|$)", str(fonte)):
+                return f"G{m[1]}"
+    com_grau = [m for m in ficha["listas"].get("movimentos", []) if m.get("grau")]
+    return str(max(com_grau, key=lambda m: str(m["data_hora"]))["grau"]) if com_grau else ""
+
 
 def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
     campos = {k: v["valor"] for k, v in ficha["campos"].items()}
@@ -32,18 +69,13 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
         )
         for a in p.get("advogados") or []:
             oab = a.get("oab") or ""
-            uf = (
-                a.get("uf")
-                or a.get("uf_oab")
-                or a.get("ufOab")
-                or (oab[:2] if oab[:2].isalpha() else "")
-            )
+            numero_oab, uf = oab_e_uf(a)
             advogados.append(
                 dict(
                     nome=a["nome"],
                     parte=p["nome"],
                     documento=documento(a),
-                    oab=re.sub("^[A-Z]{2}", "", oab),
+                    oab=numero_oab,
                     ufOab=uf,
                     envolvimento=p.get("polo", ""),
                     dadosComplementares=[dado("oab", o) for o in a.get("oabs", []) if o != oab],
@@ -60,13 +92,14 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
             oab = a.get("oab") or ""
             if oab and oab not in conhecidos:
                 conhecidos.add(oab)
+                numero_oab, uf = oab_e_uf(a)
                 advogados.append(
                     dict(
                         nome=a["nome"],
                         parte="",
                         documento=documento(a),
-                        oab=re.sub("^[A-Z]{2}", "", oab),
-                        ufOab=oab[:2] if oab[:2].isalpha() else "",
+                        oab=numero_oab,
+                        ufOab=uf,
                         envolvimento="",
                         dadosComplementares=[dado("origem", "publicacao")],
                     )
@@ -106,7 +139,7 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
             meta.append(dado("id", doc["id"]))
             if link := (doc.get("links") or {}).get("texto"):
                 meta.append(dado("hrefTexto", link))
-            if uuid := (doc.get("ids") or {}).get("pdpj"):
+            if uuid := (doc.get("ids") or {}).get("pdpj") or doc.get("id_pdpj"):
                 meta.append(dado("id_pdpj", uuid))
         docs.append(
             dict(
@@ -116,7 +149,7 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
                 or arq.get("nome")
                 or arq.get("id", ""),
                 tamanho=str(arq.get("tamanho", doc.get("tamanho_bytes") or "")),
-                mimeType=arq.get("mime") or doc.get("mime") or "",
+                mimeType=midia(arq.get("mime") or doc.get("mime")),
                 tipo=doc.get("tipo") or arq.get("escopo", ""),
                 md5="",
                 dataValidade="",
@@ -147,7 +180,7 @@ def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:
         numeros=dict(cliente="", cnj=cnj, interno="", adicional=""),
         orgao=dict(
             codigo="",
-            instancia=valor("grau"),
+            instancia=instancia(ficha),
             localidade=valor("comarca"),
             nome=valor("tribunal"),
             vara=valor("orgao_julgador"),

@@ -1,0 +1,492 @@
+"""Ferramentas MCP de quem captura e ajusta: coletores, roteiros, ensaio, pedidos com o comando
+pronto e regras de indicador (D-121, D-125 a D-133). Cada uma só chama a rota da API (D-49)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+from urllib.parse import quote
+
+import httpx
+from mcp.server.mcpserver import Context, MCPServer
+from mcp_types import CallToolResult, ToolAnnotations
+from pydantic import BaseModel, ConfigDict, Field
+
+from .servidor_mcp import Api, Limite, erro, falha
+
+CERCA = "````"
+MAX_ROTEIRO = 12_000  # junto do coletor: o que passar é pedido pelo nome
+
+
+class Regra(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    padrao: str = Field(description="expressão regular, sem acento e em minúsculas")
+    valor: str | None = Field(default=None, description="vazio: só sim")
+    ignorar: str | None = Field(default=None, description="se casar perto, não vale")
+    em: list[str] | None = Field(default=None, description="movimentos, publicacoes")
+    trecho: Literal["dispositivo"] | None = Field(default=None, description="só onde decide")
+    ignorar_tipo: str | None = Field(default=None, description="tipo de documento em que não vale")
+
+
+class Captura(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    fonte: str = Field(description="ex.: djen")
+    entidade: str = Field(description="CNJ")
+    tipo: str = Field(description="captura, publicacao, capa...")
+    conteudo: Any
+
+
+def _saude(s: dict[str, Any] | None) -> str:
+    if not s:
+        return "sem capturas nos últimos 7 dias"
+    return f"7 dias: {s['capturas']} capturas, {s['nao_entendidas']} não entendidas"
+
+
+def _versoes(versoes: list[dict[str, Any]]) -> str:
+    partes = []
+    for v in versoes[:8]:
+        marca = "em uso" if v["em_uso"] else "recusada" if v["recusado"] else v["situacao"]
+        partes.append(f"v{v['versao']} ({marca})")
+    return ", ".join(partes)
+
+
+def _mudancas(d: dict[str, Any]) -> str:
+    linhas = [f"{d['nome']}: da v{d['de']} para a v{d['para']}"]
+    linhas += [f"- {c['campo']}: {c['antes']!r} -> {c['depois']!r}" for c in d["ficha"]]
+    if d["texto"]:
+        linhas += ["", f"{CERCA}diff", d["texto"], CERCA]
+    else:
+        linhas.append("O texto é o mesmo.")
+    return "\n".join(linhas)
+
+
+def _ensaio(t: dict[str, Any]) -> str:
+    linhas = [f"Ensaio: {t['entendidas']} de {t['total']} entendida(s). Nada foi gravado."]
+    for i in t["itens"]:
+        if i["entendida"]:
+            traz = []
+            for tipo, x in i["traz"].items():
+                listas = [f"{n} {k}" for k, n in x.get("listas", {}).items()]
+                traz.append(f"{tipo}: {', '.join([*listas, *x.get('campos', [])])}")
+            linhas.append(f"- {i['chave']}: {i['parser']} -> {'; '.join(traz) or 'sem dados'}")
+        else:
+            dica = f" ({i['dica']})" if i.get("dica") else ""
+            linhas.append(f"- {i['chave']}: {i['motivo']}: {i.get('erro') or ''}{dica}")
+    return "\n".join(linhas)
+
+
+def _achado(a: dict[str, Any] | None) -> str:
+    return f"{a['valor']} em {a.get('data')}: {a['evidencia'][:200]}" if a else "nada"
+
+
+def _medida(b: dict[str, Any]) -> str:
+    linhas = [
+        f"Em {b['fichas']} ficha(s): {b['com_indicador_hoje']} têm o indicador hoje, "
+        f"{b['com_indicador_depois']} teriam. Ganham {b['ganham']}, perdem {b['perdem']}, "
+        f"mudam {b['mudam']}."
+    ]
+    for grupo, itens in b["exemplos"].items():
+        for i in itens[:5]:
+            linhas.append(
+                f"- {grupo}: {i['entidade']}: {_achado(i['antes'])} -> {_achado(i['depois'])}"
+            )
+    return "\n".join(linhas)
+
+
+def registrar(servidor: MCPServer, api: Api) -> None:
+    leitura = ToolAnnotations(read_only_hint=True, destructive_hint=False)
+    registro = ToolAnnotations(read_only_hint=False, destructive_hint=False)
+    decisao = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+
+    async def ler(ctx: Context, caminho: str, **filtros: Any) -> httpx.Response:
+        params = {k: v for k, v in filtros.items() if v not in (None, "")}
+        return (await api.chamar(ctx, "GET", caminho, params=params))[1]
+
+    async def mandar(ctx: Context, metodo: str, caminho: str, dados: Any) -> httpx.Response:
+        return (await api.chamar(ctx, metodo, caminho, json=dados))[1]
+
+    # --- Coletores ------------------------------------------------------------------------
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def coletores(
+        ctx: Context,
+        nome: str | None = None,
+        versao: int | None = None,
+        comparar_com: int | None = None,
+    ) -> str | CallToolResult:
+        """(robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e
+        nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. Sem
+        ``nome``, a lista; com ``nome``, o código, o comando, as variáveis que ele lê, as versões
+        guardadas e os roteiros de uso. Com ``versao`` e ``comparar_com``, só o que mudou."""
+        if nome is None:
+            r = await ler(ctx, "/v1/coletores")
+            if r.status_code != 200:
+                return erro(r)
+            linhas = []
+            for c in r.json()["coletores"]:
+                marcas = [c["origem"], "API " + c["acesso"]]
+                if c["situacao"] == "rascunho":
+                    marcas.append("só rascunho, sem revisão do curador")
+                elif c.get("rascunho"):
+                    marcas.append(f"há rascunho v{c['rascunho']}")
+                if c["pecas"]:
+                    marcas.append("traz " + ", ".join(c["pecas"]))
+                if (c["saude"] or {}).get("nao_entendidas"):
+                    marcas.append(_saude(c["saude"]))
+                linhas.append(
+                    f"- {c['nome']} v{c['versao']} ({', '.join(marcas)}): {c['descricao']}"
+                )
+            return "\n".join([*linhas, "Peça um pelo nome para receber o código."])
+        caminho = f"/v1/coletores/{quote(nome, safe='')}"
+        if comparar_com is not None:
+            if versao is None:
+                return falha("Falta a versão nova.", "Mande versao e comparar_com.")
+            r = await ler(ctx, f"{caminho}/diferencas", versao=versao, com=comparar_com)
+            return _mudancas(r.json()) if r.status_code == 200 else erro(r)
+        r = await ler(ctx, caminho, versao=versao)
+        if r.status_code != 200:
+            return erro(r)
+        c = r.json()
+        partes = [f"{c['nome']} v{c['versao']}: {c['descricao']}"]
+        if c["situacao"] == "rascunho":
+            partes.append("RASCUNHO: o curador ainda não reviu. Leia o código antes de rodar.")
+        elif c["versao"] != c["versao_em_uso"]:
+            partes.append(f"Atenção: está em uso a v{c['versao_em_uso']}, não esta.")
+        partes.append(f"Salve como {c['arquivo']} e rode na sua máquina, não aqui.")
+        if c["uso"]:
+            partes.append(f"Uso: {c['uso']}")
+        if c["variaveis"]:
+            partes.append(
+                f"Lê do ambiente ou do .env local: {', '.join(c['variaveis'])}. Se faltar alguma, "
+                "peça ao dono que a ponha no .env; não peça o valor na conversa."
+            )
+        if c["versoes"]:
+            partes.append(f"Versões: {_versoes(c['versoes'])}. {_saude(c['saude'])}.")
+        partes.append(f"Melhorou o script? Devolva com salvar_coletor e versao_base={c['versao']}.")
+        partes += ["", f"{CERCA}{c['linguagem']}", c["codigo"].rstrip("\n"), CERCA]
+        sobra = MAX_ROTEIRO
+        for t in c["roteiros"]:
+            sobra -= len(t["texto"])
+            if sobra >= 0:
+                partes += ["", f"## Roteiro {t['nome']}: {t['titulo']}", "", t["texto"].strip()]
+            else:
+                partes.append(f"Há também o roteiro {t['nome']} ({t['titulo']}): peça em roteiros.")
+        return "\n".join(partes)
+
+    @servidor.tool(annotations=registro, structured_output=False)
+    async def salvar_coletor(
+        ctx: Context,
+        nome: str,
+        codigo: str,
+        descricao: str,
+        acesso: Literal["publica", "privada"],
+        fonte: str | None = None,
+        uso: str | None = None,
+        arquivo: str | None = None,
+        versao_base: int | None = None,
+        pecas: list[str] | None = None,
+        sistemas: list[str] | None = None,
+        comando: str | None = None,
+        amostra: list[Captura] | None = None,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina.
+        Nome repetido vira versão nova: diga ``versao_base``, a versão de onde partiu, e o serviço
+        recusa se já houver outra. Credencial sai do código e vem do ambiente
+        (``os.environ["NOME"]``): código com segredo é recusado. ``amostra``: a saída do
+        script, para saber se algum parser entende (não é gravada). ``pecas`` e ``comando`` (com
+        {numero} ou {numeros}) ligam o script aos pedidos de captura. Salvo pela ia, fica em
+        rascunho até o curador aprovar. O que não for informado fica como na versão anterior. Para
+        começar, veja coletores(nome="modelo_privado")."""
+        r = await mandar(
+            ctx,
+            "PUT",
+            f"/v1/coletores/{quote(nome, safe='')}",
+            {
+                "codigo": codigo,
+                "descricao": descricao,
+                "acesso": acesso,
+                "fonte": fonte,
+                "uso": uso,
+                "arquivo": arquivo,
+                "versao_base": versao_base,
+                "pecas": pecas,
+                "sistemas": sistemas,
+                "comando": comando,
+                "amostra": [i.model_dump(exclude_none=True) for i in amostra] if amostra else None,
+            },
+        )
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        fim = "" if d["situacao"] == "aprovado" else " Em rascunho: falta o curador aprovar."
+        if d["status"] == "sem_mudanca":
+            texto = f"{d['nome']} v{d['versao']} já estava salvo assim.{fim}"
+        else:
+            lidas = f" Lê do ambiente: {', '.join(d['variaveis'])}." if d["variaveis"] else ""
+            texto = f"{d['nome']} v{d['versao']} salvo.{lidas}{fim}"
+        if d.get("aviso"):
+            texto += f"\nAviso: {d['aviso']}."
+        return f"{texto}\n{_ensaio(d['teste'])}" if d.get("teste") else texto
+
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def decidir_versao(
+        ctx: Context,
+        tipo: Literal["coletor", "roteiro"],
+        nome: str,
+        versao: int,
+        acao: Literal["usar", "recusar"] = "usar",
+    ) -> str | CallToolResult:
+        """(curador) Põe em uso uma versão de coletor ou roteiro: aprova o rascunho ou volta a uma
+        anterior (as cinco últimas aprovadas ficam guardadas). ``recusar`` tira o rascunho da fila.
+        Antes, veja o que mudou em coletores(nome, versao, comparar_com)."""
+        colecao = "coletores" if tipo == "coletor" else "roteiros"
+        caminho = f"/v1/{colecao}/{quote(nome, safe='')}/{acao}"
+        r = await mandar(ctx, "POST", caminho, {"versao": versao})
+        if r.status_code != 200:
+            return erro(r)
+        if acao == "recusar":
+            return f"Rascunho {nome} v{versao} recusado. O texto continua guardado."
+        antes = r.json()["antes"]
+        fim = f" Para desfazer: versao={antes}." if antes and antes != versao else ""
+        return f"{nome} v{versao} está em uso.{fim}"
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def testar_captura(ctx: Context, itens: list[Captura]) -> str | CallToolResult:
+        """(robô, ia ou curador) Algum parser entende esta saída? Passa até 20 capturas pelo
+        mesmo caminho de verdade e diz qual parser leu e o que tirou, sem gravar nada."""
+        corpo = {"itens": [i.model_dump(exclude_none=True) for i in itens]}
+        r = await mandar(ctx, "POST", "/v1/testes/captura", corpo)
+        return _ensaio(r.json()) if r.status_code == 200 else erro(r)
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def capturas_pendentes(
+        ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
+    ) -> str | CallToolResult:
+        """(robô, ia ou curador) O que falta capturar: os pedidos em aberto, já com o coletor e o
+        comando para você rodar na sua máquina. Baixe o script em coletores; ao entregar com
+        --enviar, o pedido fecha sozinho."""
+        r = await ler(ctx, "/v1/pedidos/a-capturar", sistema=sistema, peca=peca, limite=limite)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        if not d["total"]:
+            return "Nenhum pedido de captura em aberto."
+        linhas = [f"{d['total']} pedido(s) em aberto; abaixo, os {d['lidos']} primeiros."]
+        for g in d["grupos"]:
+            c = g["coletor"]
+            linhas.append(f"\n{c['nome']} v{c['versao']}: {len(g['pedidos'])} pedido(s)")
+            if c["variaveis"]:
+                linhas.append(f"Lê do .env: {', '.join(c['variaveis'])}")
+            linhas += [f"{CERCA}bash", *g["comandos"], CERCA]
+        if d["sem_coletor"]:
+            linhas.append("\nSem coletor que diga trazer isto (campo pecas em salvar_coletor):")
+        for s in d["sem_coletor"]:
+            numeros = ", ".join(e["numero"] for e in s["exemplos"][:3])
+            linhas.append(
+                f"- {s['peca']} em {s['sistema'] or 'sem sistema'}: {s['total']} ({numeros})"
+            )
+        return "\n".join(linhas)
+
+    # --- Roteiros -------------------------------------------------------------------------
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def roteiros(
+        ctx: Context,
+        nome: str | None = None,
+        coletor: str | None = None,
+        fonte: str | None = None,
+        versao: int | None = None,
+    ) -> str | CallToolResult:
+        """(robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter,
+        filtros que funcionam e cuidados de cada fonte. Sem ``nome``, a lista (filtre por
+        ``coletor`` ou ``fonte``); com ``nome``, o texto."""
+        if nome is not None:
+            r = await ler(ctx, f"/v1/roteiros/{quote(nome, safe='')}", versao=versao)
+            if r.status_code != 200:
+                return erro(r)
+            t = r.json()
+            serve = f"Coletores: {', '.join(t['coletores'])}. " if t["coletores"] else ""
+            aviso = "RASCUNHO, sem revisão do curador. " if t["situacao"] == "rascunho" else ""
+            return (
+                f"# {t['titulo']}\n{aviso}{serve}Versões: {_versoes(t['versoes'])}.\n\n{t['texto']}"
+            )
+        r = await ler(ctx, "/v1/roteiros", coletor=coletor, fonte=fonte)
+        if r.status_code != 200:
+            return erro(r)
+        itens = r.json()["roteiros"]
+        if not itens:
+            return "Nenhum roteiro ainda. Guarde o que aprendeu com salvar_roteiro."
+        return "\n".join(
+            f"- {t['nome']} v{t['versao']}: {t['titulo']}"
+            + (f" (coletores: {', '.join(t['coletores'])})" if t["coletores"] else "")
+            + (" [só rascunho]" if t["situacao"] == "rascunho" else "")
+            for t in itens
+        )
+
+    @servidor.tool(annotations=registro, structured_output=False)
+    async def salvar_roteiro(
+        ctx: Context,
+        nome: str,
+        titulo: str,
+        texto: str,
+        coletores: list[str] | None = None,
+        fonte: str | None = None,
+        versao_base: int | None = None,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Guarda em Markdown como usar um ou mais ``coletores``: comandos,
+        células de Jupyter, filtros, limites e campos instáveis da fonte. Nome repetido vira
+        versão nova (diga ``versao_base``). Sem senha nem token no texto. Salvo pela ia, fica em
+        rascunho até o curador aprovar."""
+        dados = {
+            "titulo": titulo,
+            "texto": texto,
+            "coletores": coletores or [],
+            "fonte": fonte,
+            "versao_base": versao_base,
+        }
+        r = await mandar(ctx, "PUT", f"/v1/roteiros/{quote(nome, safe='')}", dados)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        partes = [f"Roteiro {nome} v{d['versao']} salvo."]
+        if d["status"] == "sem_mudanca":
+            partes = [f"Roteiro {nome} v{d['versao']} já estava salvo assim."]
+        if d["situacao"] == "rascunho":
+            partes.append("Em rascunho: falta o curador aprovar.")
+        if soltos := d.get("coletores_desconhecidos"):
+            partes.append(f"Ainda não há coletor chamado {', '.join(soltos)}.")
+        if d.get("aviso"):
+            partes.append(f"Aviso: {d['aviso']}.")
+        return " ".join(partes)
+
+    # --- Ajustes em produção --------------------------------------------------------------
+
+    @servidor.tool(annotations=leitura, structured_output=False)
+    async def regras_de_indicador(
+        ctx: Context, indicador: str | None = None
+    ) -> str | CallToolResult:
+        """(ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos
+        textos. Sem ``indicador``, a lista; com ele, as regras em uso, as do pacote e o histórico
+        com o código de cada proposta."""
+        if indicador is None:
+            r = await ler(ctx, "/v1/indicadores/regras")
+            if r.status_code != 200:
+                return erro(r)
+            linhas = []
+            for i in r.json()["indicadores"]:
+                origem = f"produção v{i['versao']}" if i["origem"] == "producao" else "pacote"
+                extra = f"; propostas {i['rascunhos']}" if i["rascunhos"] else ""
+                extra += "".join(f"; atenção: {a}" for a in i["avisos"])
+                linhas.append(f"- {i['indicador']}: {i['regras']} regra(s), {origem}{extra}")
+            return "\n".join(linhas)
+        r = await ler(ctx, f"/v1/indicadores/regras/{quote(indicador, safe='')}")
+        return r.text if r.status_code == 200 else erro(r)
+
+    @servidor.tool(annotations=registro, structured_output=False)
+    async def propor_regra_de_indicador(
+        ctx: Context,
+        indicador: str,
+        regras: list[Regra],
+        motivo: str = "",
+        escolha: Literal["recente", "ordem"] | None = None,
+        texto: str | None = None,
+        tipo_documento: str | None = None,
+        numero: str | None = None,
+        ultimas: int = 300,
+        gravar: bool = False,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Testa e propõe as regras de um indicador. As ``regras`` substituem todas
+        as dele: comece pelas que regras_de_indicador mostra. Por padrão só mede, sem gravar, em
+        ``texto`` e nas ``ultimas`` fichas: quem ganha, perde ou muda. Com ``gravar=true`` e
+        ``motivo``, vira proposta para o curador. Limite as repetições: .{0,120}, nunca .*"""
+        corpo: dict[str, Any] = {
+            "regras": [x.model_dump(exclude_none=True) for x in regras],
+            "escolha": escolha,
+            "ultimas": ultimas,
+        }
+        caminho = f"/v1/indicadores/regras/{quote(indicador, safe='')}"
+        if not gravar:
+            corpo |= {"texto": texto, "tipo": tipo_documento, "numero": numero}
+            r = await mandar(ctx, "POST", f"{caminho}/testar", corpo)
+            if r.status_code != 200:
+                return erro(r)
+            d = r.json()
+            partes = ["Teste, nada foi gravado."]
+            if t := d.get("texto"):
+                partes.append(f"No texto: {_achado(t['antes'])} -> {_achado(t['depois'])}")
+            if b := d.get("base"):
+                partes.append(_medida(b))
+            return "\n".join(partes)
+        r = await mandar(ctx, "POST", caminho, {**corpo, "motivo": motivo})
+        if r.status_code != 201:
+            return erro(r)
+        d = r.json()
+        return (
+            f"Proposta {d['id']} ({indicador} v{d['versao']}) gravada: falta o curador decidir "
+            f"com decidir_regra_de_indicador.\n{_medida(d['avaliacao'])}"
+        )
+
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def decidir_regra_de_indicador(
+        ctx: Context,
+        acao: Literal["aprovar", "recusar", "voltar_ao_pacote"],
+        codigo: int | None = None,
+        indicador: str | None = None,
+    ) -> str | CallToolResult:
+        """(curador) Decide a proposta ``codigo``: aprovar põe em uso e refaz as fichas. Aprovar
+        uma versão antiga volta a ela; ``voltar_ao_pacote`` (com ``indicador``) desfaz a troca."""
+        if acao == "voltar_ao_pacote":
+            if not indicador:
+                return falha("Falta o indicador.", "Mande indicador, ex.: desfecho.")
+            caminho = f"/v1/indicadores/regras/{quote(indicador, safe='')}/voltar-ao-pacote"
+            r = await mandar(ctx, "POST", caminho, {})
+        else:
+            if codigo is None:
+                return falha("Falta o código.", "Veja as propostas em regras_de_indicador.")
+            r = await mandar(
+                ctx, "POST", f"/v1/indicadores/propostas/{codigo}/decidir", {"acao": acao}
+            )
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        if d["estado"] == "recusada":
+            return f"Proposta {codigo} recusada."
+        n = d["fichas_refeitas"]
+        fichas = "as fichas ainda estão sendo refeitas" if n is None else f"{n} ficha(s) refeita(s)"
+        onde = "do pacote" if d["estado"] == "pacote" else f"da v{d['versao']}"
+        return f"{d['indicador']}: em uso as regras {onde}; {fichas}."
+
+    @servidor.tool(annotations=decisao, structured_output=False)
+    async def arquivar_script_local(
+        ctx: Context, nome: str | None = None, aplicar: bool = False
+    ) -> str | CallToolResult:
+        """(ia vê, curador arquiva) Parsers que só existem nesta instalação. Sem ``nome``, a lista
+        e o que a imagem já supera; com ``nome``, o efeito de tirar de uso, e ``aplicar=true``
+        faz. O arquivo não é apagado."""
+        if nome is None:
+            r = await ler(ctx, "/v1/biblioteca/locais")
+            if r.status_code != 200:
+                return erro(r)
+            itens = r.json()["scripts"]
+        else:
+            caminho = f"/v1/biblioteca/locais/{quote(nome, safe='')}/arquivar"
+            r = await mandar(ctx, "POST", caminho, {"aplicar": aplicar})
+            if r.status_code != 200:
+                return erro(r)
+            itens = [r.json()]
+        if not itens:
+            return "Nenhum script local."
+        linhas = []
+        for s in itens:
+            depois = s["passa_a_valer"]
+            if s["situacao"] == "ignorado":
+                texto = f"parado: a imagem já usa {depois}. Pode arquivar"
+            elif s["situacao"] == "substitui":
+                texto = f"em uso no lugar de {depois}. Arquivar volta ao da imagem"
+            else:
+                texto = "só existe aqui. Arquivar deixa este formato sem ele"
+            if s["disputa"]:
+                texto += f"; disputa o layout com {', '.join(s['disputa'])}"
+            linhas.append(f"- {s['script']}@{s['versao']}: {texto}")
+        if nome:
+            linhas.append("Arquivado." if aplicar else "Nada mudou: repita com aplicar=true.")
+        return "\n".join(linhas)

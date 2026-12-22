@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 from typing import Any, Literal
-from urllib.parse import quote
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
@@ -17,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, suspeito
-from .servidor_mcp import Api, cnj_no_caminho, erro, falha
+from .servidor_mcp import Api, Limite, cnj_no_caminho, erro, falha
 
 MAX_NUMEROS = 500
 SITUACOES = {
@@ -238,7 +237,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         q: str | None = None,
         desde: str | None = None,
         ate: str | None = None,
-        limite: int = 30,
+        limite: Limite = 30,
         antes_de: int | None = None,
         formato: Literal["texto", "json"] = "texto",
     ) -> str | CallToolResult:
@@ -343,7 +342,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         campo: str | None = None,
         fonte: str | None = None,
         etiqueta: str | None = None,
-        limite: int = 30,
+        limite: Limite = 30,
         depois_de: str | None = None,
     ) -> str | CallToolResult:
         """(ia ou curador) Conflitos em aberto: os valores, quem disse cada um e uma sugestão com
@@ -433,85 +432,6 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['gravadas']} anotação(ões) gravada(s) em {d['entidades']} processo(s); "
             f"{d['sem_mudanca']} já estava(m) assim."
         )
-
-    @servidor.tool(annotations=leitura, structured_output=False)
-    async def coletores(
-        ctx: Context, nome: str | None = None, versao: int | None = None
-    ) -> str | CallToolResult:
-        """(robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e
-        nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. Sem
-        ``nome``, a lista; com ``nome``, o código, o comando e as variáveis que ele lê."""
-        if nome is None:
-            r = await ler(ctx, "/v1/coletores")
-            if r.status_code != 200:
-                return erro(r)
-            linhas = []
-            for c in r.json()["coletores"]:
-                marcas = [c["origem"], "API " + c["acesso"]]
-                if c["situacao"] == "rascunho":
-                    marcas.append("só rascunho, sem revisão do curador")
-                elif c.get("rascunho"):
-                    marcas.append(f"há rascunho v{c['rascunho']}")
-                linhas.append(
-                    f"- {c['nome']} v{c['versao']} ({', '.join(marcas)}): {c['descricao']}"
-                )
-            return "\n".join([*linhas, "Peça um pelo nome para receber o código."])
-        r = await ler(ctx, f"/v1/coletores/{quote(nome, safe='')}", versao=versao)
-        if r.status_code != 200:
-            return erro(r)
-        c = r.json()
-        partes = [f"{c['nome']} v{c['versao']}: {c['descricao']}"]
-        if c["situacao"] == "rascunho":
-            partes.append("RASCUNHO: o curador ainda não reviu. Leia o código antes de rodar.")
-        partes.append(f"Salve como {c['arquivo']} e rode na sua máquina, não aqui.")
-        if c["uso"]:
-            partes.append(f"Uso: {c['uso']}")
-        if c["variaveis"]:
-            partes.append(
-                f"Lê do ambiente ou do .env local: {', '.join(c['variaveis'])}. Se faltar alguma, "
-                "peça ao dono que a ponha no .env; não peça o valor na conversa."
-            )
-        cerca = "````"
-        return "\n".join([*partes, "", f"{cerca}{c['linguagem']}", c["codigo"].rstrip("\n"), cerca])
-
-    @servidor.tool(annotations=registro, structured_output=False)
-    async def salvar_coletor(
-        ctx: Context,
-        nome: str,
-        codigo: str,
-        descricao: str,
-        acesso: Literal["publica", "privada"],
-        fonte: str | None = None,
-        uso: str | None = None,
-        arquivo: str | None = None,
-    ) -> str | CallToolResult:
-        """(ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina.
-        Nome repetido vira versão nova. Credencial sai do código e vem do ambiente
-        (``os.environ["NOME"]``): código com segredo é recusado. Salvo pela ia, fica em rascunho
-        até o curador aprovar. Para começar um, veja coletores(nome="modelo_privado")."""
-        r = (
-            await api.chamar(
-                ctx,
-                "PUT",
-                f"/v1/coletores/{quote(nome, safe='')}",
-                json={
-                    "codigo": codigo,
-                    "descricao": descricao,
-                    "acesso": acesso,
-                    "fonte": fonte,
-                    "uso": uso,
-                    "arquivo": arquivo,
-                },
-            )
-        )[1]
-        if r.status_code != 200:
-            return erro(r)
-        d = r.json()
-        fim = "" if d["situacao"] == "aprovado" else " Em rascunho: falta o curador aprovar."
-        if d["status"] == "sem_mudanca":
-            return f"{d['nome']} v{d['versao']} já estava salvo assim.{fim}"
-        lidas = f" Lê do ambiente: {', '.join(d['variaveis'])}." if d["variaveis"] else ""
-        return f"{d['nome']} v{d['versao']} salvo.{lidas}{fim}"
 
     @servidor.tool(annotations=leitura, structured_output=False)
     async def conferir_base(
@@ -661,3 +581,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             ruins = ", ".join(f"{i['entidade']} ({i['motivo']})" for i in d["recusados"][:10])
             texto += f"\nRecusados: {ruins}"
         return texto if aplicar else texto + "\nNada foi gravado: repita com aplicar=true."
+
+    from . import ferramentas_oficina  # usa os ajudantes deste módulo
+
+    ferramentas_oficina.registrar(servidor, api)

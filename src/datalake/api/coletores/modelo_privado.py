@@ -15,6 +15,7 @@ Variáveis (no ambiente ou num ``.env`` da pasta atual):
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -28,6 +29,7 @@ API = "https://api.exemplo.com.br/v1/processos/"
 FONTE = "minha-api"  # de onde veio: minúsculas, números, ponto e hífen
 TIPO = "captura"  # captura serve para tudo; capa, movimentacao e publicacao são os específicos
 TENTATIVAS = 4
+COLETOR = "modelo_privado"  # o nome com que você o salvar
 
 
 def ler_env(caminho: Path = Path(".env")) -> None:
@@ -55,6 +57,15 @@ def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Respon
     raise AssertionError
 
 
+def identidade() -> str:
+    """Nome e resumo deste arquivo: o Datalake descobre a versão e avisa se houver outra em uso."""
+    try:
+        codigo = Path(__file__).read_text(encoding="utf-8").strip()
+    except (NameError, OSError):  # colado num notebook
+        return COLETOR
+    return f"{COLETOR}#{hashlib.sha256(codigo.encode()).hexdigest()[:12]}"
+
+
 def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
     url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
     if not url or not token:
@@ -68,7 +79,7 @@ def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
             headers={"Authorization": f"Bearer {token}"},
         )
         for x in r.json()["resultados"]:
-            print(x["chave"], x["status"], x.get("erro", ""), file=sys.stderr)
+            print(x["chave"], x["status"], x.get("erro") or x.get("aviso") or "", file=sys.stderr)
 
 
 def consultar(http: httpx.Client, numero: str) -> Any:
@@ -97,6 +108,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
                 "entidade": numero,
                 "tipo": TIPO,
                 "motor": FONTE,
+                "coletor": identidade(),
                 "origem": API + numero,
                 "conteudo": conteudo,
             }

@@ -413,7 +413,7 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
 O serviço guarda e entrega o script; quem roda é você, na sua máquina, com o `.env` local (D-121).
 
 1. `coletores` lista os que existem (`datajud`, `djen` e os do dono); `coletores(nome="datajud")` traz
-   o código, o comando e os nomes das variáveis. Pela API:
+   o código da versão em uso, o comando, os nomes das variáveis e os roteiros. Pela API:
 
 ```bash
 curl -s "$URL/v1/coletores/datajud/codigo" -H "$AUTH" -o datajud.py
@@ -421,11 +421,59 @@ uv run datajud.py 0801234-12.2024.8.20.0001 --enviar
 ```
 
 2. Falta uma variável? Quem usa a põe no `.env` da máquina. Não peça nem cole o valor na conversa.
-3. Fonte nova: parta de `coletores(nome="modelo_privado")`, teste na sua máquina e guarde com
-   `salvar_coletor`. Credencial vem de `os.environ`; código com segredo escrito é recusado.
-4. Salvo por `ia`, fica em rascunho até o curador aprovar em **Scripts → Coletores**.
-5. `--enviar` entrega à esteira. Formato que nenhum parser conhece fica em pendência (receita
-   `formato-novo`).
+3. Fonte nova: parta de `coletores(nome="modelo_privado")` e teste na sua máquina. `testar_captura`
+   diz se algum parser entende a saída, sem gravar.
+4. Guarde com `salvar_coletor`. Ao mudar um que existe, mande `versao_base` (a versão de onde partiu).
+   Para ele atender pedidos, diga `pecas` e `comando`. Código com segredo escrito é recusado.
+5. Salvo por `ia`, fica em rascunho até o curador aprovar. `decidir_versao` aprova, recusa ou volta a uma
+   das cinco últimas versões.
+6. `--enviar` entrega à esteira. Se a resposta trouxer `aviso`, há outra versão em uso: baixe de novo.
+   Formato que nenhum parser conhece fica em pendência (receita `formato-novo`).
+
+## `capturar` — O que falta capturar, com o comando pronto
+
+1. `capturas_pendentes` traz os pedidos em aberto por coletor, com o comando:
+
+```bash
+curl -s "$URL/v1/pedidos/a-capturar?peca=movimentos" -H "$AUTH"
+```
+
+2. Baixe cada coletor citado e rode os comandos na sua máquina. Com `--enviar`, o pedido fecha quando a
+   captura chega.
+3. Para muitos processos, divida a lista entre poucas tarefas ao mesmo tempo e respeite o limite da fonte
+   (está no roteiro dela). Capturar de novo o mesmo conteúdo não duplica.
+4. O que aparece em "sem coletor" espera um script que declare trazer aquela peça.
+
+## `roteiros` — Guardar e achar o jeito de usar uma fonte
+
+Comandos, células de Jupyter, filtros que funcionam, limites e campos instáveis (D-127).
+
+```bash
+curl -s "$URL/v1/roteiros?coletor=djen" -H "$AUTH"
+curl -X PUT "$URL/v1/roteiros/djen_por_oab" -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "titulo": "Publicações de uma OAB", "coletores": ["djen"], "fonte": "djen",
+  "texto": "## Terminal\n\n    uv run djen.py --oab RN1234 --enviar\n\nSó responde no Brasil."}'
+```
+
+No MCP, `roteiros` e `salvar_roteiro`. Um roteiro pode servir a mais de um coletor. Salvo por `ia`,
+espera o curador. Nunca escreva senha ou token: diga só o nome da variável.
+
+## `indicadores` — Corrigir desfecho, liminar ou acordo lido errado
+
+1. `regras_de_indicador(indicador="desfecho")` mostra as regras em uso e o histórico.
+2. `propor_regra_de_indicador` com as regras novas e o `texto` que deu errado: diz o que mudaria nele e
+   nas últimas fichas, sem gravar. Olhe quem **perde** antes de seguir.
+3. Repita com `gravar=true` e `motivo`. O curador decide em **Scripts → Regras** ou com
+   `decidir_regra_de_indicador`; as fichas são refeitas na hora.
+4. Padrão é escrito sem acento e em minúsculas, com repetição limitada (`.{0,120}`). `trecho:
+   "dispositivo"` lê só a parte que decide.
+
+## `scripts-locais` — Arquivar parser que a imagem já superou
+
+`arquivar_script_local` lista os parsers que só existem nesta instalação e diz quais estão parados
+porque a imagem traz versão igual ou mais nova. Com `nome`, mostra o que passa a valer; com
+`aplicar=true` (curador), tira de uso. O arquivo vai para `pacote-local/arquivados`. Depois, use
+`reanalisar_defasadas` para ver se alguma ficha muda.
 
 ## `amostras` — Programar e testar com dados reais da produção
 

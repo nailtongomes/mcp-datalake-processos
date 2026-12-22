@@ -352,7 +352,7 @@ def _ingerir(args: argparse.Namespace) -> int:
 
     import httpx
 
-    from .api.app import BrutoIn
+    from .api.entradas import BrutoIn
 
     token = os.getenv("DATALAKE_INGESTAO_TOKEN")
     if not token or not 1 <= args.lote <= 500:

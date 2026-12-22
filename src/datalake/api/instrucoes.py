@@ -88,7 +88,18 @@ Já tem o número? obter_processos entrega o que há e pede o que falta. Para o 
    SELECT sobre as visões de esquema_sql, já limitadas ao que o token enxerga.
 """
 
+_CAPTURAR = """\
+Capturar na máquina de quem pede: capturas_pendentes diz o que falta, com o coletor e o comando.
+coletores entrega o script da versão em uso e os roteiros da fonte; rode localmente, com o .env
+dela, e entregue com --enviar. Melhorou o script? testar_captura diz se algum parser entende a
+saída e salvar_coletor o devolve (com versao_base). O que aprendeu sobre a fonte vai em
+salvar_roteiro. O curador aprova ou volta atrás com decidir_versao.
+"""
+
 _PARSERS = """\
+Indicador errado ou faltando nas fichas: regras_de_indicador mostra a regra,
+propor_regra_de_indicador mede a mudança na base antes de propor. arquivar_script_local lista
+parsers locais que a imagem já superou.
 Acervo: use ingerir_bruto com historico=true e capturado_em com fuso para capturas
 antigas. Confira pendencias após o processamento. Antes de propor mudanças, consulte
 historico_script e listar_referencias, rode testar_script com referencia_id e confira
@@ -114,10 +125,10 @@ Consulte minhas_capacidades antes de escolher ferramentas e respeite as restriç
 """
 
 _SECOES = {
-    None: _CURAR + _COMPARTILHAR + _USO + _PARSERS,
+    None: _CURAR + _CAPTURAR + _COMPARTILHAR + _USO + _PARSERS,
     "consulta": _USO,
     "curadoria": _CURAR + _COMPARTILHAR + _USO,
-    "parsers": _PARSERS,
+    "parsers": _CAPTURAR + _PARSERS,
 }
 
 

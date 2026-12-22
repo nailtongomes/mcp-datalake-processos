@@ -12,6 +12,7 @@ inteiro: exportar ou contar 30 mil processos é ler 30 mil linhas pequenas.
 from __future__ import annotations
 
 import csv
+import difflib
 import io
 import json
 import re
@@ -433,6 +434,7 @@ _FIXAS = (
     "conflitos",
     "fontes",
     "etiquetas",
+    "etiqueta",  # ao contar, cada etiqueta do processo (D-126)
 )
 _SUFIXOS = ("_data", "_evidencia", "_ocorrencias", "_alvos", "_parte", "_montante")
 _CAMPOS_PADRAO = (
@@ -468,6 +470,10 @@ class Colunas:
             if all(r.valor is None for r in regras if r.indicador == nome)
         }
         self.com_alvo = {r.indicador for r in regras if "alvo" in r.padrao.groupindex}
+        self.campos = {c for s in bib.schemas.values() for c in s.campos} | {
+            t.campo for t in bib.transicoes
+        }
+        self.listas = {"marcos"} | {n for s in bib.schemas.values() for n in s.listas}
         self.parte = None
         if parte:
             try:
@@ -478,7 +484,7 @@ class Colunas:
         self.nomes = campos or self._padrao(evidencias)
         for nome in self.nomes:
             if not self._conhecida(nome):
-                raise ValueError(f"coluna desconhecida: {nome}")
+                raise ValueError(f"coluna desconhecida: {nome}{self._parecida(nome)}")
         if any(n == "parte_polo" or n.endswith("_parte") for n in self.nomes) and not self.parte:
             raise ValueError("colunas de parte exigem o parâmetro parte")
 
@@ -499,11 +505,18 @@ class Colunas:
         if nome in _FIXAS or nome == "parte_polo" or nome in self.indicadores:
             return True
         if nome.startswith("qtd_"):
-            return True
+            return nome.removeprefix("qtd_") in self.listas
         for sufixo in _SUFIXOS:
             if nome.endswith(sufixo) and nome[: -len(sufixo)] in self.indicadores:
                 return sufixo != "_parte" or nome[: -len(sufixo)] in self.com_alvo
-        return bool(re.fullmatch(r"[a-z][a-z0-9_]{0,59}", nome))  # campo da visão consolidada
+        # Anotação e quantia têm nome livre: só dá para conferir a forma.
+        return nome in self.campos or bool(re.fullmatch(r"(anot|fin)_[a-z][a-z0-9_]{0,59}", nome))
+
+    def _parecida(self, nome: str) -> str:
+        nomes = [*_FIXAS, *self.indicadores, *self.campos, *(f"qtd_{x}" for x in self.listas)]
+        achadas = difflib.get_close_matches(nome, nomes, 3, 0.7)
+        dica = f"; quis dizer {' ou '.join(achadas)}?" if achadas else ""
+        return f"{dica} (o vocabulário está em /v1/analises/colunas, ou colunas_disponiveis)"
 
     def _casa(self, nome: Any) -> bool:
         return bool(self.parte and nome and self.parte.search(normalizar(str(nome))))
@@ -544,7 +557,7 @@ class Colunas:
                 v = "; ".join(res.get("conflitos", []))
             elif nome == "fontes":
                 v = "; ".join(res.get("fontes", []))
-            elif nome == "etiquetas":
+            elif nome in ("etiquetas", "etiqueta"):
                 v = "; ".join(rotulos)
             elif nome in self.indicadores:
                 info = inds.get(nome)
@@ -671,6 +684,10 @@ def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
     Colunas derivadas (polos, parte, dias parado, último evento...) devolvem ``None`` e a
     contagem cai no caminho em Python, linha a linha."""
     resumo = entidades.c.resumo
+    if nome == "entidade_unica":  # um grupo só: o total sem repetir quem tem várias etiquetas
+        return literal("")
+    if nome == "etiqueta":
+        return etiquetas.c.etiqueta
     if nome in colunas.indicadores:
         if nome in colunas.booleanos:
             return case(
@@ -704,7 +721,9 @@ async def contar_sql(
     """Mesma saída de ``contar``, agrupada pelo SQLite (sem decodificar 1 resumo por linha).
 
     ``None``: alguma coluna é derivada, ou há ``parte``; use ``linhas`` + ``contar``."""
-    if colunas.parte is not None:
+    por_etiqueta = "etiqueta" in por
+    # Etiqueta é organização interna: o leitor não a vê (D-64).
+    if colunas.parte is not None or (por_etiqueta and cliente is not None):
         return None
     exprs = [_expr_contagem(nome, colunas) for nome in por]
     if any(e is None for e in exprs):
@@ -715,7 +734,11 @@ async def contar_sql(
     rotulos = [e.label(f"g{i}") for i, e in enumerate(exprs) if e is not None]
     consulta = filtro.aplicar(
         select(*rotulos, func.count().label("n"), func.sum(valor).label("v"), func.count(valor))
-        .select_from(entidades)
+        .select_from(
+            entidades.outerjoin(etiquetas, etiquetas.c.entidade == entidades.c.entidade)
+            if por_etiqueta
+            else entidades
+        )
         .group_by(*rotulos),
         cliente,
         inteiras,
@@ -742,12 +765,14 @@ def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, An
     """Contagem agrupada (e soma do valor da causa), maior grupo primeiro."""
     grupos: dict[tuple[Any, ...], dict[str, Any]] = {}
     for item in itens:
-        chave = tuple(_celula(item.get(p), ",") for p in por)
-        g = grupos.setdefault(chave, {**dict(zip(por, chave, strict=True)), "entidades": 0})
-        g["entidades"] += 1
-        valor = item.get("valor_causa")
-        if isinstance(valor, int | float):
-            g["valor_causa"] = round(g.get("valor_causa", 0.0) + float(valor), 2)
+        rotulos = str(item.get("etiqueta") or "").split("; ") if "etiqueta" in por else [""]
+        for rotulo in rotulos:
+            chave = tuple(rotulo if p == "etiqueta" else _celula(item.get(p), ",") for p in por)
+            g = grupos.setdefault(chave, {**dict(zip(por, chave, strict=True)), "entidades": 0})
+            g["entidades"] += 1
+            valor = item.get("valor_causa")
+            if isinstance(valor, int | float):
+                g["valor_causa"] = round(g.get("valor_causa", 0.0) + float(valor), 2)
     ordem = sorted(grupos, key=lambda k: (-grupos[k]["entidades"], k))
     return [grupos[k] for k in ordem]
 

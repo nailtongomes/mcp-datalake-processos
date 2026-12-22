@@ -2,7 +2,7 @@
   "numero_processo": "0801234-12.2024.8.20.0001",
   "publicacoes": [
     {
-      "id": "t90f13765ffd98af0",
+      "id": "t51e39ee8916ec164",
       "id_origem": "412000001",
       "data_disponibilizacao": "2024-04-02",
       "tribunal": "TJRN",
@@ -14,11 +14,17 @@
       "destinatarios": [
         "EMPRESA EXEMPLO LTDA"
       ],
+      "partes": [
+        {
+          "nome": "EMPRESA EXEMPLO LTDA",
+          "polo": "passivo"
+        }
+      ],
       "advogados": [],
       "link": null
     },
     {
-      "id": "tb63befcd031e6382",
+      "id": "ta6c9267559d5ae9b",
       "id_origem": "412000002",
       "data_disponibilizacao": "2024-05-10",
       "tribunal": "TJRN",
@@ -29,6 +35,12 @@
       "texto": "Fica a parte autora intimada para, no prazo de 15 dias, apresentar réplica à contestação.",
       "destinatarios": [
         "MARIA DE TESTE"
+      ],
+      "partes": [
+        {
+          "nome": "MARIA DE TESTE",
+          "polo": "ativo"
+        }
       ],
       "advogados": [
         {

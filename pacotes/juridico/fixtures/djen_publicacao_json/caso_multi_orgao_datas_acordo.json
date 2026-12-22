@@ -1,0 +1,196 @@
+{
+  "status": "success",
+  "count": 4,
+  "items": [
+    {
+      "id": 900100001,
+      "data_disponibilizacao": "2024-03-26",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "1ª Vara Cível da Comarca de Natal",
+      "idOrgao": 10001,
+      "texto": "PODER JUDICIÁRIO DO ESTADO DO RIO GRANDE DO NORTE\n1ª Vara Cível da Comarca de Natal\nProcesso nº 0800123-28.2024.8.20.5001\nINTIMAÇÃO: Ficam as partes intimadas para manifestação no prazo de 15 (quinze) dias.",
+      "numero_processo": "08001232820248205001",
+      "meio": "D",
+      "link": "",
+      "tipoDocumento": "Intimação",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 101,
+      "ativo": true,
+      "hash": "amostra_hash_001",
+      "datadisponibilizacao": "26/03/2024",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "destinatarios": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "A",
+          "comunicacao_id": 900100001
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "P",
+          "comunicacao_id": 900100001
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 1,
+          "comunicacao_id": 900100001,
+          "advogado_id": 5001,
+          "advogado": {
+            "id": 5001,
+            "nome": "MARINA COSTA LIMA",
+            "numero_oab": "99101",
+            "uf_oab": "RN"
+          }
+        },
+        {
+          "id": 2,
+          "comunicacao_id": 900100001,
+          "advogado_id": 5002,
+          "advogado": {
+            "id": 5002,
+            "nome": "CARLOS EDUARDO NUNES",
+            "numero_oab": "99202",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    },
+    {
+      "id": 900100002,
+      "data_disponibilizacao": "2025-08-26",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "1ª Vara Cível da Comarca de Natal",
+      "idOrgao": 10001,
+      "texto": "PODER JUDICIÁRIO DO ESTADO DO RIO GRANDE DO NORTE\n1ª Vara Cível da Comarca de Natal\nProcesso nº 0800123-28.2024.8.20.5001\nINTIMAÇÃO: Ficam as partes intimadas para manifestação no prazo de 15 (quinze) dias.",
+      "numero_processo": "08001232820248205001",
+      "meio": "D",
+      "link": "",
+      "tipoDocumento": "Intimação",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 202,
+      "ativo": true,
+      "hash": "amostra_hash_002",
+      "datadisponibilizacao": "26/08/2025",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "destinatarios": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "A",
+          "comunicacao_id": 900100002
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "P",
+          "comunicacao_id": 900100002
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 3,
+          "comunicacao_id": 900100002,
+          "advogado_id": 5001,
+          "advogado": {
+            "id": 5001,
+            "nome": "MARINA COSTA LIMA",
+            "numero_oab": "99101",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    },
+    {
+      "id": 900100003,
+      "data_disponibilizacao": "2026-11-13",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "idOrgao": 10003,
+      "texto": "PODER JUDICIÁRIO DO ESTADO DO RIO GRANDE DO NORTE\n3ª Vara Cível da Comarca de Natal\nProcesso nº 0800123-28.2024.8.20.5001\nSENTENÇA\nTrata-se de ação de cobrança em que as partes noticiaram composição amigável nos autos.\nIsto posto, nos termos do art. 487, III, 'b', do CPC, homologo o pacto celebrado entre as partes para que produza seus jurídicos e legais efeitos e julgo extinto o processo com resolução do mérito.\nCustas na forma acordada. Com o trânsito em julgado, arquivem-se os autos.\nPublique-se. Registre-se. Intimem-se.",
+      "numero_processo": "08001232820248205001",
+      "meio": "D",
+      "link": "",
+      "tipoDocumento": "Sentença",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 303,
+      "ativo": true,
+      "hash": "amostra_hash_003",
+      "datadisponibilizacao": "13/11/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "destinatarios": [
+        {
+          "nome": "ZENTRA SERVICOS LTDA",
+          "polo": "A",
+          "comunicacao_id": 900100003
+        },
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "P",
+          "comunicacao_id": 900100003
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 4,
+          "comunicacao_id": 900100003,
+          "advogado_id": 5001,
+          "advogado": {
+            "id": 5001,
+            "nome": "MARINA COSTA LIMA",
+            "numero_oab": "99101",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    },
+    {
+      "id": 900100004,
+      "data_disponibilizacao": "2026-11-13",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "idOrgao": 10003,
+      "texto": "PODER JUDICIÁRIO DO ESTADO DO RIO GRANDE DO NORTE\n3ª Vara Cível da Comarca de Natal\nProcesso nº 0800123-28.2024.8.20.5001\nSENTENÇA\nTrata-se de ação de cobrança em que as partes noticiaram composição amigável nos autos.\nIsto posto, nos termos do art. 487, III, 'b', do CPC, homologo o pacto celebrado entre as partes para que produza seus jurídicos e legais efeitos e julgo extinto o processo com resolução do mérito.\nCustas na forma acordada. Com o trânsito em julgado, arquivem-se os autos.\nPublique-se. Registre-se. Intimem-se.",
+      "numero_processo": "08001232820248205001",
+      "meio": "D",
+      "link": "",
+      "tipoDocumento": "Sentença",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 304,
+      "ativo": true,
+      "hash": "amostra_hash_004",
+      "datadisponibilizacao": "13/11/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "destinatarios": [
+        {
+          "nome": "BETA COMERCIO EIRELI",
+          "polo": "P",
+          "comunicacao_id": 900100004
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 5,
+          "comunicacao_id": 900100004,
+          "advogado_id": 5002,
+          "advogado": {
+            "id": 5002,
+            "nome": "CARLOS EDUARDO NUNES",
+            "numero_oab": "99202",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    }
+  ]
+}

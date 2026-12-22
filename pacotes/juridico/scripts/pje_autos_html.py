@@ -1,7 +1,8 @@
 """Autos do PJe. Cada página acrescenta apenas os eventos nela visíveis.
 
 (v3) Página única declarada: ``aviso_captura`` sai nulo e apaga o aviso da captura parcial
-anterior. Sem a contagem de páginas no HTML, o aviso anterior fica."""
+anterior. Sem a contagem de páginas no HTML, o aviso anterior fica.
+(v4) Lê também autuação, última distribuição, valor da causa, assuntos e prioridade."""
 
 import hashlib
 import re
@@ -9,7 +10,7 @@ import re
 from selectolax.lexbor import LexborHTMLParser
 
 TIPO = "captura"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("html",)
 MOTORES = ("pje",)
 _MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
@@ -21,6 +22,22 @@ def reconhece(item):
 
 def _texto(n):
     return " ".join(n.text(strip=True, separator=" ").split()) if n else ""
+
+
+def _data(valor):
+    """``15 jan 2024`` ou ``15/01/2024`` -> ``2024-01-15``."""
+    if m := re.match(r"(\d{2})/(\d{2})/(\d{4})", valor):
+        return f"{m[3]}-{m[2]}-{m[1]}"
+    m = re.match(r"(\d{1,2}) (?:de )?(\w{3})\w*\.? (?:de )?(\d{4})", valor.lower())
+    if m and m[2] in _MESES:
+        return f"{m[3]}-{_MESES.index(m[2]) + 1:02d}-{int(m[1]):02d}"
+    return None
+
+
+def _assuntos(dd):
+    itens = [_texto(n) for n in dd.css("li")] or [_texto(dd)]
+    limpos = [re.sub(r"\s*\(\d+\)$", "", x) for x in itens]
+    return [x for x in dict.fromkeys(limpos) if len(x) >= 2]
 
 
 def extrai(item):
@@ -43,6 +60,15 @@ def extrai(item):
                 "Cargo judicial": "cargo_judicial",
             }.get(nome):
                 capa[campo] = valor
+            campo = {"Autuação": "data_autuacao", "Última distribuição": "data_distribuicao"}
+            if nome in campo and (data := _data(valor)):
+                capa[campo[nome]] = data
+            if nome == "Valor da causa" and (m := re.search(r"[\d.]*\d,\d{2}", valor)):
+                capa["valor_causa"] = float(m[0].replace(".", "").replace(",", "."))
+            if nome in ("Assunto", "Assuntos") and (assuntos := _assuntos(dd)):
+                capa["assuntos"] = assuntos
+            if nome.rstrip("?") == "Prioridade" and valor.lower() not in ("sim", "não"):
+                capa["prioridades"] = [valor]
             if (
                 flag := {
                     "Segredo de justiça?": "segredo_justica",

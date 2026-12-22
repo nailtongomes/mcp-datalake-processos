@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, eventos
+from . import coletores, estados, eventos
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
@@ -655,6 +655,7 @@ async def reservar(
         )
     )
     contexto = await _contexto(conn, list(linhas), sistema)
+    disponiveis = await coletores.que_atendem(conn)
     saida = []
     for p in linhas:
         ctx = contexto.get(p.entidade, {})
@@ -671,8 +672,84 @@ async def reservar(
         }
         if p.alvo:
             item["documento"] = _documento(ctx.get("documentos", []), p.alvo)
+        if c := coletores.escolher(disponiveis, p.peca, {sistema}):
+            item["coletor"] = {
+                "nome": c["nome"],
+                "versao": c["versao"],
+                "comando": next(iter(coletores.comandos(c, [(p.entidade, p.alvo or None)])), None),
+            }
         saida.append(item)
     return saida
+
+
+async def a_capturar(
+    conn: AsyncConnection,
+    bib: Biblioteca,
+    *,
+    sistema: str | None = None,
+    peca: str | None = None,
+    limite: int = 100,
+) -> dict[str, Any]:
+    """Os pedidos em aberto, já juntos pelo coletor que os traz e com o comando pronto (D-131).
+    Só lê: quem rodar entrega pela API e o pedido fecha sozinho."""
+    q = select(pedidos).where(pedidos.c.estado == ABERTO)
+    if sistema:
+        q = q.where(pedidos.c.sistema == sistema)
+    if peca:
+        q = q.where(pedidos.c.peca == peca)
+    total = await conn.scalar(select(func.count()).select_from(q.subquery()))
+    linhas = (
+        await conn.execute(
+            q.order_by(pedidos.c.prioridade.desc(), pedidos.c.criado_em, pedidos.c.id).limit(limite)
+        )
+    ).all()
+    disponiveis = await coletores.que_atendem(conn)
+    grupos: dict[str, dict[str, Any]] = {}
+    alvos: dict[str, list[tuple[str, str | None]]] = {}
+    sem: dict[tuple[str, str], dict[str, Any]] = {}
+    for p in linhas:
+        sistemas = (
+            {p.sistema} if p.sistema else {r.sistema for r in bib.tribunais.get(p.tribunal, [])}
+        )
+        item = {
+            "id": p.id,
+            "numero": p.entidade,
+            "peca": p.peca,
+            "alvo": p.alvo or None,
+            "prioridade": p.prioridade,
+            "tentativas": p.tentativas,
+        }
+        c = coletores.escolher(disponiveis, p.peca, sistemas)
+        if c is None:
+            chave = (p.sistema or "sem sistema", p.peca)
+            grupo = sem.setdefault(
+                chave, {"sistema": p.sistema, "peca": p.peca, "total": 0, "exemplos": []}
+            )
+            grupo["total"] += 1
+            grupo["exemplos"] = [*grupo["exemplos"], item][:5]
+            continue
+        g = grupos.setdefault(
+            c["nome"],
+            {
+                "coletor": {
+                    k: c[k]
+                    for k in ("nome", "versao", "descricao", "acesso", "variaveis", "arquivo")
+                },
+                "pedidos": [],
+                "comandos": [],
+            },
+        )
+        g["pedidos"].append(item)
+        alvos.setdefault(c["nome"], []).append((p.entidade, p.alvo or None))
+    por_nome = {c["nome"]: c for c in disponiveis}
+    for nome, g in grupos.items():
+        g["comandos"] = coletores.comandos(por_nome[nome], alvos[nome])
+    return {
+        "total": total or 0,
+        "lidos": len(linhas),
+        "grupos": sorted(grupos.values(), key=lambda g: -len(g["pedidos"])),
+        "sem_coletor": sorted(sem.values(), key=lambda g: -g["total"]),
+    }
 
 
 async def responder(

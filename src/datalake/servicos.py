@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import propostas, sobreposicao
+from . import propostas, regras, sobreposicao
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
@@ -21,11 +21,12 @@ from .consulta_sql import ConsultaSql
 from .db import Database, migrate
 from .executor import Executor
 from .pedidos import Sinal
-from .pipeline import Conflito, Pipeline
+from .pipeline import Conflito, NaoEncontrado, Pipeline
 from .schema import auditoria, scripts
 from .schema import propostas as tabela_propostas
 
 log = logging.getLogger(__name__)
+ESPERA_FICHAS = 20.0  # segundos que uma troca de regra espera as fichas ficarem prontas
 
 
 async def registrar_scripts(conn: AsyncConnection, bib: Biblioteca) -> list[str]:
@@ -78,6 +79,8 @@ class Servicos:
         self.biblioteca = Biblioteca()
         self.executor = Executor(settings.executor_processos, settings.script_timeout_seconds)
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
+        self.trocas: dict[str, dict[str, Any]] = {}  # regras de indicador em produção (D-125)
+        self._refazendo: asyncio.Task[int] | None = None
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,
@@ -92,12 +95,25 @@ class Servicos:
         await self.recuperar_publicacao()
         return await self.recarregar_biblioteca()
 
+    def _carregar(self) -> Biblioteca:
+        bib = carregar(self.settings.pacotes, self.settings.pacote_local)
+        return regras.aplicar(bib, self.trocas)
+
+    async def _parar_de_refazer(self) -> None:
+        """Duas regras refazendo fichas ao mesmo tempo desfariam uma o trabalho da outra."""
+        if self._refazendo is not None and not self._refazendo.done():
+            self._refazendo.cancel()
+            await asyncio.gather(self._refazendo, return_exceptions=True)
+
     async def recarregar_biblioteca(self) -> dict[str, Any]:
         if self.diario.exists():
             raise Conflito("reinicie para recuperar a publicação interrompida")
-        bib = await asyncio.to_thread(carregar, self.settings.pacotes, self.settings.pacote_local)
+        async with self.db.leitura() as conn:
+            self.trocas = await regras.ativas(conn)
+        bib = await asyncio.to_thread(self._carregar)
         async with self.db.escrita() as conn:
             novos = await registrar_scripts(conn, bib)
+        await self._parar_de_refazer()
         self.biblioteca = bib
         self.pipeline.biblioteca = bib
         recuperados = await self.pipeline.recuperar()
@@ -117,7 +133,78 @@ class Servicos:
             "scripts": sorted(bib.scripts),
         }
 
+    async def trocar_regra(
+        self, quem: str, *, codigo: int | None = None, voltar: str | None = None
+    ) -> dict[str, Any]:
+        """Aprova (ou retoma) as regras ``codigo``, ou volta o indicador ``voltar`` ao pacote, e
+        refaz as fichas. Base grande: a resposta não espera a última, e um reinício continua."""
+        async with self.db.escrita() as conn:
+            if voltar is not None:
+                feito = await regras.voltar_ao_pacote(conn, voltar)
+            else:
+                assert codigo is not None
+                feito = await regras.ativar(conn, self.biblioteca, codigo, quem)
+            trocas = await regras.ativas(conn)
+        self.trocas = trocas
+        bib = await asyncio.to_thread(self._carregar)
+        await self._parar_de_refazer()
+        bib.sobreposicoes = self.biblioteca.sobreposicoes
+        self.biblioteca = self.pipeline.biblioteca = bib
+        self._refazendo = asyncio.create_task(reconsolidar(self.db, bib))
+        prontas, _ = await asyncio.wait({self._refazendo}, timeout=ESPERA_FICHAS)
+        return {**feito, "fichas_refeitas": self._refazendo.result() if prontas else None}
+
+    async def arquivar_local(self, nome: str, quem: str, *, aplicar: bool) -> dict[str, Any]:
+        """Tira de uso um script do pacote local. O arquivo vai para ``arquivados``, não some."""
+        local = self.settings.pacote_local
+        caminho = local / "scripts" / f"{nome}.py"
+        ativo = self.biblioteca.scripts.get(nome)
+        aviso = next((x for x in self.biblioteca.locais if x["script"] == nome), None)
+        if "/" in nome or not caminho.is_file() or (ativo is None and aviso is None):
+            raise NaoEncontrado(f"não há script local {nome!r}: veja a lista")
+        e_local = ativo is not None and ativo.caminho == caminho
+        versao = ativo.versao if ativo and e_local else (aviso or {}).get("versao")
+        saida: dict[str, Any] = {
+            "script": nome,
+            "versao": versao,
+            "situacao": aviso["situacao"] if aviso else "so_local",
+            "passa_a_valer": (aviso["com"] if aviso else None),
+            "disputa": [
+                x["com"]
+                for x in self.biblioteca.sobreposicoes
+                if x["script"] == nome and x["situacao"] == "concorre"
+            ],
+            "aplicado": aplicar,
+        }
+        if not aplicar:
+            return saida
+        if self.diario.exists():
+            raise Conflito("reinicie para recuperar a publicação interrompida")
+        pasta = local / "arquivados"
+        pasta.mkdir(parents=True, exist_ok=True)
+        destino = pasta / f"{nome}@{versao}.py"
+        if destino.exists():
+            destino = pasta / f"{nome}@{versao}-{int(time.time())}.py"
+        caminho.rename(destino)
+        try:
+            await self.recarregar_biblioteca()
+        except BaseException:
+            destino.rename(caminho)
+            raise
+        async with self.db.escrita() as conn:
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=quem,
+                    acao="arquivar_script_local",
+                    alvo=f"{nome}@{versao}",
+                    detalhes={"passa_a_valer": saida["passa_a_valer"], "arquivo": destino.name},
+                )
+            )
+        return {**saida, "arquivo": str(destino)}
+
     async def fechar(self) -> None:
+        await self._parar_de_refazer()
         self.executor.fechar()
         await self.db.close()
 
@@ -193,7 +280,7 @@ class Servicos:
             codigo = p["codigo"]
             esperado = p["sha"]
 
-        disco = await asyncio.to_thread(carregar, self.settings.pacotes, local)
+        disco = await asyncio.to_thread(self._carregar)
         # Uma tentativa interrompida pode deixar apenas a pasta local vazia.
         if dataclasses.replace(disco, pastas=self.biblioteca.pastas) != self.biblioteca:
             raise Conflito("biblioteca alterada em disco, recarregue antes de decidir")
@@ -206,7 +293,7 @@ class Servicos:
         tmp.replace(self.diario)
         try:
             self._instalar(nome, codigo)
-            bib = await asyncio.to_thread(carregar, self.settings.pacotes, local)
+            bib = await asyncio.to_thread(self._carregar)
             ativo = bib.scripts.get(nome)
             outros = dict(bib.scripts)
             outros.pop(nome, None)

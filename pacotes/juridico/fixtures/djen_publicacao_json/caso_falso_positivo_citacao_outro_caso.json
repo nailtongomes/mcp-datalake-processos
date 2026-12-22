@@ -1,0 +1,52 @@
+{
+  "status": "success",
+  "count": 1,
+  "items": [
+    {
+      "id": 900200001,
+      "data_disponibilizacao": "2026-11-20",
+      "siglaTribunal": "TJSP",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "2ª Vara Cível da Comarca de Campinas",
+      "idOrgao": 20002,
+      "texto": "TRIBUNAL DE JUSTIÇA DO ESTADO DE SÃO PAULO\n2ª Vara Cível da Comarca de Campinas\nProcesso nº 1004567-35.2025.8.26.0114\nDESPACHO\nVistos. A parte autora mencionou em réplica o precedente julgado no processo nº 1009999-82.2022.8.26.0100, citando a seguinte ementa: 'EMENTA: APELAÇÃO CÍVEL. LIMINAR DEFERIDA. TUTELA DE URGÊNCIA CONCEDIDA. SENTENÇA QUE JULGO PROCEDENTE O PEDIDO E HOMOLOGO O ACORDO CELEBRADO. APÓS O TRÂNSITO EM JULGADO, ARQUIVEM-SE OS AUTOS. (TJSP; Apelação 1009999-82.2022.8.26.0100; Rel. Des. Fulano de Tal)'.\nTodavia, o presente feito ainda se encontra em fase instrutória, não havendo pedido de liminar pendente nem acordo firmado nestes autos.\nIsto posto, especifiquem as partes, no prazo comum de 10 (dez) dias, as provas que efetivamente pretendem produzir, justificando sua pertinência sob pena de preclusão.\nIntimem-se.",
+      "numero_processo": "10045673520258260114",
+      "meio": "D",
+      "link": "",
+      "tipoDocumento": "Despacho",
+      "nomeClasse": "PROCEDIMENTO COMUM CÍVEL",
+      "codigoClasse": "7",
+      "numeroComunicacao": 501,
+      "ativo": true,
+      "hash": "amostra_hash_fp_001",
+      "datadisponibilizacao": "20/11/2026",
+      "meiocompleto": "Diário de Justiça Eletrônico Nacional",
+      "numeroprocessocommascara": "1004567-35.2025.8.26.0114",
+      "destinatarios": [
+        {
+          "nome": "ALFA TECNOLOGIA S.A.",
+          "polo": "A",
+          "comunicacao_id": 900200001
+        },
+        {
+          "nome": "OMEGA LOGISTICA LTDA",
+          "polo": "P",
+          "comunicacao_id": 900200001
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "id": 10,
+          "comunicacao_id": 900200001,
+          "advogado_id": 6001,
+          "advogado": {
+            "id": 6001,
+            "nome": "RAFAEL MENDES ROCHA",
+            "numero_oab": "88101",
+            "uf_oab": "SP"
+          }
+        }
+      ]
+    }
+  ]
+}

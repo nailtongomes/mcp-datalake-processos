@@ -39,6 +39,8 @@
   pre.codigo .c { color:#94a3b8; } pre.codigo .s { color:#86efac; } pre.codigo .k { color:#93c5fd; } pre.codigo .n { color:#64748b; user-select:none; }
   pre.codigo { white-space:pre; overflow:auto; max-height:480px; font-size:12px; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; }
   table.resultado td { font-family:ui-monospace,monospace; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  table.lado { table-layout:fixed; width:100%; font:12px/1.5 ui-monospace,monospace; } table.lado td { padding:1px 6px; border:0; white-space:pre-wrap; overflow-wrap:anywhere; vertical-align:top; }
+  table.lado td.n { width:44px; text-align:right; color:var(--apagado); user-select:none; } table.lado .sai { background:#fee2e2; } table.lado .entra { background:var(--ok-bg); } table.lado .pulo td { color:var(--apagado); text-align:center; padding:6px; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
   /* Modo cliente (token leitor@cliente, D-78): só a carteira, os processos, os eventos e o SQL. */
   body.supervisor :is(.esteira, #areas, #abas, main) { display:none; }
@@ -100,6 +102,7 @@
     section table { display:block; overflow-x:auto; }
     .campo { grid-template-columns:1fr; gap:0; } .campo > *, .cartao, .grupo, h2, p { overflow-wrap:anywhere; min-width:0; }
     pre, .texto { max-width:100%; overflow-x:auto; }
+    .rola { overflow-x:auto; } .rola table.lado { min-width:720px; }
     /* A lista de processos vira cartões. */
     #tabelaBase, #tabelaBase tbody { display:block; } #tabelaBase thead { display:none; }
     #tabelaBase tr { display:block; border:1px solid var(--borda); border-radius:8px; margin-bottom:8px; padding:6px; } #tabelaBase td { display:block; border:0; padding:2px 4px; } #tabelaBase td:empty { display:none; }
@@ -156,6 +159,8 @@
   <button data-aba="pendencias" data-area="operacao">Pendências</button>
   <button data-aba="parsers" data-area="scripts">Parsers</button>
   <button data-aba="coletores" data-area="scripts">Coletores <span class="cont" id="cColetores">–</span></button>
+  <button data-aba="roteiros" data-area="scripts">Roteiros <span class="cont" id="cRoteiros">–</span></button>
+  <button data-aba="regras" data-area="scripts">Regras <span class="cont" id="cRegras">–</span></button>
   <button data-aba="amostras" data-area="scripts">Amostras</button>
   <button data-aba="propostas" data-area="scripts">Propostas <span class="cont" id="cPropostas">–</span></button>
   <button data-aba="sinais" data-area="operacao">Avisos <span class="cont" id="cSinais">–</span></button>
@@ -871,6 +876,35 @@ function codigoHtml(texto) {
   const linhas = (html + esc(texto.slice(fim))).replace(/\n$/, "").split("\n"); const largura = String(linhas.length).length;
   return `<pre class="codigo" style="max-height:70vh">${linhas.map((l, i) => `<span class="n">${String(i + 1).padStart(largura)}  </span>${l}`).join("\n")}</pre>`;
 }
+// O que mudou entre duas versões (D-128): antes à esquerda, depois à direita.
+function ladoHtml(d) {
+  const ficha = d.ficha.map((c) => `<div class="campo"><span>${esc(c.campo)}</span><span>${esc(JSON.stringify(c.antes))} → <b>${esc(JSON.stringify(c.depois))}</b></span></div>`).join("");
+  const linhas = d.linhas.map((l) => l.tipo === "pulo" ? `<tr class="pulo"><td colspan="4">… ${l.linhas} linha(s) igual(is) …</td></tr>`
+    : `<tr><td class="n">${l.n_antes ?? ""}</td><td class="${["muda", "sai"].includes(l.tipo) ? "sai" : ""}">${esc(l.antes ?? "")}</td><td class="n">${l.n_depois ?? ""}</td><td class="${["muda", "entra"].includes(l.tipo) ? "entra" : ""}">${esc(l.depois ?? "")}</td></tr>`).join("");
+  return `<div class="cartao"><h3>O que mudou da v${d.de} para a v${d.para}</h3>${ficha}${linhas ? `<div class="rola"><table class="lado"><colgroup><col style="width:44px"><col><col style="width:44px"><col></colgroup><tbody>${linhas}</tbody></table></div>` : '<p class="apagado">O texto é o mesmo.</p>'}</div>`;
+}
+const saudeHtml = (s) => s ? `<span class="chip ${s.taxa_de_falha >= 0.2 && s.nao_entendidas >= 3 ? "conflito" : "confirmado"}">${s.capturas} capturas em 7 dias${s.nao_entendidas ? `, ${s.nao_entendidas} não entendida(s)` : ""}</span>` : '<span class="apagado">sem capturas em 7 dias</span>';
+// Versões guardadas de um coletor ou roteiro: ver, comparar com a em uso e pôr em uso.
+function versoesHtml(c, curador, comSaude) {
+  return c.versoes.map((v) => `<div class="filtros" style="margin:2px 0"><button class="mini" data-versao="${v.versao}">v${v.versao}</button>${v.em_uso ? '<span class="chip confirmado">em uso</span>' : v.recusado ? '<span class="chip">recusada</span>' : v.situacao === "rascunho" ? '<span class="chip conflito">rascunho</span>' : ""}
+    <span class="apagado">${data(v.criado_em)}</span>${comSaude && v.saude ? saudeHtml(v.saude) : ""}
+    ${!v.em_uso && c.versao_em_uso ? `<button class="mini" data-comparar="${v.versao}">Comparar com a em uso</button>` : ""}${!v.em_uso && curador && v.situacao === "aprovado" ? `<button class="mini" data-usar="${v.versao}">Voltar a esta</button>` : ""}</div>`).join("");
+}
+// Botões comuns a coletores e roteiros. ``tela(nome)`` recarrega a lista e reabre o item.
+function ligarVersoes(caminho, c, ver, tela) {
+  const base = `${caminho}/${encodeURIComponent(c.nome)}`;
+  const fazer = async (acao, corpo) => { erro(); try { await enviar(`${base}/${acao}`, corpo); await tela(acao === "arquivar" ? null : c.nome); contadores(); } catch (e) { erro(e); } };
+  if ($("vAprovar")) $("vAprovar").onclick = () => fazer("usar", {versao: c.versao});
+  if ($("vRecusar")) $("vRecusar").onclick = () => fazer("recusar", {versao: c.versao});
+  if ($("vArquivar")) $("vArquivar").onclick = () => { if (confirm(`Tirar ${c.nome} da lista? As versões ficam guardadas.`)) fazer("arquivar"); };
+  $("detalhe").onclick = async (ev) => {
+    const b = ev.target.closest("[data-versao],[data-comparar],[data-usar]"); if (!b) return; erro();
+    if (b.dataset.versao) return ver(c.nome, b.dataset.versao).catch(erro);
+    if (b.dataset.usar) return confirm(`Pôr a v${b.dataset.usar} de ${c.nome} em uso?`) && fazer("usar", {versao: Number(b.dataset.usar)});
+    try { $("mudancas").innerHTML = ladoHtml(await api(`${base}/diferencas?versao=${b.dataset.comparar}`)); $("mudancas").scrollIntoView({block: "nearest"}); } catch (e) { erro(e); }
+  };
+}
+
 function salvarArquivo(texto, nome) {
   const url = URL.createObjectURL(new Blob([texto], {type: "text/plain"}));
   const a = document.createElement("a"); a.href = url; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -887,7 +921,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", scripts_fora_do_repositorio: "parsers"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
@@ -895,8 +929,10 @@ async function contadores() {
   const [nSaude, aSaude] = await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
   const [nPropostas, aPropostas] = await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });
   const [nColetores] = await contar("cColetores", async () => { const n = (await api("/v1/coletores")).coletores.filter((c) => c.rascunho).length; return [n, n > 0]; });
+  const [nRoteiros] = await contar("cRoteiros", async () => { const n = (await api("/v1/roteiros")).roteiros.filter((c) => c.rascunho).length; return [n, n > 0]; });
+  const [nRegras] = await contar("cRegras", async () => { const n = (await api("/v1/indicadores/regras")).indicadores.reduce((t, i) => t + i.rascunhos.length, 0); return [n, n > 0]; });
   const [nSinais, aSinais] = await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
-  contador("cScripts", nPropostas + nColetores, aPropostas || nColetores > 0);
+  const nOficina = nColetores + nRoteiros + nRegras; contador("cScripts", nPropostas + nOficina, aPropostas || nOficina > 0);
   contador("cOperacao", nSaude + nSinais, aSaude || aSinais);
 }
 
@@ -1057,15 +1093,24 @@ const OPERACAO = {
 
   // Parsers: o que lê cada captura. O código aparece como está valendo agora.
   async parsers() {
-    const [{scripts}, saude] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers")]);
+    const [{scripts}, saude, locais] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers"), api("/v1/biblioteca/locais")]);
+    const SITUACAO = {ignorado: (s) => `parado: a imagem já usa ${s.passa_a_valer}`, substitui: (s) => `em uso no lugar de ${s.passa_a_valer}`, so_local: () => "só existe aqui"};
     const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
     const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
     op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste.</p>
       ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
+      ${locais.scripts.length ? `<details ${locais.scripts.some((s) => s.situacao === "ignorado") ? "open" : ""}><summary>Scripts locais (${locais.scripts.length})</summary>${locais.scripts.map((s) => `<div class="campo"><span><b>${esc(s.script)}</b> v${s.versao}</span><span>${esc(SITUACAO[s.situacao](s))}${s.disputa.length ? `; disputa o layout com ${esc(s.disputa.join(", "))}` : ""} ${eu.papel === "curador" ? `<button class="mini" data-arquivar="${esc(s.script)}">Arquivar</button>` : ""}</span></div>`).join("")}</details>` : ""}
       <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}</td>
         <td>${esc(s.tipo)} <span class="apagado">${esc((s.formatos || []).join(", "))}${s.motores.length ? " · " + esc(s.motores.join(", ")) : ""}</span></td><td>${u ? `${u.total} · <span class="chip ${u.falhas ? "conflito" : "confirmado"}">${u.sucesso_pct}%</span>` : '<span class="apagado">–</span>'}</td></tr>`; }).join("")}</tbody></table>`);
     det('<p class="apagado">Escolha um parser.</p>');
     $("painelOp").onclick = async (ev) => {
+      const arq = ev.target.closest("[data-arquivar]");
+      if (arq) {
+        const s = locais.scripts.find((x) => x.script === arq.dataset.arquivar);
+        if (!confirm(`Tirar ${s.script} v${s.versao} de uso?\n${s.passa_a_valer ? `Passa a valer ${s.passa_a_valer}.` : "Capturas que só ele lê viram pendência."}\nO arquivo fica guardado em arquivados.`)) return;
+        erro(); try { await enviar(`/v1/biblioteca/locais/${encodeURIComponent(s.script)}/arquivar`, {aplicar: true}); await OPERACAO.parsers(); contadores(); } catch (e) { erro(e); }
+        return;
+      }
       const tr = ev.target.closest("[data-parser]"); if (!tr) return; erro();
       try {
         const s = await api("/v1/operacao/scripts/" + encodeURIComponent(tr.dataset.parser));
@@ -1086,7 +1131,7 @@ const OPERACAO = {
     op(`<p class="apagado">Scripts que buscam dados e rodam na sua máquina, com o seu .env. Seu agente pede pela ferramenta <code>coletores</code>. O serviço não os executa.</p>
       <div class="filtros"><button class="primario" id="colNovo">Novo coletor</button></div>
       ${coletores.map((c) => `<div class="grupo" data-coletor="${esc(c.nome)}" style="cursor:pointer"><b>${esc(c.nome)}</b> v${c.versao} <span class="chip">${c.acesso === "publica" ? "API pública" : "API privada"}</span>${c.origem === "padrao" ? ' <span class="chip">padrão</span>' : ""}${c.rascunho ? ` <span class="chip conflito">rascunho v${c.rascunho}</span>` : ""}
-        <div class="apagado">${esc(c.descricao)}</div></div>`).join("")}`);
+        <div class="apagado">${esc(c.descricao)}</div>${c.saude ? `<div>${saudeHtml(c.saude)}</div>` : ""}</div>`).join("")}`);
     // ``c``: ponto de partida. Sem ``c.nome`` é um coletor novo (em branco ou cópia de um padrão).
     const editar = (c) => {
       det(`<div class="cartao"><h3${c?.nome ? ' class="nome"' : ""}>${c?.nome ? `Nova versão de ${esc(c.nome)}` : "Novo coletor"}</h3>
@@ -1096,16 +1141,22 @@ const OPERACAO = {
         <div class="filtros" style="margin-top:8px"><select id="colAcesso"><option value="publica">API pública</option><option value="privada" ${c?.acesso === "privada" ? "selected" : ""}>API privada (credencial no .env)</option></select>
           <input id="colFonte" placeholder="fonte (ex.: datajud)" value="${esc(c?.fonte || "")}"></div>
         <label>Como rodar<br><input id="colUso" style="width:100%" value="${esc(c?.uso || "")}" placeholder="uv run minha_api.py NUMERO --enviar"></label>
+        <details style="margin-top:8px" ${c?.pecas?.length ? "open" : ""}><summary>Atender pedidos de captura</summary>
+          <label style="display:block;margin-top:8px">Peças que ele traz<br><input id="colPecas" style="width:100%" value="${esc((c?.pecas || []).join(", "))}" placeholder="capa, movimentos, publicacoes, documentos, peticao_inicial"></label>
+          <label style="display:block;margin-top:8px">Comando para um pedido<br><input id="colComando" style="width:100%" value="${esc(c?.comando || "")}" placeholder="uv run minha_api.py {numero} --enviar"></label>
+          <label style="display:block;margin-top:8px">Só destes sistemas (vazio: qualquer um)<br><input id="colSistemas" style="width:100%" value="${esc((c?.sistemas || []).join(", "))}" placeholder="tjrn-1g-pje"></label></details>
         <label style="display:block;margin-top:8px">Código<br><textarea id="colCodigo" class="sql" spellcheck="false" style="min-height:320px">${esc(c?.codigo || "")}</textarea></label>
         <p class="apagado">Senha, token e chave ficam no .env da sua máquina. Código com segredo escrito é recusado.</p>
         <button class="primario" id="colSalvar">Salvar${curador ? "" : " rascunho"}</button></div>`);
       let arquivo = c?.arquivo || null;
+      const lista = (id) => $(id).value.split(",").map((x) => x.trim()).filter(Boolean);
       $("colArquivo").onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; arquivo = f.name; $("colCodigo").value = await f.text(); if (!$("colNome").value) $("colNome").value = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "_"); };
       $("colSalvar").onclick = async () => {
         erro(); $("colSalvar").disabled = true;
         const nome = $("colNome").value.trim();
         try {
-          await enviar("/v1/coletores/" + encodeURIComponent(nome), {codigo: $("colCodigo").value, descricao: $("colDescricao").value.trim(), acesso: $("colAcesso").value, fonte: $("colFonte").value.trim() || null, uso: $("colUso").value.trim() || null, arquivo}, "PUT");
+          await enviar("/v1/coletores/" + encodeURIComponent(nome), {codigo: $("colCodigo").value, descricao: $("colDescricao").value.trim(), acesso: $("colAcesso").value, fonte: $("colFonte").value.trim() || null, uso: $("colUso").value.trim(), arquivo, versao_base: c?.versao_base ?? null,
+            pecas: lista("colPecas"), sistemas: lista("colSistemas"), comando: $("colComando").value.trim()}, "PUT");
           await OPERACAO.coletores(nome);
         } catch (e) { erro(e); $("erro").scrollIntoView({block: "nearest"}); $("colSalvar").disabled = false; }
       };
@@ -1113,24 +1164,99 @@ const OPERACAO = {
     const ver = async (nome, versao) => {
       const c = await api(`/v1/coletores/${encodeURIComponent(nome)}${versao ? "?versao=" + versao : ""}`);
       const rascunho = c.situacao === "rascunho";
-      det(`<div class="cartao"><h3 class="nome">${esc(c.nome)} v${c.versao}${rascunho ? ' <span class="chip conflito">rascunho</span>' : ""}</h3>
+      const t = c.teste;
+      det(`<div class="cartao"><h3 class="nome">${esc(c.nome)} v${c.versao}${rascunho ? ' <span class="chip conflito">rascunho</span>' : c.versao !== c.versao_em_uso ? ` <span class="chip">em uso: v${c.versao_em_uso}</span>` : ""}</h3>
           <p>${esc(c.descricao)}</p>
           ${c.uso ? `<div class="campo"><span>como rodar</span><code>${esc(c.uso)}</code></div>` : ""}
+          ${c.pecas.length ? `<div class="campo"><span>atende pedidos de</span><span>${c.pecas.map((p) => `<span class="chip">${esc(p)}</span>`).join("")} ${c.sistemas.length ? `<span class="apagado">só em ${esc(c.sistemas.join(", "))}</span>` : ""}<br><code>${esc(c.comando)}</code></span></div>` : ""}
           <div class="campo"><span>lê do .env</span><span>${c.variaveis.map((v) => `<span class="chip">${esc(v)}</span>`).join("") || "nada"}</span></div>
-          ${c.versoes.length ? `<div class="campo"><span>versões</span><span>${c.versoes.map((v) => `<button class="mini" data-versao="${v.versao}">v${v.versao}${v.situacao === "rascunho" ? " (rascunho)" : ""}</button>`).join(" ")}</span></div>` : ""}
-          <div class="filtros" style="margin-top:8px">${rascunho && curador ? '<button class="primario" id="colAprovar">Aprovar esta versão</button>' : ""}
+          ${t ? `<div class="campo"><span>amostra testada</span><span><span class="chip ${t.entendidas === t.total ? "confirmado" : "conflito"}">${t.entendidas} de ${t.total} entendida(s)</span> <span class="apagado">${esc([...t.parsers, ...t.motivos.map((m) => m === "sem_script" ? "nenhum parser lê este formato" : m.replaceAll("_", " "))].join(", "))}</span></span></div>` : ""}
+          ${c.roteiros.length ? `<div class="campo"><span>roteiros</span><span>${c.roteiros.map((r) => `<b>${esc(r.nome)}</b> <span class="apagado">${esc(r.titulo)}</span>`).join("<br>")}</span></div>` : ""}
+          <div class="campo"><span>saúde</span><span>${saudeHtml(c.saude)}</span></div>
+          ${c.versoes.length ? `<div class="campo"><span>versões</span><span>${versoesHtml(c, curador, true)}</span></div>` : ""}
+          <div class="filtros" style="margin-top:8px">${rascunho && curador ? '<button class="primario" id="vAprovar">Aprovar esta versão</button><button id="vRecusar">Recusar</button>' : ""}
             <button id="colEditar">${c.origem === "padrao" ? "Copiar e adaptar" : "Nova versão"}</button><button id="colBaixar">Baixar</button>
-            ${c.origem === "seu" && curador ? '<button id="colArquivar">Arquivar</button>' : ""}</div></div>${codigoHtml(c.codigo)}`);
-      $("colEditar").onclick = () => editar(c.origem === "padrao" ? {...c, nome: "", arquivo: null, uso: ""} : c);
+            ${c.origem === "seu" && curador ? '<button id="vArquivar">Arquivar</button>' : ""}</div></div><div id="mudancas"></div>${codigoHtml(c.codigo)}`);
+      $("colEditar").onclick = () => editar(c.origem === "padrao" ? {...c, nome: "", arquivo: null, uso: ""} : {...c, versao_base: c.versao});
       $("colBaixar").onclick = () => salvarArquivo(c.codigo, c.arquivo);
-      if ($("colAprovar")) $("colAprovar").onclick = async () => { try { await enviar(`/v1/coletores/${encodeURIComponent(c.nome)}/aprovar`, {versao: c.versao}); await OPERACAO.coletores(c.nome); } catch (e) { erro(e); } };
-      if ($("colArquivar")) $("colArquivar").onclick = async () => { if (!confirm(`Tirar ${c.nome} da lista? As versões ficam guardadas.`)) return; try { await enviar(`/v1/coletores/${encodeURIComponent(c.nome)}/arquivar`); await OPERACAO.coletores(); } catch (e) { erro(e); } };
-      $("detalhe").onclick = (ev) => { const b = ev.target.closest("[data-versao]"); if (b) ver(c.nome, b.dataset.versao).catch(erro); };
+      ligarVersoes("/v1/coletores", c, ver, (n) => OPERACAO.coletores(n));
+      // Quem vai aprovar vê primeiro o que mudou.
+      if (rascunho && c.versao_em_uso) $("mudancas").innerHTML = ladoHtml(await api(`/v1/coletores/${encodeURIComponent(nome)}/diferencas?versao=${c.versao}`));
     };
     $("colNovo").onclick = () => editar(null);
     $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-coletor]"); if (g) { erro(); const c = coletores.find((x) => x.nome === g.dataset.coletor); ver(c.nome, c.situacao === "rascunho" ? c.versao : null).catch(erro); } };
     const mostrar = coletores.find((c) => c.nome === aberto);
     if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null); else det('<p class="apagado">Escolha um coletor ou envie um novo.</p>');
+  },
+
+  // Roteiros (D-127): como usar os coletores na prática.
+  async roteiros(aberto) {
+    const curador = eu.papel === "curador";
+    const {roteiros} = await api("/v1/roteiros");
+    op(`<p class="apagado">O que se aprendeu usando os coletores: comandos, células de Jupyter, filtros e cuidados de cada fonte. Vai junto quando seu agente pede o coletor.</p>
+      <div class="filtros"><button class="primario" id="rotNovo">Novo roteiro</button></div>
+      ${roteiros.map((r) => `<div class="grupo" data-roteiro="${esc(r.nome)}" style="cursor:pointer"><b>${esc(r.nome)}</b> v${r.versao}${r.rascunho ? ` <span class="chip conflito">rascunho v${r.rascunho}</span>` : ""}
+        <div class="apagado">${esc(r.titulo)}</div><div>${r.coletores.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div></div>`).join("") || '<p class="apagado">Nenhum ainda.</p>'}`);
+    const editar = (r) => {
+      det(`<div class="cartao"><h3${r ? ' class="nome"' : ""}>${r ? `Nova versão de ${esc(r.nome)}` : "Novo roteiro"}</h3>
+        <label>Nome<br><input id="rotNome" size="30" value="${esc(r?.nome || "")}" ${r ? "readonly" : ""} placeholder="djen_monitorar"></label>
+        <label style="display:block;margin-top:8px">Título<br><input id="rotTitulo" style="width:100%" value="${esc(r?.titulo || "")}"></label>
+        <label style="display:block;margin-top:8px">Serve a estes coletores<br><input id="rotColetores" style="width:100%" value="${esc((r?.coletores || []).join(", "))}" placeholder="djen, datajud"></label>
+        <label style="display:block;margin-top:8px">Fonte<br><input id="rotFonte" value="${esc(r?.fonte || "")}" placeholder="djen"></label>
+        <label style="display:block;margin-top:8px">Texto (Markdown)<br><textarea id="rotTexto" class="sql" spellcheck="false" style="min-height:360px">${esc(r?.texto || "")}</textarea></label>
+        <p class="apagado">Senha, token e chave não entram: diga só o nome da variável do .env.</p>
+        <button class="primario" id="rotSalvar">Salvar${curador ? "" : " rascunho"}</button></div>`);
+      $("rotSalvar").onclick = async () => {
+        erro(); $("rotSalvar").disabled = true; const nome = $("rotNome").value.trim();
+        try {
+          await enviar("/v1/roteiros/" + encodeURIComponent(nome), {titulo: $("rotTitulo").value.trim(), texto: $("rotTexto").value, coletores: $("rotColetores").value.split(",").map((x) => x.trim()).filter(Boolean), fonte: $("rotFonte").value.trim() || null, versao_base: r?.versao ?? null}, "PUT");
+          await OPERACAO.roteiros(nome); contadores();
+        } catch (e) { erro(e); $("erro").scrollIntoView({block: "nearest"}); $("rotSalvar").disabled = false; }
+      };
+    };
+    const ver = async (nome, versao) => {
+      const r = await api(`/v1/roteiros/${encodeURIComponent(nome)}${versao ? "?versao=" + versao : ""}`);
+      const rascunho = r.situacao === "rascunho";
+      det(`<div class="cartao"><h3>${esc(r.titulo)}${rascunho ? ' <span class="chip conflito">rascunho</span>' : ""}</h3>
+          <div class="campo"><span>coletores</span><span>${r.coletores.map((c) => `<span class="chip">${esc(c)}</span>`).join("") || "nenhum"}</span></div>
+          <div class="campo"><span>versões</span><span>${versoesHtml(r, curador, false)}</span></div>
+          <div class="filtros" style="margin-top:8px">${rascunho && curador ? '<button class="primario" id="vAprovar">Aprovar esta versão</button><button id="vRecusar">Recusar</button>' : ""}<button id="rotEditar">Nova versão</button>${curador ? '<button id="vArquivar">Arquivar</button>' : ""}</div></div>
+          <div id="mudancas"></div><pre class="texto" style="white-space:pre-wrap">${esc(r.texto)}</pre>`);
+      $("rotEditar").onclick = () => editar(r);
+      ligarVersoes("/v1/roteiros", r, ver, (n) => OPERACAO.roteiros(n));
+      if (rascunho && r.versao_em_uso) $("mudancas").innerHTML = ladoHtml(await api(`/v1/roteiros/${encodeURIComponent(nome)}/diferencas?versao=${r.versao}`));
+    };
+    $("rotNovo").onclick = () => editar(null);
+    $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-roteiro]"); if (g) { erro(); const r = roteiros.find((x) => x.nome === g.dataset.roteiro); ver(r.nome, r.situacao === "rascunho" ? r.versao : null).catch(erro); } };
+    const mostrar = roteiros.find((r) => r.nome === aberto);
+    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null); else det('<p class="apagado">Escolha um roteiro ou escreva um.</p>');
+  },
+
+  // Regras de indicador (D-125): o que o texto precisa dizer para virar desfecho, liminar...
+  async regras(aberto) {
+    const curador = eu.papel === "curador";
+    const {indicadores} = await api("/v1/indicadores/regras");
+    op(`<p class="apagado">O que o serviço procura nos textos para dizer desfecho, liminar, acordo. Seu agente testa e propõe pela ferramenta <code>propor_regra_de_indicador</code>; você decide aqui.</p>
+      <table><thead><tr><th>Indicador</th><th>Regras</th><th>Em uso</th></tr></thead><tbody>${indicadores.map((i) => `<tr class="linha" data-indicador="${esc(i.indicador)}"><td><b>${esc(i.indicador)}</b>${i.rascunhos.length ? ` <span class="chip conflito">${i.rascunhos.length} proposta(s)</span>` : ""}${i.avisos.length ? ' <span class="chip conflito">conferir</span>' : ""}</td><td>${i.regras}</td><td>${i.origem === "producao" ? `<span class="chip">produção v${i.versao}</span>` : "pacote"}</td></tr>`).join("")}</tbody></table>`);
+    const regrasHtml = (d) => d ? `<div class="rola"><table><thead><tr><th>Valor</th><th>Procura</th><th>Onde</th></tr></thead><tbody>${d.regras.map((r) => `<tr><td>${esc(r.valor ?? "sim")}</td><td><code style="overflow-wrap:anywhere">${esc(r.padrao)}</code>${r.ignorar ? `<div class="apagado">menos: <code style="overflow-wrap:anywhere">${esc(r.ignorar)}</code></div>` : ""}</td><td>${esc((r.em || ["todas"]).join(", "))}${r.trecho ? `<div class="apagado">${esc(r.trecho)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>` : "";
+    const achado = (a) => a ? `<b>${esc(a.valor === true ? "sim" : a.valor)}</b> <span class="apagado">${esc(a.evidencia)}</span>` : '<span class="apagado">nada</span>';
+    const medida = (a) => a?.fichas == null ? "" : `<p>Em ${a.fichas} ficha(s): ganham <b>${a.ganham}</b>, perdem <b>${a.perdem}</b>, mudam <b>${a.mudam}</b>.</p>${Object.entries(a.exemplos || {}).map(([g, itens]) => itens.map((i) => `<div class="campo"><span>${esc(g)}<br><span class="apagado">${esc(i.entidade)}</span></span><span>${achado(i.antes)}<br>→ ${achado(i.depois)}</span></div>`).join("")).join("")}`;
+    const ver = async (nome) => {
+      const d = await api("/v1/indicadores/regras/" + encodeURIComponent(nome));
+      const estado = {ativa: ["confirmado", "em uso"], rascunho: ["conflito", "esperando decisão"], substituida: ["", "já usada"], recusada: ["", "recusada"]};
+      det(`<div class="cartao"><h3>${esc(nome)}</h3>${d.avisos.map((a) => `<p class="aviso alerta">${esc(a)}</p>`).join("")}
+          <p>${!d.em_uso ? "Indicador novo: ainda não procura nada." : `Em uso: ${d.origem === "producao" ? `regra de produção, v${d.versao}` : "a que veio no pacote"}.`}</p>${regrasHtml(d.em_uso)}
+          ${d.origem === "producao" && curador ? '<div class="filtros"><button id="regPacote">Voltar à do pacote</button></div>' : ""}</div>
+        ${d.versoes.map((v) => `<div class="cartao"><h3>v${v.versao} <span class="chip ${estado[v.estado][0]}">${estado[v.estado][1]}</span></h3><p>${esc(v.motivo)} <span class="apagado">${data(v.criado_em)}</span></p>${v.estado === "rascunho" ? medida(v.avaliacao) : ""}
+          <details ${v.estado === "rascunho" ? "open" : ""}><summary>Regras</summary>${regrasHtml(v.definicao)}</details>
+          ${curador && v.estado === "rascunho" ? `<div class="filtros"><button class="primario" data-decidir="aprovar" data-codigo="${v.id}">Aprovar</button><button data-decidir="recusar" data-codigo="${v.id}">Recusar</button></div>` : ""}${curador && v.estado === "substituida" ? `<div class="filtros"><button data-decidir="aprovar" data-codigo="${v.id}">Voltar a esta</button></div>` : ""}</div>`).join("")}`);
+      const depois = async (r) => { await OPERACAO.regras(nome); contadores(); if ("fichas_refeitas" in r) $("detalhe").insertAdjacentHTML("afterbegin", `<p class="aviso">${r.fichas_refeitas == null ? "As fichas ainda estão sendo refeitas." : `${r.fichas_refeitas} ficha(s) refeita(s).`}</p>`); };
+      if ($("regPacote")) $("regPacote").onclick = async () => { if (!confirm(`Voltar ${nome} às regras do pacote?`)) return; erro(); try { await depois(await enviar(`/v1/indicadores/regras/${encodeURIComponent(nome)}/voltar-ao-pacote`)); } catch (e) { erro(e); } };
+      $("detalhe").onclick = async (ev) => { const b = ev.target.closest("[data-decidir]"); if (!b) return; erro(); b.disabled = true; try { await depois(await enviar(`/v1/indicadores/propostas/${b.dataset.codigo}/decidir`, {acao: b.dataset.decidir})); } catch (e) { erro(e); b.disabled = false; } };
+    };
+    $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-indicador]"); if (g) { erro(); ver(g.dataset.indicador).catch(erro); } };
+    const alvo = aberto || indicadores.find((i) => i.rascunhos.length)?.indicador;
+    if (alvo) await ver(alvo); else det('<p class="apagado">Escolha um indicador.</p>');
   },
 
   // Amostras (D-120): o link do dia, para o ambiente de desenvolvimento.

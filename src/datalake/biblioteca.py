@@ -120,15 +120,22 @@ class Colecao:
     # Campos que dizem "é o mesmo item" mesmo com id diferente: comparados sem acento, caixa,
     # pontuação e com a data cortada no segundo (D-51). Vazio: só o id.
     unico: tuple[str, ...] = ()
+    # Identificador que a fonte deu ao item: com a mesma data, é o mesmo item, ainda que o id
+    # calculado e o texto tenham mudado com uma versão nova do parser (D-123).
+    origem: str | None = None
 
 
 @dataclass(frozen=True)
 class Campo:
-    """Campo simples da visão consolidada. ``lista``: o valor vem do item mais recente dela."""
+    """Campo simples da visão consolidada. ``lista``: o valor vem do item mais recente dela;
+    com ``todas``, cada valor diferente entra com a sua data. ``complementar``: só vale enquanto
+    nenhuma captura firme traz o campo, e nunca abre conflito com ela (D-123)."""
 
     caminho: str
     data: str | None = None
     lista: str | None = None
+    todas: bool = False
+    complementar: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,7 +159,7 @@ class Marcos:
     regras: tuple[tuple[str, re.Pattern[str]], ...]
 
 
-CRITERIOS = ("prioridade", "recente")
+CRITERIOS = ("prioridade", "recente", "afirmativo")
 ESCOLHAS = ("recente", "ordem")
 
 
@@ -164,6 +171,19 @@ class RegraIndicador:
     ignorar: re.Pattern[str] | None
     em: tuple[str, ...]  # listas onde a regra procura; vazio: todas
     ordem: int
+    trecho: str | None = None  # "dispositivo": só na parte que decide (D-124)
+    ignorar_tipo: re.Pattern[str] | None = None  # tipo do documento em que a regra não vale
+
+
+@dataclass(frozen=True)
+class Leitura:
+    """Como ler um texto longo (publicação): o que é decisão, o que é citação (D-124)."""
+
+    tipo: str | None = None  # campo com o tipo do documento
+    inferido: bool = False  # o achado saiu de texto corrido, não de um andamento
+    dispositivo: re.Pattern[str] | None = None  # onde começa a parte que decide
+    final: int = 4000  # sem esse começo: só os últimos caracteres
+    citacoes: tuple[re.Pattern[str], ...] = ()  # trechos de outro processo, apagados antes
 
 
 @dataclass(frozen=True)
@@ -174,6 +194,9 @@ class Indicadores:
     regras: tuple[RegraIndicador, ...]
     ruido: re.Pattern[str] | None = None
     escolha: dict[str, str] = field(default_factory=dict)  # indicador -> recente | ordem
+    leitura: dict[str, Leitura] = field(default_factory=dict)  # lista -> como ler o texto
+    # As regras como foram escritas, para mostrar, trocar e comparar (D-125).
+    declaradas: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -183,6 +206,8 @@ class Lista:
     caminho: str
     chave: tuple[str, ...]
     sem: tuple[str, ...] = ()  # campos que não entram na visão (texto extraído, por exemplo)
+    lista: str | None = None  # os itens estão dentro de cada item desta outra lista
+    complementar: bool = False  # só entra se nenhuma captura firme trouxe a lista (D-123)
 
 
 @dataclass(frozen=True)
@@ -265,7 +290,7 @@ class Candidato:
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 1
+PROJECAO = 2
 
 
 @dataclass
@@ -282,10 +307,12 @@ class Biblioteca:
     transportes: set[str] = field(default_factory=set)
     # Fonte que só vale enquanto nenhuma captura de verdade traz o dado (descoberta, D-56).
     provisorias: set[str] = field(default_factory=set)
-    criterios: dict[str, str] = field(default_factory=dict)  # campo -> prioridade | recente
+    criterios: dict[str, str] = field(default_factory=dict)  # campo -> CRITERIOS
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
     indicadores: Indicadores | None = None
+    indicadores_pacote: dict[str, Any] = field(default_factory=dict)  # sem as trocas (D-125)
+    trocas: dict[str, dict[str, Any]] = field(default_factory=dict)  # indicador -> em uso
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
     pecas: dict[str, Peca] = field(default_factory=dict)
     tribunais: dict[str, list[RotaSistema]] = field(default_factory=dict)  # "J.TR" -> sistemas
@@ -305,6 +332,7 @@ class Biblioteca:
             "prioridade": self.prioridade_fontes,
             "provisorias": sorted(self.provisorias),
             "pacotes": self.regras_pacote,
+            "trocas": self.trocas,
             "tipos": {
                 t: {
                     k: v
@@ -418,6 +446,7 @@ def _ler_schema(caminho: Path) -> Schema:
             or not isinstance(colecao.get("id"), str)
             or not isinstance(colecao.get("ordem", ""), str)
             or not isinstance(colecao.get("unico", []), list)
+            or not isinstance(colecao.get("origem", ""), str)
         ):
             raise BibliotecaInvalida(f"{caminho}: x-colecao precisa de campo e id (textos)")
         colecao = Colecao(
@@ -425,6 +454,7 @@ def _ler_schema(caminho: Path) -> Schema:
             colecao["id"],
             colecao.get("ordem"),
             tuple(str(u) for u in colecao.get("unico", [])),
+            colecao.get("origem"),
         )
     campos: dict[str, Campo] = {}
     listas: dict[str, Lista] = {}
@@ -438,28 +468,43 @@ def _ler_schema(caminho: Path) -> Schema:
             isinstance(regra, dict)
             and "chave" not in regra
             and isinstance(regra.get("caminho"), str)
-            and set(regra) <= {"caminho", "data", "lista"}
+            and set(regra) <= {"caminho", "data", "lista", "todas", "complementar"}
             and all(isinstance(regra.get(k, ""), str) for k in ("data", "lista"))
+            and all(isinstance(regra.get(k, False), bool) for k in ("todas", "complementar"))
             and (not regra.get("lista") or regra.get("data"))
+            and (not regra.get("todas") or regra.get("lista"))
         ):
-            campos[nome] = Campo(regra["caminho"], regra.get("data"), regra.get("lista"))
+            campos[nome] = Campo(
+                regra["caminho"],
+                regra.get("data"),
+                regra.get("lista"),
+                regra.get("todas", False),
+                regra.get("complementar", False),
+            )
         elif (
             isinstance(regra, dict)
             and isinstance(regra.get("caminho"), str)
             and isinstance(regra.get("chave"), list)
             and regra["chave"]
             and all(isinstance(c, str) for c in regra["chave"])
-            and set(regra) <= {"caminho", "chave", "sem"}
+            and set(regra) <= {"caminho", "chave", "sem", "lista", "complementar"}
+            and isinstance(regra.get("lista", ""), str)
+            and isinstance(regra.get("complementar", False), bool)
             and isinstance(regra.get("sem", []), list)
             and all(isinstance(c, str) for c in regra.get("sem", []))
         ):
             listas[nome] = Lista(
-                regra["caminho"], tuple(regra["chave"]), tuple(regra.get("sem", []))
+                regra["caminho"],
+                tuple(regra["chave"]),
+                tuple(regra.get("sem", [])),
+                regra.get("lista"),
+                regra.get("complementar", False),
             )
         else:
             raise BibliotecaInvalida(
-                f"{caminho}: x-entidade.{nome} deve ser um caminho, {{caminho, data?, lista?}}"
-                " (lista exige data) ou {caminho, chave: [...], sem?: [...]}"
+                f"{caminho}: x-entidade.{nome} deve ser um caminho, {{caminho, data?, lista?, "
+                "todas?, complementar?} (lista exige data; todas exige lista) ou {caminho, "
+                "chave: [...], sem?: [...], lista?, complementar?}"
             )
     return Schema(
         tipo=m["tipo"],
@@ -543,6 +588,7 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
 
     if (indicadores := dados.get("indicadores")) is not None:
         bib.indicadores = _ler_indicadores(config, indicadores)
+        bib.indicadores_pacote = indicadores
 
     if (pedidos := dados.get("pedidos")) is not None:
         _ler_pedidos(bib, config, pedidos)
@@ -656,6 +702,38 @@ def _ler_pedidos(bib: Biblioteca, config: Path, dados: Any) -> None:
 
 
 _NOME_INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+CAMPOS_REGRA = {
+    "indicador",
+    "valor",
+    "padrao",
+    "ignorar",
+    "em",
+    "trecho",
+    "ignorar_tipo",
+}
+
+
+def _ler_leitura(config: Path, onde: str, regra: dict[str, Any], extra: set[str]) -> Leitura:
+    citacoes = regra.get("citacoes", [])
+    final = regra.get("final", 4000)
+    if (
+        not extra <= {"tipo", "inferido", "dispositivo", "final", "citacoes"}
+        or not isinstance(regra.get("tipo", ""), str)
+        or not isinstance(regra.get("inferido", False), bool)
+        or not isinstance(citacoes, list)
+        or not isinstance(final, int)
+        or final < 1
+    ):
+        raise BibliotecaInvalida(
+            f"{config}: {onde}: {{texto, data, tipo?, inferido?, dispositivo?, final?, citacoes?}}"
+        )
+    return Leitura(
+        tipo=regra.get("tipo"),
+        inferido=regra.get("inferido", False),
+        dispositivo=_regex(config, onde, regra["dispositivo"]) if "dispositivo" in regra else None,
+        final=final,
+        citacoes=tuple(_regex(config, f"{onde}.citacoes", c) for c in citacoes),
+    )
 
 
 def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
@@ -665,9 +743,13 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
     if not isinstance(listas_cfg, dict) or not listas_cfg:
         raise BibliotecaInvalida(f"{config}: indicadores.listas: lista -> {{texto, data}}")
     listas = {}
+    leitura = {}
     for nome, regra in listas_cfg.items():
-        campos = _textos(config, f"indicadores.listas.{nome}", regra, ("texto", "data"))
+        onde = f"indicadores.listas.{nome}"
+        campos = _textos(config, onde, regra, ("texto", "data"))
         listas[nome] = (campos["texto"], campos["data"])
+        if extra := set(regra) - {"texto", "data"}:
+            leitura[nome] = _ler_leitura(config, onde, regra, extra)
     escolha = dados.get("escolha", {})
     if not isinstance(escolha, dict) or any(e not in ESCOLHAS for e in escolha.values()):
         raise BibliotecaInvalida(f"{config}: indicadores.escolha: nome -> recente | ordem")
@@ -691,7 +773,13 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         if not set(padrao.groupindex) <= {"alvo", "valor"}:
             raise BibliotecaInvalida(f"{config}: {onde}: grupos com nome aceitos: alvo e valor")
         ignorar = _regex(config, onde, r["ignorar"]) if r.get("ignorar") is not None else None
-        regras.append(RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i))
+        trecho = r.get("trecho")
+        if trecho not in (None, "dispositivo"):
+            raise BibliotecaInvalida(f'{config}: {onde}: trecho só aceita "dispositivo"')
+        tipo = _regex(config, onde, r["ignorar_tipo"]) if r.get("ignorar_tipo") else None
+        if extra := set(r) - CAMPOS_REGRA:
+            raise BibliotecaInvalida(f"{config}: {onde}: campo desconhecido: {sorted(extra)[0]}")
+        regras.append(RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i, trecho, tipo))
     for nome in escolha:
         if nome not in {r.indicador for r in regras}:
             raise BibliotecaInvalida(f"{config}: indicadores.escolha: {nome} não tem regra")
@@ -700,7 +788,29 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         regras=tuple(regras),
         ruido=_regex(config, "indicadores.ruido", ruido) if ruido is not None else None,
         escolha=dict(escolha),
+        leitura=leitura,
+        declaradas=tuple(regras_cfg),
     )
+
+
+def trocar_regras(
+    dados: dict[str, Any], trocas: dict[str, dict[str, Any]], onde: str = "indicadores"
+) -> Indicadores:
+    """``dados``: os indicadores do pacote. ``trocas``: indicador -> ``{regras, escolha?}`` que
+    vale no lugar das regras dele (D-125). A posição do indicador é mantida."""
+    antigas = list(dados["regras"])
+    escolha = dict(dados.get("escolha", {}))
+    for nome, troca in trocas.items():
+        posicao = next((i for i, r in enumerate(antigas) if r["indicador"] == nome), len(antigas))
+        novas = [{"indicador": nome, **r} for r in troca["regras"]]
+        antigas = [
+            *(r for r in antigas[:posicao]),
+            *novas,
+            *(r for r in antigas[posicao:] if r["indicador"] != nome),
+        ]
+        if troca.get("escolha"):
+            escolha[nome] = troca["escolha"]
+    return _ler_indicadores(Path(onde), {**dados, "regras": antigas, "escolha": escolha})
 
 
 def ler_caminho(dados: Any, caminho: str) -> Any:

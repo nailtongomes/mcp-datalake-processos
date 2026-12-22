@@ -38,12 +38,13 @@ texto UTF-8 gravado como GBK por algum dump (``"C铆vel"`` volta a ser ``"Cível
 """
 
 import hashlib
+import html
 import json
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 8
+VERSAO = 9
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -66,7 +67,14 @@ _VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
 _CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
 _OAB = re.compile(r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(\d[\d.]{2,9}\d)")
 _TRUNCADO = "[TRUNCADO PELO PIPELINE"
+_BLOCOS = re.compile(r"<(style|script|head|title)\b[^>]*>.*?</\1\s*>|<!--.*?-->", re.I | re.S)
 _TAGS = re.compile(r"<[^<>]+>")
+_MIMES = {
+    "PDF": "application/pdf",
+    "HTML": "text/html",
+    "TXT": "text/plain",
+    "TEXT": "text/plain",
+}
 
 
 def _eh_pdpj(x):
@@ -153,7 +161,33 @@ def _texto(valor):
 
 
 def _sem_html(valor):
-    return _texto(_TAGS.sub(" ", str(valor or "")))
+    return _texto(html.unescape(_TAGS.sub(" ", _BLOCOS.sub(" ", str(valor or "")))))
+
+
+_LIMITE = 50_000  # caracteres do texto limpo; o bruto guarda a íntegra
+_MARCA = " [... TRECHO TRUNCADO: {} caracteres no meio; íntegra na captura original ...] "
+
+
+def _recortado(texto):
+    """Começo e fim de um texto enorme: o dispositivo fica no fim, o cabeçalho no começo."""
+    if len(texto) <= _LIMITE:
+        return texto
+    metade = (_LIMITE - len(_MARCA) - 12) // 2
+    return texto[:metade] + _MARCA.format(len(texto) - 2 * metade) + texto[-metade:]
+
+
+def _mime(valor):
+    """``APPLICATION_PDF`` ou ``PDF`` -> ``application/pdf``; o que já é mídia fica como veio."""
+    valor = _texto(valor)
+    if not valor or "/" in valor:
+        return valor.lower() or None
+    chave = valor.upper()
+    if chave in _MIMES:
+        return _MIMES[chave]
+    familia, _, resto = chave.partition("_")
+    if familia in ("APPLICATION", "TEXT", "IMAGE", "AUDIO", "VIDEO") and resto:
+        return f"{familia}/{resto}".lower().replace("_", "-")
+    return valor
 
 
 def _ou_nada(valor):
@@ -296,6 +330,25 @@ def _movimentos(numero, movimentos, grau=None, segundos=False):
     return {"numero_processo": numero, "movimentos": saida} if saida else None
 
 
+def _partes_djen(p):
+    vistas = {}
+    for d in p.get("destinatarios") or []:
+        nome = _texto(d.get("nome"))
+        polo = {"A": "ativo", "P": "passivo"}.get(_texto(d.get("polo")).upper(), "outros")
+        if len(nome) >= 2:
+            vistas.setdefault(nome.casefold(), {"nome": nome, "polo": polo})
+    return list(vistas.values())
+
+
+def _completar(atual, outra):
+    """A mesma publicação para outro destinatário: junta quem falta."""
+    for campo in ("destinatarios", "partes", "advogados"):
+        for x in outra.get(campo) or []:
+            if x not in atual.setdefault(campo, []):
+                atual[campo].append(x)
+    return atual
+
+
 def _publicacoes(numero, itens, tribunal=None):
     unicas = {}
     for p in itens or []:
@@ -304,7 +357,10 @@ def _publicacoes(numero, itens, tribunal=None):
         texto = _sem_html(p.get("texto"))
         if len(texto) < 10:
             continue
-        pid = _hash("t", texto.casefold())
+        data = _data(p.get("data_disponibilizacao"))
+        # O mesmo texto em dias diferentes são duas publicações (o mesmo id do DJEN direto).
+        pid = _hash("t", *([data] if data else []), texto.casefold())
+        texto = _recortado(texto)
         if _eh_djen(p):
             pub = {
                 "id": pid,
@@ -319,6 +375,7 @@ def _publicacoes(numero, itens, tribunal=None):
                 "destinatarios": [
                     _texto(x.get("nome")) for x in p.get("destinatarios") or [] if x.get("nome")
                 ],
+                "partes": _partes_djen(p),
                 "advogados": sorted(
                     (
                         a
@@ -347,7 +404,9 @@ def _publicacoes(numero, itens, tribunal=None):
         # A mesma publicação duas vezes na captura: fica a versão com mais campos preenchidos.
         atual = unicas.get(pid)
         if atual is None or sum(1 for v in pub.values() if v) > sum(1 for v in atual.values() if v):
-            unicas[pid] = pub
+            unicas[pid] = _completar(pub, atual) if atual else pub
+        else:
+            _completar(atual, pub)
     if not unicas:
         return None
     lista = sorted(unicas.values(), key=lambda x: (x["data_disponibilizacao"] or "", x["id"]))
@@ -440,7 +499,7 @@ def _documentos(numero, docs):
             "tipo": tipo or nome,
             "data_juntada": _ou_nada(d.get("data_juntada")),
             "sigilo": _ou_nada(d.get("sigilo")),
-            "mime": _ou_nada(d.get("mime")),
+            "mime": _mime(d.get("mime")),
             "tamanho_bytes": tamanho if isinstance(tamanho, int) and tamanho >= 0 else None,
             "tem_texto": tamanho_texto > 0 if isinstance(tamanho_texto, int) else None,
         }
@@ -522,12 +581,7 @@ def _documentos_pdpj(docs):
                 "tipo": _nome(d.get("tipo")),
                 "data_juntada": d.get("dataHoraJuntada"),
                 "sigilo": sigilo if isinstance(sigilo, str) else None,
-                "mime": {
-                    "PDF": "application/pdf",
-                    "HTML": "text/html",
-                    "APPLICATION_PDF": "application/pdf",
-                    "TEXT_HTML": "text/html",
-                }.get(arquivo.get("tipo"), arquivo.get("tipo")),
+                "mime": arquivo.get("tipo"),
                 "tamanho_bytes": arquivo.get("tamanho"),
                 "tamanho_texto": arquivo.get("tamanhoTexto"),
                 "ids": {
@@ -669,7 +723,7 @@ def extrai(item):
             raise ValueError(f"esperava publicações de um processo, vieram {len(numeros)}")
         numero = numeros.pop() if numeros else None
         fragmentos += _fragmento("djen", "publicacao", _publicacoes(numero, itens))
-        i = itens[0]
+        i = max(itens, key=lambda x: _data(x.get("data_disponibilizacao")) or "")
         if (
             isinstance(d, dict)
             and "items" in d

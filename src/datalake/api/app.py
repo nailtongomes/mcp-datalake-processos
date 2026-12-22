@@ -80,14 +80,14 @@ from ..schema import referencias as tabela_referencias
 from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from ..simples import ficha_simples
-from . import capacidades, contrato, obter, oficina
+from . import ajustes, capacidades, contrato, obter, oficina
 from .auth import Autenticador, Identidade, bearer, exigir
+from .entradas import TEXTO_CURTO, BrutoIn
 from .portal import router as portal_router
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
 log = logging.getLogger(__name__)
 
-_TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
 _UI = Path(__file__).with_name("ui.html")
 
 
@@ -114,53 +114,6 @@ _CABECALHOS_SEGURANCA = {
 }
 
 
-class BrutoIn(BaseModel):
-    """Uma captura. Mande ``chave`` ou, se preferir, ``fonte`` + ``entidade`` + ``tipo`` (D-40)."""
-
-    chave: str | None = Field(default=None, max_length=300, description="fonte:entidade:tipo")
-    fonte: str | None = Field(default=None, max_length=80, description="sem chave: ex. tjrn-pje-1g")
-    entidade: str | None = Field(default=None, max_length=200, description="sem chave: o CNJ")
-    tipo: str | None = Field(default=None, max_length=80, description="sem chave: ex. capa")
-    conteudo: str | dict[str, Any] | list[Any] = Field(
-        description="HTML, texto ou JSON (texto ou objeto) como foi capturado"
-    )
-    origem: str | None = Field(default=None, max_length=2000, description="URL ou sistema")
-    motor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
-    formato: Literal["html", "json", "texto"] | None = None
-    clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
-        default_factory=list, max_length=200
-    )
-    etiquetas: str | list[Annotated[str, Field(max_length=2000)]] = Field(
-        default_factory=list,
-        max_length=2000,
-        description='etiquetas da entidade (D-21, D-45): lista ou "cliente_x;novo_processo"',
-    )
-    metadados: dict[str, Any] | None = None
-    historico: bool = False
-    capturado_em: datetime | None = None
-
-    @model_validator(mode="after")
-    def _montar_chave(self) -> BrutoIn:
-        if self.historico and (
-            not self.capturado_em
-            or self.capturado_em.utcoffset() is None
-            or self.capturado_em.timestamp() > time.time()
-        ):
-            raise ValueError("carga histórica exige capturado_em passado com fuso")
-        partes = (self.fonte, self.entidade, self.tipo)
-        if self.chave is None:
-            if not all(partes):
-                raise ValueError("envie chave (fonte:entidade:tipo) ou fonte, entidade e tipo")
-            self.chave = ":".join(p.strip() for p in partes if p)
-        elif any(partes):
-            raise ValueError("envie chave ou fonte/entidade/tipo, não os dois")
-        return self
-
-    def entrada(self) -> Entrada:
-        dados = self.model_dump(exclude={"fonte", "entidade", "tipo"})
-        return Entrada(**dados)
-
-
 class LoteIn(BaseModel):
     itens: list[BrutoIn] = Field(min_length=1)
 
@@ -174,7 +127,7 @@ class ClassificadoIn(BaseModel):
     tipo: str | None = Field(default=None, max_length=80, description="capa, movimentacao...")
     dados: dict[str, Any] = Field(description="no formato de GET /v1/tipos/{tipo}/schema")
     origem: str | None = Field(default=None, max_length=2000)
-    clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
+    clientes: list[Annotated[str, Field(pattern=TEXTO_CURTO)]] = Field(
         default_factory=list, max_length=200
     )
     etiquetas: str | list[Annotated[str, Field(max_length=2000)]] = Field(
@@ -234,7 +187,7 @@ class DescobertasIn(BaseModel):
     etiquetas: str | list[Annotated[str, Field(max_length=80)]] = Field(
         default_factory=list, description='etiquetas de todos os itens: "servico_x;cliente_y"'
     )
-    clientes: list[Annotated[str, Field(pattern=_TEXTO_CURTO)]] = Field(
+    clientes: list[Annotated[str, Field(pattern=TEXTO_CURTO)]] = Field(
         default_factory=list, max_length=200
     )
     busca: str | None = Field(
@@ -242,7 +195,7 @@ class DescobertasIn(BaseModel):
         max_length=140,
         description="de onde vieram, para os itens sem busca: oab:RN12345",
     )
-    motor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    motor: str | None = Field(default=None, pattern=TEXTO_CURTO)
     varredura: VarreduraIn | None = Field(
         default=None, description="registra a varredura (com ``busca``): data, total e novos"
     )
@@ -258,7 +211,7 @@ class DescobertasIn(BaseModel):
 
 class ClassificacaoIn(BaseModel):
     dados: dict[str, Any]
-    autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
 
 
 class DevolvidoIn(BaseModel):
@@ -275,7 +228,7 @@ class DevolucaoIn(BaseModel):
     """Lote processado por fora (D-48): os dados e, se houver, o script que os gerou."""
 
     itens: list[DevolvidoIn] = Field(default_factory=list, max_length=500)
-    autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
     script: ScriptIn | None = None
     amostra: int = Field(default=100, ge=1, le=1000)
 
@@ -289,7 +242,7 @@ class ExemploIn(BaseModel):
 class PropostaIn(ScriptIn):
     sinal_id: int | None = Field(None, gt=0)
     grupo_id: int | None = None
-    autor: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
     amostra: int = Field(default=100, ge=1, le=1000)
     exemplos: list[ExemploIn] = Field(
         default_factory=list,
@@ -328,7 +281,7 @@ class FiltroIn(BaseModel):
     )
     sem_etiqueta: bool = False
     conflitos: bool = False
-    fonte: str | None = Field(default=None, pattern=_TEXTO_CURTO)
+    fonte: str | None = Field(default=None, pattern=TEXTO_CURTO)
     novidades_desde: str | None = Field(default=None, max_length=25)
     alterado_desde: str | None = Field(default=None, max_length=25)
     tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
@@ -570,7 +523,7 @@ class ReservaIn(BaseModel):
     model_config = {"extra": "forbid"}  # campo com nome errado é erro, não silêncio (pré-prod 3)
 
     sistema: str = Field(pattern=_SISTEMA, description="sistema em que o worker está logado")
-    worker: str = Field(default="robo", pattern=_TEXTO_CURTO)
+    worker: str = Field(default="robo", pattern=TEXTO_CURTO)
     n: int = Field(default=10, ge=1, le=100)
     pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(default_factory=list)
     tribunais: list[Annotated[str, Field(pattern=r"^\d\.\d{2}$")]] = Field(
@@ -591,7 +544,7 @@ class CancelamentoIn(BaseModel):
 
 
 class VisaoIn(BaseModel):
-    cliente: str = Field(pattern=_TEXTO_CURTO)
+    cliente: str = Field(pattern=TEXTO_CURTO)
     etiqueta: str = Field(max_length=80)
     ativa: bool = True
 
@@ -604,7 +557,7 @@ class ReanaliseLoteIn(BaseModel):
     entidades: list[str] = Field(default_factory=list, max_length=200)
     script: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,120}$")
     defasadas: bool = False  # as entidades com chave vinda de versão velha de script
-    fonte: str | None = Field(default=None, pattern=_TEXTO_CURTO)  # defasadas desta fonte
+    fonte: str | None = Field(default=None, pattern=TEXTO_CURTO)  # defasadas desta fonte
     depois_de: str | None = Field(default=None, max_length=200)  # o ``proximo`` da anterior
     aplicar: bool = False
     limite: int = Field(default=50, ge=1, le=200)
@@ -1210,9 +1163,10 @@ def create_app(
         historico: bool = False,
         capturado_em: datetime | None = None,
         origem: str | None = Query(None, max_length=2000),
-        motor: str | None = Query(None, pattern=_TEXTO_CURTO),
+        motor: str | None = Query(None, pattern=TEXTO_CURTO),
         etiquetas: str | None = Query(None, max_length=2000, description='"a;b;c"'),
         clientes: str | None = Query(None, max_length=2000, description='"a,b"'),
+        coletor: str | None = Query(None, max_length=95, description="nome#digital do script"),
         ident: Identidade = navegador,
     ) -> dict[str, Any]:
         """O corpo é a própria captura (HTML, texto, Markdown, JSON), sem envelope (D-46).
@@ -1251,6 +1205,7 @@ def create_app(
                 formato=formato,  # type: ignore[arg-type]
                 etiquetas=etiquetas or [],
                 clientes=_lista_param(clientes) or [],
+                coletor=coletor,
             )
         except ValidationError as exc:
             erros = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
@@ -1872,7 +1827,7 @@ def create_app(
             "cliente cadastrou em /v1/modelo (D-105)",
         ),
         cliente: str | None = Query(
-            None, pattern=_TEXTO_CURTO, description="ia e curador, com formato=modelo"
+            None, pattern=TEXTO_CURTO, description="ia e curador, com formato=modelo"
         ),
         se_mudou: str | None = Header(None, alias="If-None-Match"),
         ident: Identidade = consulta,
@@ -2475,7 +2430,8 @@ def create_app(
         return {
             "padrao": c.nomes,
             "fixas": [*analises._FIXAS, "parte_polo", "qtd_<lista>"],
-            "campos": "qualquer campo da visão consolidada (classe, valor_causa, comarca...)",
+            "campos": sorted(c.campos),
+            "quantidades": sorted(f"qtd_{x}" for x in c.listas),
             "indicadores": c.indicadores,
             "indicadores_sim_nao": sorted(c.booleanos),
             "indicadores_com_parte": sorted(c.com_alvo),
@@ -2542,6 +2498,9 @@ def create_app(
     ) -> dict[str, Any]:
         """Quantos processos (e quanto em valor da causa) por combinação de colunas.
 
+        ``etiqueta`` conta cada etiqueta (o processo com duas aparece nas duas, e ``total`` não
+        o conta duas vezes); ``etiquetas`` agrupa pela combinação.
+
         Leitor: só os processos inteiros nas visões dele, e só colunas lidas do resumo
         (campos, indicadores, último marco, quantidades): etiquetas e anotações são internas."""
         filtro.validar()
@@ -2557,10 +2516,14 @@ def create_app(
                 "para leitor, conte por campo, indicador, ultimo_marco ou qtd_* (sem parte)"
             )
         if rapido is not None:
+            # Um processo com duas etiquetas está em dois grupos: o total sai à parte.
+            unicos: list[dict[str, Any]] | None = rapido
+            if "etiqueta" in grupos:
+                unicos = await analises.contar_sql(servicos.db, filtro, cols, ["entidade_unica"])
             return {
                 "por": grupos,
-                "total": sum(g["entidades"] for g in rapido),
-                "valor_causa": round(sum(g.get("valor_causa", 0.0) for g in rapido), 2),
+                "total": sum(g["entidades"] for g in unicos or []),
+                "valor_causa": round(sum(g.get("valor_causa", 0.0) for g in unicos or []), 2),
                 "grupos": rapido,
             }
         itens = [x async for x in analises.linhas(servicos.db, filtro, cols)]
@@ -2580,7 +2543,7 @@ def create_app(
 
     @app.get("/v1/carteira", tags=["organização"])
     async def ver_carteira(
-        cliente: str | None = Query(None, pattern=_TEXTO_CURTO, description="ia e curador"),
+        cliente: str | None = Query(None, pattern=TEXTO_CURTO, description="ia e curador"),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """A carteira de um cliente por etiqueta (D-78): o que o token ``leitor@cliente``
@@ -2737,7 +2700,7 @@ def create_app(
     async def defasadas(
         script: str | None = None,
         limite: Annotated[int, Query(ge=1, le=1000)] = 200,
-        fonte: str | None = Query(None, pattern=_TEXTO_CURTO),
+        fonte: str | None = Query(None, pattern=TEXTO_CURTO),
         depois_de: str | None = Query(None, max_length=200),
         _: Identidade = ia,
     ) -> dict[str, Any]:
@@ -3297,6 +3260,7 @@ def create_app(
             yield ident
 
     publicador = Depends(_publicador)
+    ajustes.registrar(app, servicos, _auditar, publicador)
 
     @app.get("/v1/operacao/diagnostico")
     async def diagnostico_operacional(
