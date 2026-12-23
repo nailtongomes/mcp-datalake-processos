@@ -80,9 +80,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "descartar_pendencia",
         "listar_compartilhamentos",
         "reprocessar_grupo",
-        "resolver_conflito",
-        "reverter_parser",
-        "revogar_compartilhamento",
         "salvar_referencia",
         "solicitar_captura",
     }
@@ -106,36 +103,22 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "o_que_falta",
         "criar_compartilhamento",
         "alterar_compartilhamento",
-        "arquivos_processo",
         "anexar_arquivo",
         "meu_formato",
         "definir_formato",
         "remover_formato",
         "listar_compartilhamentos",
-        "revogar_compartilhamento",
         "solicitar_captura",
         "listar_solicitacoes",
         "decidir_solicitacao",
         "acompanhar_lote",
         "minhas_capacidades",
-        "falhas_similares",
         "ingerir_bruto",
         "descartar_pendencia",
-        "resolver_conflito",
-        "historico_script",
         "salvar_referencia",
         "listar_referencias",
-        "consultar_referencia",
-        "resumo_operacional",
-        "listar_falhas",
-        "monitorar_falhas",
+        "ver_operacao",
         "abrir_plantao",
-        "resumo_plantao",
-        "diagnostico_operacional",
-        "radar_parsers",
-        "pacote_reparo",
-        "relatorios_radar",
-        "reverter_parser",
         "propor_adaptador",
         "consultar_adaptadores",
         "decidir_adaptador",
@@ -153,8 +136,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "casos_para_ia",
         "classificar_processos",
         "contar_processos",
-        "colunas_disponiveis",
-        "acompanhar_sinal",
         "registrar_diagnostico",
         "reportar_problema",
         "situacao_do_servico",
@@ -166,22 +147,19 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "conferir_base",
         "enviar_relacao",
         "etiquetar_processos",
-        "fichas_processos",
         "listar_conflitos",
         "o_que_fazer_hoje",
         "pedir_capturas",
-        "resolver_conflitos_em_lote",
+        "resolver_conflitos",
         "receitas",
         "o_que_mudou",
-        "esquema_sql",
         "consultar_sql",
         "pendencias",
         "amostra_pendencia",
         "preparar_reparo",
         "inspecionar_captura",
         "reprocessar_grupo",
-        "reanalisar_defasadas",
-        "reanalisar_processo",
+        "reanalisar",
         "testar_script",
         "testar_adaptador",
         "propor_script",
@@ -222,7 +200,7 @@ def test_carteira_documentos_problema_e_saude(cliente: Cliente) -> None:
     cliente.processar()
     tabela = _ferramenta(cliente, "ia", "contar_processos", por="tribunal")
     assert tabela.startswith("Total: 2 processo(s)") and "| tribunal |" in tabela
-    assert "indicadores" in _ferramenta(cliente, "ia", "colunas_disponiveis")
+    assert "indicadores" in _ferramenta(cliente, "ia", "contar_processos")
     docs = _ferramenta(cliente, "ia", "documentos_processo", numero=CNJ)
     assert CNJ in docs
     ok = _ferramenta(
@@ -266,7 +244,7 @@ def test_curadoria_e_sql_pelo_mcp(cliente: Cliente) -> None:
     cliente.processar()  # a pendência voltou à fila e o script aprovado resolve
 
     assert "Sem permissão" in _ferramenta(cliente, "ia", "consultar_sql", sql="SELECT 1")
-    assert "processos" in _ferramenta(cliente, "ia", "esquema_sql")
+    assert "processos" in _ferramenta(cliente, "ia", "consultar_sql")
     tabela = _ferramenta(cliente, "curador", "consultar_sql", sql="SELECT cnj FROM processos")
     assert CNJ in tabela, tabela
 
@@ -302,18 +280,16 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "vigiar",
             "decidir_vigia",
             "pedir_capturas",
-            "resolver_conflitos_em_lote",
+            "resolver_conflitos",
             "criar_compartilhamento",
             "alterar_compartilhamento",
             "anexar_arquivo",
             "definir_formato",
             "remover_formato",
-            "revogar_compartilhamento",
             "solicitar_captura",
             "decidir_solicitacao",
             "ingerir_bruto",
             "salvar_referencia",
-            "resolver_conflito",
             "descartar_pendencia",
             "propor_script",
             "decidir_proposta",
@@ -323,10 +299,8 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "reportar_problema",
             "propor_adaptador",
             "decidir_adaptador",
-            "reverter_parser",
             "reprocessar_grupo",
-            "reanalisar_defasadas",
-            "reanalisar_processo",
+            "reanalisar",
             "fichas_em_espera",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
@@ -338,25 +312,21 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "decidir_versao",
                 "decidir_vigia",
                 "manter_atualizado",
-                "resolver_conflitos_em_lote",
+                "resolver_conflitos",
                 "criar_compartilhamento",
                 "alterar_compartilhamento",
                 "remover_formato",
-                "revogar_compartilhamento",
                 "decidir_solicitacao",
-                "resolver_conflito",
                 "descartar_pendencia",
                 "decidir_proposta",
                 "decidir_adaptador",
                 "fichas_em_espera",
-                "reverter_parser",
                 "reprocessar_grupo",
-                "reanalisar_defasadas",
-                "reanalisar_processo",
+                "reanalisar",
             }
         )
     for ferramenta, args in [
-        ("contar_processos", {}),
+        ("contar_processos", {"q": "maria"}),
         ("ficha_processo", {"numero": CNJ}),
         ("consultar_script", {"nome": "ausente"}),
         ("consultar_auditoria", {}),
@@ -366,7 +336,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "result"
         ]
         assert r["isError"] and "next_action" in r["content"][0]["text"], (ferramenta, r)
-        if not args and ferramenta == "contar_processos":
+        if args == {"q": "maria"}:
             assert "tribunal" in r["content"][0]["text"]
 
 

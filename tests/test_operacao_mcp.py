@@ -62,8 +62,8 @@ def test_referencia(cliente: Cliente, pacote: Path) -> None:
     cliente.processar()
     erro(cliente, "ia", "salvar_referencia", bruto_id=bid)
     rid = json.loads(_ferramenta(cliente, "curador", "salvar_referencia", bruto_id=bid))["id"]
-    erro(cliente, "leitor_a", "consultar_referencia", id=rid)
-    ref = json.loads(_ferramenta(cliente, "ia", "consultar_referencia", id=rid))
+    erro(cliente, "leitor_a", "listar_referencias", id=rid)
+    ref = json.loads(_ferramenta(cliente, "ia", "listar_referencias", id=rid))
     assert CNJ not in str(ref) and "MARIA" not in str(ref)
     assert ref["amostra"]["consolidado"] and ref["amostra"]["bruto"]
     lista = json.loads(
@@ -74,7 +74,7 @@ def test_referencia(cliente: Cliente, pacote: Path) -> None:
     assert lista["itens"][0]["id"] == rid
     assert not json.loads(_ferramenta(cliente, "ia", "listar_referencias", formato="json"))["itens"]
     nome = ref["script"]
-    codigo = json.loads(_ferramenta(cliente, "ia", "historico_script", nome=nome, versao=1))[
+    codigo = json.loads(_ferramenta(cliente, "ia", "consultar_script", nome=nome, versao=1))[
         "codigo"
     ]
     for texto, ok in [
@@ -92,10 +92,10 @@ def test_referencia(cliente: Cliente, pacote: Path) -> None:
     (pacote / "scripts" / f"{nome}.py").write_text(codigo.replace("VERSAO = 1", "VERSAO = 2"))
     assert cliente.post("/v1/biblioteca/recarregar").status_code == 200
     h = json.loads(
-        _ferramenta(cliente, "ia", "historico_script", nome=nome, versao=1, comparar_com=2)
+        _ferramenta(cliente, "ia", "consultar_script", nome=nome, versao=1, comparar_com=2)
     )
     assert len(h["versoes"]) == 2 and "+VERSAO = 2" in h["diff"]
-    erro(cliente, "ia", "historico_script", nome=nome, versao=99)
+    erro(cliente, "ia", "consultar_script", nome=nome, versao=99)
 
 
 def test_curadoria(cliente: Cliente) -> None:
@@ -120,9 +120,10 @@ def test_curadoria(cliente: Cliente) -> None:
     cliente.enviar(f"jusbr:{CNJ_SOLTO}:captura", PROCESSO)
     cliente.enviar(f"autos:{CNJ_SOLTO}:peticao-inicial", _peticao("6.000,00"))
     cliente.processar()
-    args = dict(entidade=CNJ_SOLTO, campo="valor_causa", valor=6000, motivo="conferido")
-    erro(cliente, "ia", "resolver_conflito", **args)
-    _ferramenta(cliente, "curador", "resolver_conflito", **args)
+    item = {"entidade": CNJ_SOLTO, "campo": "valor_causa", "valor": 6000}
+    args = {"itens": [item], "motivo": "conferido", "aplicar": True, "valor_novo": True}
+    erro(cliente, "ia", "resolver_conflitos", **args)
+    _ferramenta(cliente, "curador", "resolver_conflitos", **args)
     assert not cliente.get(f"/v1/entidades/{CNJ_SOLTO}").json()["consolidado"]["conflitos"]
 
 

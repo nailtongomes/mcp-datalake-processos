@@ -532,7 +532,7 @@ class Colunas:
         nomes = [*_FIXAS, *self.indicadores, *self.campos, *(f"qtd_{x}" for x in self.listas)]
         achadas = difflib.get_close_matches(nome, nomes, 3, 0.7)
         dica = f"; quis dizer {' ou '.join(achadas)}?" if achadas else ""
-        return f"{dica} (o vocabulário está em /v1/analises/colunas, ou colunas_disponiveis)"
+        return f"{dica} (o vocabulário: /v1/analises/colunas, ou contar_processos sem argumentos)"
 
     def _casa(self, nome: Any) -> bool:
         return bool(self.parte and nome and self.parte.search(normalizar(str(nome))))

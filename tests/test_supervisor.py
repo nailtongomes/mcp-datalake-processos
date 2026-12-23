@@ -23,8 +23,8 @@ def test_diagnostico(cliente: Cliente) -> None:
     assert cliente.get("/v1/quem-sou", P).json()["nome"] == "plantao"
     cliente.enviar(CAPA, "formato desconhecido")
     cliente.processar()
-    assert json.loads(_ferramenta(cliente, P, "resumo_operacional"))["itens_parados"] == 1
-    [falha] = json.loads(_ferramenta(cliente, P, "listar_falhas"))["falhas"]
+    assert json.loads(_ferramenta(cliente, P, "ver_operacao"))["itens_parados"] == 1
+    [falha] = json.loads(_ferramenta(cliente, P, "ver_operacao", visao="falhas"))["falhas"]
     assert falha["itens"] == 1
     assert cliente.get("/v1/operacao/falhas?fonte=outra", P).json()["falhas"] == []
     assert "formato desconhecido" not in _ferramenta(
@@ -135,5 +135,10 @@ def test_monitoramento(cliente: Cliente) -> None:
     assert total["situacao"] == "alerta" and total["chave_alerta"]
     assert v1["situacao"] == v2["situacao"] == "amostra_insuficiente"
     assert v1["atual"]["percentual"] is None and v2["anterior"]["total"] == 0
-    assert json.loads(_ferramenta(cliente, P, "monitorar_falhas", minimo=2, aumento_pp=50)) == r
+    assert (
+        json.loads(
+            _ferramenta(cliente, P, "ver_operacao", visao="comparacao", minimo=2, queda_pp=50)
+        )
+        == r
+    )
     assert cliente.get(url, P).json()["grupos"][0]["chave_alerta"] is None

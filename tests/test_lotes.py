@@ -30,7 +30,9 @@ def test_acompanhamento(cliente: Cliente) -> None:
     lote = json.loads(_ferramenta(cliente, "ia", "acompanhar_lote", ids=ids))
     assert lote["contagem"]["retidos"] == 3
     assert lote["contagem"]["processados"] == 1
-    familias = json.loads(_ferramenta(cliente, "ia", "falhas_similares"))["familias"]
+    familias = json.loads(_ferramenta(cliente, "ia", "ver_operacao", visao="formatos_parecidos"))[
+        "familias"
+    ]
     assert len(familias) == 1 and familias[0]["itens"] == 2
     grupos = cliente.get("/v1/grupos").json()["grupos"]
     assert {g["id"] for g in grupos} == {g["id"] for g in familias[0]["grupos"]}
@@ -42,7 +44,9 @@ def test_acompanhamento(cliente: Cliente) -> None:
         ]
         == 2
     )
-    assert not json.loads(_ferramenta(cliente, "ia", "falhas_similares"))["familias"]
+    assert not json.loads(_ferramenta(cliente, "ia", "ver_operacao", visao="formatos_parecidos"))[
+        "familias"
+    ]
 
 
 def test_limites_lote(cliente: Cliente) -> None:

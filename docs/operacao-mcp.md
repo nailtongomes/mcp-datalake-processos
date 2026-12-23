@@ -47,8 +47,8 @@ acervo, a data de captura desempata fontes sem data do fato.
    bruto e do consolidado com o nome e a versão do parser. Revise antes de compartilhar.
 2. Com IA, use `listar_referencias` com filtros opcionais `fonte`, `tipo` e
    `formato`. Para a página seguinte passe o último ID em `antes_de`. Abra
-   `consultar_referencia(id=...)` para examinar o par.
-3. Use `historico_script(nome=..., versao=1, comparar_com=2)` para obter o
+   `listar_referencias(id=...)` para examinar o par.
+3. Use `consultar_script(nome=..., versao=1, comparar_com=2)` para obter o
    código da primeira versão e as diferenças até a segunda. Só o nome lista as versões.
 4. Execute `testar_script(nome=..., codigo=..., referencia_id=...)` para
    cada caso relevante. Confira `valido`, `extracao_igual` e `consolidado_igual`.
@@ -66,7 +66,7 @@ A verificação automática roda na proposta e novamente antes da aprovação.
 Somente o curador pode usar `descartar_pendencia` com motivo e um único
 alvo, `bruto_id` ou `grupo_id`. O descarte registra IDs e motivo na auditoria,
 preserva o bruto conforme a retenção e pula itens reservados. Confira o grupo
-antes de descartar. Para divergências, use `resolver_conflito` com `entidade`,
+antes de descartar. Para divergências, use `resolver_conflitos` (`valor_novo=true` se nenhuma fonte o informou) com `entidade`,
 `campo`, `valor` e `motivo`. A decisão mantém os registros das fontes.
 
 ## Atualização
@@ -88,7 +88,7 @@ Para continuar depois de 100 itens, passe o último ID em `antes_de`.
 Sem filtros, a lista continua incluindo arquivadas. A marca `arquivada` indica
 que a referência está fora da validação automática. O campo `ficha_alterada`
 compara a assinatura salva com a atual. Uma divergência pode decorrer de
-outra captura do processo. Consulte o par mascarado com `consultar_referencia`
+outra captura do processo. Consulte o par mascarado com `listar_referencias(id=...)`
 e confira a ficha atual antes de solicitar nova curadoria. Uma assinatura
 igual não garante que o corpo original ainda esteja disponível para ensaio.
 
@@ -110,13 +110,13 @@ continua protegendo a aprovação. Encaminhe a substituição ao curador.
 
 ## Diagnóstico operacional em uma consulta
 
-Comece com `diagnostico_operacional(limite=10)` ou
+Comece com `ver_operacao(visao="diagnostico", limite=10)` ou
 `GET /v1/operacao/diagnostico?limite=10`. Supervisor, IA e curador podem
 consultar sem abrir plantão, reservar capturas ou alterar dados. O limite
 de 1 a 50 vale por lista. Os totais incluem os itens fora do recorte.
 
 1. Confira `plantao.fila` e `plantao.decisoes` para reconhecer relatos
-   urgentes e propostas já em revisão. Use `acompanhar_sinal` antes de agir.
+   urgentes e propostas já em revisão. Use `listar_sinais(sinal_id=...)` antes de agir.
 2. Veja `grupos` mesmo sem relatos. Divergência de entidade e CNJ inválido
    vêm primeiro pelo risco de atribuir dados ao processo errado. Dentro de
    cada prioridade, prevalecem volume retido, captura mais antiga e ID do grupo.
@@ -126,11 +126,11 @@ de 1 a 50 vale por lista. Os totais incluem os itens fora do recorte.
    Confirme a hipótese antes de propor qualquer correção.
 
 Um relato pode tratar de várias capturas. Não some `plantao.abertos` com
-`retidos`. Para detalhar além do recorte, consulte `pendencias` e `listar_falhas`.
+`retidos`. Para detalhar além do recorte, consulte `pendencias` e `ver_operacao(visao="falhas")`.
 
 ## Preparar um reparo por grupo
 
-Use `diagnostico_operacional()` e escolha um ID de `grupos`. Envie
+Use `ver_operacao(visao="diagnostico")` e escolha um ID de `grupos`. Envie
 `preparar_reparo(grupo_id=42)` pelo MCP ou
 `GET /v1/operacao/grupos/42/reparo` com Bearer de supervisor, IA ou curador.
 A consulta não reserva itens. Um grupo sem pendências retorna 404.
@@ -145,7 +145,7 @@ A consulta não reserva itens. Um grupo sem pendências retorna 404.
   Se faltar schema, resolva o contrato do tipo com o curador.
 - As cinco referências ativas mais recentes são do script identificado
   ou, na ausência dele, da mesma fonte, tipo e formato. São metadados.
-  Use `consultar_referencia` para o par mascarado e `listar_referencias`
+  Use `listar_referencias`, com `id` para o par mascarado e sem ele
   se `mais_referencias` for verdadeiro.
 - Com perfil IA, use `testar_script` por bruto e por referência do mesmo
   parser. Envie `propor_script` com exemplos e o ID do grupo. Aguarde a

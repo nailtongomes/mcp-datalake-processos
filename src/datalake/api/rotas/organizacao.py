@@ -1,0 +1,235 @@
+"""Etiquetas, visões, conflitos e anotações (D-20, D-21, D-32)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from sqlalchemy import select
+
+from ... import analises, conhecimento, consulta_sql, curadoria
+from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ...pipeline import NaoEncontrado
+from ...schema import entidades, etiquetas, visoes
+from ..auth import Identidade
+from ..entradas import (
+    TEXTO_CURTO,
+    AnotacoesIn,
+    EtiquetagemFiltroIn,
+    EtiquetagemIn,
+    ResolucaoIn,
+    VisaoIn,
+)
+from .apoio import Contexto, auditar
+
+
+def registrar(app: FastAPI, c: Contexto) -> None:
+    servicos = c.servicos
+    settings = c.settings
+    leitor = c.leitor
+    ia = c.ia
+    curador = c.curador
+
+    @app.post("/v1/etiquetas", tags=["organização"])
+    async def etiquetar(corpo: EtiquetagemIn, ident: Identidade = ia) -> dict[str, int]:
+        """Aplica (ou remove) etiquetas em bloco. Entidade ainda sem dados pode ser etiquetada."""
+        alvo = [normalizar_entidade(e) for e in corpo.entidades]
+        async with servicos.db.escrita() as conn:
+            if corpo.avisar_clientes and not corpo.remover:
+                abre = await curadoria.clientes_que_veem(conn, corpo.etiquetas)
+                if abre:
+                    quem = "; ".join(f"{e}: {', '.join(c)}" for e, c in sorted(abre.items()))
+                    raise HTTPException(
+                        409, f"estes clientes passariam a ver os processos ({quem}): confirme"
+                    )
+            n = await conhecimento.etiquetar(
+                conn, alvo, corpo.etiquetas, ident.impressao, corpo.remover
+            )
+        await auditar(
+            servicos,
+            ident,
+            "desetiquetar" if corpo.remover else "etiquetar",
+            ",".join(corpo.etiquetas),
+            {"entidades": len(alvo), "alteradas": n},
+        )
+        return {"alteradas": n}
+
+    @app.post("/v1/etiquetas:filtro", tags=["organização"])
+    async def etiquetar_filtro(
+        corpo: EtiquetagemFiltroIn, ident: Identidade = ia
+    ) -> dict[str, int]:
+        """Etiqueta (ou remove) tudo o que o filtro alcança, sem listar uma a uma (D-29)."""
+        async with servicos.db.escrita() as conn:
+            n = await analises.etiquetar_filtro(
+                conn, corpo.filtro.filtro(), corpo.etiquetas, ident.impressao, corpo.remover
+            )
+        await auditar(
+            servicos,
+            ident,
+            "desetiquetar_filtro" if corpo.remover else "etiquetar_filtro",
+            ",".join(corpo.etiquetas),
+            {"filtro": corpo.filtro.model_dump(exclude_defaults=True), "alteradas": n},
+        )
+        return {"alteradas": n}
+
+    @app.delete("/v1/etiquetas/{etiqueta}", tags=["organização"])
+    async def apagar_etiqueta(
+        etiqueta: str, forcar: bool = False, ident: Identidade = ia
+    ) -> dict[str, Any]:
+        """Tira a etiqueta de toda a base (fim da campanha). Se ela abre visão de cliente,
+        só com ``forcar=true``."""
+        async with servicos.db.escrita() as conn:
+            r = await analises.apagar_etiqueta(conn, etiqueta, forcar)
+        await auditar(servicos, ident, "apagar_etiqueta", r["etiqueta"], r)
+        return r
+
+    @app.post("/v1/anotacoes:lote", tags=["anotações"])
+    async def anotar(corpo: AnotacoesIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Até 5 mil anotações por chamada (resultado de IA local, planilha do cliente, leitura
+        humana). Ficam separadas dos fatos: não sobrescrevem campo de script; a mesma
+        (entidade, campo, fonte, documento) com valor novo aposenta a anterior.
+
+        Com ``versao_base`` (a ``versao`` da ficha exportada), a resposta lista em
+        ``desatualizadas`` os processos cuja ficha mudou depois da exportação: a anotação é
+        gravada assim mesmo, mas vale refazer a análise deles (D-60)."""
+        registros = [a.registro() for a in corpo.itens]
+        for reg in registros:
+            reg["autor_papel"] = ident.papel
+        bases: dict[str, float] = {}
+        for a, reg in zip(corpo.itens, registros, strict=True):
+            if a.versao_base is not None:
+                bases[reg["entidade"]] = min(a.versao_base, bases.get(reg["entidade"], 1e18))
+        async with servicos.db.escrita() as conn:
+            desatualizadas: list[str] = []
+            for pedaco in [list(bases)[i : i + 500] for i in range(0, len(bases), 500)]:
+                linhas = await conn.execute(
+                    select(
+                        entidades.c.entidade, entidades.c.mudou_em, entidades.c.atualizado_em
+                    ).where(entidades.c.entidade.in_(pedaco))
+                )
+                desatualizadas += [
+                    x.entidade
+                    for x in linhas
+                    if (x.mudou_em or x.atualizado_em) > bases[x.entidade] + 1e-3
+                ]
+            r: dict[str, Any] = dict(
+                await conhecimento.anotar(conn, servicos.biblioteca, registros, ident.impressao)
+            )
+        await auditar(servicos, ident, "anotar", None, r)
+        if bases:
+            r["desatualizadas"] = sorted(desatualizadas)[:500]
+        return r
+
+    @app.delete("/v1/anotacoes/{anotacao_id}", tags=["anotações"])
+    async def retirar(anotacao_id: int, ident: Identidade = ia) -> dict[str, Any]:
+        async with servicos.db.escrita() as conn:
+            try:
+                nome = await conhecimento.retirar_anotacao(conn, servicos.biblioteca, anotacao_id)
+            except LookupError as exc:
+                raise NaoEncontrado(str(exc)) from exc
+        await auditar(servicos, ident, "retirar_anotacao", str(anotacao_id))
+        return {"retirada": anotacao_id, "entidade": nome}
+
+    @app.get("/v1/etiquetas", tags=["organização"])
+    async def listar_etiquetas(_: Identidade = ia) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {"etiquetas": await conhecimento.contar_etiquetas(conn)}
+
+    @app.get("/v1/carteira", tags=["organização"])
+    async def ver_carteira(
+        cliente: str | None = Query(None, pattern=TEXTO_CURTO, description="ia e curador"),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """A carteira de um cliente por etiqueta (D-78): o que o token ``leitor@cliente``
+        enxerga. Leitor vê a própria; ia e curador passam ``?cliente=`` ("ver como")."""
+        alvo = ident.escopo if ident.escopo is not None else cliente
+        if not alvo:
+            raise ValueError("informe ?cliente= (a carteira de qual cliente)")
+        admin = ident.escopo is None
+        async with servicos.db.leitura() as conn:
+            alvo = await conhecimento.carteira_de(conn, alvo)
+            proprias = sorted(await conhecimento.etiquetas_do_cliente(conn, alvo))
+            carteira = set(
+                (await conn.execute(conhecimento.entidades_do_cliente(alvo))).scalars()
+            ) | set((await conn.execute(conhecimento.entidades_da_visao(alvo))).scalars())
+            carteira = {e for e in carteira if CNJ_FORMATADO.fullmatch(e) and not problema_cnj(e)}
+            contagem: dict[str, int] = {}
+            for rotulo, nome in await conn.execute(
+                select(etiquetas.c.etiqueta, etiquetas.c.entidade).where(
+                    etiquetas.c.etiqueta.in_(proprias)
+                )
+            ):
+                if nome in carteira:
+                    contagem[rotulo] = contagem.get(rotulo, 0) + 1
+            donos: dict[str, list[str]] = {}
+            for c, e in (
+                await conn.execute(
+                    select(visoes.c.cliente, visoes.c.etiqueta).where(
+                        visoes.c.etiqueta.in_(proprias)
+                    )
+                )
+            ).all():
+                donos.setdefault(e, []).append(c)
+        itens = []
+        for e in proprias:
+            item: dict[str, Any] = {"etiqueta": e, "processos": contagem.get(e, 0)}
+            outros = sorted(c for c in donos.get(e, []) if c != alvo)
+            # Leitor sabe que a visão é compartilhada, não com quem (D-71, D-78).
+            item["compartilhada"] = outros if admin else bool(outros)
+            itens.append(item)
+        return {
+            "cliente": alvo,
+            "geral": alvo.geral,
+            "processos": len(carteira),
+            "etiquetas": itens,
+            "consulta_sql": not ident.compartilhado
+            and consulta_sql.permitido(f"leitor@{alvo}", "leitor", settings.consulta_sql),
+        }
+
+    @app.get("/v1/visoes", tags=["organização"])
+    async def listar_visoes(_: Identidade = curador) -> dict[str, Any]:
+        """Quem lê o quê: cada cliente (token ``leitor@cliente``) e as etiquetas da visão dele."""
+        async with servicos.db.leitura() as conn:
+            linhas = (
+                await conn.execute(
+                    select(visoes.c.cliente, visoes.c.etiqueta).order_by(
+                        visoes.c.cliente, visoes.c.etiqueta
+                    )
+                )
+            ).all()
+        return {"visoes": [dict(r._mapping) for r in linhas]}
+
+    @app.put("/v1/visoes", tags=["organização"])
+    async def visao(corpo: VisaoIn, ident: Identidade = curador) -> dict[str, Any]:
+        """Cliente passa a ler (ou deixa de ler) toda entidade com a etiqueta."""
+        async with servicos.db.escrita() as conn:
+            await conhecimento.definir_visao(conn, corpo.cliente, corpo.etiqueta, corpo.ativa)
+        await auditar(servicos, ident, "visao", corpo.cliente, corpo.model_dump())
+        return corpo.model_dump()
+
+    @app.post("/v1/entidades/{entidade:path}/resolucoes", tags=["organização"])
+    async def resolver(
+        entidade: str, corpo: ResolucaoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Decide um conflito: o valor passa a valer na visão consolidada. Fontes não mudam."""
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.escrita() as conn:
+            r = await conhecimento.resolver(
+                conn,
+                servicos.biblioteca,
+                nome,
+                corpo.campo,
+                corpo.valor,
+                ident.impressao,
+                corpo.motivo,
+            )
+        await auditar(servicos, ident, "resolver", f"{nome}#{corpo.campo}", corpo.model_dump())
+        return r
+
+    @app.delete("/v1/entidades/{entidade:path}/resolucoes/{campo}", tags=["organização"])
+    async def desfazer(entidade: str, campo: str, ident: Identidade = curador) -> dict[str, str]:
+        nome = normalizar_entidade(entidade)
+        async with servicos.db.escrita() as conn:
+            await conhecimento.desfazer_resolucao(conn, servicos.biblioteca, nome, campo)
+        await auditar(servicos, ident, "desfazer_resolucao", f"{nome}#{campo}")
+        return {"entidade": nome, "campo": campo}

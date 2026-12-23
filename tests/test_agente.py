@@ -29,12 +29,14 @@ def test_radar_e_pacote(cliente: Cliente) -> None:
             await radar.diario(cliente.servicos.db, fim + 1)
 
     cliente.http.portal.call(preparar)
-    r = json.loads(_ferramenta(cliente, "supervisor", "radar_parsers", minimo=1))
+    r = json.loads(_ferramenta(cliente, "supervisor", "ver_operacao", visao="radar", minimo=1))
     alerta = next(a for a in r["alertas"] if a["campo"] == "partes")
     assert alerta["anterior"]["percentual"] == 100 and alerta["atual"]["percentual"] == 0
     assert alerta["afetados"] == 1
     dados = json.loads(
-        _ferramenta(cliente, "ia", "pacote_reparo", nome=alerta["script"], ids=alerta["amostras"])
+        _ferramenta(
+            cliente, "ia", "preparar_reparo", script=alerta["script"], ids=alerta["amostras"]
+        )
     )
     assert dados["fixtures"] and "def extrai" in dados["codigo"]
     entrada = dados["amostras"][0]["entrada"]
@@ -50,7 +52,12 @@ def test_radar_e_pacote(cliente: Cliente) -> None:
     assert proposta["exemplos"]["ok"] == 1, proposta["exemplos"]
     assert not proposta["fixtures"]["quebradas"]
     assert (
-        len(json.loads(_ferramenta(cliente, "supervisor", "relatorios_radar"))["relatorios"]) == 1
+        len(
+            json.loads(_ferramenta(cliente, "supervisor", "ver_operacao", visao="boletins"))[
+                "relatorios"
+            ]
+        )
+        == 1
     )
     assert cliente.get("/v1/operacao/resumo", "ia").json()["radar"]["fim"] == fim
     assert cliente.get("/v1/operacao/radar", "leitor_a").status_code == 403

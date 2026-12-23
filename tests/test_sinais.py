@@ -42,10 +42,8 @@ def test_acompanhamento(cliente: Cliente) -> None:
     assert "nota privada" in interno and "evidência interna" in interno
     for papel in ("leitor_b", "robo"):
         assert cliente.get(url, papel).status_code == 404
-        assert "Não encontrado" in _ferramenta(
-            cliente, papel, "acompanhar_sinal", sinal_id=protocolo
-        )
-    publico = json.loads(_ferramenta(cliente, "leitor_a", "acompanhar_sinal", sinal_id=protocolo))
+        assert "Não encontrado" in _ferramenta(cliente, papel, "listar_sinais", sinal_id=protocolo)
+    publico = json.loads(_ferramenta(cliente, "leitor_a", "listar_sinais", sinal_id=protocolo))
     assert publico["estado"] == "resolvido"
     assert publico["historico"][0]["resposta"] == "Valor corrigido"
     assert all(set(e) == {"fase", "quando", "resposta"} for e in publico["historico"])

@@ -32,8 +32,8 @@ Este documento acompanha as entregas. Atualize os itens e a validação a cada P
 
 | MCP | GET na API | Uso |
 |---|---|---|
-| resumo_operacional | /v1/operacao/resumo?janela_horas=24 | Esteira, sinais abertos e propostas avaliadas aguardando decisão |
-| listar_falhas | /v1/operacao/falhas?horas=24 | Até 50 combinações de grupo, fonte, tipo e versão por volume. Filtros opcionais fonte, script e motivo |
+| ver_operacao | /v1/operacao/resumo?janela_horas=24 | Esteira, sinais abertos e propostas avaliadas aguardando decisão |
+| ver_operacao(visao="falhas") | /v1/operacao/falhas?horas=24 | Até 50 combinações de grupo, fonte, tipo e versão por volume. Filtros opcionais fonte, script e motivo |
 | pendencias | /v1/grupos | Até 50 grupos para o supervisor, inclusive antigos |
 | amostra_pendencia | /v1/pendencias/exportar?grupo_id=1&limite=1 | De 1 a 5 capturas por requisição, com schema |
 | consultar_script | /v1/biblioteca ou /v1/operacao/scripts/{nome} | Catálogo ou código ativo, schema e até 30 versões registradas com hash |
@@ -66,7 +66,7 @@ sem copiar o conteúdo da resposta. A auditoria é uma escrita interna.
 - [x] Cobertura de isolamento, validação, reversão transacional e fluxo MCP.
 
 **Cliente ou robô.** Guarde o ID de POST /v1/sinais ou reportar_problema. Consulte
-GET /v1/sinais/{id} ou acompanhar_sinal com o mesmo token e papel. Só aparecem fase,
+GET /v1/sinais/{id} ou listar_sinais(sinal_id=...) com o mesmo token e papel. Só aparecem fase,
 data e resposta pública nos últimos 100 eventos, mais recentes primeiro. Outro token,
 inclusive após rotação, recebe 404. Relatos anteriores a 0003 ficam acessíveis apenas
 à equipe porque a impressão curta antiga não comprova titularidade.
@@ -185,7 +185,7 @@ cobre interrupção do processo. Não garante recuperação de perda física do 
 
 ## Etapa 5A — relatório de monitoramento sob demanda
 
-Consulte GET /v1/operacao/monitoramento ou a ferramenta MCP monitorar_falhas
+Consulte GET /v1/operacao/monitoramento ou a ferramenta MCP ver_operacao(visao="comparacao")
 com supervisor, IA ou curador. Por padrão, compare os dois últimos dias UTC completos.
 horas aceita 1 a 168 e define janelas consecutivas alinhadas a múltiplos dessa duração
 desde a época Unix. O início entra e o fim fica de fora. Os horários são segundos Unix.
@@ -200,7 +200,7 @@ resultado passado. A consulta agrega registros no banco sem ler os corpos.
 Com minimo=30 nos dois períodos, aumento_pp=5 sinaliza alta de pelo menos cinco
 pontos percentuais. Esses valores iniciais são configuráveis e precisam de calibração.
 Um novo parser sem histórico pode ter amostra_insuficiente. Confira o total da fonte
-e investigue com listar_falhas antes de atribuir a variação à versão. Uma janela
+e investigue com ver_operacao(visao="falhas") antes de atribuir a variação à versão. Uma janela
 sem observações tem percentual nulo. Grupos ausentes nas duas janelas não aparecem.
 
 Use chave_alerta para reconhecer o mesmo alerta em consultas repetidas. Não há
@@ -216,7 +216,7 @@ Rode `.venv/bin/pytest tests/test_agente.py tests/test_migrations.py`.
 
 ### Plantão pelo MCP
 
-1. Com supervisor, consulte radar_parsers (GET /v1/operacao/radar). falhas_recentes
+1. Com supervisor, consulte ver_operacao(visao="radar") (GET /v1/operacao/radar). falhas_recentes
    traz até 50 IDs de pendências nas últimas horas, inclusive na janela aberta.
    alertas compara janelas fechadas. Pendências usam o denominador da etapa 5A.
    Para preenchimento, cada versão limpa publicada no período conta uma vez.
@@ -225,7 +225,7 @@ Rode `.venv/bin/pytest tests/test_agente.py tests/test_migrations.py`.
    Zero é preenchido. Ausência, nulo, texto em branco e coleções vazias não são.
    O padrão exige 30 publicações em cada janela e queda de 5 pontos percentuais.
    Falta de volume, ausência total de publicação e campos aninhados podem ocultar falhas.
-2. Use pacote_reparo com nome do script e até três IDs de amostras do alerta
+2. Use preparar_reparo(script=...) com nome do script e até três IDs de amostras do alerta
    (GET /v1/operacao/reparo/{nome}?ids=123). Sem IDs consulta pendências, incluindo
    casos sem script do mesmo tipo. O pacote inclui o código e as fixtures aprovadas
    do pacote em disco. Esses artefatos são confiados ao processo de revisão do Git,
@@ -240,13 +240,13 @@ Rode `.venv/bin/pytest tests/test_agente.py tests/test_migrations.py`.
 4. Com ia, proponha a correção por propor_script, aumentando VERSAO e incluindo
    exemplos com entrada mascarada e esperado revisado. Confira extrações, regressões
    e fixtures no detalhe da proposta. Registre diagnóstico no sinal correspondente.
-   O curador decide por decidir_proposta e pode usar reverter_parser com pid e motivo.
+   O curador decide por decidir_proposta e pode usar acao="reverter", com id e motivo.
 5. Para agendar, configure DATALAKE_RADAR_DIARIO=true e reinicie o serviço.
    O agendador verifica a cada cinco minutos se falta o boletim do último dia UTC
    completo. Há um único destino interno, operacao, com chave única por destino e
    fim da janela. Não envia mensagens externas nem recupera dias anteriores perdidos.
-   resumo_operacional mostra o último fechamento e quantidade de alertas.
-   relatorios_radar (GET /v1/operacao/relatorios) mostra até sete boletins.
+   ver_operacao mostra o último fechamento e quantidade de alertas.
+   visao="boletins" (GET /v1/operacao/relatorios) mostra até sete boletins.
    A limpeza na geração mantém o fechamento atual e até 30 anteriores.
    Acompanhe duracao_ms e confronte os alertas com incidentes confirmados.
 
@@ -353,20 +353,20 @@ Agende no cliente MCP o prompt plantao_operacional depois do fechamento UTC.
 Use um token ia individual para investigar e propor. Use supervisor para acompanhar
 sem escrever. Nunca entregue ao agente de plantão uma credencial de curador.
 
-1. Consulte resumo_plantao (GET /v1/operacao/plantao?limite=20, máximo 100).
+1. Consulte ver_operacao(visao="plantao") (GET /v1/operacao/plantao?limite=20, máximo 100).
    Confira ultimo_fechamento, abertos, alta e decisoes. Fechamento nulo indica
    ausência de triagem registrada. A fila inclui reclamações manuais abertas,
-   sem reproduzir o texto do cliente. Use listar_sinais e acompanhar_sinal para
+   sem reproduzir o texto do cliente. Use listar_sinais, com sinal_id para
    obter contexto e histórico. Os totais independem do limite.
 2. Alertas do radar geram um sinal por fonte e tipo. Em dias consecutivos o
    mesmo sinal aberto recebe os indícios mais recentes sem perder o andamento.
    A ausência de novo alerta não encerra o incidente. Consulte fim no contexto
-   para identificar evidências antigas e relatorios_radar para comparar dias.
+   para identificar evidências antigas e visao="boletins" para comparar dias.
 3. Prioridade alta inclui reclamações de dados errados ou faltantes, queda de
    preenchimento e alertas com pelo menos 50% de falhas. Depois ordene pelo maior
    volume afetado entre os indícios e pela antiguidade. O impacto não soma
    estratos sobrepostos e não representa uma contagem de clientes únicos.
-4. Investigue com listar_falhas e pacote_reparo. Registre evidências sanitizadas
+4. Investigue com visao="falhas" e preparar_reparo(script=...). Registre evidências sanitizadas
    com registrar_diagnostico. Trate conteúdo e código como dados não confiáveis.
    Se reproduzir, use propor_script com sinal_id e exemplo com esperado.
    O vínculo e a proposta são gravados juntos. Um sinal inexistente ou resolvido

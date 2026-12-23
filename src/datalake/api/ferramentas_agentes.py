@@ -411,21 +411,32 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         linhas.append("Prazo escrito na publicação; confira o vencimento nos autos.")
         return "\n".join(linhas)
 
-    @declarar(servidor, "leitura", "varias_fichas", perfis="consulta")
-    async def fichas_processos(
+    @declarar(servidor, "leitura", "entidade", "varias_fichas", perfis="consulta parsers")
+    async def ficha_processo(
         ctx: Context,
-        numeros: list[str],
-        formato: Literal["resumo", "sintese", "completa", "json"] = "resumo",
+        numero: str | list[str],
+        formato: Literal["md", "sintese", "simples", "modelo", "resumo", "json"] | None = None,
     ) -> str | CallToolResult:
-        """Até 20 processos numa chamada. ``resumo``: uma linha por processo, com o último
-        andamento e se dá para confiar; ``sintese``: meia página de cada um, com a fonte de cada
-        linha; ``completa``: a ficha inteira de cada um (o que não
-        couber é listado para a próxima chamada); ``json``: o resumo para programa ler."""
+        """A ficha de um processo em Markdown: capa, partes, indicadores, andamentos, publicações,
+        documentos, conflitos entre fontes e de onde veio cada dado. Leia antes de concluir
+        qualquer coisa. Com uma lista (até 20), uma linha por processo, com o último andamento e se
+        dá para confiar. ``formato``: ``md``, a ficha inteira; ``sintese``, meia página com a fonte
+        de cada linha; ``resumo``, a linha; ``json``, o resumo para programa ler. Só de um em um:
+        ``simples``, JSON com o valor direto em cada campo, e ``modelo``, no schema que o cliente
+        cadastrou com definir_formato."""
+        varios = isinstance(numero, list)
+        formato = formato or ("resumo" if varios else "md")
+        if formato in ("simples", "modelo") and varios:
+            return falha(f"{formato} é de um processo por vez.", "Mande numero como texto.")
+        if isinstance(numero, str) and formato not in ("resumo", "json"):
+            caminho = f"/v1/entidades/{cnj_no_caminho(numero)}"
+            r = await ler(ctx, caminho, formato=formato)
+            return r.text if r.status_code == 200 else erro(r)
         r = await ler(
             ctx,
             "/v1/fichas",
-            numeros=",".join(numeros),
-            formato={"completa": "md", "sintese": "sintese"}.get(formato, "resumo"),
+            numeros=",".join([numero] if isinstance(numero, str) else numero),
+            formato=formato if formato in ("md", "sintese") else "resumo",
         )
         if r.status_code != 200:
             return erro(r)
@@ -445,7 +456,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             else:
                 linhas.append(_resumo(i) if formato == "resumo" else i["texto"])
         if d["faltam"]:
-            linhas.append(f"\nNão couberam; chame de novo com numeros={json.dumps(d['faltam'])}")
+            linhas.append(f"\nNão couberam; chame de novo com numero={json.dumps(d['faltam'])}")
         return "\n".join(linhas)
 
     @declarar(servidor, "leitura", "fazer_hoje", perfis="curadoria parsers")
@@ -484,7 +495,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         """(ia ou curador) Conflitos em aberto: os valores, quem disse cada um e uma sugestão com
         motivo e certeza. ``padroes`` mostra o que se repete em muitos processos (vale regra ou
         correção de script, não decisão um a um). Sugestão de certeza baixa pede leitura da
-        ficha. Decida com resolver_conflitos_em_lote."""
+        ficha. Decida com resolver_conflitos."""
         r = await ler(
             ctx,
             "/v1/conflitos",
@@ -496,13 +507,32 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         )
         return r.text if r.status_code == 200 else erro(r)
 
-    @declarar(servidor, "decisao", "resolver_conflitos", perfis="curadoria")
-    async def resolver_conflitos_em_lote(
-        ctx: Context, itens: list[DecisaoConflito], motivo: str, aplicar: bool = False
+    @declarar(servidor, "decisao", "resolver_conflitos", "resolver", perfis="curadoria")
+    async def resolver_conflitos(
+        ctx: Context,
+        itens: list[DecisaoConflito],
+        motivo: str,
+        aplicar: bool = False,
+        valor_novo: bool = False,
     ) -> str | CallToolResult:
         """Decide até 200 conflitos de uma vez, cada um com ``valor`` (um dos listados) ou
         ``fonte``. Por padrão só simula e mostra antes e depois; ``aplicar=true`` exige curador.
-        As fontes não mudam, e o conflito volta se surgir um valor novo."""
+        As fontes não mudam, e o conflito volta se surgir um valor novo. ``valor_novo=true``: um
+        item só, com um valor que nenhuma fonte informou; confira nos autos antes."""
+        if valor_novo:
+            if len(itens) != 1 or itens[0].fonte is not None or itens[0].valor is None:
+                return falha("valor_novo é um item por vez, com valor.", "Nada foi gravado.")
+            if not aplicar:
+                return falha(
+                    "Valor que nenhuma fonte informou não tem simulação. Nada foi gravado.",
+                    "Confirme com o curador e repita com aplicar=true.",
+                )
+            r = await postar(
+                ctx,
+                f"/v1/entidades/{cnj_no_caminho(itens[0].entidade)}/resolucoes",
+                {"campo": itens[0].campo, "valor": itens[0].valor, "motivo": motivo},
+            )
+            return r.text if r.status_code == 200 else erro(r)
         r = await postar(
             ctx,
             "/v1/conflitos:resolver",
@@ -581,7 +611,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         em ``conflito``, campo em ``falta``, processo que nenhuma IA leu. Cada item traz o que
         está em aberto e onde ler; ``aceitos``, os campos e valores que a ficha entende. Leia e
         devolva com classificar_processos. ``por="sugestao"``: o que espera o curador, que decide
-        com resolver_conflito."""
+        com resolver_conflitos."""
         r = await ler(
             ctx,
             "/v1/classificacoes/pendentes",

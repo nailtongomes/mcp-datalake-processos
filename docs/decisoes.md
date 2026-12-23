@@ -1867,3 +1867,33 @@ Completa D-106 e D-151, e substitui o limite de 50 mil caracteres desta. A API c
   arquivo e manda o texto junto. Usa o `pdftotext`, se houver, ou o `pypdf`.
 - PDF que é só imagem é avisado. Não há OCR: ele fica com quem captura.
 - Guarda até 1 milhão de caracteres por arquivo. A leitura continua em pedaços.
+
+## Menos peças para operar (0.19.0)
+
+**D-161. Uma ferramenta por pergunta, não por rota.**
+Completa D-107, D-142 e D-143. A equipe tinha 100 ferramentas no MCP, muitas delas recortes da mesma pergunta.
+
+- Só se junta o que tem o mesmo efeito: leitura com leitura, decisão com decisão. O aviso de que a ferramenta grava
+  continua valendo para ela inteira.
+- Argumento que não vale para o recorte pedido é erro, e nada é feito.
+- Ação com alcance grande nunca é o padrão: `reanalisar` exige `numero` ou `defasadas=true`.
+- O nome antigo responde com o nome novo, sem executar. As rotas da API não mudaram.
+- Um teste segura o total. Ferramenta nova pede, antes, ver se cabe em uma que já existe.
+
+**D-162. Cada fonte tem uma nota, comparada com ela mesma.**
+Completa D-45. O parser que falha já virava alerta; o que lê, mas traz menos, passava.
+
+- Nota de 0 a 10: a parte das capturas que algum parser entendeu, vezes o quanto elas preencheram do que se espera
+  daquele tipo de dado.
+- Campo que a fonte nunca informou não tira ponto. Processo em segredo não conta. Acervo antigo também não.
+- "Piorou" é cair 1 ponto, ou um campo cair 20 pontos percentuais, contra o período anterior de mesmo tamanho. Com
+  menos de 10 leituras em um dos períodos, não há comparação.
+- É amostra: até 100 leituras por fonte, tipo e período. A nota aponta onde olhar; não muda ficha nem parser.
+
+**D-163. A API e o painel em arquivos por assunto.**
+`api/app.py` e `ui.html` tinham crescido até ninguém achar nada.
+
+- As rotas ficam em `api/rotas/`, um arquivo por assunto, e os corpos de pedido em `api/entradas.py`. `app.py` só monta
+  o serviço.
+- O painel fica em `api/ui/`. O servidor junta as partes numa página só: sem etapa de build e sem pedido a mais do
+  navegador (D-77).

@@ -47,7 +47,7 @@ def catalogo(
     if papel != "amostras":
         permitidas.discard("amostras_recentes")
     if not consulta_sql.permitido(ident.rotulo, papel, settings.consulta_sql):
-        permitidas.discard("consultar_sql")
+        permitidas -= {"consultar_sql", "consulta_esquema"}
     limites: dict[str, dict[str, Any]] = {}
     if papel == "amostras":
         limites["amostras_recentes"] = {
@@ -59,9 +59,8 @@ def catalogo(
         limites["amostra_pendencia"] = {"sanitizar": True}
         limites["inspecionar_captura"] = {"sanitizar": True}
     if papel == "ia":
-        limites["reanalisar_defasadas"] = {"aplicar": False}
-        limites["reanalisar_processo"] = {"aplicar": False}
-        limites["resolver_conflitos_em_lote"] = {"aplicar": False}
+        limites["reanalisar"] = {"aplicar": False}
+        limites["resolver_conflitos"] = {"aplicar": False}
         limites["arquivar_script_local"] = {"nome": None}
     if ident.escopo is not None:
         # O cliente pede com solicitar_captura; duas ferramentas para o mesmo fim confundem.
@@ -70,14 +69,14 @@ def catalogo(
         limites["consultar_script"] = {"nome": None}
         limites["consultar_adaptadores"] = {"pid": None}
     if papel in ("leitor", "robo"):
-        limites["acompanhar_sinal"] = {"somente_proprios": True}
+        limites["listar_sinais"] = {"sinal_id": "obrigatorio", "somente_proprios": True}
     if ident.compartilhado:
         permitidas.intersection_update(LEITURAS_COMPARTILHADAS | ESCRITAS_COMPARTILHADAS)
         if ident.solicitar:
             permitidas |= SOLICITAR_COMPARTILHADO
         limites = {
             "o_que_mudou": {"somente_processos": True},
-            "acompanhar_sinal": {"somente_proprios": True},
+            "listar_sinais": {"sinal_id": "obrigatorio", "somente_proprios": True},
         }
     elif ident.escopo is None:
         # Só cliente pede; quem cura usa a fila.

@@ -99,7 +99,7 @@ def test_nas_rotas_e_no_mcp(cliente: Cliente) -> None:
     assert item["texto"].startswith(f"# Processo {numero}")
     for ferramenta, args in (
         ("ficha_processo", {"numero": numero}),
-        ("fichas_processos", {"numeros": [numero]}),
+        ("ficha_processo", {"numero": [numero]}),
         ("obter_processos", {"numeros": [numero]}),
     ):
         saida = _ferramenta(cliente, "ia", ferramenta, formato="sintese", **args)

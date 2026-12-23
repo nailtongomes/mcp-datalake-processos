@@ -46,7 +46,7 @@ quais ferramentas oferecer ao agente. Leia também `restricoes`.
   `consultar_adaptadores` orientam a omitir esses argumentos e listar apenas.
 - `somente_proprios` limita o acompanhamento aos protocolos do mesmo titular.
 - Para o supervisor, mantenha `sanitizar` verdadeiro nas amostras e inspeções.
-  Para IA, use `aplicar=false` em `reanalisar_processo`.
+  Para IA, use `aplicar=false` em `reanalisar`.
 - Tokens de amostras recebem a janela e o limite configurados. `expira_em`
   indica o instante Unix em segundos ou null quando não há expiração.
   Esse perfil usa `capacidades` e não tem acesso a `identidade`.

@@ -1,14 +1,17 @@
-"""O corpo de uma captura, comum às rotas que gravam e às que só ensaiam."""
+"""O corpo de cada pedido da API: o que as rotas aceitam receber."""
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from .. import coletores
+from .. import coletores, pedidos
+from ..analises import Filtro
+from ..chaves import normalizar_entidade
 from ..ingestao import Entrada
 
 TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
@@ -64,3 +67,419 @@ class BrutoIn(BaseModel):
     def entrada(self) -> Entrada:
         dados = self.model_dump(exclude={"fonte", "entidade", "tipo"})
         return Entrada(**dados)
+
+
+class LoteIn(BaseModel):
+    itens: list[BrutoIn] = Field(min_length=1)
+
+
+class ClassificadoIn(BaseModel):
+    """Dado já no formato do schema do tipo, classificado por um serviço externo (D-65)."""
+
+    chave: str | None = Field(default=None, max_length=300, description="fonte:entidade:tipo")
+    fonte: str | None = Field(default=None, max_length=80, description="quem trouxe o dado")
+    entidade: str | None = Field(default=None, max_length=200, description="o CNJ")
+    tipo: str | None = Field(default=None, max_length=80, description="capa, movimentacao...")
+    dados: dict[str, Any] = Field(description="no formato de GET /v1/tipos/{tipo}/schema")
+    origem: str | None = Field(default=None, max_length=2000)
+    clientes: list[Annotated[str, Field(pattern=TEXTO_CURTO)]] = Field(
+        default_factory=list, max_length=200
+    )
+    etiquetas: str | list[Annotated[str, Field(max_length=2000)]] = Field(
+        default_factory=list, max_length=2000
+    )
+    capturado_em: datetime | None = None
+    autor: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,39}$")
+
+    @model_validator(mode="after")
+    def _montar_chave(self) -> ClassificadoIn:
+        partes = (self.fonte, self.entidade, self.tipo)
+        if self.chave is None:
+            if not all(partes):
+                raise ValueError("envie chave (fonte:entidade:tipo) ou fonte, entidade e tipo")
+            self.chave = ":".join(p.strip() for p in partes if p)
+        elif any(partes):
+            raise ValueError("envie chave ou fonte/entidade/tipo, não os dois")
+        return self
+
+    def entrada(self) -> Entrada:
+        assert self.chave is not None
+        return Entrada(
+            chave=self.chave,
+            conteudo=self.dados,
+            origem=self.origem,
+            motor=self.autor,
+            formato="json",
+            clientes=self.clientes,
+            etiquetas=self.etiquetas,
+            capturado_em=self.capturado_em,
+        )
+
+
+class ClassificadosIn(BaseModel):
+    itens: list[ClassificadoIn] = Field(min_length=1, max_length=500)
+
+
+class VarreduraIn(BaseModel):
+    """Uma consulta por CPF, CNPJ ou OAB num tribunal ou sistema (D-66): quantos processos a
+    fonte disse ter. A base calcula quantos são novos para ela e a variação desde a última."""
+
+    tribunal: str | None = Field(default=None, max_length=20, description="TJRN, TRF5...")
+    sistema: str | None = Field(default=None, pattern=r"^[a-z0-9._-]{1,60}$")
+    total: int | None = Field(default=None, ge=0, description="o total que a fonte informou")
+    consultado_em: str | None = Field(default=None, max_length=25)
+
+
+class DescobertasIn(BaseModel):
+    """Resultado de um serviço de descoberta (D-56): cada item vira a ficha mínima do processo.
+
+    Item: ``{"numero": "<CNJ>"}`` e, quando a busca achar, ``classe``, ``data_distribuicao``,
+    ``tribunal``, ``segredo_justica``, ``polo_ativo``/``polo_passivo`` (nomes ou objetos com
+    ``nome``, ``documento``, ``advogados``) e ``busca``. Uma planilha de 5 mil CNJs para
+    conferir arquivamento cabe num lote só: mande só os números e a etiqueta do serviço."""
+
+    itens: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)
+    etiquetas: str | list[Annotated[str, Field(max_length=80)]] = Field(
+        default_factory=list, description='etiquetas de todos os itens: "servico_x;cliente_y"'
+    )
+    clientes: list[Annotated[str, Field(pattern=TEXTO_CURTO)]] = Field(
+        default_factory=list, max_length=200
+    )
+    busca: str | None = Field(
+        default=None,
+        max_length=140,
+        description="de onde vieram, para os itens sem busca: oab:RN12345",
+    )
+    motor: str | None = Field(default=None, pattern=TEXTO_CURTO)
+    varredura: VarreduraIn | None = Field(
+        default=None, description="registra a varredura (com ``busca``): data, total e novos"
+    )
+
+    @model_validator(mode="after")
+    def _algo(self) -> DescobertasIn:
+        if not self.itens and self.varredura is None:
+            raise ValueError("mande itens, ou a varredura (que pode não ter achado nada)")
+        if self.varredura is not None and not self.busca:
+            raise ValueError("varredura precisa de busca: cpf:..., cnpj:... ou oab:UF123")
+        return self
+
+
+class ClassificacaoIn(BaseModel):
+    dados: dict[str, Any]
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
+
+
+class DevolvidoIn(BaseModel):
+    bruto_id: int
+    dados: dict[str, Any]
+
+
+class ScriptIn(BaseModel):
+    nome: str = Field(pattern=r"^[a-z][a-z0-9_]{0,119}$")
+    codigo: str = Field(min_length=20, max_length=500_000)
+
+
+class DevolucaoIn(BaseModel):
+    """Lote processado por fora (D-48): os dados e, se houver, o script que os gerou."""
+
+    itens: list[DevolvidoIn] = Field(default_factory=list, max_length=500)
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
+    script: ScriptIn | None = None
+    amostra: int = Field(default=100, ge=1, le=1000)
+
+
+class ExemploIn(BaseModel):
+    entrada: str = Field(min_length=1, max_length=2_000_000, description="a captura como chega")
+    esperado: Any = Field(default=None, description="a saída que o script deve dar (dados)")
+    entidade: str | None = Field(default=None, max_length=200)
+
+
+class PropostaIn(ScriptIn):
+    sinal_id: int | None = Field(None, gt=0)
+    grupo_id: int | None = None
+    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
+    amostra: int = Field(default=100, ge=1, le=1000)
+    exemplos: list[ExemploIn] = Field(
+        default_factory=list,
+        max_length=20,
+        description="casos (entrada e saída esperada) rodados no processo isolado (D-73)",
+    )
+
+
+class DecisaoIn(BaseModel):
+    reprocessar_pendentes: bool = True
+    motivo: str | None = Field(default=None, max_length=500)
+    forcar: bool = False  # compatibilidade: não remove bloqueios
+    aceitar_perdas: bool = Field(
+        default=False,
+        description="curador: aprova o script que tira campos ou itens (veja backtest.perde), "
+        "quando é só isso que impede; exige motivo",
+    )
+
+
+class ReleituraIn(BaseModel):
+    acao: Literal["aceitar", "manter"]
+    motivo: str = Field(min_length=3, max_length=500)
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=500, description="vazio: todas as que esperam"
+    )
+
+
+class DescarteIn(BaseModel):
+    motivo: str = Field(min_length=3, max_length=300)
+
+
+class EtiquetagemIn(BaseModel):
+    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
+    remover: bool = False
+    avisar_clientes: bool = Field(
+        default=False,
+        description="true: se a etiqueta abre os processos a algum cliente, responde 409 com os "
+        "nomes em vez de aplicar; repita com false para confirmar",
+    )
+
+
+class FiltroIn(BaseModel):
+    """Recorte da base (o mesmo de ``GET /v1/entidades``)."""
+
+    q: str | None = Field(default=None, max_length=200)
+    etiqueta: str | None = Field(
+        default=None, max_length=800, description="uma ou várias: a;b (todas), !c (sem)"
+    )
+    sem_etiqueta: bool = False
+    conflitos: bool = False
+    fonte: str | None = Field(default=None, pattern=TEXTO_CURTO)
+    novidades_desde: str | None = Field(default=None, max_length=25)
+    alterado_desde: str | None = Field(default=None, max_length=25)
+    tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
+    minima: bool = False
+    apenas_parciais: bool = False
+    documento: str | None = Field(default=None, max_length=20)
+    oab: str | None = Field(default=None, max_length=20)
+    polo: Literal["ativo", "passivo", "outros"] | None = None
+    tribunal: str | None = Field(default=None, max_length=20)
+    classe: str | None = Field(default=None, max_length=120)
+    fase: str | None = Field(default=None, max_length=40)
+    distribuido_desde: str | None = Field(default=None, max_length=10)
+    distribuido_ate: str | None = Field(default=None, max_length=10)
+    valor_min: float | None = None
+    valor_max: float | None = None
+    parado_ha_dias: int | None = Field(default=None, ge=0, le=36500)
+    sem_atualizacao_dias: int | None = Field(default=None, ge=0, le=36500)
+    falta: str | None = Field(default=None, max_length=40)
+
+    def filtro(self) -> Filtro:
+        return Filtro(**self.model_dump())
+
+
+class EtiquetagemFiltroIn(BaseModel):
+    filtro: FiltroIn
+    etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
+    remover: bool = False
+
+
+class ListaIn(BaseModel):
+    etiqueta: str = Field(max_length=80, description="nome da relação (ex.: cliente-x-2026-12)")
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=100_000
+    )
+    texto: str | None = Field(
+        default=None,
+        max_length=5_000_000,
+        description="CNJs colados de planilha, qualquer separador",
+    )
+    dias: int = Field(default=30, ge=0, le=3650, description="captura mais velha que isso: refazer")
+
+
+class AnotacaoIn(BaseModel):
+    autor_nome: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"\S")
+    entidade: str = Field(max_length=200)
+    campo: str = Field(pattern=r"^[a-z][a-z0-9_]{0,79}$", description="ex.: valor_condenacao")
+    valor: Any = Field(description="texto, número, booleano, lista ou objeto (até 10 KB)")
+    fonte: str = Field(pattern=r"^[a-z0-9][a-z0-9._:-]{0,79}$", description="ex.: ia-local")
+    documento: str | None = Field(default=None, max_length=100, description="id do documento")
+    categoria: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    evidencia: str | None = Field(default=None, max_length=4000)
+    confianca: str | None = Field(default=None, max_length=20)
+    gerado_em: str | None = Field(default=None, max_length=25)
+    versao_base: float | None = Field(
+        default=None,
+        description="a `versao` da ficha exportada em /v1/analises/fichas sobre a qual a "
+        "análise foi feita: a resposta avisa se a ficha mudou desde então",
+    )
+
+    def registro(self) -> dict[str, Any]:
+        if self.valor is None or len(json.dumps(self.valor, ensure_ascii=False)) > 10_000:
+            raise ValueError(f"{self.entidade}#{self.campo}: valor vazio ou maior que 10 KB")
+        dados = self.model_dump(exclude={"versao_base"})
+        return {**dados, "entidade": normalizar_entidade(self.entidade)}
+
+
+class AnotacoesIn(BaseModel):
+    itens: list[AnotacaoIn] = Field(min_length=1, max_length=5000)
+
+
+class ContatoIn(BaseModel):
+    pessoa: str = Field(max_length=40, description="CPF, CNPJ ou OAB (RN12345), com ou sem prefixo")
+    tipo: Literal["telefone", "email", "endereco", "outro"]
+    valor: str = Field(min_length=3, max_length=500)
+    fonte: str = Field(pattern=r"^[a-z0-9][a-z0-9._:-]{0,79}$", description="ex.: peticao-inicial")
+    entidade: str | None = Field(default=None, max_length=200, description="processo de origem")
+    evidencia: str | None = Field(default=None, max_length=2000)
+    confianca: str | None = Field(default=None, max_length=20)
+    coletado_em: str | None = Field(default=None, max_length=25)
+
+
+class ContatosIn(BaseModel):
+    itens: list[ContatoIn] = Field(min_length=1, max_length=5000)
+
+
+_SISTEMA = r"^[a-z0-9._-]{1,60}$"
+
+
+_PECA = r"^[a-z][a-z0-9_]{0,39}$"
+
+
+LEITOR_MAX_PEDIDOS = 500
+
+
+LEITOR_PRIORIDADE_MAX = 5
+
+
+class ConsultaSqlIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    sql: str = Field(min_length=6, max_length=20_000, description="um SELECT sobre as visões")
+    limite: int | None = Field(default=None, ge=1, le=100_000)
+    formato: Literal["json", "csv"] = "json"
+
+
+class FrescorIn(BaseModel):
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
+    dias: float = Field(default=30, ge=0, le=3650, description="mais velha que isso: velha")
+
+
+class PedidoIn(BaseModel):
+    entidade: str = Field(max_length=200, description="número CNJ (com ou sem máscara)")
+    peca: str = Field(pattern=_PECA, description="capa, peticao_inicial, copia_integral...")
+    alvo: str | None = Field(default=None, max_length=160, description="id do documento")
+    sistema: str | None = Field(default=None, pattern=_SISTEMA, description="força o sistema")
+    prioridade: int | None = Field(default=None, ge=0, le=9)
+
+
+class PedidosIn(BaseModel):
+    itens: list[PedidoIn] = Field(default_factory=list, max_length=5000)
+    etiqueta: str | None = Field(
+        default=None, max_length=80, description="pede a peça para todos desta etiqueta"
+    )
+    peca: str | None = Field(default=None, pattern=_PECA, description="peça, com etiqueta")
+    alvo: str | None = Field(default=None, max_length=160)
+    sistema: str | None = Field(default=None, pattern=_SISTEMA)
+    prioridade: int = Field(default=0, ge=0, le=9)
+    lote: str | None = Field(default=None, pattern=pedidos.LOTE.pattern)
+    validade_dias: float | None = Field(default=None, gt=0, le=365)
+    se_mais_velho_que_dias: float | None = Field(
+        default=None, ge=0, le=3650, description="não pede o que a base já tem desde então"
+    )
+    carteira: str | None = Field(
+        default=None,
+        max_length=80,
+        description="leitor: etiqueta de uma visão sua; os processos pedidos entram nela",
+    )
+    numeros: list[Annotated[str, Field(max_length=40)]] = Field(
+        default_factory=list, max_length=5000, description="CNJs: pede ``pecas`` para todos"
+    )
+    parciais: bool = Field(
+        default=False, description="pede ``pecas`` para as fichas com captura parcial"
+    )
+    falta: str | None = Field(
+        default=None,
+        max_length=40,
+        description="pede só o que pode trazer este dado, onde falta (GET /v1/faltas); "
+        "soma com etiqueta e escolhe a peça sozinho",
+    )
+    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(
+        default_factory=list,
+        max_length=6,
+        description="com numeros, etiqueta ou parciais; dados = capa e movimentos",
+    )
+    simular: bool = Field(default=False, description="conta o que seria pedido e não grava")
+
+
+class ReservaIn(BaseModel):
+    model_config = {"extra": "forbid"}  # campo com nome errado é erro, não silêncio (pré-prod 3)
+
+    sistema: str = Field(pattern=_SISTEMA, description="sistema em que o worker está logado")
+    worker: str = Field(default="robo", pattern=TEXTO_CURTO)
+    n: int = Field(default=10, ge=1, le=100)
+    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(default_factory=list)
+    tribunais: list[Annotated[str, Field(pattern=r"^\d\.\d{2}$")]] = Field(
+        default_factory=list, description="J.TR que o sistema atende, além do catálogo"
+    )
+    espera: float = Field(default=0, ge=0, le=60, description="segundos de espera longa")
+
+
+class RespostaIn(BaseModel):
+    resultado: Literal["nao_encontrado", "sem_acesso", "inexistente", "erro"]
+    sistema: str | None = Field(default=None, pattern=_SISTEMA)
+    motivo: str | None = Field(default=None, max_length=2000)
+
+
+class CancelamentoIn(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=5000)
+    lote: str | None = Field(default=None, pattern=pedidos.LOTE.pattern)
+
+
+class VisaoIn(BaseModel):
+    cliente: str = Field(pattern=TEXTO_CURTO)
+    etiqueta: str = Field(max_length=80)
+    ativa: bool = True
+
+
+class ReanaliseIn(BaseModel):
+    aplicar: bool = False  # sem aplicar: só simula e devolve a diferença (D-39)
+
+
+class ReanaliseLoteIn(BaseModel):
+    entidades: list[str] = Field(default_factory=list, max_length=200)
+    script: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,120}$")
+    defasadas: bool = False  # as entidades com chave vinda de versão velha de script
+    fonte: str | None = Field(default=None, pattern=TEXTO_CURTO)  # defasadas desta fonte
+    depois_de: str | None = Field(default=None, max_length=200)  # o ``proximo`` da anterior
+    aplicar: bool = False
+    limite: int = Field(default=50, ge=1, le=200)
+
+
+class ResolucaoIn(BaseModel):
+    campo: str = Field(max_length=80)
+    valor: Any
+    motivo: str | None = Field(default=None, max_length=500)
+
+
+SINAIS_CLIENTE_POR_DIA = 50
+
+
+SINAL_CONTEXTO_MAX = 4_000
+
+
+class SinalIn(BaseModel):
+    categoria: Literal["dado_errado", "dado_faltando", "desatualizado", "erro", "lento", "sugestao"]
+    texto: str = Field(min_length=3, max_length=4000, description="o que está errado ou falta")
+    entidade: str | None = Field(default=None, max_length=200)
+    chave: str | None = Field(default=None, max_length=300)
+    contexto: dict[str, Any] | None = Field(
+        default=None, description="livre e pequeno: ferramenta MCP, campo, valor esperado..."
+    )
+
+
+class AndamentoSinalIn(BaseModel):
+    responsavel: str | None = Field(None, min_length=1, max_length=80, pattern=r"\S")
+    fase: Literal["investigando", "diagnosticado", "correcao_proposta", "validacao", "reaberto"]
+    nota: str = Field(min_length=3, max_length=2000, pattern=r"\S")
+    grupo_id: int | None = Field(None, gt=0)
+    proposta_id: int | None = Field(None, gt=0)
+
+
+class ResolucaoSinalIn(BaseModel):
+    resposta_cliente: str | None = Field(None, min_length=3, max_length=2000)
+    resolucao: str = Field(min_length=3, max_length=2000)
