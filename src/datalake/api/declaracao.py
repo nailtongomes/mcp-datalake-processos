@@ -7,6 +7,7 @@ de cada conexão, o teste das instruções e ``docs/ferramentas.md`` leem daqui.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
@@ -66,7 +67,12 @@ def declarar(
         texto = " ".join((funcao.__doc__ or "").split())
         resumo = texto.split(". ")[0].rstrip(".") + "."
         FERRAMENTAS[nome] = Ferramenta(nome, tipo, rotas, nomes, resumo, saida)
-        servidor.tool(annotations=_ANOTACOES[tipo], structured_output=False)(funcao)
+        servidor.tool(
+            # Até o Python 3.12, a docstring leva junto o recuo do código, que o agente pagaria.
+            description=inspect.cleandoc(funcao.__doc__ or ""),
+            annotations=_ANOTACOES[tipo],
+            structured_output=False,
+        )(funcao)
         return funcao
 
     return registrar
