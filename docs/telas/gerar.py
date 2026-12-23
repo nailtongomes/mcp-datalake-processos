@@ -185,7 +185,9 @@ def capturar(url: str) -> list[str]:
         def aba(nome: str) -> None:
             pagina.evaluate("nome => trocar(nome)", nome)
             pagina.wait_for_load_state("networkidle")
+            pagina.wait_for_timeout(300)
 
+        entrar("curador")
         aba("hoje")
         pagina.click("[data-conflitos]")
         pagina.evaluate("document.querySelector('#esquerda').scrollTo(0, 0); scrollTo(0, 0)")
