@@ -39,27 +39,32 @@ async function verProposta(id) {
   const aberta = p.estado === "avaliada";
   const podeAprovar = a.aprovavel && (!aberta || a.isolamento);
   const teste = a.backtest || {};
+  const desfaz = p.estado === "aprovada" && !a.reversao && eu.papel === "curador";
   det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos?.total != null ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
         <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""} ${a.so_perda ? "hidden" : ""}>Aprovar</button>
         ${!podeAprovar && a.so_perda && a.isolamento ? '<button class="primario" id="pAceitar">Aprovar aceitando a perda</button>' : ""}
-        <button id="pRecusar">Recusar</button></div>` : ""}</div>
+        <button id="pRecusar">Recusar</button></div>` : ""}
+      ${a.vigia ? `<div class="campo"><span>depois da troca</span><span>${esc(a.vigia.piora || (a.vigia.situacao === "ok" ? "lê tão bem ou melhor" : "observando"))} <span class="apagado">em ${a.vigia.capturas} captura(s)</span></span></div>` : ""}
+      ${a.reversao ? '<div class="campo"><span>desfeita</span><span>voltou a valer o parser anterior</span></div>' : ""}
+      ${desfaz ? '<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30"><button id="pDesfazer">Desfazer</button></div>' : ""}</div>
     ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
     ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
     ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
       ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
     ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
       ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
-    ${lista("Campos alterados", teste.exemplos?.mudou)}
+    ${lista("Campos alterados", (teste.exemplos?.mudou || []).map((x) => x.entidade && x.campos ? `${x.entidade}: ${x.campos.join(", ")}` : x))}
     <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
     <div class="cartao"><h3>código</h3>${codigoHtml(codigo)}</div>`);
-  if (!aberta) return;
+  if (!aberta && !desfaz) return;
   const decidir = async (caminho, corpo, pergunta) => {
-    if (!confirm(pergunta)) return;
-    try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO.propostas(); await verProposta(id); contadores(); } catch (e) { erro(e); }
+    erro(); if (!confirm(pergunta)) return;
+    try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO[painel === "propostas" ? "propostas" : painel === "hoje" ? "hoje" : "parsers"](); await verProposta(id); contadores(); } catch (e) { erro(e); }
   };
+  if (desfaz) { $("pDesfazer").onclick = () => { if ($("pMotivo").value.trim().length < 3) return erro("Informe o motivo de desfazer."); decidir(`/v1/propostas/${id}/reverter`, {}, `Desfazer ${p.nome}@${p.versao}? Volta a valer o parser anterior, e as fichas que ele leu são relidas.`); }; return; }
   if ($("pAceitar")) $("pAceitar").onclick = () => { if ($("pMotivo").value.trim().length < 3) return erro("Informe o motivo de aceitar a perda."); decidir(`/v1/propostas/${id}/aprovar`, {aceitar_perdas: true}, `Aprovar ${p.nome}@${p.versao} mesmo deixando de trazer o que está na lista?`); };
   document.querySelectorAll("#detalhe [data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
   $("pAprovar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {}, `Aprovar ${p.nome}@${p.versao}? Vale na hora e as pendências do formato voltam à fila.`);

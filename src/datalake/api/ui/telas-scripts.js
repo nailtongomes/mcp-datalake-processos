@@ -12,18 +12,24 @@ const notaDaFonteHtml = (i, dias) => `<div class="cartao"><h3 class="nome">${esc
   ${i.tipos.map((t) => `<h4>${esc(t.tipo)} <span class="chip">${t.leituras} lidas</span></h4>${t.campos.map((c) => `<div class="campo"><span>${esc(c.campo)}</span><span><span class="chip ${c.caiu ? "conflito" : c.pct >= 80 ? "confirmado" : ""}">${c.pct}%</span>${c.antes === undefined ? "" : ` <span class="apagado">eram ${c.antes}%</span>`}</span></div>`).join("")}
     ${t.nunca_traz.length ? `<div class="campo"><span>nunca traz</span><span class="apagado">${esc(t.nunca_traz.join(", "))}</span></div>` : ""}<div class="campo"><span>parser</span><span>${esc(t.parsers.join(", "))}</span></div>`).join("")}</div>`;
 
+// O que mudou nos parsers e o que as primeiras capturas mostraram (D-182, D-183).
+const SITUACAO_DA_TROCA = {observando: ["", "observando as primeiras capturas"], ok: ["confirmado", "lê tão bem ou melhor"], piorou: ["conflito", "lê pior"], desfeita: ["conflito", "desfeita"]};
+const trocasHtml = (trocas) => !trocas.length ? "" : `<details ${trocas.some((t) => t.em_uso && t.situacao === "piorou") ? "open" : ""}><summary>Trocas dos últimos 30 dias (${trocas.length})</summary>${trocas.map((t) => { const [cor, texto] = SITUACAO_DA_TROCA[t.desfeita ? "desfeita" : t.situacao] || ["", t.em_uso ? "em uso" : "já substituída"];
+  return `<div class="campo"><span><b>${esc(t.script)}</b> v${t.versao}<br><span class="apagado">${data(t.em)}</span></span><span><span class="chip ${cor}">${texto}</span>${t.automatica ? ' <span class="chip">entrou sozinha</span>' : ""} <button class="mini" data-troca="${t.id}">ver</button>${t.piora ? `<br>${esc(t.piora)}` : ""}</span></div>`; }).join("")}</details>`;
+
 Object.assign(OPERACAO, {
   // Parsers: o que lê cada captura. O código aparece como está valendo agora.
   async parsers() {
-    const [{scripts}, saude, locais, notas] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers"), api("/v1/biblioteca/locais"), api("/v1/qualidade/fontes")]);
+    const [{scripts}, saude, locais, notas, mudancas] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers"), api("/v1/biblioteca/locais"), api("/v1/qualidade/fontes"), api("/v1/trocas")]);
+    const sozinhos = Object.fromEntries(mudancas.automaticas.map((a) => [a.script, a]));
     const SITUACAO = {ignorado: (s) => `parado: a imagem já usa ${s.passa_a_valer}`, substitui: (s) => `em uso no lugar de ${s.passa_a_valer}`, so_local: () => "só existe aqui"};
     const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
     const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
     op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste.</p>
       ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
       ${locais.scripts.length ? `<details ${locais.scripts.some((s) => s.situacao === "ignorado") ? "open" : ""}><summary>Scripts locais (${locais.scripts.length})</summary>${locais.scripts.map((s) => `<div class="campo"><span><b>${esc(s.script)}</b> v${s.versao}</span><span>${esc(SITUACAO[s.situacao](s))}${s.disputa.length ? `; disputa o layout com ${esc(s.disputa.join(", "))}` : ""} ${eu.papel === "curador" ? `<button class="mini" data-arquivar="${esc(s.script)}">Arquivar</button>` : ""}</span></div>`).join("")}</details>` : ""}
-      ${notasHtml(notas)}
-      <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}</td>
+      ${trocasHtml(mudancas.trocas)}${notasHtml(notas)}
+      <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}${sozinhos[s.nome] ? (sozinhos[s.nome].parada_em ? ' <span class="chip conflito">parou de aprovar sozinho</span>' : ' <span class="chip">aprova sozinho</span>') : ""}</td>
         <td>${esc(s.tipo)} <span class="apagado">${esc((s.formatos || []).join(", "))}${s.motores.length ? " · " + esc(s.motores.join(", ")) : ""}</span></td><td>${u ? `${u.total} · <span class="chip ${u.falhas ? "conflito" : "confirmado"}">${u.sucesso_pct}%</span>` : '<span class="apagado">–</span>'}</td></tr>`; }).join("")}</tbody></table>`);
     det('<p class="apagado">Escolha um parser.</p>');
     $("painelOp").onclick = async (ev) => {
@@ -34,6 +40,8 @@ Object.assign(OPERACAO, {
         erro(); try { await enviar(`/v1/biblioteca/locais/${encodeURIComponent(s.script)}/arquivar`, {aplicar: true}); await OPERACAO.parsers(); contadores(); } catch (e) { erro(e); }
         return;
       }
+      const troca = ev.target.closest("[data-troca]");
+      if (troca) { erro(); try { await verProposta(+troca.dataset.troca); } catch (e) { erro(e); } return; }
       const fonte = ev.target.closest("[data-fonte]");
       if (fonte) return det(notaDaFonteHtml(notas.itens.find((i) => i.fonte === fonte.dataset.fonte), notas.dias));
       const tr = ev.target.closest("[data-parser]"); if (!tr) return; erro();
@@ -43,8 +51,14 @@ Object.assign(OPERACAO, {
         det(`<div class="cartao"><h3 class="nome">${esc(s.nome)} v${s.versao}</h3>
             <div class="campo"><span>entrega</span><span>${campos.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</span></div>
             <div class="campo"><span>versões</span><span>${s.historico.map((v) => `v${v.versao} <span class="apagado">${data(v.registrado_em)}</span>`).join(" · ")}</span></div>
-            <div class="filtros" style="margin-top:8px"><button id="cBaixar">Baixar ${esc(s.nome)}.py</button></div></div>${codigoHtml(s.codigo)}`);
+            <div class="filtros" style="margin-top:8px"><button id="cBaixar">Baixar ${esc(s.nome)}.py</button></div>
+            <label class="opcao"><input type="checkbox" id="cSozinho" ${sozinhos[s.nome] && !sozinhos[s.nome].parada_em ? "checked" : ""} ${eu.papel === "curador" ? "" : "disabled"}> Aprovar sozinho o que é seguro</label>
+            <p class="apagado">Vale só para a correção que lê mais sem tirar nem mudar nada do que a ficha já tem. O resto espera você. Se piorar nas primeiras capturas, volta ao anterior.${sozinhos[s.nome]?.parada_em ? ` <b>Parou em ${data(sozinhos[s.nome].parada_em)}: ${esc(sozinhos[s.nome].parada_por)}.</b> Marque para religar.` : ""}</p></div>${codigoHtml(s.codigo)}`);
         $("cBaixar").onclick = () => salvarArquivo(s.codigo, s.nome + ".py");
+        $("cSozinho").onchange = async (e) => {
+          const ligada = e.target.checked; erro();
+          try { await enviar("/v1/trocas/automaticas/" + encodeURIComponent(s.nome), {ligada}, "PUT"); await OPERACAO.parsers(); document.querySelector(`#painelOp [data-parser="${CSS.escape(s.nome)}"]`)?.click(); } catch (x) { e.target.checked = !ligada; erro(x); }
+        };
       } catch (e) { erro(e); }
     };
   },

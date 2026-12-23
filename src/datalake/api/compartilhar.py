@@ -13,13 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import agentes_ia, conexoes, conhecimento, entrega, eventos, pausas, pedidos
+from .. import agentes_ia, conexoes, conhecimento, entrega, eventos, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
 from ..schema import auditoria, compartilhamentos, solicitacoes, visoes
 from ..schema import conexoes as conexoes_t
-from ..schema import pausas as pausas_t
 from ..schema import pedidos as fila
 from ..servicos import Servicos
 from .auth import AVISAR_DIAS, PEDIDOS, Identidade, exigir
@@ -715,15 +714,10 @@ def registrar(
                 s.criado_em,
                 fila.c.estado.label("captura"),
                 fila.c.atendido_por,
-                pausas_t.c.motivo.label("parou"),
-                pausas_t.c.ate.label("parou_ate"),
+                fila.c.sistema,
+                fila.c.tribunal,
             )
-            .select_from(
-                solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id).outerjoin(
-                    pausas_t,
-                    (pausas_t.c.sistema == fila.c.sistema) & pausas.valendo(time.time()),
-                )
-            )
+            .select_from(solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id))
             .where(s.id > depois_de)
         )
         if ident.escopo:
@@ -739,11 +733,11 @@ def registrar(
         q = q.order_by(s.id.desc() if recentes else s.id).limit(limite)
         itens = []
         async with db.leitura() as conn:
-            medidos = await entrega.tempos(conn)
+            andamento = await entrega.fila_agora(conn)
             for linha in (await conn.execute(q)).mappings().all():
                 item = dict(linha)
                 origem = str(item.pop("atendido_por") or "")
-                parou = (item.pop("parou"), item.pop("parou_ate"))
+                sistema, tribunal = item.pop("sistema"), item.pop("tribunal")
                 item["pedido_em"] = datetime.fromtimestamp(item["criado_em"], UTC).isoformat(
                     timespec="minutes"
                 )
@@ -754,9 +748,10 @@ def registrar(
                     item["estado"],
                     item["captura"],
                     item["criado_em"],
-                    medidos,
+                    andamento,
+                    sistema=sistema,
+                    tribunal=tribunal,
                     liberado=liberado,
-                    pausa=parou if parou[0] else None,
                 )
                 if item["situacao"] == entrega.PRONTO and (
                     item["peca"] == "copia_integral" or origem.endswith(":arquivo")

@@ -27,9 +27,9 @@ página é o mesmo trabalho pelo MCP, sem terminal.
 
 ## Quando falta um parser
 
-1. **IA** — “Liste as falhas com `pendencias`. Use `amostra_pendencia` no grupo mais antigo. Identifique o formato e prepare um parser com exemplos de entrada e saída.”
+1. **IA** — “Liste as falhas com `pendencias`. Use `pendencias` com o `grupo_id` do mais antigo. Identifique o formato e prepare um parser com exemplos de entrada e saída.”
 2. **IA** — “Execute `testar_script` com nome, código e bruto_id. Mostre diferenças e erros de schema. Se passar, envie `propor_script` com os exemplos e grupo_id. Informe o ID da proposta.”
-3. **Curador** — “Após minha revisão, use `decidir_proposta` com o ID aprovado, acao aprovar, motivo e reprocessar_pendentes falso. Execute `reprocessar_grupo` com esse grupo e limite 10. Confira as pendências depois que o worker processar a fila.”
+3. **Curador** — “Após minha revisão, use `decidir_proposta` com o ID aprovado, acao aprovar, motivo e reprocessar_pendentes falso. Execute `decidir_pendencia` com acao reprocessar, esse grupo e limite 10. Confira as pendências depois que o worker processar a fila.”
 
 Sem esse parâmetro, a aprovação reenfileira **todas as pendências livres**.
 O comando por grupo pula itens reservados. Enfileirar não confirma a conclusão.

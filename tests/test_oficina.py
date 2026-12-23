@@ -438,7 +438,7 @@ def test_roteiro_da_ia_espera_o_curador(cliente: Cliente) -> None:
     assert "versão 1" in cliente.get("/v1/roteiros/djen_lote", "ia").json()["detail"]
     fila = cliente.get("/v1/curadoria/hoje").json()["itens"]
     item = next(i for i in fila if i["tipo"] == "roteiros")
-    assert item["argumentos"] == {"nome": "djen_lote", "versao": 1}
+    assert item["argumentos"] == {"roteiro": "djen_lote", "versao": 1}
     assert "RASCUNHO" in _ferramenta(cliente, "curador", item["ferramenta"], **item["argumentos"])
     # Rascunho não acompanha o script: outro agente o seguiria sem revisão.
     assert _ver(cliente, "djen")["roteiros"] == []
@@ -458,13 +458,13 @@ def test_coletor_vem_com_os_roteiros_dele(cliente: Cliente) -> None:
     assert "Roteiro djen_lote" not in _ferramenta(cliente, "robo", "coletores", nome="datajud")
     _roteiro(cliente, "curador", nome="longo", texto="passo a passo\n" * 1000)
     texto = _ferramenta(cliente, "robo", "coletores", nome="djen")
-    assert "peça em roteiros" in texto and "%run djen.py --oab" in texto
-    assert "djen_lote" in _ferramenta(cliente, "ia", "roteiros", coletor="djen")
-    assert "fora do Brasil" in _ferramenta(cliente, "ia", "roteiros", nome="djen_lote")
+    assert "peça com roteiro" in texto and "%run djen.py --oab" in texto
+    assert "djen_lote" in _ferramenta(cliente, "ia", "coletores", nome="djen", roteiro="todos")
+    assert "fora do Brasil" in _ferramenta(cliente, "ia", "coletores", roteiro="djen_lote")
 
 
 def test_roteiro_pelo_mcp(cliente: Cliente) -> None:
-    assert "Nenhum roteiro" in _ferramenta(cliente, "ia", "roteiros")
+    assert "Nenhum roteiro" in _ferramenta(cliente, "ia", "coletores", roteiro="todos")
     r = _ferramenta(cliente, "ia", "salvar_roteiro", nome="djen_lote", **ROTEIRO)
     assert "falta o curador aprovar" in r and "djen_caderno" in r
 

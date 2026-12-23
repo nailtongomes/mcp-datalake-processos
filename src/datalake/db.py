@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -53,6 +54,55 @@ def make_sync_engine(settings: Settings) -> Engine:
     return engine
 
 
+class FilaDeEscrita:
+    """Um escritor por vez, e quem espera resposta passa na frente do trabalho de fundo (D-180).
+
+    O worker pega um lote de capturas de uma vez. Por ordem de chegada, quem enviasse uma captura
+    esperava o lote inteiro ser publicado. A cada ``VEZES`` da frente, uma do fundo entra: o fundo
+    anda sempre, e quem está na frente espera no máximo uma publicação."""
+
+    VEZES = 4
+
+    def __init__(self) -> None:
+        self._ocupada = False
+        self._seguidas = 0
+        self._frente: deque[asyncio.Future[None]] = deque()
+        self._fundo: deque[asyncio.Future[None]] = deque()
+
+    def _proximo(self) -> asyncio.Future[None] | None:
+        while self._frente or self._fundo:
+            vez_do_fundo = not self._frente or (self._fundo and self._seguidas >= self.VEZES)
+            f = (self._fundo if vez_do_fundo else self._frente).popleft()
+            if f.done():  # desistiu enquanto esperava
+                continue
+            self._seguidas = 0 if vez_do_fundo else self._seguidas + 1
+            return f
+        return None
+
+    def _passar(self) -> None:
+        f = self._proximo()
+        self._ocupada = f is not None
+        if f is not None:
+            f.set_result(None)
+
+    @asynccontextmanager
+    async def vez(self, fundo: bool) -> AsyncIterator[None]:
+        if self._ocupada:
+            f = asyncio.get_running_loop().create_future()
+            (self._fundo if fundo else self._frente).append(f)
+            try:
+                await f
+            except asyncio.CancelledError:
+                if f.done() and not f.cancelled():  # a vez já era dele: passa adiante
+                    self._passar()
+                raise
+        self._ocupada = True
+        try:
+            yield
+        finally:
+            self._passar()
+
+
 class Database:
     """Acesso ao banco.
 
@@ -68,11 +118,12 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(settings.database_url)
         if settings.is_sqlite:
             event.listen(self.engine.sync_engine, "connect", _pragmas(settings))
-        self._lock_escrita = asyncio.Lock()
+        self._fila = FilaDeEscrita()
 
     @asynccontextmanager
-    async def escrita(self) -> AsyncIterator[AsyncConnection]:
-        async with self._lock_escrita, self.engine.begin() as conn:
+    async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
+        """``fundo``: ninguém espera por esta resposta; quem espera passa na frente."""
+        async with self._fila.vez(fundo), self.engine.begin() as conn:
             conn.info["arquivo_frio"] = self.settings.arquivo_frio
             yield conn
 

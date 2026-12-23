@@ -63,7 +63,7 @@ A verificação automática roda na proposta e novamente antes da aprovação.
 
 ## Curadoria
 
-Somente o curador pode usar `descartar_pendencia` com motivo e um único
+Somente o curador pode usar `decidir_pendencia(acao="descartar")` com motivo e um único
 alvo, `bruto_id` ou `grupo_id`. O descarte registra IDs e motivo na auditoria,
 preserva o bruto conforme a retenção e pula itens reservados. Confira o grupo
 antes de descartar. Para divergências, use `resolver_conflitos` (`valor_novo=true` se nenhuma fonte o informou) com `entidade`,

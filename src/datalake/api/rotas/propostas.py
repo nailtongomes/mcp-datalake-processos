@@ -10,12 +10,12 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 
-from ... import agentes_ia, propostas, radar, reparo, sinais
+from ... import agentes_ia, propostas, radar, reparo, sinais, trocas
 from ...isolamento import AvaliacaoInterrompida, Isolado
 from ...pipeline import Conflito, NaoEncontrado
 from ...schema import referencias as tabela_referencias
 from ..auth import Identidade
-from ..entradas import DecisaoIn, DevolucaoIn, PropostaIn
+from ..entradas import AutomaticaIn, DecisaoIn, DevolucaoIn, PropostaIn
 from .apoio import Contexto, auditar
 
 
@@ -276,14 +276,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.post("/v1/propostas", status_code=201, tags=["biblioteca"])
     async def propor(corpo: PropostaIn, ident: Identidade = ia) -> dict[str, Any]:
         """Script novo ou corrigido. É avaliado na hora (fixtures, pendências, backtest) sem
-        mudar nada; só vale depois que o curador aprova."""
+        mudar nada; vale depois que o curador aprova. Se ele ligou a aprovação automática deste
+        parser e a correção só acrescenta (D-182), vale na hora: ``estado`` vem ``aprovada``. Se
+        não couber, ``precisa_do_curador`` diz por quê."""
         script = propostas.ler(corpo.codigo, corpo.nome, servicos.biblioteca)
         autor = corpo.autor or ident.impressao.replace("token:", "token-")
         if ident.agente:
             autor = ident.quem[:40]
             async with servicos.db.escrita() as conn:
                 await agentes_ia.gastar(conn, ident.agente, "propostas")
-        return await _avaliar_e_registrar(
+        r = await _avaliar_e_registrar(
             script,
             ident,
             autor,
@@ -293,6 +295,24 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             [e.model_dump() for e in corpo.exemplos],
             sinal_id=corpo.sinal_id,
         )
+        return r | await _talvez_aprovar(r["id"], script.nome, r)
+
+    async def _talvez_aprovar(pid: int, nome: str, avaliacao: dict[str, Any]) -> dict[str, Any]:
+        """Aprovação automática (D-182): mesma reavaliação da aprovação do curador, e só passa o
+        que for seguro nas duas."""
+        async with servicos.db.leitura() as conn:
+            if not await trocas.vale_para(conn, nome):
+                return {}
+            motivo = trocas.por_que_nao(avaliacao, nome in servicos.biblioteca.scripts)
+            if motivo is None and await trocas.observada(conn, nome):
+                motivo = "a troca anterior deste parser ainda está em observação"
+        if motivo is None:
+            try:
+                feito = await _aprovar(pid, DecisaoIn(), trocas.QUEM, so_segura=True)
+                return {"estado": feito["estado"], "reprocessados": feito["reprocessados"]}
+            except Conflito as erro:
+                motivo = str(erro)
+        return {"precisa_do_curador": motivo}
 
     @app.get("/v1/propostas", tags=["biblioteca"])
     async def listar_propostas(
@@ -325,7 +345,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         proposta_id: int, corpo: DecisaoIn | None = None, ident: Identidade = publicador
     ) -> dict[str, Any]:
         """Grava no pacote local e recarrega a biblioteca: vale já, sem build nem deploy."""
-        decisao = corpo or DecisaoIn()
+        return await _aprovar(proposta_id, corpo or DecisaoIn(), ident.impressao)
+
+    async def _aprovar(
+        proposta_id: int, decisao: DecisaoIn, quem: str, *, so_segura: bool = False
+    ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             p = await propostas.obter(conn, proposta_id, incluir_entradas=True)
         if p["estado"] != propostas.AVALIADA:
@@ -357,9 +381,36 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             raise Conflito("reavaliação bloqueada: " + "; ".join(atual["bloqueios"]))
         if devolvidos and atual["conferencia_com_devolvidos"]["iguais"] != len(devolvidos):
             raise Conflito("reavaliação incompleta dos itens devolvidos")
+        if so_segura and (motivo := trocas.por_que_nao(atual, True)):
+            raise Conflito(motivo)
         return await servicos.publicar(
-            p, ident.impressao, decisao.motivo, atual, reprocessar=decisao.reprocessar_pendentes
+            p, quem, decisao.motivo, atual, reprocessar=decisao.reprocessar_pendentes
         )
+
+    @app.get("/v1/trocas", tags=["biblioteca"])
+    async def listar_trocas(
+        dias: int = Query(30, ge=1, le=365), _: Identidade = operacao
+    ) -> dict[str, Any]:
+        """As trocas de parser, com o que o vigia achou nas primeiras capturas (D-183), e os parsers
+        com aprovação automática (D-182)."""
+        async with servicos.db.leitura() as conn:
+            return {
+                "trocas": await trocas.recentes(conn, dias),
+                "automaticas": await trocas.ligadas(conn),
+            }
+
+    @app.put("/v1/trocas/automaticas/{script}", tags=["biblioteca"])
+    async def aprovar_sozinho(
+        script: str, corpo: AutomaticaIn, ident: Identidade = publicador
+    ) -> dict[str, Any]:
+        """Liga ou desliga a aprovação automática de um parser. Vale só para a correção que
+        acrescenta sem tirar nem mudar nada; o resto continua esperando o curador."""
+        if corpo.ligada and script not in servicos.biblioteca.scripts:
+            raise NaoEncontrado("parser não encontrado")
+        async with servicos.db.escrita() as conn:
+            await trocas.ligar(conn, script, corpo.ligada, ident.impressao)
+        await auditar(servicos, ident, "aprovacao_automatica", script, {"ligada": corpo.ligada})
+        return {"script": script, "ligada": corpo.ligada}
 
     @app.post("/v1/propostas/{proposta_id}/reverter", tags=["biblioteca"])
     async def reverter_proposta(

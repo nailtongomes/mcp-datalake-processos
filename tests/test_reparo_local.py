@@ -19,17 +19,21 @@ def test_fluxo_sem_parser(cliente: Cliente) -> None:
     cliente.processar()
     [g] = cliente.get("/v1/grupos").json()["grupos"]
     args = {"grupo_id": g["id"]}
-    amostra = _ferramenta(cliente, "ia", "amostra_pendencia", **args)
+    amostra = _ferramenta(cliente, "ia", "pendencias", **args)
     assert CNJ not in amostra and "MARIA" not in amostra and 'class="campo"' in amostra
     assert "Sem permissão" in _ferramenta(
-        cliente, "supervisor", "amostra_pendencia", sanitizar=False, **args
+        cliente, "supervisor", "pendencias", sanitizar=False, **args
     )
-    assert CNJ in _ferramenta(cliente, "ia", "amostra_pendencia", sanitizar=False, **args)
-    assert "Sem permissão" in _ferramenta(cliente, "ia", "reprocessar_grupo", **args)
+    assert CNJ in _ferramenta(cliente, "ia", "pendencias", sanitizar=False, **args)
+    assert "Sem permissão" in _ferramenta(
+        cliente, "ia", "decidir_pendencia", acao="reprocessar", **args
+    )
     assert (
-        json.loads(_ferramenta(cliente, "curador", "reprocessar_grupo", limite=1, **args))[
-            "reprocessados"
-        ]
+        json.loads(
+            _ferramenta(
+                cliente, "curador", "decidir_pendencia", acao="reprocessar", limite=1, **args
+            )
+        )["reprocessados"]
         == 1
     )
     assert cliente.processar() == 1
@@ -203,7 +207,11 @@ def test_publicacao_separada_da_fila(cliente: Cliente) -> None:
         )
     )
     assert r["reprocessados"] == 0
-    r = json.loads(_ferramenta(cliente, "curador", "reprocessar_grupo", grupo_id=grupo["id"]))
+    r = json.loads(
+        _ferramenta(
+            cliente, "curador", "decidir_pendencia", acao="reprocessar", grupo_id=grupo["id"]
+        )
+    )
     assert r["reprocessados"] == 1
     cliente.processar()
     assert cliente.get(f"/v1/entidades/{CNJ}").status_code == 200
@@ -222,7 +230,7 @@ def test_pendencia_json_sem_pii(cliente: Cliente) -> None:
     cliente.processar()
     [grupo] = cliente.get("/v1/grupos").json()["grupos"]
     for papel in ("ia", "supervisor"):
-        texto = _ferramenta(cliente, papel, "amostra_pendencia", grupo_id=grupo["id"])
+        texto = _ferramenta(cliente, papel, "pendencias", grupo_id=grupo["id"])
         assert "formato_novo_v2" in texto and "cnj_processo" in texto
         assert all(v not in texto for v in valor["formato_novo_v2"].values())
 

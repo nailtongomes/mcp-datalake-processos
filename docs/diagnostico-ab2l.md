@@ -3,7 +3,7 @@
 ## Investigar uma reclamação
 
 1. No painel `/ui`, entre como curador e abra o processo. Confira instâncias, fontes, andamentos e referências de arquivo. **Exportar AB2L** abre o JSON para copiar. **Inspecionar capturas mascaradas** mostra a origem dos campos, conflitos e código histórico.
-2. Na sessão MCP de IA, abra o prompt `diagnosticar_ab2l` ou peça “Compare `exportar_ab2l` com `inspecionar_captura` para este CNJ. Identifique a primeira diferença entre o bruto, o fragmento, a consolidação e a saída. Cite o bruto e a versão do script. Não altere nada.”
+2. Na sessão MCP de IA, abra o prompt `diagnosticar_ab2l` ou peça “Compare `ficha_processo` no formato ab2l com `inspecionar_captura` para este CNJ. Identifique a primeira diferença entre o bruto, o fragmento, a consolidação e a saída. Cite o bruto e a versão do script. Não altere nada.”
 3. Se o problema está na extração, siga o [fluxo de reparo](reparo-local.md). Rode `testar_script` e envie exemplos em `propor_script`. Simule a reanálise após ativar a correção. Só o curador aplica. Uma divergência exclusiva do adaptador padrão deve virar um teste e PR em `src/datalake/ab2l.py`. Adaptadores próprios continuam disponíveis por cliente.
 
 A API expõe `GET /v1/entidades/{cnj}/ab2l`. O campo `dados` contém o array do

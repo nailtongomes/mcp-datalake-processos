@@ -398,6 +398,25 @@ agentes_dia = Table(
 )
 
 # Fonte que ninguém deve tentar agora (D-177). ``ate`` vazio: até alguém dizer que voltou.
+# A última vez que um robô ou agente procurou trabalho em cada fonte (D-181).
+atendimentos = Table(
+    "atendimentos",
+    metadata,
+    Column("fonte", String(60), primary_key=True),  # o sistema, ou o padrão do acesso (tjrn-*)
+    Column("visto_em", Float, nullable=False),
+    Column("quem", String(80), nullable=False),
+    Column("tribunais", JSON, nullable=False),  # J.TR que esse robô atende
+)
+# Parsers cujas correções seguras valem sem esperar o curador (D-182). Vazia: nenhum.
+aprovacoes_automaticas = Table(
+    "aprovacoes_automaticas",
+    metadata,
+    Column("script", String(120), primary_key=True),
+    Column("quem", String(40), nullable=False),  # o curador que ligou
+    Column("desde", Float, nullable=False),
+    Column("parada_em", Float),  # o vigia desfez uma troca e desligou (D-183)
+    Column("parada_por", Text),
+)
 pausas = Table(
     "pausas",
     metadata,

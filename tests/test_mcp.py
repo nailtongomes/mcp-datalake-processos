@@ -79,25 +79,20 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "consultar_sql",
         "criar_compartilhamento",
         "decidir_proposta",
-        "decidir_regra_de_indicador",
         "decidir_versao",
-        "descartar_pendencia",
         "listar_compartilhamentos",
-        "reprocessar_grupo",
+        "decidir_pendencia",
         "salvar_referencia",
         "solicitar_captura",
     }
     assert not nomes & so_de_outros
     assert nomes | so_de_outros == {
-        "arquivar_script_local",
         "capturas_pendentes",
         "fichas_em_espera",
         "coletores",
-        "decidir_regra_de_indicador",
         "decidir_versao",
         "propor_regra_de_indicador",
         "regras_de_indicador",
-        "roteiros",
         "proxima_tarefa",
         "devolver_tarefa",
         "salvar_coletor",
@@ -119,12 +114,10 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "acompanhar_lote",
         "minhas_capacidades",
         "ingerir_bruto",
-        "descartar_pendencia",
         "salvar_referencia",
         "listar_referencias",
         "ver_operacao",
         "abrir_plantao",
-        "exportar_ab2l",
         "amostras_recentes",
         "listar_sinais",
         "consultar_script",
@@ -155,10 +148,9 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "o_que_mudou",
         "consultar_sql",
         "pendencias",
-        "amostra_pendencia",
         "preparar_reparo",
         "inspecionar_captura",
-        "reprocessar_grupo",
+        "decidir_pendencia",
         "reanalisar",
         "testar_script",
         "propor_script",
@@ -226,7 +218,7 @@ def test_curadoria_e_sql_pelo_mcp(cliente: Cliente) -> None:
     lista = _ferramenta(cliente, "ia", "pendencias")
     assert "capa" in lista, lista
     grupo = int(lista.split("grupo ")[1].split()[0].strip(":,)"))
-    amostra = _ferramenta(cliente, "ia", "amostra_pendencia", grupo_id=grupo, n=1)
+    amostra = _ferramenta(cliente, "ia", "pendencias", grupo_id=grupo, n=1)
     assert 'class="capa"' in amostra
     argumentos = {"nome": "capa_mcp", "codigo": SCRIPT_NOVO, "exemplos": [{"entrada": HTML_NOVO}]}
     r = _rpc(cliente, "ia", "tools/call", {"name": "propor_script", "arguments": argumentos})
@@ -266,8 +258,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
     for t in _rpc(cliente, "ia", "tools/list", {}, "completo").json()["result"]["tools"]:
         escrita = t["name"] in {
-            "arquivar_script_local",
-            "decidir_regra_de_indicador",
             "decidir_versao",
             "propor_regra_de_indicador",
             "salvar_coletor",
@@ -290,14 +280,13 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "decidir_solicitacao",
             "ingerir_bruto",
             "salvar_referencia",
-            "descartar_pendencia",
             "propor_script",
             "decidir_proposta",
             "registrar_diagnostico",
             "classificar_processos",
             "abrir_plantao",
             "reportar_problema",
-            "reprocessar_grupo",
+            "decidir_pendencia",
             "reanalisar",
             "fichas_em_espera",
         }
@@ -305,8 +294,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
         assert t["annotations"]["destructiveHint"] == (
             t["name"]
             in {
-                "arquivar_script_local",
-                "decidir_regra_de_indicador",
                 "decidir_versao",
                 "decidir_vigia",
                 "manter_atualizado",
@@ -314,10 +301,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "criar_compartilhamento",
                 "alterar_compartilhamento",
                 "decidir_solicitacao",
-                "descartar_pendencia",
                 "decidir_proposta",
                 "fichas_em_espera",
-                "reprocessar_grupo",
+                "decidir_pendencia",
                 "reanalisar",
             }
         )

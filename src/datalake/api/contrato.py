@@ -46,7 +46,12 @@ class PecaPedida(BaseModel):
     peca: str | None = Field(description="capa, movimentos, peticao_inicial, copia_integral...")
     situacao: Situacao
     motivo: str | None = None
-    previsao: Previsao | None = Field(default=None, description="nulo: ainda sem histórico")
+    previsao: Previsao | None = Field(
+        default=None, description="nulo: sem histórico nesta fonte, ou a fila dela está parada"
+    )
+    parada: bool = Field(
+        default=False, description="a fila desta fonte não anda agora; o motivo diz por quê"
+    )
 
 
 class Falta(BaseModel):

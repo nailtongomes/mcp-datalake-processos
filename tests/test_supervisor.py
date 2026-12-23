@@ -28,7 +28,7 @@ def test_diagnostico(cliente: Cliente) -> None:
     assert falha["itens"] == 1
     assert cliente.get("/v1/operacao/falhas?fonte=outra", P).json()["falhas"] == []
     assert "formato desconhecido" not in _ferramenta(
-        cliente, P, "amostra_pendencia", grupo_id=falha["grupo_id"]
+        cliente, P, "pendencias", grupo_id=falha["grupo_id"]
     )
     assert cliente.get("/v1/pendencias/exportar?limite=1", P).status_code == 403
     assert cliente.get("/v1/pendencias/exportar?grupo_id=1&limite=6", P).status_code == 403

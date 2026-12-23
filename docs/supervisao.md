@@ -35,7 +35,7 @@ Este documento acompanha as entregas. Atualize os itens e a validação a cada P
 | ver_operacao | /v1/operacao/resumo?janela_horas=24 | Esteira, sinais abertos e propostas avaliadas aguardando decisão |
 | ver_operacao(visao="falhas") | /v1/operacao/falhas?horas=24 | Até 50 combinações de grupo, fonte, tipo e versão por volume. Filtros opcionais fonte, script e motivo |
 | pendencias | /v1/grupos | Até 50 grupos para o supervisor, inclusive antigos |
-| amostra_pendencia | /v1/pendencias/exportar?grupo_id=1&limite=1 | De 1 a 5 capturas por requisição, com schema |
+| pendencias(grupo_id=1) | /v1/pendencias/exportar?grupo_id=1&limite=1 | De 1 a 5 capturas por requisição, com schema |
 | consultar_script | /v1/biblioteca ou /v1/operacao/scripts/{nome} | Catálogo ou código ativo, schema e até 30 versões registradas com hash |
 | listar_sinais | /v1/sinais | Reclamações abertas ou resolvidas |
 | propostas_de_script | /v1/propostas | Verificar se já existe correção em análise |

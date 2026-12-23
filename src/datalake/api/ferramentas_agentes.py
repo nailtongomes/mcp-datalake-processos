@@ -441,26 +441,32 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             linhas.append(f"Há mais: repita com inicio={d['proximo']}.")
         return "\n".join(linhas)
 
-    @declarar(servidor, "leitura", "entidade", "varias_fichas", perfis="consulta parsers")
+    @declarar(
+        servidor, "leitura", "entidade", "varias_fichas", "ficha_ab2l", perfis="consulta parsers"
+    )
     async def ficha_processo(
         ctx: Context,
         numero: str | list[str],
-        formato: Literal["md", "sintese", "simples", "modelo", "resumo", "json"] | None = None,
+        formato: Literal["md", "sintese", "simples", "modelo", "ab2l", "resumo", "json"]
+        | None = None,
     ) -> str | CallToolResult:
         """A ficha de um processo em Markdown: capa, partes, indicadores, andamentos, publicações,
         documentos, conflitos entre fontes e de onde veio cada dado. Leia antes de concluir
         qualquer coisa. Com uma lista (até 20), uma linha por processo, com o último andamento e se
         dá para confiar. ``formato``: ``md``, a ficha inteira; ``sintese``, meia página com a fonte
         de cada linha; ``resumo``, a linha; ``json``, o resumo para programa ler. Só de um em um:
-        ``simples``, JSON com o valor direto em cada campo, e ``modelo``, no schema que o cliente
-        cadastrou com definir_formato."""
+        ``simples``, JSON com o valor direto em cada campo; ``modelo``, no schema que o cliente
+        cadastrou com definir_formato; ``ab2l``, no processo-v2 da AB2L."""
         varios = isinstance(numero, list)
         formato = formato or ("resumo" if varios else "md")
-        if formato in ("simples", "modelo") and varios:
+        if formato in ("simples", "modelo", "ab2l") and varios:
             return falha(f"{formato} é de um processo por vez.", "Mande numero como texto.")
         if isinstance(numero, str) and formato not in ("resumo", "json"):
             caminho = f"/v1/entidades/{cnj_no_caminho(numero)}"
-            r = await ler(ctx, caminho, formato=formato)
+            if formato == "ab2l":
+                r = await ler(ctx, caminho + "/ab2l")
+            else:
+                r = await ler(ctx, caminho, formato=formato)
             return r.text if r.status_code == 200 else erro(r)
         r = await ler(
             ctx,

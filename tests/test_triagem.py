@@ -37,7 +37,7 @@ def test_diagnostico_prioriza_identidade(cliente: Cliente) -> None:
     assert g["causa_provavel"] and g["acao"]
     chamada = g["proxima_chamada"]
     assert chamada["argumentos"] == dict(grupo_id=g["grupo_id"], n=2, sanitizar=True)
-    assert chamada["ferramenta"] == "amostra_pendencia"
+    assert chamada["ferramenta"] == "pendencias"
     assert d == cliente.get(URL + "?limite=1", "ia").json()
     cliente.post(f"/v1/brutos/{bid}/descartar", json={"motivo": "chave incorreta"})
     atual = json.loads(_ferramenta(cliente, "ia", "ver_operacao", visao="diagnostico"))

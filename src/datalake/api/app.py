@@ -18,7 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import insert
 from starlette.middleware.base import RequestResponseEndpoint
 
-from .. import __version__, backup, pedidos, profundidade, radar, remoto, telemetria
+from .. import __version__, backup, pedidos, profundidade, radar, remoto, telemetria, trocas
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
 from ..config import Settings
@@ -120,6 +120,7 @@ def create_app(
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
             rodando.append(asyncio.create_task(obter.laco(servicos, parar)))
+            rodando.append(asyncio.create_task(trocas.laco(servicos, parar)))
         try:
             yield
         finally:

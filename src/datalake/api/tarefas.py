@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from .. import agentes_ia, pausas, pedidos, radar, tarefas
+from .. import agentes_ia, atendimento, pausas, pedidos, radar, tarefas
 from ..agentes_ia import CAPTURAR
 from ..pipeline import NaoEncontrado
 from ..schema import limpos
@@ -189,6 +189,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     "mais ao curador"
                 )
             await pedidos.varrer(conn, agora, settings.pedidos_max_tentativas)
+            if ident.pode(CAPTURAR) and corpo.tipo in (None, PEDIDOS) and ident.papel != "curador":
+                fontes = [corpo.sistema] if corpo.sistema else None
+                fontes = fontes or list(ident.agente.fontes if ident.agente else ()) or ["*"]
+                await atendimento.marcar(conn, fontes, ident.quem, agora=agora)
             lista = await candidatas(conn, corpo, ident, piorando, agora)
             paradas = await pausas.atuais(conn, agora) if ident.pode(CAPTURAR) else []
         saida: dict[str, Any] = {"tarefa": None}

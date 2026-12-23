@@ -37,7 +37,7 @@ async def _apagar_corpos(db: Database) -> tuple[int, int]:
     segurar a escrita do banco enquanto grava os arquivos)."""
     base = db.settings.arquivo_frio
     if base is None:
-        async with db.escrita() as conn:
+        async with db.escrita(fundo=True) as conn:
             res = await conn.execute(delete(conteudos).where(~_ainda_usado()))
         return res.rowcount or 0, 0
     apagados = arquivados = 0
@@ -59,7 +59,7 @@ async def _apagar_corpos(db: Database) -> tuple[int, int]:
 
         await asyncio.to_thread(escrever)  # erro de disco interrompe sem apagar nada
         arquivados += len(lote)
-        async with db.escrita() as conn:
+        async with db.escrita(fundo=True) as conn:
             res = await conn.execute(
                 delete(conteudos).where(
                     conteudos.c.hash.in_([linha.hash for linha in lote]), ~_ainda_usado()
@@ -85,7 +85,7 @@ async def podar_versoes(db: Database) -> int:
     velhas = select(numeradas.c.id).where(
         numeradas.c.ordem > manter, numeradas.c.bruto_id.not_in(externas)
     )
-    async with db.escrita() as conn:
+    async with db.escrita(fundo=True) as conn:
         res = await conn.execute(delete(limpos).where(limpos.c.id.in_(velhas)))
     return res.rowcount or 0
 
@@ -93,7 +93,7 @@ async def podar_versoes(db: Database) -> int:
 async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str, Any]:
     agora = time.time() if agora is None else agora
     limite = agora - db.settings.retencao_bruto_seconds
-    async with db.escrita() as conn:
+    async with db.escrita(fundo=True) as conn:
         marcados = await conn.execute(
             update(brutos)
             .where(
@@ -105,7 +105,7 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
         )
     apagados, arquivados = await _apagar_corpos(db)
     versoes = await podar_versoes(db)
-    async with db.escrita() as conn:
+    async with db.escrita(fundo=True) as conn:
         eventos = await podar_eventos(conn, agora - db.settings.retencao_eventos_dias * 86_400)
         resultado = {
             "brutos_marcados": marcados.rowcount or 0,

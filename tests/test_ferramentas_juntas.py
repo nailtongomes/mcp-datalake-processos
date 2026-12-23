@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -38,8 +39,8 @@ def test_nome_antigo_ensina_o_novo(cliente: Cliente) -> None:
 
 def test_a_equipe_ve_menos_ferramentas(cliente: Cliente) -> None:
     """Eram 100. Passar daqui pede juntar com alguma que já existe, não aumentar o número."""
-    assert len(FERRAMENTAS) <= 76
-    assert len(_ferramentas(cliente, "ia")) <= 68
+    assert len(FERRAMENTAS) <= 70
+    assert len(_ferramentas(cliente, "ia")) <= 59
 
 
 def test_o_que_a_equipe_carrega_por_conversa(cliente: Cliente) -> None:
@@ -120,5 +121,54 @@ def test_scripts_e_reparo_dizem_o_que_falta(cliente: Cliente) -> None:
     assert "Falta o nome" in _ferramenta(cliente, "ia", "consultar_script", versoes=True)
     ambos = _ferramenta(cliente, "ia", "preparar_reparo", grupo_id=1, script="x")
     assert "grupo_id ou script" in ambos
+    assert "locais vai sozinho" in _ferramenta(
+        cliente, "ia", "consultar_script", nome="x", locais=True
+    )
     com_id = _ferramenta(cliente, "ia", "listar_referencias", id=1, fonte="x")
     assert "filtros não valem" in com_id
+
+
+@pytest.mark.parametrize(
+    ("args", "falta"),
+    [
+        ({"acao": "reprocessar"}, "por grupo"),
+        ({"acao": "reprocessar", "bruto_id": 1}, "por grupo"),
+        ({"acao": "reprocessar", "grupo_id": 1, "motivo": "x"}, "por grupo"),
+        ({"acao": "descartar", "motivo": "x"}, "Alvo ambíguo"),
+        ({"acao": "descartar", "grupo_id": 1}, "pede motivo"),
+        ({"acao": "descartar", "grupo_id": 1, "motivo": "x", "limite": 2}, "alvo inteiro"),
+    ],
+)
+def test_decidir_pendencia_nunca_adivinha(
+    cliente: Cliente, args: dict[str, Any], falta: str
+) -> None:
+    """Descartar é definitivo: um argumento que sobra não pode virar descarte de mais."""
+    assert falta in _ferramenta(cliente, "curador", "decidir_pendencia", **args)
+
+
+@pytest.mark.parametrize("acao", ["aprovar_sozinho", "parar_de_aprovar", "arquivar"])
+def test_acao_por_parser_pede_o_parser(cliente: Cliente, acao: str) -> None:
+    for args in ({}, {"id": 1, "script": "pje_capa_html"}):
+        r = _ferramenta(cliente, "curador", "decidir_proposta", acao=acao, **args)
+        assert "é por parser" in r
+    args = {"acao": acao, "script": "pje_capa_html"}
+    assert "Sem permissão" in _ferramenta(cliente, "ia", "decidir_proposta", **args)
+
+
+def test_versao_so_falta_na_regra(cliente: Cliente) -> None:
+    for args in ({"acao": "usar"}, {"acao": "voltar_ao_pacote", "versao": 1}):
+        r = _ferramenta(cliente, "curador", "decidir_versao", tipo="coletor", nome="djen", **args)
+        assert "Falta a versão" in r
+
+
+def test_ninguem_cita_o_nome_antigo() -> None:
+    """A fila do dia e os guias dizem que ferramenta usar: um nome antigo faria a IA dar voltas."""
+    raiz = Path(__file__).parents[1]
+    historico = {"versoes.md", "decisoes.md", "declaracao.py"}
+    textos = [*(raiz / "docs").glob("*.md"), raiz / "README.md", raiz / "src/datalake/receitas.md"]
+    codigo = [*(raiz / "src").rglob("instrucoes.py"), raiz / "src/datalake/curadoria.py"]
+    # "roteiros" é palavra comum; e a rota de arquivar tem o nome da ferramenta que saiu.
+    antigos = "|".join(n for n in SUBSTITUIDAS if "_" in n)
+    for arquivo in [t for t in [*textos, *codigo] if t.name not in historico]:
+        achados = re.findall(rf"\b(?:{antigos})\b", arquivo.read_text(encoding="utf-8"))
+        assert not achados, (arquivo.name, achados)

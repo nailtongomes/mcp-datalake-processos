@@ -377,7 +377,7 @@ async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
     total = 0
     sha = bib.regras_sha
     while True:
-        async with db.escrita() as conn:
+        async with db.escrita(fundo=True) as conn:
             pendentes = (
                 await conn.execute(
                     select(entidades.c.entidade)

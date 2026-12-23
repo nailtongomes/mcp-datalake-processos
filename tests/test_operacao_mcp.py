@@ -103,11 +103,26 @@ def test_curadoria(cliente: Cliente) -> None:
     cliente.processar()
     [g] = cliente.get("/v1/grupos").json()["grupos"]
     motivo = "sessão expirada"
-    erro(cliente, "ia", "descartar_pendencia", motivo=motivo, grupo_id=g["id"])
-    erro(cliente, "curador", "descartar_pendencia", motivo=motivo, grupo_id=g["id"], bruto_id=bid)
+    erro(cliente, "ia", "decidir_pendencia", acao="descartar", motivo=motivo, grupo_id=g["id"])
+    erro(
+        cliente,
+        "curador",
+        "decidir_pendencia",
+        acao="descartar",
+        motivo=motivo,
+        grupo_id=g["id"],
+        bruto_id=bid,
+    )
     assert (
         json.loads(
-            _ferramenta(cliente, "curador", "descartar_pendencia", motivo=motivo, grupo_id=g["id"])
+            _ferramenta(
+                cliente,
+                "curador",
+                "decidir_pendencia",
+                acao="descartar",
+                motivo=motivo,
+                grupo_id=g["id"],
+            )
         )["descartados"]
         == 1
     )
@@ -115,7 +130,7 @@ def test_curadoria(cliente: Cliente) -> None:
     bid = cliente.enviar(CAPA, "falha")["id"]
     cliente.processar()
     assert "descartado" in _ferramenta(
-        cliente, "curador", "descartar_pendencia", motivo=motivo, bruto_id=bid
+        cliente, "curador", "decidir_pendencia", acao="descartar", motivo=motivo, bruto_id=bid
     )
     cliente.enviar(f"jusbr:{CNJ_SOLTO}:captura", PROCESSO)
     cliente.enviar(f"autos:{CNJ_SOLTO}:peticao-inicial", _peticao("6.000,00"))
@@ -181,4 +196,11 @@ def test_recencia_entre_fontes_e_falha_historica(cliente: Cliente) -> None:
     assert not cliente.get("/v1/operacao/radar", "ia").json()["falhas_recentes"]
     [g] = cliente.get("/v1/grupos").json()["grupos"]
     assert cliente.post(f"/v1/grupos/{g['id']}/reservar", "ia").json()["itens"]
-    erro(cliente, "curador", "descartar_pendencia", grupo_id=g["id"], motivo="captcha")
+    erro(
+        cliente,
+        "curador",
+        "decidir_pendencia",
+        acao="descartar",
+        grupo_id=g["id"],
+        motivo="captcha",
+    )
