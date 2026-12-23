@@ -64,7 +64,7 @@
   .cartao { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
   .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); display:flex; gap:8px; align-items:center; }
   .cartao h3.nome { text-transform:none; letter-spacing:0; font-size:15px; color:inherit; }
-  .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); }
+  .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); } .campo > * { overflow-wrap:anywhere; min-width:0; }
   .campo:last-child { border:0; } .alt { margin:3px 0 0; }
   details { margin:4px 0; } summary { cursor:pointer; }
   .texto { white-space:pre-wrap; font-size:13px; max-height:320px; overflow:auto; background:var(--suave); padding:6px; border-radius:6px; }
@@ -223,7 +223,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmt = (v) => typeof v === "number" ? v.toLocaleString("pt-BR", {maximumFractionDigits: 2}) : (typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
+const fmt = (v) => typeof v === "boolean" ? (v ? "sim" : "não") : typeof v === "number" ? v.toLocaleString("pt-BR", {maximumFractionDigits: 2}) : (typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
 const quando = (v) => String(v || "").replace("T", " ").slice(0, 16) || "sem data";
 const idade = (s) => s == null ? "" : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} dias`;
 // Token só nesta aba (D-77): fechar a aba ou "Sair" apaga. O localStorage antigo é limpo.
@@ -666,7 +666,22 @@ function observacao(info) {
   if (info.criterio === "recente" && info.data) partes.push(`mais recente (${esc(quando(info.data))})`);
   if (info.fontes.length > 1) partes.push(`<span class="chip confirmado">confirmado por ${esc(info.fontes.join(", "))}</span>`);
   if (info.resolvido_por) partes.push(`decidido por ${esc(info.resolvido_por)}`);
+  if (info.origem === "ia") partes.push(`<span class="chip">lido por IA</span>${info.confianca ? ` confiança ${esc(info.confianca)}` : ""}${info.evidencia ? `: “${esc(info.evidencia)}”` : ""}`);
+  if (info.desempate) partes.push(`<span class="chip">desempatado por IA</span> ${esc(info.desempate.por)}: “${esc(info.desempate.evidencia)}”`);
+  if (info.criterio === "decisão") partes.push(`<span class="chip confirmado">${esc(info.decisao)}</span> em ${esc(quando(info.data).slice(0, 10))}: “${esc(info.evidencia || "")}”`);
+  else if (info.decisao) partes.push(`decisão ${esc(info.decisao)}`);
   return partes.join(" · ");
+}
+
+// O que uma IA leu diferente e não pôde trocar sozinha: o curador fica com um dos dois (D-152).
+function sugestoesDaIA(pareceres) {
+  const abertas = (pareceres || []).filter((p) => p.situacao === "sugestao");
+  if (!abertas.length) return "";
+  const usar = (p, valor, texto) => `<button class="mini so-admin" data-campo="${esc(p.campo)}" data-valor="${esc(JSON.stringify(valor))}">${texto} ${esc(fmt(valor))}</button>`;
+  return `<div class="cartao"><h3>Sugestões de IA <span class="chip conflito">${abertas.length} em aberto</span></h3>${abertas.map((p) => `<div class="campo"><div><b>${esc(p.campo.replace("indicador:", "").replaceAll("_", " "))}</b></div>
+    <div>${esc(fmt(p.valor))} <span class="apagado">· ${esc(p.fonte)}${p.confianca ? " · confiança " + esc(p.confianca) : ""} · ${esc(p.por_que || "")}</span>
+    ${p.trecho ? `<div class="alt apagado">“${esc(p.trecho)}”${p.confere ? "" : " (trecho não achado na base)"}</div>` : ""}
+    <div class="alt">${usar(p, p.valor, "usar")}${p.atual !== undefined ? " " + usar(p, p.atual, "ficar com") : ""}</div></div></div>`).join("")}</div>`;
 }
 
 function desenhar(nota) {
@@ -684,9 +699,9 @@ function desenhar(nota) {
       ${(p.advogados || []).length ? `<div class="apagado">adv.: ${esc(p.advogados.map((a) => a.nome + (a.oab ? " (" + a.oab + ")" : "")).join(", "))}</div>` : ""}
       ${p.divergencias ? `<div class="apagado">variações: ${esc(Object.entries(p.divergencias).map(([k, v]) => k + ": " + v.join(" | ")).join("; "))}</div>` : ""}</div></div>`).join("");
   const inds = Object.entries(c.indicadores || {}).sort(([a], [b]) => (b === "fase") - (a === "fase")).map(([nome, i]) => `<div class="campo"><div><b>${esc(nome.replaceAll("_", " "))}</b></div>
-      <div>${i.valor === true ? "sim" : esc(fmt(i.valor))} <span class="apagado">· ${esc(quando(i.data).slice(0, 10))}${i.ocorrencias > 1 ? ` · ${i.ocorrencias}× desde ${esc(quando(i.primeira).slice(0, 10))}` : ""} · ${esc(i.lista)}</span>
+      <div>${i.valor === true ? "sim" : esc(fmt(i.valor))} <span class="apagado">· ${esc(quando(i.data).slice(0, 10))}${i.ocorrencias > 1 ? ` · ${i.ocorrencias}× desde ${esc(quando(i.primeira).slice(0, 10))}` : ""} · ${i.origem === "ia" ? "lido por IA: " + esc(i.fonte) : esc(i.lista)}${i.resolvido_por ? " · decidido por " + esc(i.resolvido_por) : ""}</span>
       ${(i.alvos || []).length ? `<div class="apagado">nomeados: ${esc(i.alvos.join("; "))}</div>` : ""}
-      <div class="alt apagado">“${esc(i.evidencia)}”</div></div></div>`).join("");
+      ${i.evidencia ? `<div class="alt apagado">“${esc(i.evidencia)}”</div>` : ""}</div></div>`).join("");
   const brl = (v) => Number(v).toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
   const fin = (c.financeiro || []).map((f) => `<div class="campo"><div><b>${esc(f.item.replaceAll("_", " "))}</b></div>
       <div>${esc(brl(f.valor))} <span class="apagado">· ${esc(f.origem)}${f.fonte ? " (" + esc(f.fonte) + ")" : ""}${f.data ? " · " + esc(quando(f.data).slice(0, 10)) : ""}${f.confianca ? " · confiança " + esc(f.confianca) : ""}</span>
@@ -716,6 +731,7 @@ function desenhar(nota) {
     ${oQueFalta(nota)}
     <div id="ficha"></div>
     <div id="arquivos"></div>
+    ${sugestoesDaIA(c.classificacao)}
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
     ${Object.entries(c.instancias || {}).map(([grau, fontes]) => `<div class="cartao"><h3>Instância ${esc(grau)}</h3>${Object.entries(fontes).map(([fonte, dados]) => `<div class="campo"><b>${esc(fonte)}</b><div>${esc([dados.classe, dados.orgao_julgador, dados.magistrado].filter(Boolean).join(" · "))}</div></div>`).join("")}</div>`).join("")}
     ${fin ? `<div class="cartao"><h3>Financeiro (cada valor com a origem)</h3>${fin}</div>` : ""}
@@ -746,7 +762,8 @@ async function mostrarArquivos(entidade) {
     return `<div class="campo"><div>${esc(PECAS[a.peca] || a.peca)}</div><div>${a.link
       ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">${esc(nome)}</a>`
       : `<button class="mini" data-arquivo="${esc(a.baixar)}" data-nome="${esc(`${entidade}-${a.peca}.pdf`)}">baixar ${esc(nome)}</button>`}
-      <span class="apagado">${a.paginas ? esc(a.paginas) + " pág." : ""}${a.documento ? " · doc. " + esc(a.documento) : ""}</span></div></div>`;
+      ${a.ler ? `<button class="mini" data-ler="${esc(a.ler)}">ler o texto</button>` : ""}
+      <span class="apagado">${a.paginas ? esc(a.paginas) + " pág." : ""}${a.documento ? " · doc. " + esc(a.documento) : ""}${a.ler ? "" : " · texto ainda não capturado"}</span><div class="texto" hidden></div></div></div>`;
   }).join("") || '<p class="apagado">nenhum arquivo</p>'}</div>`;
 }
 
@@ -754,6 +771,12 @@ async function mostrarArquivos(entidade) {
 $("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ach")) $("achResultado").innerHTML = ""; });
 $("detalhe").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.ler) {
+    const alvo = b.parentElement.querySelector(".texto");
+    if (!alvo.hidden) { alvo.hidden = true; return; }
+    try { const t = await api(b.dataset.ler + "?inteiro=true"); alvo.textContent = t.texto; alvo.hidden = false; } catch (e) { erro(e); }
+    return;
+  }
   if (b.dataset.pedirFalta || b.dataset.manter) {
     b.disabled = true; erro();
     try {
@@ -946,7 +969,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
@@ -964,6 +987,10 @@ async function contadores() {
 const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
 const novidade = (e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(EVENTO[e.tipo] || e.tipo)}</span> ${e.entidade ? `<a href="#" data-abrir="${esc(e.entidade)}">${esc(e.entidade)}</a>` : esc(e.pessoa || "")}</span></div>`;
 
+// O dia, um processo por linha, no grupo da novidade mais importante dele (D-156).
+const diaEmGrupos = (dia, porGrupo) => dia.grupos.map((g) => `<h4>${esc(g.titulo)} <span class="chip">${g.total}</span></h4>${g.itens.slice(0, porGrupo).map((i) =>
+  `<div class="campo">${/^\d{7}-/.test(i.alvo) ? `<a href="#" data-abrir="${esc(i.alvo)}">${esc(i.alvo)}</a>` : `<span>${esc(i.alvo)}</span>`}<div>${i.o_que.map((t) => `<div>${esc(t)}</div>`).join("")}<span class="apagado">${data(i.quando)}</span></div></div>`).join("")}${g.total > porGrupo ? `<p class="apagado">e mais ${g.total - Math.min(porGrupo, g.itens.length)}</p>` : ""}`).join("") || '<p class="apagado">Nada mudou neste período.</p>';
+
 const OPERACAO = {
   // A porta de entrada do cliente: uma busca, os pedidos dele e o que mudou.
   async inicio() {
@@ -971,7 +998,7 @@ const OPERACAO = {
     op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
       <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
       <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
-      <div class="cartao"><h3>O que mudou</h3><div id="iMudou" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>O que mudou em 7 dias</h3><div id="iMudou" class="apagado">Carregando…</div></div>
       ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
       <p><a href="/conectar" target="_blank"><b>Conectar meu agente de IA</b></a> <span class="apagado">Claude, ChatGPT, Grok, Muse, n8n e outros, ou o seu sistema.</span></p>`);
     det('<p class="apagado">Busque um processo ou escolha um da lista.</p>');
@@ -981,19 +1008,14 @@ const OPERACAO = {
       const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); }
       if (ev.target.dataset.aba) trocar(ev.target.dataset.aba);
     };
-    const [pedidos, mudou] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos?recentes=true&limite=100")]);
+    const [pedidos, mudou] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5")]);
     if (!$("iPedidos")) return;
     const porNumero = new Map();
     for (const i of pedidos.itens) porNumero.set(i.numero, [...(porNumero.get(i.numero) || []), i]);
     $("iPedidos").innerHTML = [...porNumero].slice(0, 6).map(([n, itens]) => `<div class="campo"><a href="#" data-abrir="${esc(n)}">${esc(n)}</a><div>${itens.map((i) => `<span class="chip ${COR[i.situacao] || ""}" title="${esc((i.motivo || "") + costuma(i))}">${esc(PECAS[i.peca] || i.peca || "captura")}: ${SITUACAO[i.situacao]}</span>`).join("")}</div></div>`).join("") + (porNumero.size > 6 ? '<button class="mini" data-aba="solicitacoes">ver todos</button>' : "")
       || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
-    // Uma linha por processo: as vinte pessoas de um processo novo são uma novidade só.
-    const porProcesso = new Map();
-    for (const e of mudou.itens.filter((e) => e.entidade)) { const v = porProcesso.get(e.entidade) || {quando: e.quando, tipos: new Set()}; v.tipos.add(e.tipo); porProcesso.set(e.entidade, v); }
-    $("iMudou").innerHTML = [...porProcesso].slice(0, 10).map(([n, v]) => {
-      const tipos = v.tipos.has("processo_novo") ? [...v.tipos].filter((t) => !["pessoa_entrou", "itens_novos", "marco_novo"].includes(t)) : [...v.tipos];
-      return `<div class="campo"><a href="#" data-abrir="${esc(n)}">${esc(n)}</a><div>${tipos.map((t) => `<span class="chip">${esc(EVENTO[t] || t)}</span>`).join("")} <span class="apagado">${data(v.quando)}</span></div></div>`;
-    }).join("") || "Nada novo.";
+    $("iMudou").innerHTML = diaEmGrupos(mudou, 5);
+    $("iMudou").classList.remove("apagado");
   },
 
   async faltas() {
@@ -1419,7 +1441,8 @@ const OPERACAO = {
   },
 
   async eventos() {
-    op(`<div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
+    op(`<div class="cartao"><h3>Resumo <select id="evPeriodo" aria-label="Período"><option value="24">das últimas 24 horas</option><option value="168">dos últimos 7 dias</option><option value="720">dos últimos 30 dias</option></select></h3><div id="evResumo" class="apagado">Carregando…</div></div>
+      <h3>Tudo, em ordem</h3><div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
       <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
     let itens = [];
     const carregar = async () => {
@@ -1431,7 +1454,10 @@ const OPERACAO = {
     $("evBuscar").onclick = () => carregar().catch(erro);
     $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>${esc(EVENTO[e.tipo] || e.tipo)} · ${data(e.quando)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
     $("detalhe").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
-    await carregar();
+    const resumir = async () => { const alvo = $("evResumo"); const dia = await api("/v1/eventos/resumo?limite=20&horas=" + $("evPeriodo").value); alvo.innerHTML = diaEmGrupos(dia, 20); alvo.classList.remove("apagado"); };
+    $("evPeriodo").onchange = () => resumir().catch(erro);
+    $("evResumo").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
+    await Promise.all([carregar(), resumir()]);
   },
 
   async sql() {

@@ -32,9 +32,11 @@ from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
+from . import classificacao
 from .biblioteca import (
     Biblioteca,
     Campo,
+    Decidido,
     Fase,
     Indicadores,
     Leitura,
@@ -190,6 +192,7 @@ class _Candidato:
     data: str | None
     ordem: int  # posição do registro na ordem de prioridade
     complementar: bool = False
+    visto: str = ""  # quando a captura viu este valor
 
 
 def _valores_de(r: Registro, campo: Campo) -> list[tuple[Any, str | None]]:
@@ -771,9 +774,55 @@ _PREFIXO_LOCAL = re.compile(
 _UF_NO_FIM = re.compile(r"\s*(?:[-/–]\s*[A-Z]{2}|\([A-Z]{2}\))\s*$")
 
 
+_LUGAR_GENERICO = {
+    *("comarca", "foro", "juizo", "cartorio", "secretaria", "unidade", "orgao", "julgador"),
+    *("de", "da", "do", "das", "dos", "e", "a", "o"),
+}
+_ORDINAIS = {
+    n: str(i)
+    for i, par in enumerate(
+        (
+            "primeir",
+            "segund",
+            "terceir",
+            "quart",
+            "quint",
+            "sext",
+            "setim",
+            "oitav",
+            "non",
+            "decim",
+        ),
+        1,
+    )
+    for n in (par + "a", par + "o")
+}
+_ORDINAL = re.compile(r"\b0*(\d+)[ao]?\b")
+
+
+def _orgao(valor: Any, comarca: str | None = None) -> str:
+    """ "SERRA 1 VARA" e "Comarca de Serra - Cartório da 1ª Vara" são o mesmo lugar: a ordem, o
+    ordinal e o rótulo mudam de um sistema para outro (D-154). ``comarca``: a do processo, quando
+    só há uma; o nome dela no meio do órgão não diferencia nada."""
+    palavras = {_ORDINAIS.get(p, p) for p in _ORDINAL.sub(r"\1", normalizar(valor)).split()}
+    soltas = palavras - _LUGAR_GENERICO
+    sem_cidade = soltas - set(normalizar(comarca).split()) if comarca else soltas
+    return " ".join(sorted(sem_cidade or soltas or palavras))
+
+
 def _comarca(valor: Any) -> str:
-    solto = normalizar(_UF_NO_FIM.sub("", str(valor)))
-    return _PREFIXO_LOCAL.sub("", solto).replace(" ", "")
+    return _comarca_solta(valor).replace(" ", "")
+
+
+def _comarca_solta(valor: Any) -> str:
+    return _PREFIXO_LOCAL.sub("", normalizar(_UF_NO_FIM.sub("", str(valor))))
+
+
+def _forma(nome: str, valor: Any, comarca: str | None = None) -> str:
+    """Forma em que dois valores do mesmo campo se comparam."""
+    if nome == "comarca":
+        return _comarca(valor)
+    return _orgao(valor, comarca) if nome == "orgao_julgador" else comparavel(valor)
 
 
 def _decidir(
@@ -781,11 +830,14 @@ def _decidir(
     transicoes: list[dict[str, Any]],
     criterio: str,
     nome: str = "",
+    comarca: str | None = None,
+    mudou_em: str | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Agrupa valores equivalentes e ordena os grupos; diz se sobra dúvida (conflito).
 
     Valor que um andamento diz ter sido substituído (``de``), sem andamento posterior que o
-    traga de volta (``para``), fica por último e marcado com ``substituido_em``.
+    traga de volta (``para``), fica por último e marcado com ``substituido_em``. O mesmo vale para
+    o valor visto só antes de ``mudou_em`` (a redistribuição) quando outro foi visto depois.
     """
     ultima_saida: dict[str, str] = {}
     ultima_entrada: dict[str, str] = {}
@@ -802,16 +854,11 @@ def _decidir(
 
     grupos: dict[str, dict[str, Any]] = {}
     for c in sorted(candidatos, key=lambda c: c.ordem):
-        chave = comparavel(c.valor)
-        if nome == "comarca":
-            chave = _comarca(c.valor)
-        elif nome == "orgao_julgador":
-            chave = re.sub(
-                r"^(?:comarca de |juizo d[ao] |cartorio d[ao] )", "", normalizar(c.valor)
-            ).replace(" ", "")
+        chave = _forma(nome, c.valor, comarca)
         g = grupos.setdefault(
-            chave, {"valor": c.valor, "fontes": [], "data": None, "_ordem": c.ordem}
+            chave, {"valor": c.valor, "fontes": [], "data": None, "_ordem": c.ordem, "_visto": ""}
         )
+        g["_visto"] = max(g["_visto"], c.data or c.visto)
         if c.fonte not in g["fontes"]:
             g["fontes"].append(c.fonte)
         if nome == "comarca" and len(str(c.valor)) > len(str(g["valor"])):
@@ -820,6 +867,10 @@ def _decidir(
             g["data"] = c.data
     for k, g in grupos.items():
         g["substituido_em"] = substituido_em(k)
+    if mudou_em and any(g["_visto"] >= mudou_em for g in grupos.values()):
+        for g in grupos.values():
+            if g["_visto"] and g["_visto"] < mudou_em:
+                g["substituido_em"] = g["substituido_em"] or mudou_em
 
     lista = sorted(grupos.values(), key=lambda g: g["_ordem"])
     if criterio == "afirmativo":
@@ -838,6 +889,7 @@ def _decidir(
     saida = []
     for g in lista:
         g.pop("_ordem")
+        g.pop("_visto")
         saida.append({k: v for k, v in g.items() if v is not None})
     return saida, duvida
 
@@ -874,6 +926,43 @@ def numeros_do(registros: list[Registro]) -> set[str]:
 _NUMERO_DO_PROCESSO = ("numero", "numero_processo")
 
 
+def _mudou_em(marcos: list[dict[str, Any]], quais: tuple[str, ...]) -> str | None:
+    datas = [d for m in marcos if m["marco"] in quais and (d := _data(m["data"]))]
+    return max(datas, default=None)
+
+
+def _decidido_pelo_juiz(
+    campos: dict[str, Any], indicadores: dict[str, dict[str, Any]], cfg: dict[str, Decidido]
+) -> None:
+    """A capa traz a marca do sistema, que vale desde o pedido. Se há decisão, ela é o valor; se
+    não há, a ficha diz que é só a marca (D-153)."""
+    for campo, regra in cfg.items():
+        if (info := campos.get(campo)) and info.get("resolvido_por") and not info["conflito"]:
+            continue
+        ind = indicadores.get(regra.indicador)
+        if ind is None:
+            if info is not None and info["valor"] is True:
+                info["decisao"] = "não encontrada: a fonte pode estar marcando só o pedido"
+            continue
+        if ind["valor"] not in regra.valores:
+            continue
+        valor = regra.valores[ind["valor"]]
+        ditos = [{"valor": info["valor"], "fontes": info["fontes"]}] if info else []
+        campos[campo] = {
+            "valor": valor,
+            "fonte": "decisão",
+            "fontes": next((d["fontes"] for d in ditos if d["valor"] == valor), []),
+            "conflito": False,
+            "alternativas": [
+                v for v in (*ditos, *(info or {}).get("alternativas", [])) if v["valor"] != valor
+            ],
+            "criterio": "decisão",
+            "data": ind["data"],
+            "decisao": str(ind["valor"]),
+            "evidencia": ind["evidencia"],
+        }
+
+
 def _anotacoes(anotacoes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Anotações atuais por campo, a mais recente primeiro (D-32)."""
     saida: dict[str, list[dict[str, Any]]] = {}
@@ -891,6 +980,7 @@ def _anotacoes(anotacoes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]
                 "evidencia",
                 "confianca",
                 "gerado_em",
+                "origem",
             )
             if a.get(k) not in (None, "")
         }
@@ -937,7 +1027,7 @@ def _financeiro(
                         "item": campo,
                         "valor": v,
                         "data": a.get("gerado_em"),
-                        "origem": "anotação",
+                        "origem": a.get("origem") or "anotação",
                         "fonte": a.get("fonte"),
                         "evidencia": a.get("evidencia"),
                         "confianca": a.get("confianca"),
@@ -1016,6 +1106,9 @@ def consolidar(
 ) -> dict[str, Any]:
     resolucoes = resolucoes or {}
     ordem = _Ordem(bib.prioridade_fontes)
+    # O que uma IA de fora leu entra depois das fontes, por regra própria (D-152).
+    todos, classificados = registros, classificacao.dos_registros(registros, bib)
+    registros = [r for r in registros if r.tipo not in classificacao.tipos(bib)]
     ordenados = sorted(registros, key=ordem)
     listas, complementadas = _juntar_listas(ordenados, bib)
     if bib.provisorias:
@@ -1068,6 +1161,39 @@ def consolidar(
     indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros))
     _encerrar(indicadores, marcos, bib.indicadores)
 
+    decididos = {
+        nome.removeprefix(classificacao.INDICADOR): r
+        for nome, r in resolucoes.items()
+        if nome.startswith(classificacao.INDICADOR)
+    }
+    lidos_ia = [classificacao.itens(r, bib) for r in classificados]
+    base = classificacao.textos(registros, bib, normalizar) if classificados else ""
+
+    def achado(valor: Any, trecho: Any) -> bool:
+        return classificacao.confere(valor, trecho, base, normalizar)
+
+    pareceres = classificacao.nos_indicadores(
+        [i for _, inds in lidos_ia for i in inds],
+        indicadores,
+        set(decididos),
+        bib,
+        achado,
+        lambda a, b: comparavel(a) == comparavel(b),
+    )
+    for nome, decisao in decididos.items():
+        atual = indicadores.get(nome) or {}
+        quando = datetime.fromtimestamp(decisao["criado_em"], UTC).isoformat()[:10]
+        if str(atual.get("data") or "")[:10] <= quando:  # fato mais novo reabre a leitura
+            indicadores[nome] = {
+                "data": None,
+                "evidencia": decisao.get("motivo") or "",
+                "lista": "curador",
+                "ocorrencias": 1,
+                **atual,
+                "valor": decisao["valor"],
+                "resolvido_por": decisao.get("autor"),
+            }
+
     # --- Campos simples -------------------------------------------------------------------
     candidatos: dict[str, list[_Candidato]] = {}
     for i, r in enumerate(ordenados):
@@ -1091,6 +1217,7 @@ def consolidar(
                             data,
                             i,
                             campo.complementar or r.fonte in bib.complementares,
+                            datetime.fromtimestamp(r.publicado_em, UTC).isoformat()[:19],
                         )
                     )
     # Na presença de acervo, uma captura sem data do fato usa a data original.
@@ -1125,15 +1252,23 @@ def consolidar(
             lidos[nome] = [c for c in lista if c.complementar]
             candidatos[nome] = capturados
 
+    # Uma comarca só: o nome dela dentro do órgão julgador não diferencia uma vara da outra.
+    cidades = {_comarca(c.valor): _comarca_solta(c.valor) for c in candidatos.get("comarca", [])}
+    cidade = next(iter(cidades.values())) if len(cidades) == 1 else None
+
     campos: dict[str, Any] = {}
     conflitos: list[dict[str, Any]] = []
+    disputas: dict[str, dict[str, Any]] = {}
     for nome, lista in sorted(candidatos.items()):
         criterio = bib.criterios.get(nome, "prioridade")
         if all(c.complementar for c in lista) and any(
             c.fonte not in bib.complementares for c in lista
         ):
             criterio = "recente"
-        valores, duvida = _decidir(lista, transicoes.get(nome, []), criterio, nome)
+        mudou_em = _mudou_em(marcos, bib.mudancas.get(nome, ()))
+        valores, duvida = _decidir(
+            lista, transicoes.get(nome, []), criterio, nome, cidade, mudou_em
+        )
         if nome in principais:
             duvida = False
         escolhido = valores[0]
@@ -1173,15 +1308,45 @@ def consolidar(
         ):
             saida["possivel_mudanca"] = mudanca
         campos[nome] = saida
-        if saida["conflito"]:
+        disputas[nome] = {
+            "campo": nome,
+            "criterio": "resolução desatualizada" if resolucao else _CRITERIO_DITO[criterio],
+            "valores": valores,
+        }
+
+    _decidido_pelo_juiz(campos, indicadores, bib.decididos)
+    # Sugestão de IA que o curador aceitou num campo que nenhuma fonte traz.
+    for lido in (i for cs, _ in lidos_ia for i in cs if i["campo"] not in campos):
+        if aceita := resolucoes.get(lido["campo"]):
+            campos[lido["campo"]] = {
+                "valor": aceita["valor"],
+                "fonte": "curador",
+                "fontes": [],
+                "conflito": False,
+                "alternativas": [],
+                "resolvido_por": aceita.get("autor"),
+            }
+    pareceres = [
+        *classificacao.nos_campos(
+            [i for cs, _ in lidos_ia for i in cs],
+            campos,
+            set(resolucoes),
+            bib,
+            achado,
+            lambda nome, a, b: _forma(nome, a, cidade) == _forma(nome, b, cidade),
+        ),
+        *pareceres,
+    ]
+    for nome, info in campos.items():
+        if info["conflito"]:
+            dito = next(
+                (p for p in pareceres if p["campo"] == nome and p["situacao"] == "sugestao"), None
+            )
             conflitos.append(
                 {
-                    "campo": nome,
-                    "escolhido": saida["valor"],
-                    "criterio": (
-                        "resolução desatualizada" if resolucao else _CRITERIO_DITO[criterio]
-                    ),
-                    "valores": valores,
+                    **disputas[nome],
+                    "escolhido": info["valor"],
+                    **({"sugestao_ia": dito} if dito else {}),
                 }
             )
 
@@ -1191,7 +1356,7 @@ def consolidar(
         indicadores[bib.fase.indicador] = {**_fase(bib.fase, eventos, campos), "ocorrencias": 1}
 
     fontes = sorted({r.fonte for r in registros})
-    notas = _anotacoes(anotacoes or [])
+    notas = _anotacoes([*(anotacoes or []), *classificacao.anotacoes(todos, bib)])
     # Tipos que só vieram de fonte que não traz a peça inteira (D-135): ainda há o que pedir.
     parciais = sorted(
         {
@@ -1206,6 +1371,7 @@ def consolidar(
     return {
         **({"instancias": instancias} if instancias else {}),
         **({"parciais": parciais} if parciais else {}),
+        **({"classificacao": pareceres} if pareceres else {}),
         "fontes": fontes,
         "campos": campos,
         "conflitos": conflitos,
@@ -1249,6 +1415,17 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
         },
         **({"parciais": consolidado["parciais"]} if consolidado.get("parciais") else {}),
         "conflitos": [c["campo"] for c in consolidado.get("conflitos", [])],
+        **(
+            {"sugestoes": abertas}
+            if (
+                abertas := [
+                    p["campo"]
+                    for p in consolidado.get("classificacao", [])
+                    if p["situacao"] == classificacao.SUGESTAO
+                ]
+            )
+            else {}
+        ),
         "partes": [
             {k: p.get(k) for k in ("polo", "nome", "documento")} for p in listas.get("partes", [])
         ],

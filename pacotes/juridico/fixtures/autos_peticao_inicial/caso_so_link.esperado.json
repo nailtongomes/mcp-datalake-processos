@@ -1,0 +1,14 @@
+{
+  "truncado": false,
+  "paginas": 3,
+  "arquivos": [
+    {
+      "id": "doc:peticao_inicial",
+      "escopo": "documento",
+      "nome": "Petição inicial",
+      "paginas": 3,
+      "tem_texto": false,
+      "local": "https://drive.example.test/inicial.pdf"
+    }
+  ]
+}

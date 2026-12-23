@@ -179,7 +179,7 @@ async def comparar(
     sim = consolidar(
         list(regs.values()),
         bib,
-        await conhecimento._resolucoes(conn, b.entidade),
+        await conhecimento.resolucoes_de(conn, b.entidade),
         await conhecimento.anotacoes_atuais(conn, b.entidade),
     )
     return bool(sim == atual.consolidado)

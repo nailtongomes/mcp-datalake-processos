@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, s
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
+from .classificacao import INDICADOR, campos_aceitos, valores_de_indicador
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
 from .db import Database, inserir
 from .schema import (
@@ -195,7 +196,29 @@ async def registros_atuais(
     ]
 
 
-async def _resolucoes(conn: AsyncConnection, entidade: str) -> dict[str, dict[str, Any]]:
+async def texto_do_arquivo(
+    conn: AsyncConnection, entidade: str, arquivo: str
+) -> dict[str, Any] | None:
+    """O texto guardado de um arquivo da ficha (D-151). Vindo de duas fontes, o mais completo."""
+    achados = []
+    for r in await registros_atuais(conn, entidade):
+        dados = r.dados if isinstance(r.dados, dict) else {}
+        for a in dados.get("arquivos") or []:
+            texto = a.get("texto") or dados.get("texto")
+            if a.get("id") == arquivo and texto:
+                achados.append(
+                    {
+                        "texto": texto,
+                        "fonte": r.fonte,
+                        "paginas": a.get("paginas"),
+                        "truncado": bool(dados.get("truncado")),
+                        "caracteres_originais": dados.get("caracteres_originais") or len(texto),
+                    }
+                )
+    return max(achados, key=lambda a: len(a["texto"]), default=None)
+
+
+async def resolucoes_de(conn: AsyncConnection, entidade: str) -> dict[str, dict[str, Any]]:
     linhas = (await conn.execute(select(resolucoes).where(resolucoes.c.entidade == entidade))).all()
     return {r.campo: dict(r._mapping) for r in linhas}
 
@@ -205,7 +228,7 @@ async def consolidar_entidade(
 ) -> dict[str, Any]:
     """Cálculo na hora (para o leitor, que só pode ver o consolidado do que lhe é liberado)."""
     registros = await registros_atuais(conn, entidade, cliente)
-    return consolidar(registros, bib, await _resolucoes(conn, entidade))
+    return consolidar(registros, bib, await resolucoes_de(conn, entidade))
 
 
 async def anotacoes_atuais(conn: AsyncConnection, entidade: str) -> list[dict[str, Any]]:
@@ -270,7 +293,7 @@ async def atualizar_entidade(
                 conn, eventos.derivar(entidade, antes.resumo or {}, None, pessoas_antes, set())
             )
         return
-    consolidado = consolidar(registros, bib, await _resolucoes(conn, entidade), notas)
+    consolidado = consolidar(registros, bib, await resolucoes_de(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
     await gravar_vinculos(conn, entidade, consolidado)
     res = resumo(consolidado, bib)
@@ -450,10 +473,19 @@ async def resolver(
     registros = await registros_atuais(conn, entidade)
     atual = consolidar(registros, bib)
     info = atual["campos"].get(campo)
-    if info is None:
+    if campo.startswith(INDICADOR):  # o que a regra leu errado no texto (D-152)
+        aceitos = valores_de_indicador(bib).get(campo.removeprefix(INDICADOR), [])
+        if not any(type(v) is type(valor) and v == valor for v in aceitos):
+            ditos = ", ".join(map(str, aceitos)) or "nenhum, o indicador não existe"
+            raise ValueError(f"{campo}: valores aceitos: {ditos}")
+        info = {"valor": valor, "alternativas": []}
+    sugerido = any(p["campo"] == campo for p in atual.get("classificacao", []))
+    if info is None and not (sugerido and campo in campos_aceitos(bib)):
         raise ValueError(f"o campo {campo!r} não existe na visão consolidada desta entidade")
-    vistos = sorted(
-        {comparavel(info["valor"])} | {comparavel(a["valor"]) for a in info["alternativas"]}
+    vistos = (
+        sorted({comparavel(info["valor"])} | {comparavel(a["valor"]) for a in info["alternativas"]})
+        if info
+        else []
     )
     valores = {
         "valor": valor,

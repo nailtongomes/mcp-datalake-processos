@@ -13,6 +13,7 @@ robô e agente fazem ("o que mudou desde ontem?") sem baixar 30 KB de ficha.
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -183,8 +184,8 @@ def _escopo(cliente: str) -> Any:
     )
 
 
-async def listar(
-    conn: AsyncConnection,
+def _recorte(
+    q: Any,
     *,
     cliente: str | None,
     desde: int = 0,
@@ -193,11 +194,7 @@ async def listar(
     entidade: str | None = None,
     pessoa: str | list[str] | None = None,
     etiqueta: str | None = None,
-    limite: int = 200,
-    recentes_primeiro: bool = False,
-) -> dict[str, Any]:
-    """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez."""
-    q = select(eventos)
+) -> Any:
     if desde:
         q = q.where(eventos.c.id > desde)
     if desde_data:
@@ -219,6 +216,33 @@ async def listar(
         q = q.where(or_(eventos.c.cliente.is_(None), eventos.c.cliente == cliente))
         if not ve_tudo(cliente):
             q = q.where(_escopo(cliente))
+    return q
+
+
+async def listar(
+    conn: AsyncConnection,
+    *,
+    cliente: str | None,
+    desde: int = 0,
+    desde_data: str | None = None,
+    tipos: list[str] | None = None,
+    entidade: str | None = None,
+    pessoa: str | list[str] | None = None,
+    etiqueta: str | None = None,
+    limite: int = 200,
+    recentes_primeiro: bool = False,
+) -> dict[str, Any]:
+    """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez."""
+    q = _recorte(
+        select(eventos),
+        cliente=cliente,
+        desde=desde,
+        desde_data=desde_data,
+        tipos=tipos,
+        entidade=entidade,
+        pessoa=pessoa,
+        etiqueta=etiqueta,
+    )
     q = q.order_by(desc(eventos.c.id) if recentes_primeiro else eventos.c.id).limit(limite)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]
     for i in itens:
@@ -226,6 +250,157 @@ async def listar(
             i["cliente"] = dono
     proximo = max((i["id"] for i in itens), default=desde)
     return {"itens": itens, "proximo": proximo}
+
+
+# Do que pede atenção primeiro ao que só enriquece a ficha (D-156).
+GRUPOS = {
+    "decisoes": "Decisões e marcos",
+    "pedidos": "Pedidos que terminaram",
+    "publicacoes": "Publicações novas",
+    "conflitos": "Fontes que discordam",
+    "processos_novos": "Processos novos",
+    "andamentos": "Andamentos novos",
+    "dados": "Dados que mudaram",
+    "outros": "Documentos, contatos e buscas",
+}
+_ORDEM = {g: i for i, g in enumerate(GRUPOS)}
+_NOMES = {"movimentos": "andamento", "publicacoes": "publicação", "documentos": "documento"}
+_PLURAL = {"movimentos": "andamentos", "publicacoes": "publicações", "documentos": "documentos"}
+LIDOS_NO_RESUMO = 20_000
+PRIMEIRA_CAPTURA = 3600  # segundos: as fontes de um processo novo chegam uma depois da outra
+
+
+def _grupo(e: dict[str, Any]) -> str:
+    d = e["detalhes"] or {}
+    if e["tipo"] == "itens_novos":
+        return {"publicacoes": "publicacoes", "movimentos": "andamentos"}.get(d["lista"], "outros")
+    if e["tipo"] == "campo_mudou" and d.get("campo") == "fase":
+        return "decisoes"
+    return {
+        "marco_novo": "decisoes",
+        "pedido_concluido": "pedidos",
+        "conflito_novo": "conflitos",
+        "processo_novo": "processos_novos",
+        "contato_novo": "outros",
+        "varredura": "outros",
+    }.get(e["tipo"], "dados")
+
+
+def _dito(vistos: list[dict[str, Any]]) -> list[str]:
+    """O que aconteceu num processo, em frases curtas; do mesmo assunto, só o estado final."""
+    frases: dict[tuple[int, str], str] = {}
+    antes: dict[str, Any] = {}
+    novos: Counter[str] = Counter()
+    if chegou := next((e for e in vistos if e["tipo"] == "processo_novo"), None):
+        # Tudo o que veio junto é a primeira captura, não novidade de cada item.
+        d = chegou["detalhes"]
+        dados = ", ".join(str(d[k]) for k in ("classe", "tribunal") if d.get(k))
+        frases[_ORDEM["processos_novos"], ""] = "entrou na base" + (f": {dados}" if dados else "")
+        vistos = [e for e in vistos if e["quando"] > chegou["quando"] + PRIMEIRA_CAPTURA]
+    for e in vistos:
+        d, ordem = e["detalhes"] or {}, _ORDEM[_grupo(e)]
+        match e["tipo"]:
+            case "marco_novo":
+                data = f" ({str(d['data'])[:10]})" if d.get("data") else ""
+                frases[ordem, f"marco:{d.get('marco')}"] = f"{d.get('marco')}{data}"
+            case "itens_novos":
+                lista = d["lista"]
+                novos[lista] += d.get("novos") or 0
+                nome = (_NOMES if novos[lista] == 1 else _PLURAL).get(lista, lista)
+                ultimo = f": {str(d['ultimo'])[:160]}" if d.get("ultimo") else ""
+                frases[ordem, lista] = f"{novos[lista]} {nome}{ultimo}"
+            case "campo_mudou":
+                campo = str(d.get("campo"))
+                if campo == "...":
+                    frases[ordem, campo] = f"mais {d.get('omitidos')} mudanças"
+                    continue
+                de = antes.setdefault(campo, d.get("antes"))
+                if de == d.get("depois"):
+                    frases.pop((ordem, campo), None)  # mudou e voltou
+                    continue
+                nome = campo.replace("_", " ")
+                para = "saiu da ficha" if d.get("depois") is None else str(d["depois"])[:120]
+                frases[ordem, campo] = f"{nome}: " + (
+                    para if de is None else f"{str(de)[:120]} -> {para}"
+                )
+            case "conflito_novo":
+                campos = ", ".join(c.replace("_", " ") for c in d.get("campos") or [])
+                frases[ordem, "conflito"] = f"fontes discordam em {campos}"
+            case "ficha_enriquecida":
+                frases[ordem, "rica"] = "a ficha mínima foi completada"
+            case "processo_removido":
+                frases[ordem, "removido"] = "saiu da base"
+            case "pedido_concluido":
+                frases[ordem, str(d.get("peca"))] = (
+                    f"pedido de {str(d.get('peca') or 'captura').replace('_', ' ')} terminou"
+                )
+            case tipo:
+                novos[tipo] += 1
+                nome = {
+                    "pessoa_entrou": "parte ou advogado a mais",
+                    "pessoa_saiu": "parte ou advogado a menos",
+                    "contato_novo": "contato novo",
+                    "varredura": "busca feita",
+                }.get(tipo, tipo)
+                frases[ordem, tipo] = f"{nome} ({novos[tipo]})"
+    return [frases[k] for k in sorted(frases, key=lambda k: k[0])]
+
+
+async def resumir(
+    conn: AsyncConnection,
+    *,
+    cliente: str | None,
+    desde_data: str | None = None,
+    horas: int = 24,
+    etiqueta: str | None = None,
+    entidade: str | None = None,
+    tipos: list[str] | None = None,
+    limite: int = 20,
+    agora: float | None = None,
+) -> dict[str, Any]:
+    """O que mudou no período, um processo por linha, no grupo da novidade mais importante dele."""
+    agora = time.time() if agora is None else agora
+    inicio = _desde_data(desde_data) if desde_data else agora - horas * 3600
+    q = _recorte(
+        select(eventos).where(eventos.c.quando >= inicio),
+        cliente=cliente,
+        etiqueta=etiqueta,
+        entidade=entidade,
+        tipos=tipos,
+    )
+    # Os mais novos primeiro: se o período for grande demais, o que fica de fora é o mais velho.
+    q = q.order_by(desc(eventos.c.id)).limit(LIDOS_NO_RESUMO + 1)
+    lidos = [dict(r._mapping) for r in (await conn.execute(q)).all()]
+    cortado = len(lidos) > LIDOS_NO_RESUMO
+    por_alvo: dict[str, list[dict[str, Any]]] = {}
+    for e in reversed(lidos[:LIDOS_NO_RESUMO]):
+        if alvo := e["entidade"] or e["pessoa"]:
+            por_alvo.setdefault(alvo, []).append(e)
+    grupos: dict[str, list[dict[str, Any]]] = {g: [] for g in GRUPOS}
+    for alvo, vistos in por_alvo.items():
+        if not (o_que := _dito(vistos)):
+            continue
+        novo = any(e["tipo"] == "processo_novo" for e in vistos)
+        grupo = "processos_novos" if novo else min(map(_grupo, vistos), key=_ORDEM.__getitem__)
+        grupos[grupo].append({"alvo": alvo, "quando": vistos[-1]["quando"], "o_que": o_que})
+    return {
+        "desde": inicio,
+        "ate": agora,
+        "total": sum(map(len, grupos.values())),
+        "cortado": cortado,
+        "grupos": [
+            {
+                "grupo": g,
+                "titulo": GRUPOS[g],
+                "total": len(itens),
+                "itens": sorted(itens, key=lambda i: -i["quando"])[:limite],
+            }
+            for g, itens in grupos.items()
+            if itens
+        ],
+        # Para seguir daqui sem perder nada: GET /v1/eventos?desde=.
+        "proximo": max((e["id"] for e in lidos), default=0),
+    }
 
 
 async def podar(conn: AsyncConnection, antes_de: float) -> int:

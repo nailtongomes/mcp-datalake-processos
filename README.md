@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.17.0: ficha completa, com ajuda de IA de fora](docs/versao-0170.md) · [0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -357,7 +357,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&fase=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
 | `GET /v1/eventos?desde=&desde_data=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo` |
-| `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
+| `GET /v1/eventos/resumo?horas=&desde_data=&etiqueta=` | leitor, ia | O dia numa chamada (D-156): um processo por linha, no grupo da novidade mais importante |
+| `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `incompleta` (sem capa ou andamentos), `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
@@ -371,6 +372,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, leitor, ia | Documentos com ids e links, e onde o processo está em cada sistema (leitor: só a carteira) |
 | `GET /v1/localizar?sistema=&id_interno=` | robo, ia | Do id interno de um sistema para o CNJ |
 | `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?, versao_base?}`; com `versao_base`, devolve `desatualizadas` (D-60) |
+| `GET /v1/classificacoes/pendentes?por=&etiqueta=` · `POST /v1/classificacoes` | ia | Onde a leitura de uma IA de fora ajuda, e a resposta dela (D-152): completa, desempata, corrige ou vira sugestão; ensaia por padrão |
 | `GET /v1/entidades/{entidade}/anotacoes?historico=` | ia | Anotações atuais (ou todas) |
 | `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
@@ -382,8 +384,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
 | `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
 | `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O JSON Schema do cliente; ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas` (D-105) |
-| `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106) |
-| `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"link", "peca"}`: anexa um PDF baixado e atende o pedido (D-106) |
+| `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106); `.../texto`: o texto, em pedaços (D-151) |
+| `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: anexa um PDF baixado, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | curador | Volta para a prioridade das fontes |
 | `POST /v1/entidades:reconsolidar` | curador | Recalcula entidades com regras antigas (também roda ao recarregar a biblioteca) |

@@ -10,8 +10,8 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -28,6 +28,8 @@ from .auth import Identidade, exigir
 
 CLIENTE = r"^[A-Za-z0-9._@-]{1,80}$"
 INICIAL = "Petição inicial"
+LEITURA = (7_000, 5_000)  # início e fim servidos de uma vez: qualificação, pedidos e assinatura
+PEDACO = sum(LEITURA)
 
 SEM_FORMATO = (
     "nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo (MCP: definir_formato)"
@@ -42,18 +44,33 @@ class ModeloIn(BaseModel):
 
 
 class AnexoIn(BaseModel):
-    """Um PDF já baixado e guardado fora da API: aqui vai só o endereço (D-36)."""
+    """Um arquivo do processo: o endereço (D-36), o texto extraído dele, ou os dois (D-151)."""
 
     model_config = ConfigDict(extra="forbid")
-    link: str = Field(max_length=2000, pattern=r"^(https?|s3|file|smb)://\S+$")
+    link: str | None = Field(
+        default=None,
+        max_length=2000,
+        pattern=r"^(https?|s3|file|smb)://\S+$",
+        validation_alias=AliasChoices("link", "local"),
+        description="onde o arquivo está; dispensável quando vai o texto",
+    )
     peca: Literal["copia_integral", "peticao_inicial", "documento"] = "documento"
     nome: str | None = Field(default=None, max_length=300)
     documento: str | None = Field(default=None, max_length=120, description="id no sistema")
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
     paginas: int | None = Field(default=None, ge=0)
     texto: str | None = Field(default=None, max_length=200_000, description="texto extraído")
+    tamanho: int | None = Field(default=None, ge=0, description="bytes")
+    mime: str | None = Field(default=None, max_length=100)
+    origem: str | None = Field(default=None, max_length=100, description="ocr, pdf_texto, autos")
     fonte: str = Field(default="anexo", pattern=r"^[a-z0-9][a-z0-9._-]{0,79}$")
     etiquetas: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _tem_algo(self) -> AnexoIn:
+        if not self.link and not (self.texto or "").strip():
+            raise ValueError("envie o link do arquivo, o texto dele, ou os dois")
+        return self
 
 
 def _dono(ident: Identidade, cliente: str | None) -> str:
@@ -76,7 +93,7 @@ async def modelo_de(
 
 def _arquivos(consolidado: dict[str, Any] | None) -> list[dict[str, Any]]:
     itens = ((consolidado or {}).get("listas") or {}).get("arquivos") or []
-    return [i for i in itens if isinstance(i, dict) and i.get("id") and i.get("local")]
+    return [i for i in itens if isinstance(i, dict) and i.get("id")]
 
 
 def _peca(arquivo: dict[str, Any]) -> str:
@@ -199,7 +216,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         """Cópia integral, petição inicial e outros PDFs anexados à ficha, com ``baixar``."""
         nome, itens = await ficha(entidade, ident)
         base = f"/v1/entidades/{quote(nome, safe='')}/arquivos/"
-        campos = ("id", "nome", "documento", "paginas", "tamanho", "mime", "sha256")
+        campos = ("id", "nome", "documento", "paginas", "tamanho", "mime", "sha256", "origem")
         return {
             "entidade": nome,
             "arquivos": [
@@ -207,15 +224,69 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                     **{c: a[c] for c in campos if a.get(c) is not None},
                     "peca": _peca(a),
                     "baixar": base + quote(a["id"], safe=":"),
+                    "tem_texto": bool(a.get("tem_texto")),
+                    **(
+                        {"ler": base + quote(a["id"], safe=":") + "/texto"}
+                        if a.get("tem_texto")
+                        else {}
+                    ),
                     # Atalho para navegador, que não manda o token numa âncora comum.
                     **(
                         {"link": a["local"]}
-                        if urlsplit(str(a["local"])).scheme in ("http", "https")
+                        if urlsplit(str(a.get("local") or "")).scheme in ("http", "https")
                         else {}
                     ),
                 }
                 for a in itens
             ],
+        }
+
+    def procurar(itens: list[dict[str, Any]], arquivo: str) -> dict[str, Any]:
+        achado = next((a for a in itens if a["id"] == arquivo), None) or next(
+            (a for a in itens if _peca(a) == arquivo and arquivo != "documento"), None
+        )
+        if achado is None:
+            raise NaoEncontrado("a ficha não tem este arquivo; dá para pedir em /v1/solicitacoes")
+        return achado
+
+    @app.get("/v1/entidades/{entidade:path}/arquivos/{arquivo:path}/texto", tags=["consumo"])
+    async def ler_arquivo(
+        entidade: str,
+        arquivo: str,
+        inicio: int | None = Query(None, ge=0, description="lê a partir deste caractere"),
+        inteiro: bool = Query(False, description="tudo o que está guardado, de uma vez"),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """O texto de um arquivo da ficha, pelo ``id`` ou pela peça (``peticao_inicial``) (D-151).
+
+        Sem nada, vêm o início e o fim (12 mil caracteres): na petição inicial, é onde estão as
+        partes, os pedidos e o valor da causa. ``recortado`` diz se ficou algo de fora;
+        ``inicio`` lê em pedaços e ``proximo`` diz de onde continuar."""
+        nome, itens = await ficha(entidade, ident)
+        achado = procurar(itens, arquivo)
+        async with db.leitura() as conn:
+            guardado = await conhecimento.texto_do_arquivo(conn, nome, achado["id"])
+        if guardado is None:
+            raise NaoEncontrado("este arquivo está na ficha sem o texto: abra em baixar")
+        texto = guardado.pop("texto")
+        total, proximo = len(texto), None
+        if inicio is not None:
+            texto = texto[inicio : inicio + PEDACO]
+            proximo = inicio + PEDACO if inicio + PEDACO < total else None
+        elif not inteiro and total > PEDACO:
+            comeco, fim = LEITURA
+            fora = total - PEDACO
+            texto = f"{texto[:comeco]}\n\n[… {fora} caracteres do meio …]\n\n{texto[-fim:]}"
+        return {
+            "entidade": nome,
+            "id": achado["id"],
+            "peca": _peca(achado),
+            "nome": achado.get("nome"),
+            **guardado,
+            "caracteres": total,
+            "recortado": not inteiro and total > PEDACO,
+            "proximo": proximo,
+            "texto": texto,
         }
 
     @app.get(
@@ -229,12 +300,13 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         Link http(s): redireciona. ``file://`` dentro da pasta liberada
         (``DATALAKE_ARQUIVOS_DIR``): entrega o conteúdo. Outro armazenamento: 409, com o local."""
         nome, itens = await ficha(entidade, ident)
-        achado = next((a for a in itens if a["id"] == arquivo), None) or next(
-            (a for a in itens if _peca(a) == arquivo and arquivo != "documento"), None
-        )
-        if achado is None:
-            raise NaoEncontrado("a ficha não tem este arquivo; dá para pedir em /v1/solicitacoes")
-        local = str(achado["local"])
+        achado = procurar(itens, arquivo)
+        if not (local := str(achado.get("local") or "")):
+            async with db.leitura() as conn:
+                guardado = await conhecimento.texto_do_arquivo(conn, nome, achado["id"])
+            if guardado is None:
+                raise NaoEncontrado("a ficha não tem o endereço nem o texto deste arquivo")
+            return PlainTextResponse(guardado["texto"])
         if urlsplit(local).scheme in ("http", "https"):
             return RedirectResponse(local, status_code=302)
         caminho = (
@@ -251,9 +323,11 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     async def anexar_arquivo(
         entidade: str, corpo: AnexoIn, ident: Identidade = Depends(exigir("robo", "ia"))
     ) -> dict[str, Any]:
-        """Anexa à ficha o link de um PDF baixado e atende quem pediu a peça.
+        """Anexa à ficha o link de um PDF baixado, o texto dele, ou os dois, e atende quem pediu a
+        peça. O texto da petição inicial sai sem o ruído do OCR e com os sinais que uma regra lê
+        (valor da causa, OABs, pedido de gratuidade e de tutela).
 
-        Atalho para a receita ``links``: passa pela mesma esteira (``arquivo_json``)."""
+        Atalho para a receita ``links``: passa pela mesma esteira."""
         nome = normalizar_entidade(entidade)
         if CNJ_FORMATADO.match(nome) and (motivo := problema_cnj(nome)):
             raise ValueError(motivo)
@@ -270,11 +344,19 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             "sha256": corpo.sha256,
             "paginas": corpo.paginas,
             "texto": corpo.texto,
+            "tamanho": corpo.tamanho,
+            "mime": corpo.mime,
+            "origem": corpo.origem,
         }
-        conteudo = {"arquivos": [{k: v for k, v in item.items() if v is not None}]}
+        item = {k: v for k, v in item.items() if v is not None}
+        conteudo: dict[str, Any] = {"arquivos": [item]}
+        tipo = "arquivo"
+        if corpo.peca == "peticao_inicial" and corpo.texto:
+            tipo, conteudo = "peticao-inicial", {**item, "peca": corpo.peca}
+            del conteudo["escopo"]
         [r] = await ingerir(
             db,
-            [Entrada(f"{corpo.fonte}:{nome}:arquivo", conteudo, etiquetas=corpo.etiquetas)],
+            [Entrada(f"{corpo.fonte}:{nome}:{tipo}", conteudo, etiquetas=corpo.etiquetas)],
             ident.impressao,
             servicos.biblioteca,
         )

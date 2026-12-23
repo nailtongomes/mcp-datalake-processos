@@ -83,7 +83,17 @@ from ..schema import sinais as tabela_sinais
 from ..servicos import Servicos
 from ..simples import ficha_simples
 from ..sintese import sintese
-from . import ajustes, capacidades, conectar, contrato, oauth, obter, oficina, vigiar
+from . import (
+    ajustes,
+    capacidades,
+    classificador,
+    conectar,
+    contrato,
+    oauth,
+    obter,
+    oficina,
+    vigiar,
+)
 from .auth import Autenticador, Identidade, bearer, exigir
 from .entradas import TEXTO_CURTO, BrutoIn
 from .portal import router as portal_router
@@ -884,6 +894,7 @@ def create_app(
     vigiar.registrar(app, servicos, _auditar)
     oauth.registrar(app, servicos, _auditar)
     agentes.registrar(app, servicos, _retrato)
+    classificador.registrar(app, servicos, _auditar)
 
     # --- Saúde ----------------------------------------------------------------------------
 
@@ -1382,6 +1393,46 @@ def create_app(
                 limite=limite,
             )
 
+    def tipos_de_evento(tipo: str | None, ident: Identidade) -> list[str]:
+        tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
+        if ident.compartilhado:
+            privados = {"contato_novo", "varredura"}
+            if privados.intersection(tipos):
+                raise HTTPException(403, "somente eventos de processo")
+            tipos = tipos or [t for t in eventos.TIPOS if t not in privados]
+        return tipos
+
+    async def conferir_etiqueta(conn: Any, etiqueta: str | None, ident: Identidade) -> None:
+        if etiqueta and ident.escopo is not None:  # D-78: só etiqueta da carteira
+            proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
+            if conhecimento.normalizar_etiqueta(etiqueta) not in proprias:
+                raise ValueError("leitor filtra só pelas etiquetas da carteira")
+
+    @app.get("/v1/eventos/resumo", tags=["consumo"])
+    async def resumo_do_dia(
+        horas: int = Query(24, ge=1, le=24 * 31, description="período, a contar de agora"),
+        desde_data: str | None = Query(
+            None, max_length=25, description="AAAA-MM-DD; no lugar de horas"
+        ),
+        etiqueta: str | None = Query(None, max_length=80),
+        limite: int = Query(20, ge=1, le=200, description="processos por grupo"),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """O dia numa chamada (D-156): um processo por linha, com o que mudou nele em frases
+        curtas, no grupo da novidade mais importante. A ordem dos grupos é a de leitura: decisões,
+        pedidos que terminaram, publicações, conflitos, processos novos, andamentos, dados."""
+        async with servicos.db.leitura() as conn:
+            await conferir_etiqueta(conn, etiqueta, ident)
+            return await eventos.resumir(
+                conn,
+                cliente=ident.escopo,
+                horas=horas,
+                desde_data=desde_data,
+                etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
+                tipos=tipos_de_evento(None, ident) or None,
+                limite=limite,
+            )
+
     @app.get("/v1/eventos", tags=["consumo"])
     async def ver_eventos(
         desde: int = Query(0, ge=0, description="cursor: o ``proximo`` da chamada anterior"),
@@ -1404,19 +1455,11 @@ def create_app(
         andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
         varredura; para o cliente, também o pedido dele que terminou (``pedido_concluido``, D-108).
         Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
-        tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
-        if ident.compartilhado:
-            privados = {"contato_novo", "varredura"}
-            if privados.intersection(tipos):
-                raise HTTPException(403, "somente eventos de processo")
-            tipos = tipos or [t for t in eventos.TIPOS if t not in privados]
+        tipos = tipos_de_evento(tipo, ident)
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
         async with servicos.db.leitura() as conn:
-            if etiqueta and ident.escopo is not None:  # D-78: só etiqueta da carteira
-                proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
-                if conhecimento.normalizar_etiqueta(etiqueta) not in proprias:
-                    raise ValueError("leitor filtra só pelas etiquetas da carteira")
+            await conferir_etiqueta(conn, etiqueta, ident)
             return await eventos.listar(
                 conn,
                 cliente=ident.escopo,
@@ -1434,8 +1477,9 @@ def create_app(
     async def frescor(corpo: FrescorIn, _: Identidade = todos) -> dict[str, Any]:
         """Antes de capturar ou pedir: para até 5 mil CNJs, quais a base não tem
         (``inexistente``), só tem a ficha mínima (``minima``), tem com captura velha
-        (``velha``) ou tem em dia (``fresca``), e os que já têm pedido em aberto (D-70). Só
-        existência e idade, nunca conteúdo. Número sem dígito certo vem como ``invalido``."""
+        (``velha``), só tem publicações ou a inicial (``incompleta``) ou tem em dia (``fresca``),
+        e os que já têm pedido em aberto (D-70). Só existência e idade, nunca conteúdo. Número
+        sem dígito certo vem como ``invalido``."""
         nomes, invalidos = [], []
         for bruto in corpo.entidades:
             nome = normalizar_entidade(bruto)

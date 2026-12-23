@@ -14,6 +14,8 @@ opcional e cortado em 200 mil caracteres.
 ``local``. Documento baixado sem id conhecido vem com ``nome`` (``doc:<nome normalizado>``).
 Escopo ``dados``: o pacote com os dados completos do processo (JSON, ZIP, pasta) que você
 montou fora; id ``dados``, ou ``dados:<nome>`` quando houver mais de um.
+
+(v4, D-151) ``local`` é opcional quando vem o ``texto``: documento lido que não tem endereço.
 """
 
 import json
@@ -22,7 +24,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "arquivo"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("json",)
 
 _ESQUEMAS = ("s3", "file", "smb", "http", "https")
@@ -34,13 +36,19 @@ _SESSAO = re.compile(
 )
 
 
+def _endereco(i):
+    return i.get("local") or i.get("uri") or i.get("url")
+
+
 def _itens(d):
     numero = None
     if isinstance(d, dict) and isinstance(d.get("arquivos"), list):
         numero, d = d.get("numero_processo"), d["arquivos"]
     itens = d if isinstance(d, list) else [d]
     ok = itens and all(
-        isinstance(i, dict) and (i.get("local") or i.get("uri") or i.get("url")) and i.get("escopo")
+        isinstance(i, dict)
+        and i.get("escopo")
+        and (_endereco(i) or str(i.get("texto") or "").strip())
         for i in itens
     )
     return (numero, itens) if ok else (None, None)
@@ -85,7 +93,7 @@ def _slug(texto):
 def extrai(item):
     numero, itens = _itens(json.loads(item))
     if itens is None:
-        raise ValueError("esperava escopo e local (ou url)")
+        raise ValueError("esperava escopo e local (ou url) ou texto")
     saida = []
     for i in itens:
         escopo = _texto(i["escopo"]).lower()
@@ -107,8 +115,9 @@ def extrai(item):
         arquivo = {
             "id": ident[:160],
             "escopo": escopo,
-            "local": _local(i.get("local") or i.get("uri") or i["url"]),
         }
+        if endereco := _endereco(i):
+            arquivo["local"] = _local(endereco)
         if "indice" in i:
             arquivo["indice"] = i["indice"]
         if sha:
@@ -120,11 +129,11 @@ def extrai(item):
         for campo in ("tamanho", "paginas", "documentos"):
             if (n := _inteiro(i.get(campo))) is not None:
                 arquivo[campo] = n
-        for campo, limite in (("mime", 100), ("gerado_em", 40)):
+        for campo, limite in (("mime", 100), ("gerado_em", 40), ("origem", 100)):
             if valor := _texto(i.get(campo))[:limite]:
                 arquivo[campo] = valor
         if texto := str(i.get("texto") or "").strip():
-            arquivo["texto"] = texto[:200000]
+            arquivo |= {"texto": texto[:200000], "tem_texto": True, "caracteres": len(texto)}
         saida.append(arquivo)
     resultado = {"arquivos": sorted(saida, key=lambda a: a["id"])}
     if numero:

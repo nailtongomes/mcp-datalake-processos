@@ -16,7 +16,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, estados
-from .chaves import FONTE_DESCOBERTA
+from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA
 from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
 from .schema import brutos, entidades, pedidos, solicitacoes
@@ -24,6 +24,9 @@ from .schema import brutos, entidades, pedidos, solicitacoes
 DIA = 86_400
 VELHA_DIAS = 30  # o mesmo padrão de POST /v1/entidades:frescor
 EM_DIA, CONFERIR, RECAPTURAR = "em_dia", "conferir", "recapturar"
+# Chegam à ficha sem que o tribunal tenha sido visto: não deixam a ficha em dia (D-155).
+SEM_CAPTURA = ("peticao-inicial", "arquivo", "classificacao")
+ESSENCIAIS = {"capa": "a capa", "movimentacao": "os andamentos"}
 RESTRITO = "restrito"  # segredo de justiça sem captura: pedir de novo não resolve (D-114)
 
 # lista -> (nome no consolidado, campo da data, campos em que ``q`` procura)
@@ -58,6 +61,7 @@ async def ultimas_capturas(conn: AsyncConnection, nomes: list[str]) -> dict[str,
         .where(
             brutos.c.entidade.in_(nomes),
             brutos.c.fonte != FONTE_DESCOBERTA,
+            brutos.c.tipo.not_in(SEM_CAPTURA),
             brutos.c.estado.in_(estados.TRATADOS),
         )
         .group_by(brutos.c.entidade)
@@ -91,6 +95,15 @@ async def pedidos_abertos(
     return {nome: sorted(pecas) for nome, pecas in saida.items()}
 
 
+def faltam(entidade: str, tipos: Iterable[str]) -> list[str]:
+    """O que ainda não chegou para a ficha do processo estar completa: publicação ou petição
+    inicial sozinha não diz a situação do processo."""
+    if not CNJ_FORMATADO.fullmatch(entidade):
+        return []
+    vieram = set(tipos)
+    return [nome for tipo, nome in ESSENCIAIS.items() if tipo not in vieram]
+
+
 def confianca(
     *,
     fontes: Iterable[str],
@@ -99,14 +112,15 @@ def confianca(
     ultima_captura: float | None,
     pedidos_em_aberto: list[str] | None = None,
     segredo: bool = False,
+    incompleta: list[str] | None = None,
     agora: float | None = None,
 ) -> dict[str, Any]:
     """Dá para usar esta ficha agora? ``situacao`` responde e ``motivos`` explicam.
 
-    ``recapturar``: falta dado ou ele está velho. ``conferir``: há conflito entre fontes e o valor
-    mostrado é provisório. ``restrito``: segredo de justiça, só se sabe o número e de onde ele
-    veio. ``em_dia``: nada a apontar. Fala da captura, não do processo: andamento
-    novo no tribunal só aparece depois de capturado."""
+    ``recapturar``: falta dado (``incompleta``: a capa ou os andamentos) ou ele está velho.
+    ``conferir``: há conflito entre fontes e o valor mostrado é provisório. ``restrito``: segredo
+    de justiça, só se sabe o número e de onde ele veio. ``em_dia``: nada a apontar. Fala da
+    captura, não do processo: andamento novo no tribunal só aparece depois de capturado."""
     agora = time.time() if agora is None else agora
     minima = set(fontes) == {FONTE_DESCOBERTA}
     idade = None if ultima_captura is None else max(0.0, agora - ultima_captura) / DIA
@@ -119,6 +133,12 @@ def confianca(
         motivos.append("nenhuma captura de tribunal nesta ficha")
     elif idade > VELHA_DIAS:
         motivos.append(f"a última captura tem mais de {VELHA_DIAS} dias")
+    if incompleta and not minima and not segredo:
+        verbo = "falta" if len(incompleta) == 1 and incompleta[0].startswith("a ") else "faltam"
+        motivos.append(f"ficha incompleta: {verbo} {' e '.join(incompleta)}")
+        parcial_na_ficha = True
+    else:
+        parcial_na_ficha = bool(parcial)
     if parcial:
         motivos.append(f"captura parcial: {parcial}")
     recapturar = bool(motivos)
@@ -139,7 +159,7 @@ def confianca(
         "proximo_passo": passo,
         "ultima_captura": ultima_captura,
         "idade_dias": None if idade is None else round(idade, 1),
-        "parcial": bool(parcial),
+        "parcial": parcial_na_ficha,
         "minima": minima,
         "conflitos": conflitos,
         "pedido_em_aberto": pedidos_em_aberto or [],
@@ -158,6 +178,7 @@ async def confianca_da_nota(
         ultima_captura=(await ultimas_capturas(conn, [nome])).get(nome),
         pedidos_em_aberto=(await pedidos_abertos(conn, [nome], cliente)).get(nome),
         segredo=(c["campos"].get("segredo_justica") or {}).get("valor") is True,
+        incompleta=faltam(nome, nota["tipos"]),
     )
 
 
@@ -242,6 +263,7 @@ async def resumos(
             select(
                 entidades.c.entidade,
                 entidades.c.fontes,
+                entidades.c.tipos,
                 entidades.c.resumo,
                 entidades.c.ultimo_evento,
             ).where(entidades.c.entidade.in_(nomes))
@@ -282,6 +304,7 @@ async def resumos(
                 ultima_captura=capturas.get(r.entidade),
                 pedidos_em_aberto=abertos.get(r.entidade),
                 segredo=campos.get("segredo_justica") is True,
+                incompleta=faltam(r.entidade, r.tipos or []),
             ),
         }
     return saida

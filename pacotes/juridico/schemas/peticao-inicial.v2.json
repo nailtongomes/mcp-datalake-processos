@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Petição inicial",
+  "description": "A petição inicial: o texto limpo (início e fim, quando é longa), o endereço do arquivo ou os dois, e o que dá para tirar dela sem IA. truncado: falta parte do texto, porque veio cortado na captura ou porque o meio foi omitido; caracteres_originais é o tamanho recebido. pedido_*: o autor pediu; o que o juiz decidiu está nos indicadores (D-151). Pedido nulo: não dá para saber, por falta de texto.",
+  "type": "object",
+  "required": [
+    "truncado",
+    "arquivos"
+  ],
+  "additionalProperties": false,
+  "x-plausivel": {
+    "valor_causa": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    }
+  },
+  "x-entidade": {
+    "numero": "numero_processo",
+    "valor_causa": "valor_causa",
+    "oabs_inicial": "oabs",
+    "pedido_gratuidade_inicial": "pedido_gratuidade",
+    "pedido_tutela_urgencia_inicial": "pedido_tutela_urgencia",
+    "arquivos": {
+      "caminho": "arquivos",
+      "chave": [
+        "id"
+      ]
+    }
+  },
+  "properties": {
+    "numero_processo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "cnj"
+    },
+    "texto": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60000
+    },
+    "paginas": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "truncado": {
+      "type": "boolean"
+    },
+    "caracteres_originais": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "valor_causa": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "oabs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{2}[0-9]{1,8}$"
+      }
+    },
+    "pedido_gratuidade": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "pedido_tutela_urgencia": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "arquivos": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "escopo",
+          "nome",
+          "tem_texto"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "const": "doc:peticao_inicial"
+          },
+          "escopo": {
+            "const": "documento"
+          },
+          "nome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300
+          },
+          "local": {
+            "type": "string",
+            "pattern": "^(s3|file|smb|https?)://",
+            "maxLength": 2000
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "tamanho": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "paginas": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "origem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "tem_texto": {
+            "type": "boolean"
+          },
+          "caracteres": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

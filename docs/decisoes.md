@@ -1768,3 +1768,67 @@ dado, e a correção ficava presa até o próximo deploy.
   quantas capturas, com exemplos. O aceite vai para a auditoria.
 - Segurança, fixture quebrada, piora, troca de script e referência divergente continuam impedindo. `forcar`
   continua sem efeito, e a IA continua sem poder aprovar.
+
+## Ficha completa, com ajuda de IA de fora (0.17.0)
+
+**D-151. A petição inicial é texto, link ou os dois, e sempre aparece na ficha.**
+Completa D-36 e D-106. A inicial chegava só como link, ou como texto que ninguém achava em `documentos` nem
+em `arquivos`.
+
+- `POST /v1/entidades/{cnj}/arquivos` aceita `link` (ou `local`), `texto`, ou os dois. O PDF continua fora da API.
+- O texto perde o que o OCR repete em cada página (cabeçalho, rodapé, número de página). Frase da petição não
+  sai: na dúvida, fica.
+- Guarda até 50 mil caracteres, do começo e do fim. Serve 12 mil por vez, começo e fim, e o resto em pedaços.
+- **O texto não vai dentro da ficha**, que diz se ele existe (`tem_texto`) e onde ler.
+- Da inicial a regra lê o valor da causa, as OABs e se houve **pedido** de gratuidade e de tutela. Pedido não é
+  decisão, e tem campo próprio (`pedido_gratuidade_inicial`). Em texto cortado ou curto, não achar o pedido é
+  `null`, e não `false`.
+
+**D-152. Uma IA de fora é mais uma fonte da ficha, com regras próprias.**
+Completa D-24, D-32 e D-65. A regra não lê "faz jus à benesse" nem decide entre duas varas. Uma IA lê. O motor
+é sempre externo: aqui só se decide, por regra, o que fazer com a resposta.
+
+- **Campo vazio:** a IA completa, com a origem à vista. A primeira captura que trouxer o campo vence.
+- **Fontes em conflito:** a IA desempata quando escolhe um dos valores das fontes, com confiança alta e o trecho
+  achado nos textos da base. O dado continua sendo da fonte.
+- **Indicador lido por regra em texto corrido:** corrigido nas mesmas condições. O que veio de um andamento do
+  tribunal, não.
+- **Todo o resto é sugestão**, que espera o curador. Dado de tribunal nunca é trocado por IA.
+- O trecho é procurado de verdade, e precisa falar do valor. É o que separa leitura de invenção.
+- Produto e valores do pedido viram anotação, com trecho e confiança. Não são campo do processo.
+- A decisão do curador vale mais que tudo, e agora alcança também os indicadores (`indicador:<nome>`).
+- Leitura de IA não é captura: não conta para "em dia" e não aparece entre as fontes da ficha.
+
+**D-153. Gratuidade: a marca da capa e a decisão do juiz são coisas diferentes.**
+Substitui, para a gratuidade, o último item da D-145. A capa marca gratuidade desde o pedido, e duas fontes
+marcavam o contrário uma da outra.
+
+- O indicador `gratuidade` (concedida, indeferida, revogada) vem dos andamentos e das decisões publicadas.
+- Havendo decisão, ela é o valor de `justica_gratuita`, com data e trecho. Vale a **última**: negada em julho e
+  concedida no recurso em setembro é concedida.
+- Sem decisão, o valor é o da capa, e a ficha diz que é só a marca.
+- Gratuidade negada ao réu não é a do processo.
+
+**D-154. A mesma vara escrita diferente, e a vara que mudou.**
+Completa D-20 e D-146. "SERRA 1 VARA" e "Cartório da 1ª Vara - Comarca de Serra" são a mesma vara.
+
+- A comparação ignora ordem, palavras de cartório e o nome da comarca, quando ela é uma só na ficha. Número e
+  especialidade precisam ser iguais: 1ª e 2ª nunca são a mesma, nem Cível e Criminal.
+- Com um andamento de **redistribuição**, o valor visto só antes dele fica no histórico, se outra fonte viu o novo
+  depois. Sem isso, continua conflito.
+
+**D-155. Em dia é ficha completa.**
+Completa D-70 e D-117. Um processo que só tinha publicações aparecia como "em dia".
+
+- Sem a capa ou sem os andamentos, a ficha é `recapturar`, e o motivo diz o que falta. No frescor, `incompleta`.
+- Petição inicial, arquivo e leitura de IA não contam como captura do processo.
+- Segredo de justiça e ficha mínima continuam com as regras deles.
+
+**D-156. O dia numa chamada.**
+Completa D-66. A trilha de eventos é para programa. Quem lê quer saber o que importa.
+
+- Um processo por linha, no grupo da novidade mais importante dele: decisões, pedidos que terminaram,
+  publicações, conflitos, processos novos, andamentos, dados.
+- O que chega na primeira hora de um processo novo é a primeira captura, uma novidade só. Dado que mudou e voltou
+  não aparece.
+- Não calcula prazo nem resume texto: mostra o que chegou.

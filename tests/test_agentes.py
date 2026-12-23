@@ -12,6 +12,7 @@ from sqlalchemy import func, select, update
 from datalake import leitura
 from datalake.schema import auditoria, brutos, compartilhamentos, entidades, etiquetas, pedidos
 
+from .carteira_sintetica import gravar
 from .conftest import Cliente, cabecalho
 from .test_compartilhamentos import emitir, headers, rpc
 from .test_descoberta import _capa
@@ -129,8 +130,15 @@ def test_andamentos_no_mcp_continuam_e_marcam_texto_suspeito(cliente: Cliente) -
 # --- Várias fichas ----------------------------------------------------------------------------
 
 
+def _com_andamentos(cliente: Cliente) -> None:
+    """A capa sozinha não deixa a ficha em dia (D-155)."""
+    mov = {"id": "m1", "data_hora": "2024-01-10T10:00:00", "descricao": "Distribuído por sorteio"}
+    gravar(cliente, [("tjrn-pje-1g", CNJ, "movimentacao", {"movimentos": [mov]})])
+
+
 def test_varias_fichas_cada_uma_com_o_seu_estado(cliente: Cliente) -> None:
     _base(cliente)
+    _com_andamentos(cliente)
     fora = _cnj("0809123", "2024.8.20.0001")
     params = {"numeros": f"{CNJ},{OUTRO},{fora},123,{CNJ}"}
     r = cliente.get("/v1/fichas", "leitor_a", params=params).json()
@@ -177,6 +185,7 @@ def test_resumo_no_mcp_diz_se_da_para_confiar(cliente: Cliente) -> None:
 
 def test_posso_confiar_no_topo_da_ficha(cliente: Cliente) -> None:
     _base(cliente)
+    _com_andamentos(cliente)
     md = cliente.get(f"/v1/entidades/{CNJ}?formato=md", "leitor_a").text
     assert "Posso confiar? Sim, está em dia" in "\n".join(md.splitlines()[:6])
 

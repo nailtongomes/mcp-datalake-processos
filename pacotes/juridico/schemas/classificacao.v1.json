@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Classificação de IA externa",
+  "description": "O que um classificador com IA, fora daqui, leu no processo (D-152). Produto e valores do pedido viram anotações com origem. Em campos e indicadores ele completa a ficha, desempata um conflito ou corrige o que a regra leu errado: cada valor com o trecho copiado do processo e a confiança. Não sobrescreve dado de tribunal.",
+  "type": "object",
+  "additionalProperties": false,
+  "x-classificacao": {
+    "confianca": "confianca",
+    "quando": "gerado_em",
+    "campos": "campos",
+    "indicadores": "indicadores",
+    "diretos": {
+      "valor_causa": "valor_causa_referencia"
+    },
+    "anotacoes": {
+      "produto": {
+        "trecho": "trecho_fonte",
+        "documento": "fonte_produto"
+      },
+      "motivo_flag": {},
+      "valor_condenacao_sentenca": {
+        "categoria": "financeiro",
+        "documento": "fonte_produto"
+      },
+      "valor_peticao_execucao": {
+        "categoria": "financeiro",
+        "documento": "fonte_produto"
+      },
+      "valor_pedido_restituicao": {
+        "categoria": "financeiro",
+        "documento": "fonte_produto"
+      }
+    }
+  },
+  "x-plausivel": {
+    "valor_causa_referencia": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    },
+    "valor_condenacao_sentenca": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    },
+    "valor_peticao_execucao": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    },
+    "valor_pedido_restituicao": {
+      "numero": [
+        0,
+        10000000000000.0
+      ]
+    }
+  },
+  "properties": {
+    "numero_processo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "cnj"
+    },
+    "produto": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "fonte_produto": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100
+    },
+    "valor_causa_referencia": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "valor_condenacao_sentenca": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "valor_peticao_execucao": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "valor_pedido_restituicao": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "trecho_fonte": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4000
+    },
+    "confianca": {
+      "enum": [
+        "alta",
+        "media",
+        "baixa",
+        null
+      ]
+    },
+    "motivo_flag": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000
+    },
+    "gerado_em": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 25
+    },
+    "modelo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100
+    },
+    "campos": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "required": [
+          "campo",
+          "valor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,59}$"
+          },
+          "valor": {},
+          "trecho": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "a frase do processo em que o valor se apoia, copiada como está"
+          },
+          "confianca": {
+            "enum": [
+              "alta",
+              "media",
+              "baixa",
+              null
+            ]
+          },
+          "motivo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "documento": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "indicadores": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "required": [
+          "indicador",
+          "valor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "indicador": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,59}$"
+          },
+          "valor": {},
+          "trecho": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "a frase do processo em que o valor se apoia, copiada como está"
+          },
+          "confianca": {
+            "enum": [
+              "alta",
+              "media",
+              "baixa",
+              null
+            ]
+          },
+          "motivo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "documento": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}"
+          }
+        }
+      }
+    }
+  }
+}

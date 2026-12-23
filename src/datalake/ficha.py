@@ -86,10 +86,28 @@ def _data(valor: Any) -> str:
     return texto[:16].replace("T", " ") if texto else "sem data"
 
 
+def _lido_por_ia(o_que: str, quem: str, info: dict[str, Any]) -> str:
+    certeza = f", confiança {info['confianca']}" if info.get("confianca") else ""
+    trecho = f": “{_celula(info['evidencia'])}”" if info.get("evidencia") else ""
+    achado = "" if info.get("confere") or not trecho else " (trecho não achado na base)"
+    return f"{o_que} ({quem}{certeza}){trecho}{achado}"
+
+
 def _observacao(info: dict[str, Any]) -> str:
     partes = []
     if info.get("resolvido_por"):
         partes.append(f"decidido por {info['resolvido_por']}")
+    if info.get("origem") == "ia":
+        partes.append(_lido_por_ia("lido por IA", info["fonte"], info))
+    if desempate := info.get("desempate"):
+        partes.append(_lido_por_ia("desempatado por IA", desempate["por"], desempate))
+    if info.get("criterio") == "decisão":
+        partes.append(
+            f"decisão de {_data(info.get('data'))[:10]}: {info['decisao']} "
+            f"(“{_celula(info.get('evidencia') or '')}”)"
+        )
+    elif info.get("decisao"):
+        partes.append(f"decisão {info['decisao']}")
     if info.get("criterio") == "recente" and info.get("data"):
         partes.append(f"mais recente ({_data(info['data'])})")
     for alt in info.get("alternativas", []):
@@ -259,6 +277,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             nomeados = _celula("; ".join(info.get("alvos", [])))
             rotulo = nome.replace("_", " ").capitalize()
             evidencia = _celula(info.get("evidencia", ""))
+            if info.get("origem") == "ia":
+                evidencia += f" (lido por IA: {info['fonte']})"
             data = _data(info.get("data"))[:10]
             linhas.append(f"| {rotulo} | {valor} | {data} | {nomeados} | {evidencia} |")
         linhas.append("")
@@ -307,8 +327,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
 
     if arquivos := listas.get("arquivos"):
         # PDF fica fora da API (D-36): aqui só o endereço, o tamanho e o hash para conferir.
-        linhas += ["## Arquivos (fora da API)", "", "| Arquivo | Páginas | Local | sha256 |"]
-        linhas.append("|---|---|---|---|")
+        linhas += ["## Arquivos", "", "| Arquivo | Páginas | Local | sha256 | Texto |"]
+        linhas.append("|---|---|---|---|---|")
         for a in arquivos:
             if a.get("escopo") == "integral":
                 rotulo = "cópia integral"
@@ -319,9 +339,17 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             sha = f"`{a['sha256'][:12]}…`" if a.get("sha256") else "—"
             linhas.append(
                 f"| {_celula(str(rotulo or a.get('id')))} | {a.get('paginas') or ''} | "
-                f"`{_celula(str(a.get('local')))}` | {sha} |"
+                f"{f'`{_celula(str(a["local"]))}`' if a.get('local') else '—'} | {sha} | "
+                f"{'na base' if a.get('tem_texto') else 'ainda não capturado'} |"
             )
         linhas.append("")
+        if any(a.get("tem_texto") for a in arquivos):
+            linhas[-1:] = [
+                "",
+                f"Ler o texto: `GET /v1/entidades/{nota['entidade']}/arquivos/peticao_inicial"
+                "/texto` (ou o id do arquivo).",
+                "",
+            ]
 
     movimentos = listas.get("movimentos", [])
     if marcos := c.get("marcos"):
