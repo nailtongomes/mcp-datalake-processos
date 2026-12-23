@@ -2027,3 +2027,57 @@ máquina livre, as duas respondiam em menos de um segundo.
 
 - Primeiro a suíte em paralelo, depois os cenários de carga, um de cada vez. Vale no CI e no `./verificar.sh`.
 - O limite continua em 2 segundos, e nenhum cenário saiu.
+
+## Um agente de IA que trabalha sozinho (0.22.0)
+
+**D-176. Cada agente da equipe tem um acesso só dele.**
+Completa D-140 e D-161. Com um token `ia` para todos, não se sabia quem fez o quê, e o agente que só captura podia propor
+parser.
+
+- O acesso é criado no painel ou por `criar_compartilhamento(agente=...)`, com nome, permissões, fontes e limite por dia.
+  Muda, renova e revoga na hora, sem mexer no `.env`.
+- São três permissões: `capturar`, `propor` e `ler`. Cada uma é uma **lista do que abre**: rota nova nasce fechada. Um teste
+  recusa, nas três, qualquer rota que seja decisão do curador.
+- O limite conta pedidos pegos, capturas que ninguém pediu, scripts enviados e processos lidos. Entregar o que já pegou
+  passa sempre: parar no meio só atrasaria o cliente.
+- Captura que ninguém pediu entra só nas fontes do acesso. As fontes limitam pedidos, capturas e parsers; quem pode `ler` vê
+  a base inteira, porque a ficha junta todas as fontes.
+- O nome que vale na fila é o do acesso, não o que o programa informa. Assim um agente não responde pelo pedido do outro.
+- O painel mostra o que cada um entregou, quanto nenhum parser entendeu e quantas propostas foram aprovadas.
+- Os tokens do ambiente (`robo`, `ia`) continuam como estavam.
+
+**D-177. O motivo da falha decide o próximo passo.**
+Completa D-35. Um site fora do ar gastava as três tentativas do pedido em minutos, e o cliente lia “não conseguimos”.
+
+- `fora_do_ar` para a fonte inteira: 15 minutos, depois o dobro a cada queda seguida, até 6 horas. Dois robôs avisando da
+  mesma queda contam uma vez.
+- `login_vencido` para a fonte até alguém renovar, e abre o dia do curador.
+- `devolvido` só devolve. Nenhum dos três gasta tentativa.
+- Uma entrega daquela fonte tira a pausa.
+- `sem_acesso` (segredo de justiça) e `inexistente` encerram, como antes. `nao_encontrado` tenta o próximo sistema.
+- O cliente lê o motivo e a hora da próxima tentativa, sem o nome do sistema nem a mensagem de erro.
+
+**D-178. Uma chamada diz qual é a próxima tarefa.**
+Completa D-161. Para começar, o agente precisava conhecer cinco ferramentas e juntar o resultado delas.
+
+- `proxima_tarefa` devolve **uma** tarefa, reservada, com os dados, o motivo e o passo a passo.
+- A ordem é a de quem espera: pedido de cliente, formato que nenhum parser entende, fonte que piorou, os outros pedidos e
+  textos para ler.
+- A reserva é gravada na mesma transação da escolha, então dois agentes não recebem a mesma. Quem caiu recebe a dele de
+  volta; vencido o prazo, ela vai para outro.
+- Tarefa devolvida com motivo sai da roda por sete dias e aparece em **Hoje**. Só o curador a põe de volta antes disso.
+- Formato que já tem proposta esperando decisão não é oferecido.
+- Duas ferramentas entraram e duas saíram: `consultar_auditoria` virou `ver_operacao(visao="auditoria")`, e
+  `remover_formato` virou `definir_formato(remover=true)`. `roteiros` sai da lista inicial da curadoria e continua em
+  `perfil=parsers`. Os nomes antigos ensinam o novo.
+
+**D-179. O parser se conserta na máquina do agente.**
+Completa D-08, D-48 e D-168. Cada tentativa era uma ida e volta ao serviço, com o código inteiro.
+
+- `/reparo.py` baixa o parser, o schema e até 20 casos; testa tudo em segundos; e envia a proposta. É um arquivo só.
+- O teste local serve para errar rápido. **O serviço avalia tudo de novo**, e quem aprova continua sendo o curador.
+- O programa não envia parser que perde dado, a menos que se peça.
+- Os casos vêm mascarados para quem só pode `propor`. Com `ler`, vêm como são. O download fica na auditoria.
+  A máscara evita espalhar dado sem querer; não é barreira: quem testa um parser numa captura vê o que ele extrai.
+- A pasta nasce com um `.gitignore` que recusa tudo, porque os casos são dados reais.
+- O código baixado roda sem isolamento na máquina de quem baixou. O programa avisa: leia antes.

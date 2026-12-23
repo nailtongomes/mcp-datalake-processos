@@ -39,7 +39,7 @@ Este documento acompanha as entregas. Atualize os itens e a validação a cada P
 | consultar_script | /v1/biblioteca ou /v1/operacao/scripts/{nome} | Catálogo ou código ativo, schema e até 30 versões registradas com hash |
 | listar_sinais | /v1/sinais | Reclamações abertas ou resolvidas |
 | propostas_de_script | /v1/propostas | Verificar se já existe correção em análise |
-| consultar_auditoria | /v1/auditoria | Filtrar por ação, inclusive leitura_supervisor |
+| ver_operacao(visao="auditoria") | /v1/auditoria | Filtrar por ação, inclusive leitura_supervisor |
 
 As janelas novas aceitam de 1 a 720 horas. O MCP usa horas em ambas. Os sinais e propostas
 são totais atuais. Falhas são capturas ainda pendentes recebidas na janela, agrupadas pelo

@@ -5,14 +5,15 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import insert
 
-from ... import __version__, notas, telemetria
-from ...chaves import chave_pessoa
+from ... import __version__, agentes_ia, notas, pedidos, telemetria
+from ...chaves import chave_pessoa, normalizar_entidade
+from ...ingestao import Entrada
 from ...schema import auditoria
 from ...servicos import Servicos
 from ..auth import Identidade, exigir
@@ -60,6 +61,18 @@ async def auditar(
         )
 
 
+async def conferir_entrega(servicos: Servicos, ident: Identidade, entradas: list[Entrada]) -> None:
+    """O agente entrega o que pegou na fila ou, dentro das fontes e do limite dele, o resto."""
+    if ident.agente is None:
+        return
+    capturas = []
+    for e in entradas:
+        fonte, _, resto = e.chave.partition(":")
+        capturas.append((fonte, normalizar_entidade(resto.rpartition(":")[0]), e.motor))
+    async with servicos.db.escrita() as conn:
+        await agentes_ia.conferir_entrega(conn, ident.agente, capturas)
+
+
 class Contexto:
     """Serviços, configuração e as permissões prontas (``ia``, ``curador``...), num lugar só."""
 
@@ -71,6 +84,9 @@ class Contexto:
         self.cache_telemetria: dict[str, Any] = {}
         self._cache_atualidade: dict[str, Any] = {}
         self._cache_notas: dict[str, Any] = {}
+        # Rotas que a próxima tarefa reaproveita; cada assunto põe a sua ao se registrar.
+        self.preparar_reparo: Callable[..., Awaitable[dict[str, Any]]]
+        self.pendentes: Callable[..., Awaitable[dict[str, Any]]]
         self._trava_publicacao = asyncio.Lock()
         self.vaga_avaliacao = asyncio.Lock()  # um script de fora por vez
 
@@ -114,6 +130,41 @@ class Contexto:
             return ident
 
         return Depends(verificar)
+
+    async def conferir_entrega(self, ident: Identidade, entradas: list[Entrada]) -> None:
+        await conferir_entrega(self.servicos, ident, entradas)
+
+    async def reservar(
+        self,
+        ident: Identidade,
+        sistema: str,
+        n: int,
+        worker: str | None = None,
+        pecas: list[str] | None = None,
+        tribunais: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Um bloco da fila. O agente pega no próprio nome, nas fontes e no limite dele."""
+        a, s = ident.agente, self.settings
+        async with self.servicos.db.escrita() as conn:
+            if a:
+                a.conferir_fonte(sistema)
+                sobra = await agentes_ia.restam(conn, a)
+                if sobra is not None:
+                    n = min(n, max(1, sobra))  # sem sobra, ``gastar`` recusa e diz por quê
+            itens = await pedidos.reservar(
+                conn,
+                self.servicos.biblioteca,
+                sistema,
+                worker if worker and not a else ident.quem,
+                n,
+                s.pedidos_reserva_seconds,
+                s.pedidos_max_tentativas,
+                pecas,
+                tribunais,
+            )
+            if a:
+                await agentes_ia.gastar(conn, a, "pedidos", len(itens))
+        return itens
 
     async def notas(self, dias: int = 30, fonte: str | None = None) -> dict[str, Any]:
         async with self.servicos.db.leitura() as conn:

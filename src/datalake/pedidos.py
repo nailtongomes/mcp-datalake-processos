@@ -6,7 +6,8 @@ Ciclo de um pedido::
       ^           │──────> sem_acesso       (segredo de justiça, sigilo: resposta do robô)
       │           │──────> inexistente      (a peça não existe no processo)
       │           │──────> nao_localizado   (nenhum sistema candidato achou o processo)
-      └───────────┘  nao_encontrado (passa ao próximo sistema), erro, reserva vencida
+      └───────────┘  nao_encontrado (passa ao próximo sistema), erro, reserva vencida,
+                     fora_do_ar e login_vencido (a fonte pausa, D-177), devolvido
     aberto ─> falhou (tentativas esgotadas) | expirado (passou da validade) | cancelado
 
 O robô não precisa avisar que atendeu: a captura que chega pelo ``POST /v1/brutos`` (mesmo
@@ -27,14 +28,14 @@ import re
 import statistics
 import time
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, estados, eventos
+from . import coletores, estados, eventos, pausas
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
@@ -70,7 +71,14 @@ ESTADOS = (
     EXPIRADO,
     CANCELADO,
 )
-RESPOSTAS = ("nao_encontrado", "sem_acesso", "inexistente", "erro")
+RESPOSTAS = (
+    "nao_encontrado",
+    "sem_acesso",
+    "inexistente",
+    "erro",
+    *pausas.MOTIVOS,
+    "devolvido",  # quem pegou não vai fazer: volta para a fila sem gastar tentativa
+)
 ROTAS = ("pedido", "endereco", "catalogo", "aberta")
 LOTE = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,79}$")
 LOTE_CONSULTA = 500  # entidades por consulta na criação em massa
@@ -235,6 +243,13 @@ async def atender(
     ]
     if ids:
         await avisar_solicitantes(conn, ids, ATENDIDO)
+        # Entregou: a fonte está no ar e o login vale.
+        fontes = await conn.scalars(
+            select(func.coalesce(pedidos.c.reservado_sistema, pedidos.c.sistema)).where(
+                pedidos.c.id.in_(ids)
+            )
+        )
+        await pausas.retomar(conn, [s for s in fontes if s])
         await conn.execute(
             update(pedidos)
             .where(pedidos.c.id.in_(ids))
@@ -623,9 +638,12 @@ async def reservar(
 ) -> list[dict[str, Any]]:
     """Entrega até ``n`` pedidos para o worker logado em ``sistema``: os roteados para ele e os
     "abertos" dos tribunais que ele atende (do catálogo ou declarados), que ele ainda não
-    descartou. Prioridade maior primeiro; depois os mais antigos."""
+    descartou. Prioridade maior primeiro; depois os mais antigos. Fonte pausada não entrega nada
+    (D-177)."""
     agora = time.time()
     await varrer(conn, agora, max_tentativas)
+    if any(p["sistema"] == sistema for p in await pausas.atuais(conn, agora)):
+        return []
     tw = tribunais_do_sistema(bib, sistema) | set(tribunais or [])
     destino = pedidos.c.sistema == sistema
     if tw:
@@ -693,10 +711,14 @@ async def a_capturar(
     sistema: str | None = None,
     peca: str | None = None,
     limite: int = 100,
+    atende: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
     """Os pedidos em aberto, já juntos pelo coletor que os traz e com o comando pronto (D-131).
-    Só lê: quem rodar entrega pela API e o pedido fecha sozinho."""
+    Só lê: quem rodar entrega pela API e o pedido fecha sozinho. ``atende``: só dos sistemas que
+    passam por ela (o acesso de um agente)."""
     q = select(pedidos).where(pedidos.c.estado == ABERTO)
+    if atende:
+        q = q.where(pedidos.c.sistema.in_(await sistemas_na_fila(conn, atende)))
     if sistema:
         q = q.where(pedidos.c.sistema == sistema)
     if peca:
@@ -750,7 +772,13 @@ async def a_capturar(
         "lidos": len(linhas),
         "grupos": sorted(grupos.values(), key=lambda g: -len(g["pedidos"])),
         "sem_coletor": sorted(sem.values(), key=lambda g: -g["total"]),
+        "pausas": [p for p in await pausas.atuais(conn) if not atende or atende(p["sistema"])],
     }
+
+
+async def sistemas_na_fila(conn: AsyncConnection, atende: Callable[[str], bool]) -> list[str]:
+    q = select(pedidos.c.sistema).where(pedidos.c.estado == ABERTO, pedidos.c.sistema.is_not(None))
+    return [s for s in await conn.scalars(q.distinct()) if atende(s)]
 
 
 async def responder(
@@ -761,8 +789,11 @@ async def responder(
     sistema: str | None,
     motivo: str | None,
     max_tentativas: int,
+    quem: str = "robo",
+    so_de: str | None = None,
 ) -> dict[str, Any]:
-    """O robô não conseguiu atender: diz por quê. (Atendeu? Basta enviar a captura.)"""
+    """O robô não conseguiu atender: diz por quê. (Atendeu? Basta enviar a captura.) O motivo decide
+    o que acontece depois (D-177). ``so_de``: recusa o que outro reservou."""
     if resultado not in RESPOSTAS:
         raise PedidoInvalido(f"resultado deve ser um de: {', '.join(RESPOSTAS)}")
     p = (await conn.execute(select(pedidos).where(pedidos.c.id == pedido_id))).first()
@@ -770,6 +801,8 @@ async def responder(
         raise LookupError("pedido não encontrado")
     if p.estado not in EM_ABERTO:
         raise EstadoInvalido(f"o pedido já está {p.estado}")
+    if so_de is not None and (p.estado != RESERVADO or p.reservado_por != so_de):
+        raise EstadoInvalido("este pedido não está mais com você: a reserva venceu")
     agora = time.time()
     sistema = (sistema or p.reservado_sistema or p.sistema or "").strip().lower() or None
     valores: dict[str, Any] = {
@@ -778,6 +811,7 @@ async def responder(
         "reservado_ate": None,
         "atualizado_em": agora,
     }
+    pausa = None
     if resultado == "nao_encontrado":
         if not sistema:
             raise PedidoInvalido("diga em que sistema o processo não foi encontrado")
@@ -795,6 +829,13 @@ async def responder(
             sistema=r.sistema,
             estado=r.estado,
         )
+    elif resultado in pausas.MOTIVOS:
+        if not sistema:
+            raise PedidoInvalido("diga em que sistema isto aconteceu")
+        pausa = await pausas.pausar(conn, sistema, resultado, motivo, quem, agora)
+        valores.update(estado=ABERTO, reservado_por=None)  # respondeu: não conta contra ele
+    elif resultado == "devolvido":
+        valores.update(estado=ABERTO, reservado_por=None)
     elif resultado == "erro":
         tentativas = p.tentativas + 1
         valores.update(
@@ -804,7 +845,12 @@ async def responder(
         valores["estado"] = SEM_ACESSO if resultado == "sem_acesso" else INEXISTENTE
     await conn.execute(update(pedidos).where(pedidos.c.id == pedido_id).values(**valores))
     await avisar_solicitantes(conn, [pedido_id], valores["estado"])
-    return {"id": pedido_id, "estado": valores["estado"], "sistema": valores.get("sistema")}
+    return {
+        "id": pedido_id,
+        "estado": valores["estado"],
+        "sistema": valores.get("sistema"),
+        **({"pausa": pausa} if pausa else {}),
+    }
 
 
 async def cancelar(
@@ -931,6 +977,7 @@ async def resumo(conn: AsyncConnection, janela_seconds: float = 7 * 86_400) -> d
     return {
         "por_estado": {e: por_estado.get(e, 0) for e in ESTADOS},
         "filas": filas,
+        "pausas": await pausas.atuais(conn, agora),
         "janela_dias": round(janela_seconds / 86_400, 1),
         "atendidos": {
             "total": len(atendidos),

@@ -94,7 +94,11 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
-| `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro` |
+| `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |
+| `POST /v1/tarefas:proxima` | robo, ia, agente | `{tipo?, sistema?, n?, exceto?}`: a tarefa mais útil de agora, reservada, com `por_que` e `como`; `tarefa: null` quando não há (D-178) |
+| `POST /v1/tarefas:devolver` | robo, ia, agente | `{ids, resultado}` para pedidos, `{chave, motivo}` para o resto; `{reabrir: [...]}` retoma uma fonte ou uma tarefa |
+| `GET /v1/operacao/kit?grupo_id=\|script=` | ia, agente | O que o `/reparo.py` baixa: parser, schema e casos (D-179) |
+| `POST /v1/compartilhamentos` com `agente` | curador | Acesso de um agente: `{agente, permissoes, fontes?, por_dia?, dias?}` (D-176) |
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
 | `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |

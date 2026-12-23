@@ -11,6 +11,8 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 |---|---|---|
 | Clientes esperando | Pedido acima do que o acesso libera | Encaminhar ou recusar |
 | Processo de controle mudou | A página da fonte pode ter mudado | Ver o que sumiu; corrigir o parser ou aceitar o novo |
+| Login vencido numa fonte | Nada é capturado ali | Renovar o login na máquina que captura e clicar em retomar |
+| Tarefa que um agente devolveu | Ele não conseguiu, e diz por quê | Resolver ou oferecer de novo |
 | Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta |
 | Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
@@ -22,7 +24,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 |---|---|
 | **Hoje** | O que fazer · Pedidos |
 | **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
-| **Clientes** | Acessos (com “ver como cliente”) · Formato |
+| **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Formato |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
 | **Operação** | Saúde (com avisos e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
 
@@ -33,6 +35,17 @@ por você. O painel entrega o código e o texto pronto para enviar. Dá para rev
 
 Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
 processo a ele; o serviço avisa antes.
+
+## Pôr um agente de IA para trabalhar
+
+Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: atender pedidos, consertar parsers
+ou ler os textos. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+
+Ele pergunta qual é a próxima tarefa, faz e repete até não haver mais nada. O que não conseguir volta para **Hoje**, com o
+motivo. Aprovar parser, aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
+entregou e acertou em 30 dias.
+
+Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você.
 
 ## Colocar dados
 

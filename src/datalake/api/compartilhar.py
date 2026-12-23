@@ -6,19 +6,20 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import conexoes, conhecimento, entrega, eventos, pedidos
+from .. import agentes_ia, conexoes, conhecimento, entrega, eventos, pausas, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
 from ..schema import auditoria, compartilhamentos, solicitacoes, visoes
 from ..schema import conexoes as conexoes_t
+from ..schema import pausas as pausas_t
 from ..schema import pedidos as fila
 from ..servicos import Servicos
 from .auth import AVISAR_DIAS, PEDIDOS, Identidade, exigir
@@ -34,9 +35,36 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
+Permissao = Literal["capturar", "propor", "ler"]
+Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
+
+
 class Compartilhar(BaseModel):
+    """Acesso de um ``cliente`` à carteira dele, ou de um ``agente`` da equipe ao trabalho."""
+
     model_config = ConfigDict(extra="forbid")
-    cliente: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+    cliente: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+    agente: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9][a-z0-9_.-]{0,29}$",
+        description="nome de um agente da equipe, no lugar de cliente (D-176)",
+    )
+    permissoes: list[Permissao] = Field(
+        default_factory=list,
+        description="do agente. capturar: pegar pedidos e entregar; propor: parser, coletor e "
+        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu",
+    )
+    fontes: list[Fonte] = Field(
+        default_factory=list,
+        max_length=50,
+        description="do agente: sistemas e fontes que ele atende (tjrn-*); vazio: todas",
+    )
+    por_dia: int | None = Field(
+        default=None,
+        ge=1,
+        le=100_000,
+        description="do agente: pedidos, propostas e leituras por dia; vazio: sem limite",
+    )
     acesso: Literal["etiqueta", "geral"] | None = Field(
         default=None,
         description="geral: a base inteira; etiqueta: só o que tem a etiqueta dele. Vazio "
@@ -53,6 +81,20 @@ class Compartilhar(BaseModel):
     )
     solicitar: bool = Field(default=False, description="0.5.0: true equivale a pedidos=revisar")
 
+    @model_validator(mode="after")
+    def _um_ou_outro(self) -> Self:
+        if (self.cliente is None) == (self.agente is None):
+            raise ValueError("informe cliente ou agente")
+        de_agente = self.permissoes or self.fontes or self.por_dia
+        de_cliente = self.acesso or self.etiqueta or self.pedidos or self.solicitar
+        if self.agente and not self.permissoes:
+            raise ValueError("diga o que o agente pode: capturar, propor, ler")
+        if (self.cliente and de_agente) or (self.agente and de_cliente):
+            raise ValueError(
+                "permissoes, fontes e por_dia são de agente; acesso, etiqueta e pedidos, de cliente"
+            )
+        return self
+
     def modo(self) -> str:
         return self.pedidos or ("revisar" if self.solicitar else "nao")
 
@@ -62,6 +104,13 @@ class Alterar(BaseModel):
     dias: int | None = Field(default=None, ge=1, le=365, description="renova a partir de hoje")
     pedidos: Modo | None = None
     nome: str | None = Field(default=None, max_length=80)
+    permissoes: list[Permissao] | None = Field(default=None, min_length=1)
+    fontes: list[Fonte] | None = Field(default=None, max_length=50, description="[]: todas")
+    por_dia: int | None = Field(default=None, ge=0, le=100_000, description="0: sem limite")
+
+    def do_agente(self) -> dict[str, Any]:
+        d = self.model_dump(include={"permissoes", "fontes", "por_dia"}, exclude_none=True)
+        return {k: (v or None) if k == "por_dia" else v for k, v in d.items()}
 
 
 class Pedida(BaseModel):
@@ -266,12 +315,57 @@ def registrar(
     leitor = Depends(exigir("leitor", "ia"))
     operador = Depends(exigir("ia"))
 
-    async def definir_acesso(conn: AsyncConnection, corpo: Compartilhar) -> bool:
+    async def criar_agente(
+        corpo: Compartilhar, ident: Identidade, token: str, expira: int
+    ) -> dict[str, Any]:
+        """Um acesso por agente: o nome é o que separa o trabalho de um do de outro."""
+        dono = f"{agentes_ia.PREFIXO}{corpo.agente}"
+        dados = {
+            "permissoes": sorted(set(corpo.permissoes)),
+            "fontes": corpo.fontes,
+            "por_dia": corpo.por_dia,
+        }
+        async with db.escrita() as conn:
+            if await conn.scalar(
+                select(t.id).where(t.cliente == dono, t.revogado == 0, t.expira > time.time())
+            ):
+                raise HTTPException(
+                    409, f"o agente {corpo.agente} já tem acesso: altere-o, ou revogue e crie outro"
+                )
+            codigo = await conn.scalar(
+                insert(compartilhamentos)
+                .values(
+                    cliente=dono,
+                    digest=hashlib.sha256(token.encode()).hexdigest(),
+                    expira=expira,
+                    solicitar=0,
+                    revogado=0,
+                    nome=corpo.nome,
+                    agente=dados,
+                )
+                .returning(t.id)
+            )
+            assert codigo is not None
+            await registrar_acao(conn, ident, "criar_compartilhamento", codigo, dono)
+        return {
+            "id": codigo,
+            "agente": corpo.agente,
+            "nome": corpo.nome,
+            "token": token,
+            "expira_em": expira,
+            **dados,
+            "conexao": {
+                "cabecalho": f"Authorization: Bearer {token}",
+                "mcp": "/mcp",
+                "comece_por": "proxima_tarefa",
+            },
+        }
+
+    async def definir_acesso(conn: AsyncConnection, corpo: Compartilhar, cliente: str) -> bool:
         """Cria a carteira do cliente novo ou confere a do existente. Devolve se é geral.
 
         Só amplia um cliente que já existe quando o pedido é explícito (``acesso=geral``):
         etiqueta diferente da que ele tem é, quase sempre, nome de cliente trocado."""
-        cliente = corpo.cliente
         atuais = await conhecimento.etiquetas_do_cliente(conn, cliente)
         geral = (await conhecimento.carteira_de(conn, cliente)).geral
         existe = bool(atuais) or geral
@@ -298,11 +392,15 @@ def registrar(
         corpo: Compartilhar, ident: Identidade = curador
     ) -> dict[str, Any]:
         """Token de leitura para um cliente, numa chamada só: ``{"cliente": "acme"}`` cria a
-        carteira ``cliente_acme``; ``"acesso": "geral"`` abre a base. Segredo exibido uma vez."""
+        carteira ``cliente_acme``; ``"acesso": "geral"`` abre a base. Ou, para um agente da equipe,
+        ``{"agente": "robo-rn", "permissoes": ["capturar"]}``. Segredo exibido uma vez."""
         token = "dlr_" + secrets.token_urlsafe(32)
         expira = int(time.time()) + corpo.dias * 86400
+        if corpo.agente:
+            return await criar_agente(corpo, ident, token, expira)
+        assert corpo.cliente is not None
         async with db.escrita() as conn:
-            geral = await definir_acesso(conn, corpo)
+            geral = await definir_acesso(conn, corpo, corpo.cliente)
             etiquetas = await conhecimento.etiquetas_do_cliente(conn, corpo.cliente)
             codigo = (
                 await conn.execute(
@@ -340,7 +438,8 @@ def registrar(
     @app.get("/v1/compartilhamentos")
     async def listar_compartilhamentos(_: Identidade = curador) -> dict[str, Any]:
         """Credenciais válidas e as vencidas (dá para renovar), sem o segredo. ``usos``: chamadas
-        desde que o serviço subiu. ``aplicativos``: os conectados com este código (D-140)."""
+        desde que o serviço subiu. ``aplicativos``: os conectados com este código (D-140).
+        ``agentes``: os da equipe, com o que podem, o gasto de hoje e o que fizeram em 30 dias."""
         agora = time.time()
         async with db.leitura() as conn:
             gerais = set(
@@ -350,16 +449,41 @@ def registrar(
             )
             rows = (
                 await conn.execute(
-                    select(t.id, t.cliente, t.expira, t.solicitar, t.nome, t.digest)
+                    select(t.id, t.cliente, t.expira, t.solicitar, t.nome, t.digest, t.agente)
                     .where(t.revogado == 0)
                     .order_by(t.id.desc())
                 )
             ).all()
             ligados = await conexoes.do_compartilhamento(conn)
+            donos = {
+                f"token:{r.digest[:10]}": r.cliente.removeprefix(agentes_ia.PREFIXO)
+                for r in rows
+                if r.agente
+            }
+            feitos = await agentes_ia.resultados(conn, donos) if donos else {}
+            gastos = await agentes_ia.gasto_de_hoje(conn) if donos else {}
         medidos = app.state.medidor.tokens
-        saida: dict[str, Any] = {"ativos": [], "vencidos": []}
+        saida: dict[str, Any] = {"ativos": [], "vencidos": [], "agentes": []}
         for r in rows:
             uso = medidos.get(f"token:{r.digest[:10]}")
+            if r.agente:
+                nome = r.cliente.removeprefix(agentes_ia.PREFIXO)
+                saida["agentes"].append(
+                    {
+                        "id": r.id,
+                        "agente": nome,
+                        "nome": r.nome,
+                        "expira": r.expira,
+                        "vencido": r.expira <= agora,
+                        "dias_restantes": max(0, int((r.expira - agora) // DIA)),
+                        **r.agente,
+                        "hoje": gastos.get(r.id, {}),
+                        "em_30_dias": feitos[nome],
+                        "usos": uso.n if uso else 0,
+                        "aplicativos": ligados.get(r.id, []),
+                    }
+                )
+                continue
             saida["ativos" if r.expira > agora else "vencidos"].append(
                 {
                     "id": r.id,
@@ -381,7 +505,8 @@ def registrar(
     async def alterar_compartilhamento(
         codigo: int, corpo: Alterar, ident: Identidade = curador
     ) -> dict[str, Any]:
-        """Renova, muda o modo de pedidos ou o nome sem trocar o token do cliente."""
+        """Renova, muda o modo de pedidos ou o nome sem trocar o token. No de um agente, também
+        ``permissoes``, ``fontes`` e ``por_dia``; vale na chamada seguinte."""
         valores: dict[str, Any] = {}
         if corpo.dias is not None:
             valores["expira"] = int(time.time()) + corpo.dias * DIA
@@ -389,20 +514,31 @@ def registrar(
             valores["solicitar"] = PEDIDOS.index(corpo.pedidos)
         if corpo.nome is not None:
             valores["nome"] = corpo.nome
-        if not valores:
+        agente = corpo.do_agente()
+        if not valores and not agente:
             raise HTTPException(422, "informe dias, pedidos ou nome")
         async with db.escrita() as conn:
+            atual = (
+                await conn.execute(select(t.agente).where(t.id == codigo, t.revogado == 0))
+            ).first()
+            if atual is None:
+                raise HTTPException(404, "credencial não encontrada")
+            if (agente and not atual.agente) or (corpo.pedidos and atual.agente):
+                raise HTTPException(422, "isto não se aplica a este tipo de acesso")
+            if agente:
+                valores["agente"] = {**atual.agente, **agente}
             r = (
                 await conn.execute(
                     update(compartilhamentos)
                     .where(t.id == codigo, t.revogado == 0)
                     .values(**valores)
-                    .returning(t.cliente, t.expira, t.solicitar, t.nome)
+                    .returning(t.cliente, t.expira, t.solicitar, t.nome, t.agente)
                 )
-            ).first()
-            if r is None:
-                raise HTTPException(404, "credencial não encontrada")
+            ).one()
             await registrar_acao(conn, ident, "alterar_compartilhamento", codigo, r.cliente)
+        if r.agente:
+            nome = r.cliente.removeprefix(agentes_ia.PREFIXO)
+            return {"id": codigo, "agente": nome, "expira_em": r.expira, **r.agente}
         return {
             "id": codigo,
             "cliente": r.cliente,
@@ -579,8 +715,15 @@ def registrar(
                 s.criado_em,
                 fila.c.estado.label("captura"),
                 fila.c.atendido_por,
+                pausas_t.c.motivo.label("parou"),
+                pausas_t.c.ate.label("parou_ate"),
             )
-            .select_from(solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id))
+            .select_from(
+                solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id).outerjoin(
+                    pausas_t,
+                    (pausas_t.c.sistema == fila.c.sistema) & pausas.valendo(time.time()),
+                )
+            )
             .where(s.id > depois_de)
         )
         if ident.escopo:
@@ -600,6 +743,7 @@ def registrar(
             for linha in (await conn.execute(q)).mappings().all():
                 item = dict(linha)
                 origem = str(item.pop("atendido_por") or "")
+                parou = (item.pop("parou"), item.pop("parou_ate"))
                 item["pedido_em"] = datetime.fromtimestamp(item["criado_em"], UTC).isoformat(
                     timespec="minutes"
                 )
@@ -612,6 +756,7 @@ def registrar(
                     item["criado_em"],
                     medidos,
                     liberado=liberado,
+                    pausa=parou if parou[0] else None,
                 )
                 if item["situacao"] == entrega.PRONTO and (
                     item["peca"] == "copia_integral" or origem.endswith(":arquivo")

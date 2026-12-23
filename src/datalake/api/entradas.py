@@ -426,7 +426,15 @@ class ReservaIn(BaseModel):
 
 
 class RespostaIn(BaseModel):
-    resultado: Literal["nao_encontrado", "sem_acesso", "inexistente", "erro"]
+    resultado: Literal[
+        "nao_encontrado",
+        "sem_acesso",
+        "inexistente",
+        "erro",
+        "fora_do_ar",
+        "login_vencido",
+        "devolvido",
+    ]
     sistema: str | None = Field(default=None, pattern=_SISTEMA)
     motivo: str | None = Field(default=None, max_length=2000)
 

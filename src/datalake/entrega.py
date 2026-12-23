@@ -15,7 +15,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import pedidos
+from . import pausas, pedidos
+from .schema import pausas as pausas_t
 from .schema import pedidos as fila
 from .schema import solicitacoes
 
@@ -84,13 +85,18 @@ def descrever(
     medidos: dict[str, dict[str, int]],
     *,
     liberado: bool = True,
+    pausa: tuple[str, float | None] | None = None,
     agora: float | None = None,
 ) -> dict[str, Any]:
-    """O que se diz de uma peça pedida. ``previsao`` só existe enquanto se espera."""
+    """O que se diz de uma peça pedida. ``previsao`` só existe enquanto se espera, e não com a fonte
+    pausada: o tempo de costume não vale (D-177)."""
     agora = time.time() if agora is None else agora
     s, motivo = situacao(estado, captura, liberado)
     saida: dict[str, Any] = {"peca": peca, "situacao": s}
-    if s == CAPTURANDO:
+    if s == CAPTURANDO and pausa and captura != pedidos.RESERVADO:
+        motivo = pausas.para_o_cliente(*pausa)
+        saida["previsao"] = None
+    elif s == CAPTURANDO:
         previsao = medidos.get(peca or "")
         limite = previsao["ate_minutos"] * 60 if previsao else DEMORA
         if agora - pedido_em > max(limite, 600):
@@ -109,7 +115,8 @@ async def ultimos(
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """Processo -> peça -> o pedido mais novo. O cliente vê só os dele: saber que outro pediu o
     processo é informação do outro (D-108). ``cliente=None``: a fila inteira."""
-    f, s = fila.c, solicitacoes.c
+    f, s, w = fila.c, solicitacoes.c, pausas_t.c
+    parada = (w.sistema == f.sistema) & pausas.valendo(time.time())
     if cliente is None:
         q = (
             select(
@@ -119,7 +126,10 @@ async def ultimos(
                 f.estado.label("captura"),
                 f.criado_em,
                 f.atualizado_em,
+                w.motivo.label("parou"),
+                w.ate,
             )
+            .select_from(fila.outerjoin(pausas_t, parada))
             .where(f.entidade.in_(nomes), f.alvo == "")
             .order_by(f.id)
         )
@@ -133,8 +143,12 @@ async def ultimos(
                 s.criado_em,
                 f.estado.label("captura"),
                 f.atualizado_em,
+                w.motivo.label("parou"),
+                w.ate,
             )
-            .select_from(solicitacoes.outerjoin(fila, s.pedido_id == f.id))
+            .select_from(
+                solicitacoes.outerjoin(fila, s.pedido_id == f.id).outerjoin(pausas_t, parada)
+            )
             .where(s.cliente == cliente, s.numero.in_(nomes))
             .order_by(s.id)
         )
@@ -149,6 +163,7 @@ async def ultimos(
                 "captura": r["captura"],
                 "criado_em": r["criado_em"],
                 "mudou_em": r["atualizado_em"] or r["criado_em"],
+                "pausa": (r["parou"], r["ate"]) if r["parou"] else None,
             }
     return saida
 
@@ -165,7 +180,15 @@ async def andamento(
     for nome, por_peca in feitos.items():
         # A ficha não está à vista: capturado, aqui, é o que a equipe ainda não liberou.
         itens = [
-            descrever(peca, p["estado"], p["captura"], p["criado_em"], medidos, liberado=False)
+            descrever(
+                peca,
+                p["estado"],
+                p["captura"],
+                p["criado_em"],
+                medidos,
+                liberado=False,
+                pausa=p["pausa"],
+            )
             for peca, p in por_peca.items()
         ]
         saida[nome] = {"situacao": do_conjunto(i["situacao"] for i in itens), "pedidos": itens}

@@ -385,6 +385,42 @@ Index("ix_pedidos_fila", pedidos.c.estado, pedidos.c.sistema, pedidos.c.priorida
 Index("ix_pedidos_entidade", pedidos.c.entidade, pedidos.c.peca, pedidos.c.estado)
 Index("ix_pedidos_lote", pedidos.c.lote)
 Index("ix_pedidos_atendido", pedidos.c.atendido_em)  # as últimas entregas, para a previsão
+Index("ix_pedidos_quem", pedidos.c.reservado_por, pedidos.c.estado)  # o que cada agente entregou
+
+# O que cada agente gastou do limite do dia (D-176).
+agentes_dia = Table(
+    "agentes_dia",
+    metadata,
+    Column("agente_id", Integer, primary_key=True),
+    Column("dia", String(10), primary_key=True),  # AAAA-MM-DD, horário de Brasília
+    Column("tipo", String(16), primary_key=True),  # pedidos, avulsas, propostas, leituras
+    Column("total", Integer, nullable=False),
+)
+
+# Fonte que ninguém deve tentar agora (D-177). ``ate`` vazio: até alguém dizer que voltou.
+pausas = Table(
+    "pausas",
+    metadata,
+    Column("sistema", String(60), primary_key=True),
+    Column("motivo", String(20), nullable=False),  # fora_do_ar, login_vencido
+    Column("detalhe", Text),
+    Column("falhas", Integer, nullable=False),  # seguidas: a espera cresce com elas
+    Column("desde", Float, nullable=False),
+    Column("ate", Float),
+    Column("quem", String(80), nullable=False),
+)
+
+# Trabalho que um agente pegou só para ele, ou devolveu sem solução (D-178).
+tarefas = Table(
+    "tarefas",
+    metadata,
+    Column("chave", String(160), primary_key=True),  # grupo:12, fonte:pje, leitura:<CNJ>
+    Column("quem", String(80), nullable=False),
+    Column("ate", Float, nullable=False),
+    Column("devolvida", Integer, nullable=False),  # 1: ninguém pega de novo até ``ate``
+    Column("motivo", Text),
+    Column("criada_em", Float, nullable=False),
+)
 
 # Manter atualizado (D-117): recaptura periódica de um processo ou de uma etiqueta.
 acompanhamentos = Table(
@@ -527,6 +563,8 @@ compartilhamentos = Table(
     Column("expira", Integer, nullable=False),
     Column("revogado", Integer, nullable=False),
     Column("nome", String(80)),  # de quem é a chave: "ERP", "Claude da Ana"
+    # Acesso de um agente da equipe, e não de cliente (D-176): permissões, fontes e limite.
+    Column("agente", JSON),
 )
 # Aplicativos conectados por OAuth (D-140). Cada linha pende de um compartilhamento: revogado ou
 # vencido ele, nenhuma entra. Só resumos (SHA-256) dos segredos.

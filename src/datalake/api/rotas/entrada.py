@@ -185,6 +185,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return await _ingerir_um(item, ident)
 
     async def _ingerir_um(item: BrutoIn, ident: Identidade) -> dict[str, Any]:
+        await c.conferir_entrega(ident, [item.entrada()])
         [resultado] = await ingerir(
             servicos.db, [item.entrada()], ident.impressao, servicos.biblioteca
         )
@@ -199,9 +200,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def enviar_lote(lote: LoteIn, ident: Identidade = navegador) -> dict[str, Any]:
         if len(lote.itens) > settings.max_lote_itens:
             raise ValueError(f"no máximo {settings.max_lote_itens} itens por lote")
-        resultados = await ingerir(
-            servicos.db, [i.entrada() for i in lote.itens], ident.impressao, servicos.biblioteca
-        )
+        entradas = [i.entrada() for i in lote.itens]
+        await c.conferir_entrega(ident, entradas)
+        resultados = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
         servicos.pipeline.acordar.set()
         contagem: dict[str, int] = {}
         for r in resultados:

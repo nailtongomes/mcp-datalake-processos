@@ -148,7 +148,7 @@ async function verPedidos() {
 // Uma aba vale para a área dela; "cliente" é a barra única do token de cliente.
 const areaDe = (b) => b.dataset.area.split(" ");
 const abas = () => [...document.querySelectorAll("#abas button")];
-const permitida = (b) => !(["visoes", "amostras"].includes(b.dataset.aba) && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
+const permitida = (b) => !(["visoes", "agentes", "amostras"].includes(b.dataset.aba) && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
 const daArea = (area) => {
   const visiveis = abas().filter((b) => areaDe(b).includes(area) && permitida(b));
   return area === "cliente" ? visiveis : visiveis.sort((a, b) => ORDEM.indexOf(a.dataset.aba) - ORDEM.indexOf(b.dataset.aba));
@@ -160,7 +160,7 @@ const ultimaAba = {};
 const CONJUNTOS = {
   "O que fazer": ["hoje"], Pedidos: ["solicitacoes"],
   Processos: ["base"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias"], "O que falta": ["faltas"],
-  Acessos: ["visoes", "carteira"], Formato: ["formato"],
+  Acessos: ["visoes", "agentes", "carteira"], Formato: ["formato"],
   Parsers: ["parsers", "pendencias", "propostas", "regras"], Coletores: ["coletores", "roteiros"],
   "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
 };

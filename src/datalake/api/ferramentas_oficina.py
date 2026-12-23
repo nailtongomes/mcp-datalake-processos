@@ -325,7 +325,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Roteiros -------------------------------------------------------------------------
 
-    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="curadoria parsers")
+    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="parsers")
     async def roteiros(
         ctx: Context,
         nome: str | None = None,

@@ -381,7 +381,8 @@ curl -s $URL/v1/acompanhamentos -H "$AUTH"               # as regras; DELETE /{i
 - Robô novo: baixe `$URL/robo.py`. O laço está pronto; falta escrever a captura do tribunal.
 - Worker logado num sistema: `POST /v1/pedidos:reservar` com `{"sistema", "worker", "n"}`;
   atender é só enviar a captura (receita `enviar`); não achou:
-  `POST /v1/pedidos/{id}/responder` com `nao_encontrado`.
+  `POST /v1/pedidos/{id}/responder` com `nao_encontrado`; site fora do ar, `fora_do_ar`; login recusado,
+  `login_vencido`. O motivo decide o que acontece depois (D-177).
 - Fila: `GET /v1/pedidos/resumo`.
 
 ## `novidades` — Saber o que mudou desde a última vez
@@ -453,6 +454,26 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
   só a perda de dado o curador pode aceitar, com `aceitar_perdas` e motivo (D-150).
 - Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
+
+## `agente` — Trabalhar sozinho: pegar uma tarefa, fazer, devolver
+
+1. `proxima_tarefa` traz a mais útil, reservada para você, com os dados e o `como` (D-178). Pela API:
+
+```bash
+curl -s -X POST "$URL/v1/tarefas:proxima" -H "$AUTH" -H 'Content-Type: application/json' -d '{"n": 5}'
+```
+
+2. Siga o `como`. Entregar é pela esteira de sempre: a captura fecha o pedido, a proposta fecha o parser.
+3. Não deu? `devolver_tarefa`. Em pedidos, o `resultado` decide o que vem depois:
+
+```bash
+curl -s -X POST "$URL/v1/tarefas:devolver" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"ids": [41, 42], "resultado": "fora_do_ar", "motivo": "erro 503"}'
+```
+
+4. Repita até `tarefa` vir nula e pare. Volte depois: insistir não cria trabalho.
+
+Parser na sua máquina: baixe `$URL/reparo.py` e rode `baixar`, `testar` e `enviar` (D-179).
 
 ## `coletores` — Buscar dados numa API pública ou privada com um script guardado aqui
 

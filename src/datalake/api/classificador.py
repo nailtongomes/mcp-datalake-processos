@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, true
 
-from .. import classificacao, conhecimento, faltas, pacote
+from .. import agentes_ia, classificacao, conhecimento, faltas, pacote
 from ..analises import Filtro
 from ..chaves import normalizar_entidade, numero_errado
 from ..consolidacao import Registro, consolidar
@@ -108,12 +108,15 @@ def _somar(antes: dict[str, Any], agora: dict[str, Any]) -> dict[str, Any]:
     return saida
 
 
-def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable[None]]) -> None:
+def registrar(
+    app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable[None]]
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Devolve ``pendentes``, que a próxima tarefa também usa."""
     db = servicos.db
     ia = Depends(exigir("ia"))
 
     @app.post("/v1/classificacoes", tags=["qualidade"])
-    async def classificar(corpo: LeiturasIn, ident: Identidade = ia) -> dict[str, Any]:
+    async def classificar_leituras(corpo: LeiturasIn, ident: Identidade = ia) -> dict[str, Any]:
         """Entrega à ficha o que uma IA de fora leu no processo. Sem ``aplicar``, só ensaia.
 
         Cada valor volta com a ``situacao``: ``completou`` (o campo estava vazio), ``desempatou``
@@ -184,6 +187,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
             )
             lote.append((Entrada(chave, dados, origem="classificador"), dados))
         if corpo.aplicar and lote:
+            if ident.agente:
+                async with db.escrita() as conn:
+                    await agentes_ia.gastar(conn, ident.agente, "leituras", len(lote))
             gravados = await servicos.pipeline.publicar_classificados(lote, corpo.fonte)
             falhas = {g["chave"]: g["erro"] for g in gravados if g["status"] == "recusado"}
             for i in saida:
@@ -205,7 +211,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         }
 
     @app.get("/v1/classificacoes/pendentes", tags=["qualidade"])
-    async def pendentes(
+    async def rota_pendentes(
         por: Literal["conflito", "falta", "nunca_lido", "sugestao"] | None = Query(
             None,
             description="conflito entre fontes, campo vazio, processo que nenhuma IA leu, ou "
@@ -229,6 +235,16 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         Com ``trechos``, cada processo traz ``perguntas``: o que está em aberto, os valores aceitos
         e os pedaços do texto que falam disso, copiados como estão. O que nenhum texto menciona vai
         em ``sem_trecho``; ``ler`` continua ali para quem quiser o texto inteiro."""
+        return await pendentes(por, etiqueta, depois_de, limite, trechos)
+
+    async def pendentes(
+        por: str | None,
+        etiqueta: str | None,
+        depois_de: str,
+        limite: int,
+        trechos: bool,
+        exceto: Sequence[str] = (),
+    ) -> dict[str, Any]:
         bib = servicos.biblioteca
         e, x = entidades.c, limpos.c
         res = e.resumo
@@ -259,6 +275,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 conta("publicacoes") + conta("movimentos") + conta("arquivos") > 0,
                 true() if por == "sugestao" else or_(nunca, captura > lida),
                 escolha[por] if por else or_(em_conflito, vazio, nunca),
+                e.entidade.not_in(exceto) if exceto else true(),
             )
             .order_by(e.entidade)
             .limit(limite + 1)
@@ -333,3 +350,5 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 "indicadores": classificacao.valores_de_indicador(bib),
             },
         }
+
+    return pendentes

@@ -36,7 +36,7 @@ def test_contrato(cliente: Cliente) -> None:
     [
         ("leitor_a", "buscar_processos", "preparar_reparo"),
         ("robo", "ingerir_bruto", "propor_script"),
-        ("supervisor", "consultar_auditoria", "testar_script"),
+        ("supervisor", "ver_operacao", "testar_script"),
         ("ia", "propor_script", "decidir_proposta"),
         ("curador", "decidir_proposta", "amostras_recentes"),
     ],

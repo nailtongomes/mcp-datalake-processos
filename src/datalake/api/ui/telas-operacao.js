@@ -9,6 +9,7 @@ Object.assign(OPERACAO, {
     const acao = (i) => i.tipo === "conflitos" ? '<button class="mini" data-conflitos="1">ver e decidir</button>'
       : i.tipo === "releituras" || i.tipo === "sem_captura" ? '<button class="mini" data-releituras="1">ver o que sai</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
+      : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
     op(`<div class="cartao"><h2>${BOLA[h.eficiencia.situacao]} ${esc(h.eficiencia.frase)}</h2>
         <table><tbody>${h.eficiencia.sinais.map((s) => `<tr title="Meta: ${esc(s.meta)}"><td>${BOLA[s.situacao]}</td><td><b>${esc(s.pergunta)}</b><br><span class="apagado">${esc(s.texto)}</span></td></tr>`).join("")}</tbody></table></div>
@@ -16,14 +17,15 @@ Object.assign(OPERACAO, {
       ${h.itens.length ? h.itens.map((i) => `<div class="grupo${i.prioridade === 1 ? " gravidade-alta" : ""}"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.quem_decide === "curador" && !curador ? ' <span class="chip">só curador decide</span>' : ""}</div>
         <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
       <details style="margin-top:12px"><summary>Ligar um agente de IA ou um robô</summary>
-        <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre.</p>
-        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia (é o que vem sem perfil)", "/mcp"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp?perfil=completo"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
+        <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre. Para um agente que trabalha sozinho, crie um acesso só dele em Clientes › Acessos › Agentes de IA.</p>
+        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia (é o que vem sem perfil)", "/mcp"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp?perfil=completo"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Consertar um parser, na sua máquina", "/reparo.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
     det('<p class="apagado">Escolha um item da fila para resolver aqui.</p>');
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("button"); if (!b) return;
       if (b.dataset.ir) return trocar(b.dataset.ir);
       try {
         if (b.dataset.processo) await abrir(b.dataset.processo);
+        if (b.dataset.reabrir) { await enviar("/v1/tarefas:devolver", {reabrir: JSON.parse(b.dataset.reabrir)}); return await OPERACAO.hoje(); }
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
         if (b.dataset.parciais) {

@@ -133,7 +133,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def historico_sinal(
         sinal_id: int, ident: Identidade = leitura_operacional("ia", "leitor", "robo")
     ) -> dict[str, Any]:
-        dono = ident.dono_sinais if ident.papel in ("leitor", "robo") else None
+        dono = ident.dono_sinais if ident.papel in ("leitor", "robo") or ident.agente else None
         async with servicos.db.leitura() as conn:
             return await sinais.acompanhar(conn, sinal_id, dono)
 

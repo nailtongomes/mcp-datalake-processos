@@ -21,9 +21,11 @@ from . import (
     conhecimento,
     consultas,
     controles,
+    pausas,
     plantao,
     regras,
     releitura,
+    tarefas,
     versionados,
     vigias,
 )
@@ -333,6 +335,49 @@ async def hoje(
             )
         )
 
+    paradas = await pausas.atuais(conn, agora)
+    if sem_login := [p for p in paradas if p["motivo"] == pausas.LOGIN_VENCIDO]:
+        nomes = ", ".join(p["sistema"] for p in sem_login)
+        itens.append(
+            _item(
+                "login_vencido",
+                1,
+                f"Login vencido em {nomes}: nada é capturado ali até alguém renovar",
+                len(sem_login),
+                [{k: p[k] for k in ("sistema", "detalhe", "quem")} for p in sem_login],
+                "devolver_tarefa",
+                {"reabrir": [f"pausa:{p['sistema']}" for p in sem_login]},
+                decide="curador",
+            )
+        )
+    if caidas := [
+        p for p in paradas if p["motivo"] == pausas.FORA_DO_AR and p["desde"] < agora - DIA
+    ]:
+        itens.append(
+            _item(
+                "fonte_fora_do_ar",
+                2,
+                "Fontes fora do ar há mais de um dia: os pedidos esperam e o cliente já sabe",
+                len(caidas),
+                [{k: p[k] for k in ("sistema", "detalhe", "falhas")} for p in caidas],
+                "devolver_tarefa",
+                {"reabrir": [f"pausa:{p['sistema']}" for p in caidas]},
+            )
+        )
+    if voltaram := await tarefas.devolvidas(conn, agora):
+        itens.append(
+            _item(
+                "tarefas_devolvidas",
+                2,
+                "Tarefas que um agente não conseguiu fazer, com o motivo",
+                len(voltaram),
+                voltaram,
+                "devolver_tarefa",
+                {"reabrir": [t["chave"] for t in voltaram]},
+                decide="curador",
+            )
+        )
+
     g = grupos.c
     formatos = (
         await conn.execute(
@@ -554,7 +599,7 @@ async def hoje(
             _item(
                 "tokens_vencendo",
                 1 if vencendo[0]["dias_restantes"] <= 3 else 3,
-                f"Tokens de cliente que vencem em até {VENCE_EM_DIAS} dias",
+                f"Acessos que vencem em até {VENCE_EM_DIAS} dias",
                 len(vencendo),
                 vencendo if curador else [],
                 "alterar_compartilhamento",

@@ -1,18 +1,23 @@
 """Inspeção de proveniência e ensaios descartáveis para a bancada local."""
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import consultas, propostas, radar, reanalise, referencias
-from .biblioteca import Biblioteca, script_de_codigo
+from . import consultas, estados, limpeza_html, propostas, radar, reanalise, referencias
+from .biblioteca import Biblioteca, fixtures, script_de_codigo
 from .chaves import normalizar_entidade
 from .isolamento import AvaliacaoInterrompida, Isolado
 from .pipeline import Conflito, NaoEncontrado, carregar_corpo, validar
 from .schema import brutos, entidades, limpos, scripts
+
+LIMPEZA = Path(limpeza_html.__file__).read_text(encoding="utf-8")
+KIT_CASOS = 20  # de cada tipo
+KIT_BYTES = 20_000_000  # de texto, no kit inteiro
 
 
 class Ensaio(BaseModel):
@@ -236,3 +241,80 @@ async def testar_parser(
         saida=depois.get("dados"),
         diff=reanalise.comparar_campos(antes.get("dados"), depois.get("dados")),
     )
+
+
+async def kit(
+    conn: AsyncConnection,
+    bib: Biblioteca,
+    grupo_id: int | None,
+    nome: str | None,
+    original: bool,
+) -> dict[str, Any]:
+    """Tudo o que ``/reparo.py`` precisa para consertar um parser fora do serviço (D-179): o código
+    em uso, o schema, a limpeza do HTML e os casos. ``pendente``: o que ninguém entende hoje;
+    ``em_uso``: o que o parser já lê e não pode piorar; ``exemplo``: caso aprovado."""
+    b = brutos.c
+    atual = None
+    if grupo_id is not None:
+        q = select(b.tipo, b.script).where(b.grupo_id == grupo_id, b.estado.in_(estados.PENDENTES))
+        linhas = (await conn.execute(q.order_by(b.id.desc()).limit(10))).all()
+        if not linhas:
+            raise NaoEncontrado("grupo sem pendências")
+        tipo = linhas[0].tipo
+        nomes = {r.script for r in linhas}
+        nome = nome or (nomes.pop() if len(nomes) == 1 else None)
+    if nome is not None:
+        atual = bib.scripts.get(nome)
+        if atual is None and grupo_id is None:
+            raise NaoEncontrado("script não encontrado")
+    if atual is not None:
+        tipo = atual.tipo
+    elif grupo_id is None:
+        raise ValueError("informe grupo_id ou script")
+    filtro = radar.Sanitizador()
+    casos: list[dict[str, Any]] = []
+    tamanho = 0
+
+    async def juntar(origem: str, consulta: Any) -> None:
+        nonlocal tamanho
+        vistos: set[str] = set()
+        for r in (await conn.execute(consulta)).all():
+            texto = None if r.hash_bruto in vistos else await carregar_corpo(conn, r.hash_bruto)
+            vistos.add(r.hash_bruto)
+            if not texto or tamanho + len(texto) > KIT_BYTES:
+                continue
+            if not original:
+                texto = await asyncio.to_thread(filtro.entrada, texto)
+            tamanho += len(texto)
+            caso = {"nome": f"{origem}-{r.id}", "origem": origem, "bruto_id": r.id}
+            casos.append({**caso, "entrada": texto})
+
+    campos = select(b.id, b.hash_bruto).where(b.corpo_descartado_em.is_(None))
+    if grupo_id is not None:
+        do_grupo = campos.where(b.grupo_id == grupo_id, b.estado.in_(estados.PENDENTES))
+        await juntar("pendente", do_grupo.order_by(b.id.desc()).limit(KIT_CASOS))
+    if atual is not None:
+        em_uso = campos.where(b.script == atual.nome, b.estado == estados.LIMPO)
+        await juntar("em_uso", em_uso.order_by(b.id.desc()).limit(KIT_CASOS))
+        casos += [
+            {
+                "nome": f"exemplo-{f.caso}",
+                "origem": "exemplo",
+                "entrada": f.caminho.read_text(encoding="utf-8"),
+                "esperado": f.esperado,
+            }
+            for f in fixtures(bib)
+            if f.script == atual.nome
+        ]
+    schema = bib.schemas.get(tipo)
+    return {
+        "nome": atual.nome if atual else None,
+        "tipo": tipo,
+        "grupo_id": grupo_id,
+        "versao": atual.versao if atual else None,
+        "codigo": atual.codigo if atual else None,
+        "schema": schema.documento if schema else None,
+        "limpeza": LIMPEZA,
+        "mascarado": not original,
+        "casos": casos,
+    }

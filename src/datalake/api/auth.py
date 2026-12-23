@@ -16,6 +16,8 @@ from fastapi.dependencies.models import Dependant
 from fastapi.security import HTTPBearer
 from sqlalchemy import and_, select
 
+from .. import agentes_ia
+from ..agentes_ia import CAPTURAR, LER, PROPOR, Agente
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -77,6 +79,82 @@ SOLICITAR_COMPARTILHADO = frozenset(
     {"solicitar_captura", "solicitar_lote", "vigiar", "parar_de_vigiar"}
 )
 
+# O que cada permissão de um agente da equipe abre (D-176). Rota nova não entra sozinha, e nenhuma
+# destas é decisão do curador.
+DO_AGENTE = frozenset(
+    {
+        "quem_sou",
+        "minhas_capacidades",
+        "ver_receitas",
+        "ver_receita",
+        "registrar_sinal",
+        "historico_sinal",
+        "proxima_tarefa",
+        "devolver_tarefa",
+    }
+)
+_OFICINA = {
+    "listar_coletores",
+    "ver_coletor",
+    "baixar_coletor",
+    "comparar_coletor",
+    "listar_roteiros",
+    "ver_roteiro",
+    "testar_captura",
+}
+ROTAS_DO_AGENTE = {
+    CAPTURAR: frozenset(
+        {
+            "reservar_pedidos",
+            "responder_pedido",
+            "catalogo_pedidos",
+            "resumo_pedidos",
+            "o_que_capturar",
+            "enviar",
+            "enviar_cru",
+            "enviar_lote",
+            "anexar_arquivo",
+            "acompanhar_lote",
+            *_OFICINA,
+        }
+    ),
+    PROPOR: frozenset(
+        {
+            "biblioteca",
+            "schema_tipo",
+            "script_atual",
+            "historico_script",
+            "grupos",
+            "preparar_reparo",
+            "pacote_reparo",
+            "kit_de_reparo",
+            "listar_referencias",
+            "consultar_referencia",
+            "testar_script",
+            "propor",
+            "listar_propostas",
+            "ver_proposta",
+            "notas_das_fontes",
+            "salvar_coletor",
+            "salvar_roteiro",
+            *_OFICINA,
+        }
+    ),
+    LER: frozenset(
+        {
+            "listar_entidades",
+            "entidade",
+            "andamentos",
+            "documentos",
+            "listar_arquivos",
+            "ler_arquivo",
+            "buscar_nos_textos",
+            "rota_pendentes",
+            "classificar_leituras",
+        }
+    ),
+}
+
 
 def _dia(instante: float | None) -> str:
     return time.strftime("%d/%m/%Y", time.gmtime(instante or 0))
@@ -94,11 +172,12 @@ class Identidade:
     compartilhado: bool = False
     pedidos: str = "revisar"  # nao | revisar | direto (D-104)
     geral: bool = False  # visão geral do cliente (D-104)
+    agente: Agente | None = None  # acesso de um agente da equipe (D-176)
 
     @property
     def dias_restantes(self) -> int | None:
         """Dias inteiros até o token compartilhado vencer (0: vence hoje)."""
-        if not self.compartilhado or self.expira_em is None:
+        if not (self.compartilhado or self.agente) or self.expira_em is None:
             return None
         return max(0, int((self.expira_em - time.time()) // 86_400))
 
@@ -126,7 +205,26 @@ class Identidade:
         return Carteira(self.cliente, self.geral)
 
     @property
+    def quem(self) -> str:
+        """Quem pegou um pedido ou uma tarefa. Cada token é um; um agente é o nome dele."""
+        return self.agente.quem if self.agente else self.impressao
+
+    def pode(self, permissao: str) -> bool:
+        """Permissão de trabalho, também para os tokens de papel fixo."""
+        if self.agente:
+            return self.agente.pode(permissao)
+        return self.papel in ("ia", "curador") or (self.papel, permissao) == ("robo", CAPTURAR)
+
+    @property
+    def rotas(self) -> frozenset[str]:
+        """As rotas de um agente: o básico e o das permissões dele."""
+        assert self.agente is not None
+        return DO_AGENTE.union(*(ROTAS_DO_AGENTE[p] for p in self.agente.permissoes))
+
+    @property
     def rotulo(self) -> str:
+        if self.agente:
+            return self.agente.quem
         return f"{self.papel}@{self.cliente}" if self.cliente else self.papel
 
 
@@ -229,7 +327,15 @@ class Autenticador:
         async with self.db.leitura() as conn:
             r = (
                 await conn.execute(
-                    select(t.digest, t.cliente, t.expira, t.solicitar, v.etiqueta.label("geral"))
+                    select(
+                        t.id,
+                        t.digest,
+                        t.cliente,
+                        t.expira,
+                        t.solicitar,
+                        t.agente,
+                        v.etiqueta.label("geral"),
+                    )
                     .select_from(
                         compartilhamentos.outerjoin(
                             visoes, and_(v.cliente == t.cliente, v.etiqueta == GERAL)
@@ -240,6 +346,15 @@ class Autenticador:
             ).first()
         if not r or not r.cliente:
             return None
+        if r.agente:
+            return Identidade(
+                "ia",
+                None,
+                f"token:{r.digest[:10]}",
+                r.digest,
+                r.expira,
+                agente=agentes_ia.montar(r.id, r.cliente, r.agente),
+            )
         return Identidade(
             "leitor",
             r.cliente,
@@ -327,10 +442,14 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             pedido = ident.solicitar and rota in SOLICITAR_COMPARTILHADO
             if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
+        if ident.agente:
+            if request.scope["endpoint"].__name__ not in ident.rotas:
+                pode = ", ".join(sorted(ident.agente.permissoes)) or "nada"
+                raise HTTPException(403, f"fora do acesso deste agente, que pode: {pode}")
+        elif ident.papel not in autorizados:
+            raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         if ident.escopo is not None and request.method == "GET" and request.query_params:
             _recusar_desconhecidos(request)
-        if ident.papel not in autorizados:
-            raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
         n = medidor.consumo(ident, ip_de(request))
         limite = request.app.state.settings.limite_por_minuto

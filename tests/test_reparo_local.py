@@ -80,7 +80,7 @@ def test_fluxo_proveniencia(cliente: Cliente) -> None:
     )
     assert original["capturas"][0]["entrada"] == HTML
     assert "inspecionar_original" in _ferramenta(
-        cliente, "curador", "consultar_auditoria", acao="inspecionar_original"
+        cliente, "curador", "ver_operacao", visao="auditoria", motivo="inspecionar_original"
     )
     script = c["scripts"][0]
     pacote = json.loads(
