@@ -6,6 +6,7 @@ Object.assign(OPERACAO, {
     op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
       <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
       <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Audiências nos próximos 30 dias</h3><div id="iAudiencias">Carregando…</div></div>
       <div class="cartao"><h3>Intimações com prazo em 15 dias</h3><div id="iPrazos" class="apagado">Carregando…</div></div>
       <div class="cartao"><h3>O que mudou em 7 dias</h3><div id="iMudou" class="apagado">Carregando…</div></div>
       ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
@@ -17,7 +18,7 @@ Object.assign(OPERACAO, {
       const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); }
       if (ev.target.dataset.aba) trocar(ev.target.dataset.aba);
     };
-    const [pedidos, mudou, prazos] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5"), api("/v1/intimacoes?limite=5")]);
+    const [pedidos, mudou, prazos, agenda] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5"), api("/v1/intimacoes?limite=5"), api("/v1/audiencias?limite=5")]);
     if (!$("iPedidos")) return;
     const porNumero = new Map();
     for (const i of pedidos.itens) porNumero.set(i.numero, [...(porNumero.get(i.numero) || []), i]);
@@ -25,14 +26,18 @@ Object.assign(OPERACAO, {
       || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
     $("iMudou").innerHTML = diaEmGrupos(mudou, 5);
     $("iMudou").classList.remove("apagado");
+    $("iAudiencias").innerHTML = listaDeAudiencias(agenda);
     $("iPrazos").innerHTML = listaDeIntimacoes(prazos); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
   },
 
   async faltas() {
     op(`<h2>O que falta</h2><p class="apagado">Dados essenciais ausentes, e em quantos processos ainda há uma fonte não consultada que pode trazê-los.</p>
-      <div class="filtros"><input id="ftEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta (vazio: a base toda)" size="28"><button id="ftVer">Ver</button></div><div id="ftLista"></div>`);
+      <div class="filtros"><input id="ftEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta (vazio: a base toda)" size="28"><button id="ftVer">Ver</button></div><div id="ftLista"></div><div id="ftCortadas"></div>`);
     const carregar = async () => {
       const etiqueta = $("ftEtiqueta").value.trim();
+      const c = await api("/v1/qualidade/conferencia?limite=20" + (etiqueta ? "&etiqueta=" + encodeURIComponent(etiqueta) : ""));
+      $("ftCortadas").innerHTML = `<h3>Capturas cortadas</h3><p class="apagado">Outra fonte do mesmo processo mostra andamentos que faltam nesta, em sequência.</p>` + (c.total ? `<p>${Object.entries(c.fontes).map(([f, n]) => `<button class="mini" data-cortada="${esc(f)}">pedir de novo a ${esc(f)} (${n})</button>`).join(" ")}</p>
+        ${c.itens.map((i) => `<div class="campo"><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div>${esc(i.resumo)}</div></div>`).join("")}${c.total > c.itens.length ? `<p class="apagado">e mais ${c.total - c.itens.length}</p>` : ""}` : '<p class="apagado">Nenhuma: onde há duas fontes, elas batem.</p>');
       const f = await api("/v1/faltas" + (etiqueta ? "?etiqueta=" + encodeURIComponent(etiqueta) : ""));
       $("ftLista").innerHTML = `<p>${f.processos} processo(s) · ${f.minimas} só com o número ou pouco mais</p>
         <table><thead><tr><th>Dado</th><th>Sem ele</th><th>Vale pedir</th><th></th></tr></thead><tbody>${f.itens.map((i) => `<tr><td>${esc(i.o_que)}</td><td>${i.processos}</td><td>${i.da_para_pedir}</td>
@@ -40,12 +45,13 @@ Object.assign(OPERACAO, {
     };
     $("ftVer").onclick = () => carregar().catch(erro);
     $("painelOp").onclick = async (ev) => {
-      const { ver, pedir } = ev.target.dataset; const etiqueta = $("ftEtiqueta").value.trim();
+      const { ver, pedir, cortada, abrir: numero } = ev.target.dataset; const etiqueta = $("ftEtiqueta").value.trim();
+      if (numero) { ev.preventDefault(); return abrir(numero); }
       if (ver) { $("falta").value = ver; $("maisFiltros").open = true; $("etiqueta").value = etiqueta; return trocar("base"); }
-      if (!pedir) return;
+      if (!pedir && !cortada) return;
       erro();
       try {
-        const corpo = {falta: pedir, etiqueta: etiqueta || null, lote: "falta-" + pedir.replaceAll("_", "-")};
+        const corpo = cortada ? {incompletas: cortada, etiqueta: etiqueta || null, lote: "cortada-" + cortada} : {falta: pedir, etiqueta: etiqueta || null, lote: "falta-" + pedir.replaceAll("_", "-")};
         const s = await enviar("/v1/pedidos:lote", {...corpo, simular: true});
         if (!s.criados) return det(`<p>Nada a pedir: ${s.ja_abertos} já estão na fila.</p>`);
         if (!confirm(`Pedir aos robôs ${s.criados} captura(s)?`)) return;
@@ -115,6 +121,7 @@ Object.assign(OPERACAO, {
 
   async eventos() {
     op(`<div class="cartao"><h3>Resumo <select id="evPeriodo" aria-label="Período"><option value="24">das últimas 24 horas</option><option value="168">dos últimos 7 dias</option><option value="720">dos últimos 30 dias</option></select></h3><div id="evResumo" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Audiências <select id="evAgenda" aria-label="Período"><option value="30">dos próximos 30 dias</option><option value="7">dos próximos 7 dias</option><option value="180">dos próximos 6 meses</option></select></h3><div id="evAudiencias">Carregando…</div></div>
       <div class="cartao"><h3>Intimações com prazo <select id="evDias" aria-label="Período"><option value="15">dos últimos 15 dias</option><option value="30">dos últimos 30 dias</option><option value="90">dos últimos 90 dias</option></select></h3><p class="apagado">${AVISO_PRAZO}</p><div id="evPrazos">Carregando…</div></div>
       <h3>Tudo, em ordem</h3><div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
       <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
@@ -131,8 +138,10 @@ Object.assign(OPERACAO, {
     $("evPeriodo").onchange = () => resumir().catch(erro);
     const intimar = async () => { const alvo = $("evPrazos"); const r = await api("/v1/intimacoes?limite=20&dias=" + $("evDias").value); alvo.innerHTML = listaDeIntimacoes(r); };
     $("evDias").onchange = () => intimar().catch(erro);
-    $("evResumo").onclick = $("evPrazos").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
-    await Promise.all([carregar(), resumir(), intimar()]);
+    const agendar = async () => { const alvo = $("evAudiencias"); alvo.innerHTML = listaDeAudiencias(await api("/v1/audiencias?dias=" + $("evAgenda").value)); };
+    $("evAgenda").onchange = () => agendar().catch(erro);
+    $("evResumo").onclick = $("evPrazos").onclick = $("evAudiencias").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
+    await Promise.all([carregar(), resumir(), intimar(), agendar()]);
   },
 
   async sql() {

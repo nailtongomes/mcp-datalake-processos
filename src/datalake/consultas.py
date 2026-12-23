@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import time
+from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import classificacao, estados, ligacoes, prazos
+from . import audiencias, classificacao, conferencia, estados, ligacoes, prazos
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -21,8 +22,9 @@ from .conhecimento import (
     visivel,
 )
 from .consolidacao import normalizar
+from .pedidos import EM_ABERTO
 from .pipeline import carregar_corpo
-from .schema import brutos, entidades, grupos, limpos
+from .schema import FONTE_INCOMPLETA, brutos, entidades, grupos, limpos, pedidos
 
 _escopo = escopo_limpos
 
@@ -173,10 +175,14 @@ async def nota_entidade(
     if cliente is None:
         linha = (
             await conn.execute(
-                select(entidades.c.consolidado).where(entidades.c.entidade == entidade)
+                select(entidades.c.consolidado, entidades.c.resumo).where(
+                    entidades.c.entidade == entidade
+                )
             )
         ).first()
         if linha is not None:
+            if conferida := (linha.resumo or {}).get("conferencia"):
+                nota["conferencia"] = conferida
             nota["consolidado"] = linha.consolidado  # inclui entidade só com anotações (D-32)
         elif registros:
             nota["consolidado"] = await consolidar_entidade(conn, entidade, bib)
@@ -196,6 +202,9 @@ async def nota_entidade(
     if nota["consolidado"]:
         publicacoes = nota["consolidado"].get("listas", {}).get("publicacoes", [])
         nota["intimacoes"] = prazos.intimacoes(publicacoes, guardar=10)
+        nota["audiencias"] = audiencias.montar(
+            nota["consolidado"].get("listas", {}).get("movimentos", []), publicacoes, guardar=10
+        )
         nota["ligados"] = await ligacoes.do_processo(conn, entidade, leitor)
     if leitor is not None:
         proprias = await etiquetas_do_cliente(conn, leitor)
@@ -332,6 +341,60 @@ async def intimacoes_com_prazo(
         "processos": total,
         "itens": itens,
         "proximo": lidos if lidos < total else None,
+    }
+
+
+async def agenda_de_audiencias(
+    conn: AsyncConnection,
+    *,
+    cliente: str | None,
+    de: str,
+    ate: str,
+    etiqueta: str | None = None,
+    limite: int = 50,
+    inicio: int = 0,
+) -> dict[str, Any]:
+    """As audiências da base no período, da mais próxima para a mais distante, inclusive as que
+    foram canceladas ou remarcadas: quem tinha a data anotada precisa saber (D-170)."""
+    guardadas = func.json_extract(entidades.c.resumo, "$.audiencias")
+    distante = func.json_extract(entidades.c.resumo, "$.audiencias[0].data")
+
+    def campo(nome: str) -> Any:
+        return func.json_extract(entidades.c.resumo, f"$.campos.{nome}").label(nome)
+
+    q = Filtro(etiqueta=etiqueta).aplicar(
+        select(
+            entidades.c.entidade,
+            guardadas.label("audiencias"),
+            func.json_extract(entidades.c.resumo, "$.partes").label("partes"),
+            campo("classe"),
+            campo("orgao_julgador"),
+        ).where(distante >= de),
+        cliente,
+    )
+    itens = []
+    for r in (await conn.execute(q)).all():
+        for a in json.loads(r.audiencias):
+            if de <= a["data"] <= ate:
+                nomes = [p.get("nome") for p in json.loads(r.partes or "[]")][:4]
+                itens.append(
+                    {
+                        "numero": r.entidade,
+                        "classe": r.classe,
+                        "orgao": r.orgao_julgador,
+                        "partes": nomes,
+                        **a,
+                    }
+                )
+    itens.sort(key=lambda a: (a["data"], a.get("hora") or "", a["numero"]))
+    seguinte = inicio + limite
+    return {
+        "de": de,
+        "ate": ate,
+        "total": len(itens),
+        "marcadas": sum(a["situacao"] == "marcada" for a in itens),
+        "itens": itens[inicio:seguinte],
+        "proximo": seguinte if seguinte < len(itens) else None,
     }
 
 
@@ -785,3 +848,43 @@ async def falhas_similares(conn: AsyncConnection) -> dict[str, Any]:
         )
         familia["grupos"].append(dict(id=r.id, fonte=r.fonte))
     return {"familias": list(saida.values())}
+
+
+def _incompletas() -> Any:
+    return func.json_extract(entidades.c.resumo, "$.conferencia.incompletas")
+
+
+def com_fonte_incompleta(etiqueta: str | None = None, cliente: str | None = None) -> Any:
+    q = select(entidades.c.entidade, _incompletas().label("incompletas")).where(
+        text(FONTE_INCOMPLETA)
+    )
+    return Filtro(etiqueta=etiqueta).aplicar(q, cliente)
+
+
+async def fontes_incompletas(
+    conn: AsyncConnection,
+    fonte: str | None = None,
+    etiqueta: str | None = None,
+    limite: int = 50,
+    sem_pedido: bool = False,
+) -> dict[str, Any]:
+    """Processos em que uma fonte veio cortada, com o total por fonte: o que recapturar.
+    ``sem_pedido``: só os que ninguém pediu de novo ainda."""
+    por_fonte: dict[str, int] = defaultdict(int)
+    itens = []
+    q = com_fonte_incompleta(etiqueta)
+    if sem_pedido:
+        abertos = select(pedidos.c.entidade).where(pedidos.c.estado.in_(EM_ABERTO))
+        q = q.where(entidades.c.entidade.not_in(abertos))
+    for r in (await conn.execute(q)).all():
+        for i in json.loads(r.incompletas):
+            por_fonte[i["fonte"]] += 1
+            if fonte in (None, i["fonte"]):
+                itens.append({"numero": r.entidade, **i, "resumo": conferencia.em_palavras(i)})
+    ordem = {"no_fim": 0, "no_meio": 1, "no_comeco": 2}
+    itens.sort(key=lambda i: (ordem[i["onde"]], -i["faltam"], i["numero"]))
+    return {
+        "total": len(itens),
+        "fontes": dict(sorted(por_fonte.items(), key=lambda f: (-f[1], f[0]))),
+        "itens": itens[:limite],
+    }

@@ -49,6 +49,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "resumo_do_dia",
         "buscar_nos_textos",
         "intimacoes",
+        "audiencias",
         "contagem",
         "colunas",
         "tabela",

@@ -410,7 +410,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         request.app.state.medidor.falha_autenticacao(ip_de(request))
         raise HTTPException(
             401,
-            "link vencido: gere outro no painel, em Scripts, Amostras"
+            "link vencido: gere outro no painel, em Operação, Manutenção, Amostras"
             if linha is not None
             else "link inválido ou revogado",
         )

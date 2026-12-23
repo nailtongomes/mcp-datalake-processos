@@ -14,6 +14,7 @@ import json
 import time
 from typing import Any
 
+from . import conferencia
 from .chaves import FONTE_DESCOBERTA
 from .consolidacao import normalizar
 from .higiene import SUSPEITOS
@@ -203,6 +204,14 @@ def linhas_da_intimacao(i: dict[str, Any]) -> list[str]:
     return linhas
 
 
+def linha_da_audiencia(a: dict[str, Any]) -> str:
+    nome = {"nao_realizada": "não realizada"}.get(a["situacao"], a["situacao"])
+    hora = f" às {a['hora']}" if a.get("hora") else ""
+    muda = f" para {a['para']}" if a.get("para") else f" (era {a['era']})" if a.get("era") else ""
+    onde = "; ".join(str(a[k]) for k in ("tipo", "modo", "local", "link") if a.get(k))
+    return f"- {a['data']}{hora}: **{nome}**{muda}" + (f". {_celula(onde)}" if onde else "")
+
+
 def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     c = nota.get("consolidado") or {"campos": {}, "conflitos": [], "listas": {}, "marcos": []}
     campos: dict[str, Any] = c["campos"]
@@ -301,6 +310,13 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             *(x for i in intimacoes[:INTIMACOES] for x in linhas_da_intimacao(i)),
             "",
         ]
+
+    if incompletas := (nota.get("conferencia") or {}).get("incompletas"):
+        linhas += ["## Fontes que vieram cortadas", ""]
+        linhas += [*(f"- {conferencia.em_palavras(i)}" for i in incompletas), ""]
+
+    if audiencias := nota.get("audiencias"):
+        linhas += ["## Audiências", "", *map(linha_da_audiencia, audiencias), ""]
 
     if indicadores := c.get("indicadores"):
         linhas += [

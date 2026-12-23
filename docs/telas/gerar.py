@@ -183,15 +183,9 @@ def capturar(url: str) -> list[str]:
             feitas.append(nome)
 
         def aba(nome: str) -> None:
-            botao = pagina.locator(f'#abas button[data-aba="{nome}"]')
-            if not botao.is_visible():  # está em outra área
-                area = (botao.get_attribute("data-area") or "").split()[0]
-                pagina.click(f'#areas button[data-area="{area}"]')
-                pagina.wait_for_timeout(300)
-            pagina.click(f'#abas button[data-aba="{nome}"]')
-            pagina.wait_for_timeout(700)
+            pagina.evaluate("nome => trocar(nome)", nome)
+            pagina.wait_for_load_state("networkidle")
 
-        entrar("curador")
         aba("hoje")
         pagina.click("[data-conflitos]")
         pagina.evaluate("document.querySelector('#esquerda').scrollTo(0, 0); scrollTo(0, 0)")

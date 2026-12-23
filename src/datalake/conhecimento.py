@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import prazos
+from . import audiencias, conferencia, prazos
 from .biblioteca import Biblioteca
 from .classificacao import INDICADOR, campos_aceitos, valores_de_indicador
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
@@ -307,6 +307,12 @@ async def atualizar_entidade(
     res = resumo(consolidado, bib)
     if intimacoes := prazos.intimacoes(consolidado["listas"].get("publicacoes", [])):
         res["intimacoes"] = intimacoes
+    # Sempre presente: a ficha que ainda não tinha a agenda não gera aviso de audiência antiga.
+    res["audiencias"] = audiencias.montar(
+        consolidado["listas"].get("movimentos", []), consolidado["listas"].get("publicacoes", [])
+    )
+    if conferida := conferencia.conferir(registros):
+        res["conferencia"] = conferida
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]

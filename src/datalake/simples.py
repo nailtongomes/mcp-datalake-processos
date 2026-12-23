@@ -68,6 +68,7 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         ],
         # O prazo como está escrito na publicação; o vencimento não é calculado (D-157).
         "intimacoes": [_intimacao(i) for i in nota.get("intimacoes", [])[:INTIMACOES]],
+        "audiencias": nota.get("audiencias", []),
         "ligados": [
             {
                 **_so(x, numero="numero", relacao="relacao", tipo="tipo", certeza="certeza"),

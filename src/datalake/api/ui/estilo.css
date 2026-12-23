@@ -23,6 +23,9 @@
   nav.areas button.ativa { background:#fff; border-color:var(--borda); color:var(--texto); }
   body.cliente nav.areas { display:none; }
   nav.abas { display:flex; gap:2px; padding:4px 16px 0; border-bottom:1px solid var(--borda); background:#fff; overflow-x:auto; flex:none; }
+  nav.abas[hidden] { display:none; }
+  body:not(.cliente) #abas { gap:6px; padding:8px 16px; } body:not(.cliente) #abas button { border:1px solid var(--borda); border-radius:14px; padding:4px 12px; font-size:13px; } body:not(.cliente) #abas button.ativa { background:var(--suave); border-color:var(--acao); }
+  body.cliente #conjuntos { display:none; }
   nav.abas button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 10px; background:none; color:var(--apagado); white-space:nowrap; }
   nav.abas button.ativa { color:var(--acao); border-bottom-color:var(--acao); font-weight:600; }
   :is(nav.abas,nav.areas) .cont { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; background:#e5e7eb; color:var(--texto); font-size:11px; }
@@ -35,7 +38,7 @@
   table.lado td.n { width:44px; text-align:right; color:var(--apagado); user-select:none; } table.lado .sai { background:#fee2e2; } table.lado .entra { background:var(--ok-bg); } table.lado .pulo td { color:var(--apagado); text-align:center; padding:6px; }
   textarea.sql { font-family:ui-monospace,monospace; min-height:110px; }
   /* Modo cliente (token leitor@cliente, D-78): só a carteira, os processos, os eventos e o SQL. */
-  body.supervisor :is(.esteira, #areas, #abas, main) { display:none; }
+  body.supervisor :is(.esteira, #areas, #conjuntos, #abas, main) { display:none; }
   #supervisao { max-width:1100px; margin:auto; overflow-wrap:anywhere; }
   #supervisao summary { padding:8px 0; cursor:pointer; }
   #supervisao pre { white-space:pre-wrap; max-height:40vh; overflow:auto; }

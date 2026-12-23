@@ -18,10 +18,10 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 
 | Ferramenta | Faz | Perfis | O que é |
 | --- | --- | --- | --- |
+| `agenda` | lê | essencial, consulta, curadoria | O que pede ação, em todos os processos. |
 | `andamentos_processo` | lê | essencial, consulta, curadoria | Todos os andamentos (ou as publicações, com o texto) de um processo, do mais novo para o mais antigo. |
 | `buscar_processos` | lê | essencial, consulta, curadoria, parsers | Acha processos. |
 | `documentos_processo` | lê | essencial, consulta, curadoria | Índice de documentos do processo (mais recente primeiro), com ids e links em cada sistema. |
-| `intimacoes_com_prazo` | lê | essencial, consulta, curadoria | Publicações dos últimos `dias` que pedem ação, de todos os processos: o prazo como está escrito, para quem é e o trecho. |
 | `ler_documento` | lê | essencial, consulta, curadoria | O texto de um arquivo do processo: a petição inicial ou o `id` que veio em documentos_processo. |
 | `listar_solicitacoes` | lê | essencial, consulta, curadoria | Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que ficou pronto. |
 | `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes -> depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu, busca feita e pedido_concluido (veja listar_solicitacoes). |
@@ -71,7 +71,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
-| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta` ou `parciais=true` (fichas em que faltaram páginas) ou `falta` (só o que pode trazer este dado, com o código de o_que_falta; a peça é escolhida sozinha); os dois últimos podem somar `etiqueta`. |
+| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta` ou `parciais=true` (fichas em que faltaram páginas) ou `falta` (só o que pode trazer este dado, com o código de o_que_falta) ou `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")); nestes dois a peça já está dita, e os três últimos somam `etiqueta`. |
 | `pendencias` | lê | parsers | (ia ou supervisor) Capturas pendentes, agrupadas pela forma: id do grupo, tipo, fonte, formato, quantas e o erro de exemplo. |
 | `perfil_pessoa` | lê | consulta, curadoria | Retrato de uma pessoa (CPF ou CNPJ) ou advogado (OAB com UF): quantos processos, em que polo, tribunais, classes, desfechos, distribuição por ano e nos últimos 12 meses, contrapartes e advogados (ou clientes da OAB), sinais medidos para análise de litigância e contatos com a fonte (token de cliente: só de quem está na carteira). |
 | `preparar_reparo` | lê | parsers | O que é preciso para consertar um parser, com amostras mascaradas. |

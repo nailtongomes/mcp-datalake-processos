@@ -102,6 +102,7 @@ async function procurar(texto) {
 }
 
 $("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
+$("conjuntos").addEventListener("click", (ev) => { const c = ev.target.closest("button")?.dataset.conjunto; if (c) trocar(ultimaAba[c] || CONJUNTOS[c].find((a) => permitida(document.querySelector(`#abas [data-aba="${a}"]`)))); });
 $("areas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-area]"); if (b) trocar(ultimaAba[b.dataset.area] || daArea(b.dataset.area)[0].dataset.aba); });
 $("topo").onclick = () => scrollTo({top: 0, behavior: "smooth"});
 addEventListener("scroll", () => $("topo").classList.toggle("visivel", scrollY > 500), {passive: true});

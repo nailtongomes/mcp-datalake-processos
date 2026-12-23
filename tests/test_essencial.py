@@ -31,7 +31,7 @@ ESSENCIAIS = {
     "andamentos_processo",
     "documentos_processo",
     "ler_documento",
-    "intimacoes_com_prazo",
+    "agenda",
     "o_que_mudou",
     "solicitar_captura",
     "listar_solicitacoes",

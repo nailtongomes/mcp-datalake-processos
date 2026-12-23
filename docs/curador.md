@@ -1,0 +1,160 @@
+# Guia do curador
+
+Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor.
+
+## O dia
+
+Abra **Hoje**, ou peça à sua IA “o que fazer hoje?”. A fila vem na ordem do que mais atrasa o cliente, e cada item abre a
+tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfil=parsers`.
+
+| Item | O que é | O que fazer |
+|---|---|---|
+| Clientes esperando | Pedido acima do que o acesso libera | Encaminhar ou recusar |
+| Processo de controle mudou | A página da fonte pode ter mudado | Ver o que sumiu; corrigir o parser ou aceitar o novo |
+| Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta |
+| Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
+| Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
+| Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
+
+## Onde está cada coisa
+
+| Área | Abas |
+|---|---|
+| **Hoje** | O que fazer · Pedidos |
+| **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
+| **Clientes** | Acessos (com “ver como cliente”) · Formato |
+| **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
+| **Operação** | Saúde (com avisos e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
+
+## Dar acesso a um cliente
+
+Em **Clientes › Acessos**, crie o acesso: visão geral ou só o que tem a etiqueta dele, e se os pedidos vão direto ou passam
+por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo.
+
+Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
+processo a ele; o serviço avisa antes.
+
+## Colocar dados
+
+- **Capturar na sua máquina**, com o seu IP: baixe `/captura.py` e rode `uv run captura.py`. Ele busca o que falta e entrega.
+- **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`.
+- **Robô**: um POST por página. Veja [api.md](api.md).
+- **Manter atualizado**: em **Acompanhar**, recaptura de tempos em tempos um processo ou uma etiqueta inteira.
+- **PDF ou texto da petição**: pela ficha, ou `POST /v1/entidades/{numero}/arquivos`.
+
+## Vigiar as fontes
+
+Escolha **um processo conhecido por fonte** em **Operação › Saúde**. De preferência antigo, público e com muitos andamentos.
+Ele é recapturado todo dia, e a primeira captura vira o esperado: confira se ela veio completa. A nota de cada fonte, em
+**Scripts › Parsers**, mostra a tendência; o controle avisa no mesmo dia.
+
+O controle depende de um robô que atenda aquela fonte. Sem captura por um dia e meio, ele também avisa.
+
+## Aprovar um parser
+
+A IA propõe, o serviço testa em todos os casos e em capturas reais, sem mudar nada. Em **Parsers › Propostas** você vê o que
+melhora e o que se perde, e decide. Ficam guardadas as versões anteriores, para voltar.
+[Roteiro de reparo](reparo-local.md) · [diagnóstico de uma ficha](diagnostico-ab2l.md) ·
+[carga histórica](operacao-mcp.md) · [supervisão](supervisao.md)
+
+## O servidor
+
+### Instalar
+
+```bash
+git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
+```
+
+```bash
+cd /opt/datalake/deploy && cp .env.example .env
+```
+
+Preencha os tokens (24 caracteres ou mais) e `DATALAKE_DOMINIO`, confira e suba:
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake verificar-config
+```
+
+```bash
+docker compose -f compose.producao.yaml --profile https up -d
+```
+
+### Atualizar
+
+A versão nova só entra quando você quiser. Leia as [notas](versoes.md) e faça um backup antes: a versão anterior pode não
+abrir um banco já migrado.
+
+```bash
+docker compose -f compose.producao.yaml exec datalake datalake backup
+```
+
+```bash
+docker compose -f compose.producao.yaml pull
+```
+
+```bash
+docker compose -f compose.producao.yaml up -d
+```
+
+```bash
+docker compose -f compose.producao.yaml exec datalake datalake smoke
+```
+
+`deploy/atualizar.sh` faz os quatro passos numa vez e volta sozinho para a imagem e o banco anteriores se algo falhar.
+
+### Restaurar
+
+O backup local é diário, em `/data/backups`.
+
+```bash
+docker compose -f compose.producao.yaml stop datalake
+```
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/ARQUIVO.db
+```
+
+```bash
+docker compose -f compose.producao.yaml up -d datalake
+```
+
+### Backup fora da VPS (D-138)
+
+Todo dia o serviço manda uma cópia **cifrada** do banco, dos scripts aprovados e das capturas antigas para
+um armazenamento compatível com S3. Uma vez por semana ele baixa a cópia mais nova e confere se ela abre. No Cloudflare R2:
+
+1. Crie um bucket privado, só para isto.
+2. Em **R2 → Manage API tokens**, crie um token com **Object Read & Write**, restrito a esse bucket. Anote
+   o Access Key ID, o Secret Access Key e o endereço S3 da conta.
+3. Gere a senha da cifra e **guarde-a também fora da VPS**, num gerenciador de senhas. Sem ela ninguém
+   abre a cópia, nem você:
+
+```bash
+openssl rand -base64 32
+```
+
+4. Preencha os cinco `DATALAKE_BACKUP_...` do `.env`, suba de novo e faça o primeiro envio e o teste:
+
+```bash
+docker compose -f compose.producao.yaml up -d
+docker compose -f compose.producao.yaml exec datalake datalake backup-remoto enviar
+docker compose -f compose.producao.yaml exec datalake datalake backup-remoto testar
+```
+
+Ficam as cópias dos últimos 14 dias e a última de cada mês por 12 meses. Se um envio ou um teste falhar,
+aparece na telemetria. Contra invasão da VPS, ligue também um **bucket lock** no R2 com prazo menor que a
+retenção (por exemplo, 7 dias): nem a chave da VPS apaga antes disso.
+
+Para voltar a um dia anterior na mesma VPS, pare o serviço, rode o `restaurar` acima com o nome que
+`backup-remoto listar` mostra, e suba de novo. Perdeu a VPS? Numa nova, com o mesmo `.env`:
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake backup-remoto restaurar
+docker compose -f compose.producao.yaml up -d
+```
+
+### Alertas
+
+Aponte um monitor para `https://SEU-ENDERECO/v1/telemetria?falhar=true` (503 é crítico). Há exemplos prontos em
+[`examples/monitor/`](../examples/monitor/README.md). O teto por token é de 600 chamadas por minuto
+(`DATALAKE_LIMITE_POR_MINUTO`).

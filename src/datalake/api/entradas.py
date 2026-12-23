@@ -392,6 +392,12 @@ class PedidosIn(BaseModel):
     parciais: bool = Field(
         default=False, description="pede ``pecas`` para as fichas com captura parcial"
     )
+    incompletas: str | None = Field(
+        default=None,
+        pattern=_SISTEMA,
+        description="a fonte que veio cortada (GET /v1/qualidade/conferencia): pede de novo, a "
+        "ela mesma, a capa e os andamentos; soma com etiqueta",
+    )
     falta: str | None = Field(
         default=None,
         max_length=40,
@@ -434,6 +440,15 @@ class VisaoIn(BaseModel):
     cliente: str = Field(pattern=TEXTO_CURTO)
     etiqueta: str = Field(max_length=80)
     ativa: bool = True
+
+
+class ControleIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    fonte: str = Field(pattern=_SISTEMA, description="a fonte conferida todo dia")
+    numero: str | None = Field(
+        default=None, max_length=60, description="o processo; vazio: o que já é controle da fonte"
+    )
 
 
 class ReanaliseIn(BaseModel):

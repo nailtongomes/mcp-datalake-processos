@@ -15,7 +15,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, delete, desc, insert, or_, select
@@ -30,6 +30,7 @@ TIPOS = (
     "ficha_enriquecida",
     "campo_mudou",
     "marco_novo",
+    "audiencia",
     "itens_novos",
     "conflito_novo",
     "pessoa_entrou",
@@ -106,6 +107,9 @@ def derivar(
                 data=md.get("data"),
                 anterior=(ma or {}).get("marco"),
             )
+        for a in _audiencias_novas(antes, depois):
+            linhas.append({"tipo": "audiencia", "entidade": entidade, "pessoa": None})
+            linhas[-1]["detalhes"] = a
         na, nd = antes.get("contagens", {}), depois.get("contagens", {})
         for lista in sorted(nd):
             if nd[lista] > na.get(lista, 0):
@@ -142,6 +146,25 @@ def _prazos_novos(antes: dict[str, Any], depois: dict[str, Any]) -> list[str]:
         for i in depois.get("intimacoes", [])
         if (i.get("data"), i.get("id")) not in vistas
         for p in i["prazos"]
+    ][:4]
+
+
+def _audiencias_novas(antes: dict[str, Any], depois: dict[str, Any]) -> list[dict[str, Any]]:
+    """A de hoje em diante que foi marcada, remarcada ou cancelada (D-170). Ficha de antes da
+    agenda não tem a chave: nada nela é novidade."""
+    if "audiencias" not in antes:
+        return []
+    # Um dia de folga: em UTC, a noite daqui já é amanhã.
+    hoje = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+    era = {(a["data"], a.get("hora")): a["situacao"] for a in antes["audiencias"]}
+    return [
+        {k: a[k] for k in ("situacao", "data", "hora", "tipo", "local", "era", "para") if k in a}
+        for a in depois.get("audiencias", [])
+        if a["data"] >= hoje
+        and a["situacao"] in ("marcada", "remarcada", "cancelada")
+        and era.get((a["data"], a.get("hora"))) != a["situacao"]
+        # A que saiu e a que entrou são a mesma notícia.
+        and not (a["situacao"] == "remarcada" and str(a.get("para", ""))[:10] >= hoje)
     ][:4]
 
 
@@ -267,6 +290,7 @@ async def listar(
 
 # Do que pede atenção primeiro ao que só enriquece a ficha (D-156).
 GRUPOS = {
+    "audiencias": "Audiências marcadas ou alteradas",
     "decisoes": "Decisões e marcos",
     "pedidos": "Pedidos que terminaram",
     "publicacoes": "Publicações novas",
@@ -290,6 +314,7 @@ def _grupo(e: dict[str, Any]) -> str:
     if e["tipo"] == "campo_mudou" and d.get("campo") == "fase":
         return "decisoes"
     return {
+        "audiencia": "audiencias",
         "marco_novo": "decisoes",
         "pedido_concluido": "pedidos",
         "conflito_novo": "conflitos",
@@ -316,6 +341,12 @@ def _dito(vistos: list[dict[str, Any]]) -> list[str]:
             case "marco_novo":
                 data = f" ({str(d['data'])[:10]})" if d.get("data") else ""
                 frases[ordem, f"marco:{d.get('marco')}"] = f"{d.get('marco')}{data}"
+            case "audiencia":
+                hora = f" às {d['hora']}" if d.get("hora") else ""
+                era = f" (era {d['era']})" if d.get("era") else ""
+                frases[ordem, f"audiencia:{d['data']}{hora}"] = (
+                    f"audiência {'remarcada' if era else d['situacao']}: {d['data']}{hora}{era}"
+                )
             case "itens_novos":
                 lista = d["lista"]
                 novos[lista] += d.get("novos") or 0

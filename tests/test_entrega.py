@@ -591,6 +591,7 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         "resumo_do_dia": cliente.http.get("/v1/eventos/resumo", headers=h),
         "buscar_nos_textos": cliente.http.get("/v1/textos?q=embargos", headers=h),
         "intimacoes": cliente.http.get("/v1/intimacoes?dias=365", headers=h),
+        "audiencias": cliente.http.get("/v1/audiencias?dias=365", headers=h),
         "ler_arquivo": cliente.http.get(f + "/arquivos/peticao_inicial/texto", headers=h),
         "listar_solicitacoes": cliente.http.get(FILA, headers=h),
         "vigiar": cliente.http.put("/v1/vigias", headers=h, json={"alvo": "RN1234"}),
@@ -794,6 +795,17 @@ def test_painel_toda_aba_tem_area_e_tela(cliente: Cliente) -> None:
     assert len(abas) == len({nome for nome, _ in abas}) == html.count('<button data-aba="')
     telas = set(re.findall(r"^  async (\w+)\(", html, re.M)) | {"base", "pendencias"}
     assert {nome for nome, _ in abas} <= telas
+    # Quem administra vê até 12 abas; cada tela mora em uma só, na mesma área das vizinhas (D-173).
+    bloco = re.search(r"const CONJUNTOS = \{(.*?)\n\};", html, re.S)
+    assert bloco
+    conjuntos = [re.findall(r'"(\w+)"', c) for c in re.findall(r"\[(.*?)\]", bloco[1])]
+    area = {
+        nome: next(a for a in onde.split() if a != "cliente")
+        for nome, onde in abas
+        if onde != "cliente"
+    }
+    assert sorted(n for c in conjuntos for n in c) == sorted(area) and len(conjuntos) <= 12
+    assert all(len({area[n] for n in c}) == 1 for c in conjuntos)
     # O filtro "sem este dado" usa os mesmos códigos da API.
     filtro = re.search(r'<select id="falta".*?</select>', html, re.S)
     assert filtro

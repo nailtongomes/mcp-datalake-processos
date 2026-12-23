@@ -395,6 +395,7 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
 ```
 
 - Tipos: `processo_novo`, `ficha_enriquecida`, `campo_mudou` (antes e depois), `marco_novo`,
+  `audiencia` (marcada, remarcada ou cancelada, de hoje em diante),
   `itens_novos` (andamentos, publicações, documentos), `conflito_novo`, `pessoa_entrou`,
   `pessoa_saiu`, `contato_novo` (sem o valor), `varredura`, `processo_removido` e, só para o
   cliente que pediu, `pedido_concluido` (`resultado` diz como terminou).
@@ -403,7 +404,9 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
 - Para uma pessoa ler: `GET /v1/eventos/resumo` (últimas 24 h, ou `desde_data`), um processo por
   linha, do mais importante para o menos. No MCP: `o_que_mudou(resumo=true)`.
 - O que pede ação: `GET /v1/intimacoes?dias=15` lista as publicações com prazo escrito, de quem é e
-  o trecho. O vencimento não é calculado. No MCP: `intimacoes_com_prazo`.
+  o trecho. O vencimento não é calculado. No MCP: `agenda(ver="prazos")`.
+- As audiências: `GET /v1/audiencias?dias=30`, com hora, local ou link e o trecho. A remarcada e a
+  cancelada continuam na lista, com `situacao`. No MCP: `agenda(ver="audiencias")`.
 - Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo),
   `?alterado_desde=` (ficha mudou) e a fila de versões `GET /v1/limpos?desde=0`.
 
@@ -556,7 +559,7 @@ espera o curador. Nunca escreva senha ou token: diga só o nome da variável.
 1. `regras_de_indicador(indicador="desfecho")` mostra as regras em uso e o histórico.
 2. `propor_regra_de_indicador` com as regras novas e o `texto` que deu errado: diz o que mudaria nele e
    nas últimas fichas, sem gravar. Olhe quem **perde** antes de seguir.
-3. Repita com `gravar=true` e `motivo`. O curador decide em **Scripts → Regras** ou com
+3. Repita com `gravar=true` e `motivo`. O curador decide em **Scripts › Parsers › Regras** ou com
    `decidir_regra_de_indicador`; as fichas são refeitas na hora.
 4. Padrão é escrito sem acento e em minúsculas, com repetição limitada (`.{0,120}`). `trecho:
    "dispositivo"` lê só a parte que decide.
@@ -570,7 +573,7 @@ porque a imagem traz versão igual ou mais nova. Com `nome`, mostra o que passa 
 
 ## `amostras` — Programar e testar com dados reais da produção
 
-1. O curador gera o link do dia em **Scripts → Amostras** e o cola na conversa.
+1. O curador gera o link do dia em **Operação › Manutenção › Amostras** e o cola na conversa.
 2. No repositório: `uv run datalake amostras baixar "LINK"` e `uv run datalake amostras comparar`. A
    comparação diz o que o seu código ganha ou perde em relação à produção.
 3. `uv run datalake amostras subir` abre um serviço local com esses dados.

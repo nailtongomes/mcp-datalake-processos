@@ -1,0 +1,61 @@
+"""Os guias e as notas das versões (D-174)."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import tomllib
+from pathlib import Path
+
+RAIZ = Path(__file__).parents[1]
+_spec = importlib.util.spec_from_file_location("notas", RAIZ / ".github/scripts/notas.py")
+assert _spec and _spec.loader
+notas = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(notas)
+
+VERSOES = (RAIZ / "docs/versoes.md").read_text(encoding="utf-8")
+
+
+def test_a_versao_atual_tem_notas_e_e_a_primeira() -> None:
+    versao = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ]
+    achado = notas.notas(VERSOES, versao)
+    assert achado and achado[0].startswith(f"v{versao} • ")
+    assert "## Atualização" in achado[1] and not re.search(r"^## \d", achado[1], re.M)
+    versoes = [tuple(map(int, v.split("."))) for v in re.findall(r"^## (\d[\d.]+)", VERSOES, re.M)]
+    assert versoes == sorted(set(versoes), reverse=True) and versoes[0] == tuple(
+        map(int, versao.split("."))
+    )
+
+
+def test_notas_de_uma_versao() -> None:
+    texto = (
+        "# Histórico\n\n## 1.10.0 • Nova\n\n### Um\n\n[guia](cliente.md) [fora](https://x.test) "
+        "[exemplo](../examples/a.md)\n\n## 1.1.0\n\nantiga\n"
+    )
+    titulo, corpo = notas.notas(texto, "1.10.0")
+    assert titulo == "v1.10.0 • Nova"
+    assert corpo.startswith("## Um\n") and "antiga" not in corpo
+    assert "/blob/v1.10.0/docs/cliente.md)" in corpo and "/blob/v1.10.0/examples/a.md)" in corpo
+    assert "(https://x.test)" in corpo
+    assert notas.notas(texto, "1.1.0") == ("v1.1.0", "antiga\n")
+    assert notas.notas(texto, "1.1") is None
+
+
+def test_nenhum_link_quebrado_entre_os_documentos() -> None:
+    documentos = [RAIZ / "README.md", *(RAIZ / "docs").glob("*.md"), *RAIZ.glob("examples/**/*.md")]
+    quebrados = [
+        f"{p.relative_to(RAIZ)}: {alvo}"
+        for p in documentos
+        for alvo in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", p.read_text(encoding="utf-8"))
+        if not alvo.startswith(("http", "/")) and not (p.parent / alvo).exists()
+    ]
+    assert quebrados == []
+
+
+def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
+    readme = (RAIZ / "README.md").read_text(encoding="utf-8")
+    for guia in ("cliente", "curador", "desenvolver"):
+        texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
+        assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200

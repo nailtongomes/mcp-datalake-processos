@@ -16,7 +16,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import arquivo_frio, estados, higiene, pedidos, plausibilidade
+from . import arquivo_frio, controles, estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Colecao, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
@@ -360,6 +360,8 @@ async def _publicar_fragmento(
             .limit(1)
         )
     ).first()
+    if not bruto.historico:
+        await controles.anotar(conn, fonte, bruto.entidade, f.tipo, f.dados, agora)
     dados = f.dados
     instante = bruto.capturado_em if bruto.capturado_em is not None else bruto.recebido_em
     referencia = instante

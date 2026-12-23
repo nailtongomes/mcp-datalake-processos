@@ -80,7 +80,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
@@ -93,9 +93,10 @@ async function contadores() {
   const [nSinais, aSinais] = await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
   const nOficina = nColetores + nRoteiros + nRegras; contador("cScripts", nPropostas + nOficina, aPropostas || nOficina > 0);
   contador("cOperacao", nSaude + nSinais, aSaude || aSinais);
+  trocarConjuntos();
 }
 
-const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
+const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", audiencia: "audiência", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
 const novidade = (e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(EVENTO[e.tipo] || e.tipo)}</span> ${e.entidade ? `<a href="#" data-abrir="${esc(e.entidade)}">${esc(e.entidade)}</a>` : esc(e.pessoa || "")}</span></div>`;
 
 // O dia, um processo por linha, no grupo da novidade mais importante dele (D-156).
