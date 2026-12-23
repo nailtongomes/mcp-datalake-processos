@@ -621,16 +621,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         formato: Literal["texto", "json"] = "texto",
         resumo: bool = False,
     ) -> str | CallToolResult:
-        """O que mudou na base, em linhas curtas (sem baixar fichas): processo novo, ficha
-        que enriqueceu, campo que mudou (antes -> depois), marco novo, andamentos/publicações
-        novos, conflito, pessoa que entrou/saiu, contato novo, varredura por CPF/CNPJ/OAB e,
-        para o cliente, pedido_concluido (o pedido dele terminou: veja listar_solicitacoes).
-        Filtre por ``numero`` (CNJ), ``pessoa`` (CPF, CNPJ ou OAB), ``etiqueta`` ou ``tipo``
-        (vírgula). ``desde_data``: AAAA-MM-DD. Para continuar, ``desde`` = o número que vier
-        no fim. ``formato="json"`` para programa ler.
+        """O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes ->
+        depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu,
+        busca feita e pedido_concluido (veja listar_solicitacoes). Filtre por ``numero``,
+        ``pessoa`` (CPF, CNPJ ou OAB), ``etiqueta`` ou ``tipo`` (vírgula). ``desde_data``:
+        AAAA-MM-DD. Para continuar, ``desde`` = o número que vier no fim.
         ``resumo=true``: o dia numa resposta, uma linha por processo, do mais importante para o
-        menos (decisões, pedidos prontos, publicações...). Padrão: últimas 24 h; aceita
-        ``desde_data`` e ``etiqueta``."""
+        menos. Padrão: últimas 24 h; aceita ``desde_data`` e ``etiqueta``."""
         if resumo:
             if numero or pessoa or tipo or desde:
                 return falha(

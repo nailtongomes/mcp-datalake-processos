@@ -23,7 +23,7 @@ aparece continua respondendo a quem tem permissão.
 | `documentos_processo` | lê | essencial, consulta, curadoria | Índice de documentos do processo (mais recente primeiro), com ids e links em cada sistema. |
 | `ler_documento` | lê | essencial, consulta, curadoria | O texto de um arquivo do processo: a petição inicial ou o `id` que veio em documentos_processo. |
 | `listar_solicitacoes` | lê | essencial, consulta, curadoria | Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que ficou pronto. |
-| `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, em linhas curtas (sem baixar fichas): processo novo, ficha que enriqueceu, campo que mudou (antes -> depois), marco novo, andamentos/publicações novos, conflito, pessoa que entrou/saiu, contato novo, varredura por CPF/CNPJ/OAB e, para o cliente, pedido_concluido (o pedido dele terminou: veja listar_solicitacoes). |
+| `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes -> depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu, busca feita e pedido_concluido (veja listar_solicitacoes). |
 | `obter_processos` | lê | essencial, consulta, curadoria | Lê até 100 processos pelo CNJ: comece por aqui quando já tiver o número. |
 | `processos_da_pessoa` | lê | essencial, consulta, curadoria | Processos de uma pessoa ou advogado: CPF ou CNPJ (com ou sem máscara) ou OAB com UF (RN12345, 12.345/RN). |
 | `solicitar_captura` | grava | essencial, consulta, curadoria | Pede a captura de até 100 processos pelo CNJ (`numeros`; o errado volta como invalido e os outros seguem) ou de uma `publicacao` do DJEN. |
