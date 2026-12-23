@@ -90,6 +90,84 @@ class Publicacao(Texto):
     link: str | None = None
 
 
+class Prazo(BaseModel):
+    prazo: str = Field(description="como está escrito: 15 dias, 5 dias úteis, 48 horas")
+    para: str | None = Field(default=None, description="quem o texto manda agir, se ele diz")
+    trecho: str
+
+
+class Intimacao(BaseModel):
+    data: str | None = None
+    orgao: str | None = None
+    link: str | None = None
+    prazos: list[Prazo]
+    intimados: list[str] = Field(description="os destinatários da publicação")
+
+
+class PrazoLido(Prazo):
+    quantidade: int
+    unidade: Literal["dias", "horas"]
+
+
+class IntimacaoDaBase(BaseModel):
+    numero: str
+    classe: str | None
+    data: str | None
+    id: str | None
+    orgao: str | None
+    tipo: str | None
+    prazos: list[PrazoLido]
+    intimados: list[str]
+    advogados: list[Advogado]
+    link: str | None
+
+
+class Intimacoes(BaseModel):
+    desde: str
+    processos: int = Field(description="quantos têm publicação com prazo no período")
+    itens: list[IntimacaoDaBase]
+    proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+
+
+class AchadoNoTexto(BaseModel):
+    onde: Literal["publicacoes", "andamentos", "arquivos"]
+    data: str | None
+    trecho: str
+    link: str | None = None
+    arquivo: str | None = Field(default=None, description="id: leia em /arquivos/{id}/texto")
+    nome: str | None = None
+
+
+class ProcessoAchado(BaseModel):
+    numero: str
+    classe: str | None
+    orgao: str | None
+    achados: list[AchadoNoTexto] = Field(description="os 3 mais novos")
+    total: int
+
+
+class AchadosNosTextos(BaseModel):
+    q: str
+    palavras: list[str]
+    candidatos: int = Field(
+        description="processos que têm as palavras, mesmo que em textos diferentes"
+    )
+    itens: list[ProcessoAchado]
+    proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+
+
+class Ligado(BaseModel):
+    numero: str
+    relacao: Literal["recurso", "origem", "apenso", "carta", "cumprimento", "relacionado"]
+    tipo: str | None = None
+    certeza: Literal["fonte", "texto"] = Field(description="texto: citado num texto, confira")
+    na_base: bool
+    classe: str | None = None
+    orgao: str | None = None
+    fase: str | None = None
+    ultimo: dict[str, Any] | None = Field(default=None, description="data e texto do mais novo")
+
+
 class Documento(BaseModel):
     id: str | None = None
     data: str | None = None
@@ -134,6 +212,10 @@ class FichaSimples(BaseModel):
     indicadores: dict[str, dict[str, Any]]
     andamentos: list[Texto] = Field(description="os 20 mais novos; todos em /andamentos")
     publicacoes: list[Publicacao] = Field(description="as 5 mais novas")
+    intimacoes: list[Intimacao] = Field(
+        default=[], description="as 5 mais novas com prazo escrito; o vencimento não é calculado"
+    )
+    ligados: list[Ligado] = Field(default=[], description="recurso, origem, apenso")
     documentos: list[Documento]
     arquivos: list[Arquivo]
     totais: Totais
@@ -348,6 +430,8 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "baixar_arquivo": None,
     "resumo_do_dia": ResumoDoDia,
     "ver_eventos": Eventos,
+    "buscar_nos_textos": AchadosNosTextos,
+    "intimacoes": Intimacoes,
     "solicitar_captura": Protocolo,
     "listar_solicitacoes": Pedidos,
     "vigiar": Vigia,

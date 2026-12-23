@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import prazos
 from .biblioteca import Biblioteca
 from .classificacao import INDICADOR, campos_aceitos, valores_de_indicador
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
@@ -211,8 +212,11 @@ async def texto_do_arquivo(
                         "texto": texto,
                         "fonte": r.fonte,
                         "paginas": a.get("paginas"),
-                        "truncado": bool(dados.get("truncado")),
-                        "caracteres_originais": dados.get("caracteres_originais") or len(texto),
+                        "truncado": bool(dados.get("truncado"))
+                        or (a.get("caracteres") or 0) > len(texto),
+                        "caracteres_originais": a.get("caracteres")
+                        or dados.get("caracteres_originais")
+                        or len(texto),
                     }
                 )
     return max(achados, key=lambda a: len(a["texto"]), default=None)
@@ -268,7 +272,7 @@ async def atualizar_entidade(
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
-    from . import eventos  # eventos lê o escopo daqui
+    from . import eventos, ligacoes, textos  # leem o escopo e os registros daqui
     from .pessoas import gravar as gravar_vinculos  # pessoas lê as visões daqui
 
     antes = (
@@ -288,6 +292,8 @@ async def atualizar_entidade(
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
         await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
         await gravar_vinculos(conn, entidade, None)
+        await ligacoes.gravar(conn, entidade, None)
+        await textos.indexar(conn, entidade, None, [])
         if antes is not None:
             await eventos.gravar(
                 conn, eventos.derivar(entidade, antes.resumo or {}, None, pessoas_antes, set())
@@ -296,7 +302,11 @@ async def atualizar_entidade(
     consolidado = consolidar(registros, bib, await resolucoes_de(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
     await gravar_vinculos(conn, entidade, consolidado)
+    await ligacoes.gravar(conn, entidade, consolidado)
+    await textos.indexar(conn, entidade, consolidado, registros)
     res = resumo(consolidado, bib)
+    if intimacoes := prazos.intimacoes(consolidado["listas"].get("publicacoes", [])):
+        res["intimacoes"] = intimacoes
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]

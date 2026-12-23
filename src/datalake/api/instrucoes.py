@@ -79,7 +79,8 @@ situacao_do_servico(resumida=true) diz em seis sinais se o serviço está eficie
 
 _USO = """\
 Já tem o número? obter_processos lê o que há e diz o que falta capturar. Para o resto:
-1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta).
+1. buscar_processos para achar (CNJ inteiro ou começo, nome de parte, classe, etiqueta); com
+   nos_textos=true, procura dentro das publicações, andamentos e petições.
 2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa;
    fichas_processos para até 20 de uma vez; andamentos_processo para a lista completa, com filtro
    por data e palavras.
@@ -93,14 +94,15 @@ Já tem o número? obter_processos lê o que há e diz o que falta capturar. Par
 8. o_que_mudou para acompanhar sem reler fichas: o que mudou desde uma data, por processo,
    pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...). Com
    resumo=true, o dia numa resposta: uma linha por processo, do mais importante para o menos.
+   intimacoes_com_prazo lista as publicações que pedem ação, com o prazo como está escrito.
 9. consultar_sql (se o token tiver permissão) para perguntas que os filtros não cobrem:
    SELECT sobre as visões de esquema_sql, já limitadas ao que o token enxerga.
 """
 
 _USO_CURTO = """\
 obter_processos lê pelo número; buscar_processos e processos_da_pessoa acham; andamentos_processo e
-documentos_processo trazem o resto do processo. o_que_mudou acompanha sem reler fichas, e vigiar
-acompanha uma OAB, CPF, CNPJ ou nome.
+documentos_processo trazem o resto do processo. intimacoes_com_prazo lista o que pede ação,
+o_que_mudou acompanha sem reler fichas, e vigiar acompanha uma OAB, CPF, CNPJ ou nome.
 """
 
 _CAPTURAR = """\

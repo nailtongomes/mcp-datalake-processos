@@ -68,6 +68,8 @@ FORA = (
     "regras_indicadores",
     "links_amostras",
     "releituras",
+    "ligacoes",
+    "textos",
 )
 
 

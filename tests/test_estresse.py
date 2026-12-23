@@ -253,6 +253,8 @@ def test_robos_clientes_ia_e_curador_ao_mesmo_tempo(servico: Servico, tmp_path: 
             await medir(
                 http, papel, "cliente: andamentos", "GET", f"/v1/entidades/{alvo}/andamentos?q=ato"
             )
+            r = await medir(http, papel, "cliente: nos textos", "GET", "/v1/textos?q=ato 7")
+            conferir(papel, r.text)
             corpo = {
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -508,6 +510,8 @@ def test_leitura_com_volume_e_sincronizacao(servico: Servico, tmp_path: Path) ->
         rotas: dict[str, Callable[[int], tuple[str, str]]] = {
             "listar 50": lambda k: ("leitor_a", "/v1/entidades"),
             "buscar nome": lambda k: ("leitor_a", "/v1/entidades?q=maria"),
+            "buscar nos textos": lambda k: ("leitor_a", f"/v1/textos?q=ato {k}"),
+            "intimações": lambda k: ("leitor_a", "/v1/intimacoes?dias=365"),
             "ficha": lambda k: ("leitor_a", f"/v1/entidades/{numeros[k % len(numeros)]}"),
             "ficha em Markdown": lambda k: (
                 "leitor_a",

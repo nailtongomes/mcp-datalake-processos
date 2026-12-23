@@ -669,3 +669,28 @@ releituras = Table(
     Column("pecas", JSON, nullable=False),  # o que pedir de novo aos robôs
     Column("criado_em", Float, nullable=False),
 )
+
+# Processos ligados (D-159): o que a ficha de ``entidade`` diz de ``ligado``. Refeita a cada
+# consolidação; lida nos dois sentidos.
+ligacoes = Table(
+    "ligacoes",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("ligado", String(200), primary_key=True),
+    Column("relacao", String(20), nullable=False),
+    Column("tipo", String(120), nullable=True),
+    Column("certeza", String(8), nullable=False),  # fonte | texto
+    Column("fonte", String(80), nullable=True),
+    Column("trecho", Text, nullable=True),
+)
+Index("ix_ligacoes_ligado", ligacoes.c.ligado)
+
+# Busca dentro dos textos (D-158): o número da linha no índice ``textos_fts`` (FTS5, migration
+# 0018), que guarda só as palavras. O texto continua num lugar só.
+textos = Table(
+    "textos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entidade", String(200), nullable=False, unique=True),
+    Column("sha", String(16), nullable=False),
+)

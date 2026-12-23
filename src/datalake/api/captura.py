@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["httpx>=0.27,<1"]
+# dependencies = ["httpx>=0.27,<1", "pypdf>=6,<8"]
 # ///
 """Captura na sua máquina, com o seu IP: busca o que falta, roda os scripts e entrega.
 
@@ -9,6 +9,9 @@
     uv run captura.py --repetir 60         # de novo a cada 60 minutos
     uv run captura.py importar PASTA       # reconhece o que você já tem; nada é enviado
     uv run captura.py importar PASTA --enviar
+
+PDF também entra: o texto é lido aqui e vai junto. O número do processo sai do nome do arquivo ou
+da pasta; ``--endereco https://meu-storage/autos`` guarda também onde cada arquivo está.
 
 No Jupyter, com este arquivo ao lado do notebook:
 
@@ -63,7 +66,10 @@ AMOSTRA = 20
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
 UFS = "ac al ap am ba ce df es go ma mt ms mg pa pb pr pe pi rj rn rs ro rr sc se sp to".split()  # noqa: SIM905
 SISTEMAS = ("eproc", "esaj", "projudi", "pje")
-LIDOS = {".json", ".jsonl", ".ndjson", ".html", ".htm", ".txt", ".csv"}
+LIDOS = {".json", ".jsonl", ".ndjson", ".html", ".htm", ".txt", ".csv", ".pdf"}
+TEXTO_MAX = 3_000_000  # caracteres por PDF: o corpo que o serviço aceita
+ANEXO_MAX = 1_500_000  # caracteres por captura: abaixo do corpo que o serviço aceita
+IMAGEM = 25  # menos letras que isto por página, em média: é digitalizado
 
 Item = dict[str, Any]
 
@@ -225,6 +231,138 @@ def _entregar_pendentes(servico: Servico, pasta: Path) -> Counter[str]:
     return total
 
 
+# --- PDF ------------------------------------------------------------------------------------
+
+
+def ler_pdf(caminho: str | Path) -> dict[str, Any]:
+    """``{"texto", "paginas", "sha256", "tamanho", "origem"}``. Usa o ``pdftotext`` se ele existir;
+    senão, o pypdf. PDF digitalizado vem sem ``texto``: passe por um OCR antes."""
+    caminho = Path(caminho)
+    corpo = caminho.read_bytes()
+    dados: dict[str, Any] = {
+        "sha256": hashlib.sha256(corpo).hexdigest(),
+        "tamanho": len(corpo),
+        "mime": "application/pdf",
+    }
+    paginas: list[str] = []
+    if programa := shutil.which("pdftotext"):
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            r = subprocess.run(  # noqa: S603
+                [programa, "-enc", "UTF-8", str(caminho.resolve()), "-"],
+                capture_output=True,
+                timeout=300,
+                check=True,
+                stdin=subprocess.DEVNULL,
+            )
+            paginas = r.stdout.decode("utf-8", "replace").removesuffix("\f").split("\f")
+    if not paginas:
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise Parar("para ler PDF, instale o pdftotext (poppler) ou o pypdf") from exc
+        try:
+            paginas = [p.extract_text() or "" for p in PdfReader(caminho).pages]
+        except Exception as exc:  # cada PDF quebrado quebra de um jeito
+            raise ValueError(f"não consegui abrir o PDF: {type(exc).__name__}") from exc
+    texto = "\n".join(p.strip() for p in paginas).strip()
+    dados["paginas"] = len(paginas)
+    if len(texto) >= IMAGEM * len(paginas):
+        dados |= {"texto": texto[:TEXTO_MAX], "origem": "pdf_texto"}
+    return dados
+
+
+def _peca(nome: str) -> str:
+    if re.search(r"inicial", nome, re.I):
+        return "peticao_inicial"
+    if re.search(r"integral|completo|autos", nome, re.I) or not re.search(r"[^\W\d_]{3}", nome):
+        return "copia_integral"  # só o número no nome: são os autos
+    return "documento"
+
+
+def anexo(
+    numero: str,
+    lido: dict[str, Any],
+    *,
+    peca: str,
+    nome: str | None = None,
+    link: str | None = None,
+    documento: str | None = None,
+) -> Item:
+    """A captura que liga um arquivo à ficha, com o texto dele."""
+    arquivo = {k: v for k, v in {**lido, "local": link, "documento": documento}.items() if v}
+    if peca == "peticao_inicial" and arquivo.get("texto"):
+        conteudo: Any = {**arquivo, "peca": peca}
+        return {
+            "fonte": "anexo",
+            "entidade": numero,
+            "tipo": "peticao-inicial",
+            "conteudo": conteudo,
+        }
+    arquivo["escopo"] = "integral" if peca == "copia_integral" else "documento"
+    arquivo["nome"] = "Petição inicial" if peca == "peticao_inicial" else nome
+    if not arquivo["nome"]:
+        del arquivo["nome"]
+    return {
+        "fonte": "anexo",
+        "entidade": numero,
+        "tipo": "arquivo",
+        "conteudo": {"arquivos": [arquivo]},
+    }
+
+
+def _ler_anexo(
+    caminho: Path, rel: str, numero: str | None, endereco: str | None, **dito: str | None
+) -> Item | str:
+    """Um PDF do disco. ``dito``: a peça, o nome, o link e o id que o script informou."""
+    try:
+        lido = ler_pdf(caminho)
+    except (ValueError, OSError) as exc:
+        return str(exc) or type(exc).__name__
+    # O caminho diz de quem é: 0801234-…/contestacao.pdf ou 0801234-…_inicial.pdf.
+    numeros = [numero] if numero else _numeros(caminho.name) or _numeros(rel)
+    if not numeros and lido.get("texto"):
+        numeros = _numeros(lido["texto"][:3_000])
+    if len(numeros) != 1 or not numeros[0]:
+        return "ponha o número do processo no nome do arquivo ou da pasta"
+    nome = re.sub(r"[\s_-]+", " ", CNJ.sub(" ", caminho.stem)).strip()
+    link = dito.get("link")
+    if endereco and not link:
+        link = f"{endereco.rstrip('/')}/{quote(Path(rel).as_posix())}"
+    if not lido.get("texto") and not link:
+        return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou diga --endereco"
+    return anexo(
+        numeros[0],
+        lido,
+        peca=dito.get("peca") or _peca(nome),
+        nome=dito.get("nome") or nome or None,
+        link=link,
+        documento=dito.get("documento"),
+    )
+
+
+def _juntar_anexos(itens: list[Item]) -> list[Item]:
+    """Os documentos de um processo vão numa captura só, até o tamanho que o serviço aceita."""
+    saida: list[Item] = []
+    abertos: dict[str, tuple[Item, int]] = {}
+    for item in itens:
+        if item.get("tipo") != "arquivo" or item.get("fonte") != "anexo":
+            saida.append(item)
+            continue
+        [arquivo] = item["conteudo"]["arquivos"]
+        arquivo["texto"] = str(arquivo.get("texto") or "")
+        if not arquivo["texto"]:
+            del arquivo["texto"]
+        peso = len(arquivo.get("texto", ""))
+        aberto = abertos.get(item["entidade"])
+        if aberto and aberto[1] + peso <= ANEXO_MAX:
+            aberto[0]["conteudo"]["arquivos"].append(arquivo)
+            abertos[item["entidade"]] = aberto[0], aberto[1] + peso
+        else:
+            saida.append(item)
+            abertos[item["entidade"]] = item, peso
+    return saida
+
+
 # --- Rodar os scripts -----------------------------------------------------------------------
 
 
@@ -294,6 +432,14 @@ def _rodar(argumentos: list[str], coletor: dict[str, Any]) -> tuple[list[Item], 
             item = json.loads(linha)
         except ValueError:
             continue
+        if {"entidade", "pdf"} <= set(item) and "conteudo" not in item:
+            # O script baixou o PDF: o texto é lido aqui.
+            dito = {k: item.get(k) for k in ("peca", "nome", "link", "documento")}
+            lido = _ler_anexo(Path(item["pdf"]), "", item["entidade"], None, **dito)
+            if isinstance(lido, str):
+                avisar(f"  {item['pdf']}: {lido}")
+                continue
+            item = lido
         if {"entidade", "conteudo"} <= set(item) or {"chave", "conteudo"} <= set(item):
             if "entidade" not in item:
                 item["fonte"], item["entidade"], item["tipo"] = item.pop("chave").split(":", 2)
@@ -599,7 +745,7 @@ def _ler_pagina(caminho: Path, fonte: str | None, tipo: str | None) -> Item | st
 
 
 def reconhecer(
-    pasta: Path, fonte: str | None = None, tipo: str | None = None
+    pasta: Path, fonte: str | None = None, tipo: str | None = None, endereco: str | None = None
 ) -> tuple[list[Item], list[tuple[str, str]]]:
     """O que dá para importar de uma pasta e o que ficou de fora, com o motivo."""
     itens: list[Item] = []
@@ -610,9 +756,18 @@ def reconhecer(
         if any(p.startswith(".") for p in Path(rel).parts):
             continue
         if caminho.suffix.lower() not in LIDOS:
-            fora.append((rel, f"{caminho.suffix or 'sem extensão'}: leio JSON, JSONL, HTML e CSV"))
+            fora.append(
+                (rel, f"{caminho.suffix or 'sem extensão'}: leio JSON, JSONL, HTML, CSV e PDF")
+            )
             continue
         quando = datetime.fromtimestamp(caminho.stat().st_mtime, UTC).isoformat(timespec="seconds")
+        if caminho.suffix.lower() == ".pdf":
+            pdf = _ler_anexo(caminho, rel, None, endereco)
+            if isinstance(pdf, str):
+                fora.append((rel, pdf))
+            else:
+                itens.append({**pdf, "capturado_em": quando, "_arquivo": rel})
+            continue
         if caminho.suffix.lower() in (".html", ".htm", ".txt"):
             pagina = _ler_pagina(caminho, fonte, tipo)
             if isinstance(pagina, str):
@@ -655,7 +810,7 @@ def reconhecer(
                     "_arquivo": rel,
                 }
             )
-    return itens, fora
+    return _juntar_anexos(itens), fora
 
 
 def _limpo(item: Item) -> Item:
@@ -678,12 +833,13 @@ def importar(
     tipo: str | None = None,
     etiquetas: Iterable[str] = (),
     enviar: bool = False,
+    endereco: str | None = None,
 ) -> int:
     """Mostra o que reconheceu e testa uma amostra no serviço. Só grava com ``enviar``."""
     origem, pasta = Path(origem), Path(pasta)
     if not origem.exists():
         raise Parar(f"não achei {origem}")
-    itens, fora = reconhecer(origem, fonte, tipo)
+    itens, fora = reconhecer(origem, fonte, tipo, endereco)
     por_rotulo: dict[str, list[Item]] = defaultdict(list)
     for item in itens:
         if etiquetas:
@@ -867,6 +1023,7 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
         parser.add_argument("--fonte", help="de onde veio, quando não der para reconhecer")
         parser.add_argument("--tipo", help="captura (padrão), capa, movimentacao, publicacao...")
         parser.add_argument("--etiqueta", action="append", default=[], help="pode repetir")
+        parser.add_argument("--endereco", metavar="URL", help="onde os PDFs desta pasta estão")
         parser.add_argument("--enviar", action="store_true", help="grava; sem isto, só mostra")
         return
     parser.add_argument("--conferir", action="store_true", help="só mostra o que faria")
@@ -883,7 +1040,7 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     fazer: Callable[[], int]
     servico = Servico(args.url, http=http)
     if "origem" in args:
-        extra = {k: getattr(args, k) for k in ("pasta", "fonte", "tipo", "enviar")}
+        extra = {k: getattr(args, k) for k in ("pasta", "fonte", "tipo", "enviar", "endereco")}
         return importar(servico, args.origem, etiquetas=args.etiqueta, **extra)
     if EXECUTOR[0] == "uv" and not args.conferir and not shutil.which("uv"):
         raise Parar("não achei o uv: https://docs.astral.sh/uv/getting-started/installation/")

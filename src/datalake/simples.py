@@ -14,6 +14,7 @@ from urllib.parse import quote
 ANDAMENTOS = 20
 PUBLICACOES = 5
 DOCUMENTOS = 20
+INTIMACOES = 5
 
 
 def _so(item: dict[str, Any], **nomes: str) -> dict[str, Any]:
@@ -27,6 +28,15 @@ def _parte(p: dict[str, Any]) -> dict[str, Any]:
         saida["documento"] = digitos  # cada fonte pontua de um jeito; mascarado fica como veio
     advogados = [_so(a, nome="nome", oab="oab") for a in p.get("advogados") or []]
     return {**saida, "advogados": advogados} if advogados else saida
+
+
+def _intimacao(i: dict[str, Any]) -> dict[str, Any]:
+    prazos = [_so(p, prazo="prazo", para="para", trecho="trecho") for p in i["prazos"]]
+    return {
+        **_so(i, data="data", orgao="orgao", link="link"),
+        "prazos": prazos,
+        "intimados": i["intimados"],
+    }
 
 
 def _valores(conflito: dict[str, Any]) -> list[dict[str, Any]]:
@@ -55,6 +65,16 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "publicacoes": [
             _so(p, data="data_disponibilizacao", orgao="orgao", texto="texto", link="link")
             for p in reversed(publicacoes[-PUBLICACOES:])
+        ],
+        # O prazo como está escrito na publicação; o vencimento não é calculado (D-157).
+        "intimacoes": [_intimacao(i) for i in nota.get("intimacoes", [])[:INTIMACOES]],
+        "ligados": [
+            {
+                **_so(x, numero="numero", relacao="relacao", tipo="tipo", certeza="certeza"),
+                **_so(x, classe="classe", orgao="orgao", fase="fase", ultimo="ultimo"),
+                "na_base": x["na_base"],
+            }
+            for x in nota.get("ligados", [])
         ],
         "documentos": [
             _so(d, id="id", data="data_juntada", nome="nome", tipo="tipo")

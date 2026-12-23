@@ -8,7 +8,7 @@ O ``id`` do item é ``integral`` ou ``doc:<documento>``: a esteira preserva o hi
 referências anteriores. ``local`` aceita ``s3://``, ``file://``, ``smb://`` e
 ``http(s)://``; em link http(s) os parâmetros de sessão e de assinatura temporária são
 removidos (expiram e são credencial): prefira o caminho no armazenamento. O texto extraído é
-opcional e cortado em 200 mil caracteres.
+opcional e cortado em 1 milhão de caracteres (umas 400 páginas; 200 mil até a v4).
 
 (v2, D-61) ``sha256`` é opcional (link de quem baixou sem calcular o hash); ``url`` vale como
 ``local``. Documento baixado sem id conhecido vem com ``nome`` (``doc:<nome normalizado>``).
@@ -16,6 +16,8 @@ Escopo ``dados``: o pacote com os dados completos do processo (JSON, ZIP, pasta)
 montou fora; id ``dados``, ou ``dados:<nome>`` quando houver mais de um.
 
 (v4, D-151) ``local`` é opcional quando vem o ``texto``: documento lido que não tem endereço.
+
+(v5, D-160) O texto da cópia integral cabe inteiro na maioria dos processos.
 """
 
 import json
@@ -24,9 +26,10 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "arquivo"
-VERSAO = 4
+VERSAO = 5
 FORMATOS = ("json",)
 
+TEXTO_MAX = 1_000_000
 _ESQUEMAS = ("s3", "file", "smb", "http", "https")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _SESSAO = re.compile(
@@ -133,7 +136,7 @@ def extrai(item):
             if valor := _texto(i.get(campo))[:limite]:
                 arquivo[campo] = valor
         if texto := str(i.get("texto") or "").strip():
-            arquivo |= {"texto": texto[:200000], "tem_texto": True, "caracteres": len(texto)}
+            arquivo |= {"texto": texto[:TEXTO_MAX], "tem_texto": True, "caracteres": len(texto)}
         saida.append(arquivo)
     resultado = {"arquivos": sorted(saida, key=lambda a: a["id"])}
     if numero:

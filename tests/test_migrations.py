@@ -27,7 +27,10 @@ def test_schema_matches_migrations(settings: Settings) -> None:
                 conn,
                 opts={
                     "include_name": lambda nome, tipo, _: (
-                        not (tipo == "table" and str(nome).startswith("entidades_fts"))
+                        not (
+                            tipo == "table"
+                            and str(nome).startswith(("entidades_fts", "textos_fts"))
+                        )
                     )
                 },
             )

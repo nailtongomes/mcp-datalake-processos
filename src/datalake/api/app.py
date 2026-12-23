@@ -94,6 +94,7 @@ from . import (
     oficina,
     vigiar,
 )
+from . import textos as rotas_de_texto
 from .auth import Autenticador, Identidade, bearer, exigir
 from .entradas import TEXTO_CURTO, BrutoIn
 from .portal import router as portal_router
@@ -895,6 +896,7 @@ def create_app(
     oauth.registrar(app, servicos, _auditar)
     agentes.registrar(app, servicos, _retrato)
     classificador.registrar(app, servicos, _auditar)
+    rotas_de_texto.registrar(app, servicos)
 
     # --- Saúde ----------------------------------------------------------------------------
 

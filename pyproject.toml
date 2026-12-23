@@ -1,6 +1,6 @@
 [project]
 name = "datalake"
-version = "0.17.0"
+version = "0.18.0"
 description = "Esteira de limpeza que aprende: recebe dados brutos (HTML, JSON, texto), classifica por scripts versionados e publica a versão limpa e validada"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -30,6 +30,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "types-jsonschema",
+    "pypdf>=6",
 ]
 
 [build-system]

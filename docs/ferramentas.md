@@ -21,6 +21,7 @@ aparece continua respondendo a quem tem permissão.
 | `andamentos_processo` | lê | essencial, consulta, curadoria | Todos os andamentos (ou as publicações, com o texto) de um processo, do mais novo para o mais antigo. |
 | `buscar_processos` | lê | essencial, consulta, curadoria, parsers | Acha processos. |
 | `documentos_processo` | lê | essencial, consulta, curadoria | Índice de documentos do processo (mais recente primeiro), com ids e links em cada sistema. |
+| `intimacoes_com_prazo` | lê | essencial, consulta, curadoria | Publicações dos últimos `dias` que pedem ação, de todos os processos: o prazo como está escrito, para quem é e o trecho. |
 | `ler_documento` | lê | essencial, consulta, curadoria | O texto de um arquivo do processo: a petição inicial ou o `id` que veio em documentos_processo. |
 | `listar_solicitacoes` | lê | essencial, consulta, curadoria | Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que ficou pronto. |
 | `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes -> depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu, busca feita e pedido_concluido (veja listar_solicitacoes). |

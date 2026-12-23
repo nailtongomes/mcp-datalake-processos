@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.17.0: ficha completa, com ajuda de IA de fora](docs/versao-0170.md) · [0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.18.0: o que os textos dizem](docs/versao-0180.md) · [0.17.0: ficha completa, com ajuda de IA de fora](docs/versao-0170.md) · [0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -484,7 +484,7 @@ Depois, `/mcp` dentro dele abre a página onde se digita o código de acesso (D-
 equipe vai no cabeçalho: acrescente `--header "Authorization: Bearer <token ia>"`. Os outros
 agentes estão em `/conectar`. Ferramentas, entre outras: `buscar_processos`, `ficha_processo`, `documentos_processo`,
 `contar_processos`, `colunas_disponiveis`, `processos_da_pessoa`, `buscar_pessoa`,
-`perfil_pessoa`, `o_que_mudou`, `receitas`, `reportar_problema`, `situacao_do_servico`,
+`perfil_pessoa`, `o_que_mudou`, `intimacoes_com_prazo`, `receitas`, `reportar_problema`, `situacao_do_servico`,
 `esquema_sql` e `consultar_sql` (só tokens com permissão, D-75) e, para curadoria (D-74),
 `pendencias`, `amostra_pendencia`, `propor_script`, `propostas_de_script` e
 `decidir_proposta` (esta só com token de curador)

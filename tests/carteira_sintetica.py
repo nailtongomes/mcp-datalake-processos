@@ -231,6 +231,63 @@ def so_publicacoes(cnj: str) -> list[Item]:
     return [("djen", cnj, "publicacao", {"publicacoes": antes + depois})]
 
 
+def com_agravo(cnj: str, agravo: str, dias_atras: int = 3) -> list[Item]:
+    """Publicações de um processo com recurso: prazos de todo jeito, o agravo citado no texto e a
+    jurisprudência, que cita outros agravos e não é ligação."""
+    alheio, de_fora = numero(777, ano=2018)[:-4] + "0000", numero(55, uf="26")[:-4] + "0000"
+    hoje = date.today()
+    textos = [
+        (
+            _dia(hoje, -200),
+            "Nesse sentido: DECISÃO MANTIDA (AGRAVO DE INSTRUMENTO, "
+            f"{_cnj_certo(alheio)}, Des. Fulano de Tal, JULGADO em 19/03/2019). Também o TJSP: "
+            f"Agravo de Instrumento {_cnj_certo(de_fora)}. Publique-se.",
+        ),
+        (
+            _dia(hoje, -90),
+            "Alega ainda que a obrigação de fazer foi cumprida por força do agravo de instrumento "
+            f"- Processo {agravo}. Já decorreram os 15 dias do prazo concedido. Decido.",
+        ),
+        (
+            _dia(hoje, -dias_atras),
+            "Intime-se a parte autora para, no prazo de 15 (quinze) dias, manifestar-se sobre a "
+            "penhora do salário, na forma do art. 833 do CPC. Após, cite-se o réu para contestar "
+            "em 5 dias úteis.",
+        ),
+    ]
+    pubs = publicacoes(textos, "2ª Vara Cível da Comarca de Serra")
+    for p in pubs:
+        p["destinatarios"] = ["CLARA MENDES SILVA"]
+        p["advogados"] = [{"nome": "RUI PRADO", "oab": "RJ123456"}]
+    return [
+        ("pdpj", cnj, "capa", _capa(cnj, "2ª Vara Cível da Comarca de Serra")),
+        ("pdpj", cnj, "movimentacao", {"movimentos": andamentos(12, date(2024, 3, 1))}),
+        ("djen", cnj, "publicacao", {"publicacoes": pubs}),
+    ]
+
+
+def _cnj_certo(cnj: str) -> str:
+    n, resto = cnj.split("-")
+    ano, j, tr, origem = resto[3:].split(".")
+    return f"{n}-{98 - int(f'{n}{ano}{j}{tr}{origem}00') % 97:02d}.{ano}.{j}.{tr}.{origem}"
+
+
+def agravo_de(i: int = 900) -> str:
+    return _cnj_certo(numero(i)[:-4] + "0000")
+
+
+def agravo(cnj: str, origem: str) -> list[Item]:
+    """O recurso, no segundo grau, que informa de onde veio."""
+    capa = _capa(cnj, "3ª Câmara Cível", classe="Agravo de Instrumento")
+    capa["processos_relacionados"] = [
+        {"numero": origem, "tipo_relacao": "Originário", "classe": "Procedimento Comum Cível"}
+    ]
+    return [
+        ("eproc", cnj, "capa", capa),
+        ("eproc", cnj, "movimentacao", {"movimentos": andamentos(9, date(2024, 6, 1))}),
+    ]
+
+
 PERFIS = (execucao_antiga, gratuidade_revista, juizado_em_recurso, so_publicacoes)
 
 
