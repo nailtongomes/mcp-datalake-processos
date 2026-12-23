@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import classificacao, estados
+from . import classificacao, estados, ligacoes, prazos
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -192,6 +193,10 @@ async def nota_entidade(
             )
         ).all()
         nota["pendentes"] = {chave: n for chave, n in pendentes}
+    if nota["consolidado"]:
+        publicacoes = nota["consolidado"].get("listas", {}).get("publicacoes", [])
+        nota["intimacoes"] = prazos.intimacoes(publicacoes, guardar=10)
+        nota["ligados"] = await ligacoes.do_processo(conn, entidade, leitor)
     if leitor is not None:
         proprias = await etiquetas_do_cliente(conn, leitor)
         nota["etiquetas"] = [e for e in nota.get("etiquetas", []) if e in proprias]
@@ -286,6 +291,48 @@ async def bruto(conn: AsyncConnection, bruto_id: int, com_conteudo: bool) -> dic
         # Descartado do banco ainda pode estar no arquivo frio (D-68).
         item["conteudo"] = await carregar_corpo(conn, linha.hash_bruto)
     return item
+
+
+async def intimacoes_com_prazo(
+    conn: AsyncConnection,
+    *,
+    cliente: str | None,
+    desde: str,
+    etiqueta: str | None = None,
+    oab: str | None = None,
+    limite: int = 50,
+    inicio: int = 0,
+) -> dict[str, Any]:
+    """Publicações da base que têm prazo escrito, da mais nova para a mais antiga (D-157). Lê o
+    resumo materializado, que guarda as mais novas de cada processo."""
+    guardadas = func.json_extract(entidades.c.resumo, "$.intimacoes")
+    ultima = func.json_extract(entidades.c.resumo, "$.intimacoes[0].data")
+    q = Filtro(etiqueta=etiqueta, novidades_desde=desde).aplicar(
+        select(
+            entidades.c.entidade,
+            guardadas.label("intimacoes"),
+            func.json_extract(entidades.c.resumo, "$.campos.classe").label("classe"),
+        ).where(ultima >= desde),
+        cliente,
+    )
+    if oab:
+        q = q.where(func.instr(guardadas, f'"{oab}"') > 0)
+    total = (await conn.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
+    pagina = q.order_by(ultima.desc(), entidades.c.entidade).offset(inicio).limit(limite)
+    itens = []
+    for r in (await conn.execute(pagina)).all():
+        for i in json.loads(r.intimacoes):
+            nomeados = {a.get("oab") for a in i["advogados"]}
+            if str(i["data"] or "") >= desde and (oab is None or oab in nomeados):
+                itens.append({"numero": r.entidade, "classe": r.classe, **i})
+    itens.sort(key=lambda i: str(i["data"]), reverse=True)
+    lidos = inicio + limite
+    return {
+        "desde": desde,
+        "processos": total,
+        "itens": itens,
+        "proximo": lidos if lidos < total else None,
+    }
 
 
 async def listar_grupos(

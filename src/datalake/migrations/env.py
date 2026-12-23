@@ -14,7 +14,7 @@ target_metadata = metadata
 
 def _incluir(nome: str | None, tipo: str, _: object) -> bool:
     """O índice de texto (FTS5, migration 0001) fica fora do autogenerate."""
-    return not (tipo == "table" and str(nome).startswith("entidades_fts"))
+    return not (tipo == "table" and str(nome).startswith(("entidades_fts", "textos_fts")))
 
 
 def run() -> None:

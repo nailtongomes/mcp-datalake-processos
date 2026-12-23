@@ -11,13 +11,25 @@ import time
 from datetime import date
 from typing import Any
 
-from .ficha import MARCA_SUSPEITO, ROTULOS, _celula, _confianca, _curto, _falta, _valor, suspeito
+from .ficha import (
+    MARCA_SUSPEITO,
+    ROTULOS,
+    _celula,
+    _confianca,
+    _curto,
+    _falta,
+    _valor,
+    linha_do_ligado,
+    linhas_da_intimacao,
+    suspeito,
+)
 
 MARCOS = 5
 INDICADORES = 6
 ANDAMENTOS = 3
 PUBLICACOES = 2
 PARTES = 6
+LIGADOS = 5
 TEXTO = 220
 PUBLICACAO = 400
 
@@ -119,6 +131,12 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
         linhas += ["", "## O que é", "", *(f"- {_campo(campos, n)}" for n in dados)]
     if partes := listas.get("partes"):
         linhas += ["", "## Partes", "", *_partes(partes)]
+
+    if ligados := nota.get("ligados"):
+        linhas += ["", "## Processos ligados", "", *map(linha_do_ligado, ligados[:LIGADOS])]
+    if intimacoes := nota.get("intimacoes"):
+        linhas += ["", "## Intimações com prazo (o escrito; o vencimento não é calculado)", ""]
+        linhas += [x for i in intimacoes[:PUBLICACOES] for x in linhas_da_intimacao(i)]
 
     recentes = sorted(
         (m for m in movimentos if m.get("marco")), key=lambda m: str(m.get("data_hora") or "")

@@ -59,7 +59,7 @@ class AnexoIn(BaseModel):
     documento: str | None = Field(default=None, max_length=120, description="id no sistema")
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
     paginas: int | None = Field(default=None, ge=0)
-    texto: str | None = Field(default=None, max_length=200_000, description="texto extraído")
+    texto: str | None = Field(default=None, max_length=3_000_000, description="texto extraído")
     tamanho: int | None = Field(default=None, ge=0, description="bytes")
     mime: str | None = Field(default=None, max_length=100)
     origem: str | None = Field(default=None, max_length=100, description="ocr, pdf_texto, autos")

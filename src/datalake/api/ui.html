@@ -177,6 +177,7 @@
         <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
         <input id="etiqueta" list="etiquetasConhecidas" size="28" placeholder="etiquetas: a;b (todas), !c (sem)" title="uma ou várias: cliente_x;servico_y; !arquivado exclui"><datalist id="etiquetasConhecidas"></datalist>
         <button id="buscar" class="primario">Buscar</button>
+        <label title="publicações, andamentos e petições; &quot;entre aspas&quot; é a expressão exata"><input type="checkbox" id="nosTextos"> procurar dentro dos textos</label>
       </div>
       <details class="recolhido" id="maisFiltros"><summary>Mais filtros</summary><div class="filtros">
         <label><input type="checkbox" id="conflitos"> com conflito</label>
@@ -431,6 +432,7 @@ $("grupos").addEventListener("click", async (ev) => {
 async function buscar(doZero) {
   erro();
   if (doZero) { cursor = null; $("lista").innerHTML = ""; selecionadas.clear(); contar(); }
+  if ($("nosTextos").checked) return buscarNosTextos().catch(erro);
   const p = filtroParams(); p.set("limite", "50");
   if (cursor) p.set("depois_de", cursor);
   try {
@@ -438,6 +440,20 @@ async function buscar(doZero) {
     for (const e of r.itens) $("lista").insertAdjacentHTML("beforeend", linha(e));
     cursor = r.proximo; $("mais").hidden = !cursor;
   } catch (e) { erro(e); }
+}
+
+// Dentro das publicações, dos andamentos e das petições (D-158): um processo por linha, com o trecho.
+const ONDE = {publicacoes: "publicação", andamentos: "andamento", arquivos: "arquivo"};
+async function buscarNosTextos() {
+  const p = new URLSearchParams({q: $("q").value.trim(), limite: "20", inicio: String(cursor || 0)});
+  if (p.get("q").length < 2) return erro("Diga o que procurar nos textos.");
+  if ($("etiqueta").value) p.set("etiqueta", $("etiqueta").value);
+  if ($("novidades").value) p.set("desde", $("novidades").value);
+  const r = await api("/v1/textos?" + p);
+  $("lista").insertAdjacentHTML("beforeend", r.itens.map((i) => `<tr class="linha" data-e="${esc(i.numero)}"><td></td><td><b>${esc(i.numero)}</b><div class="apagado">${esc(i.classe || "")}</div></td><td colspan="4">${i.achados.map((a) =>
+    `<div><span class="chip">${esc(a.nome || ONDE[a.onde])}</span> <span class="apagado">${esc(a.data || "")}</span> ${esc(a.trecho)}</div>`).join("")}${i.total > i.achados.length ? `<div class="apagado">e mais ${i.total - i.achados.length}</div>` : ""}</td></tr>`).join(""));
+  cursor = r.proximo; $("mais").hidden = !cursor;
+  if (!$("lista").children.length && !cursor) $("lista").innerHTML = '<tr><td colspan="6" class="apagado">Nenhum texto tem todas essas palavras.</td></tr>';
 }
 
 // O mesmo filtro serve para listar, etiquetar tudo, exportar e contar.
@@ -684,6 +700,23 @@ function sugestoesDaIA(pareceres) {
     <div class="alt">${usar(p, p.valor, "usar")}${p.atual !== undefined ? " " + usar(p, p.atual, "ficar com") : ""}</div></div></div>`).join("")}</div>`;
 }
 
+// O prazo como está escrito na publicação; o vencimento não é calculado (D-157).
+const prazosDe = (i) => i.prazos.map((p) => `<div><b>${esc(p.prazo)}</b>${p.para ? `, para ${esc(p.para)}` : ""}<div class="alt apagado">“${esc(p.trecho)}”</div></div>`).join("");
+const intimados = (i) => i.intimados.length ? `<div class="apagado">intimados: ${esc(i.intimados.slice(0, 4).join("; "))}</div>` : "";
+const listaDeIntimacoes = (r) => r.itens.map((i) => `<div class="campo"><div><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div class="apagado">${esc(i.data || "sem data")}</div></div><div>${prazosDe(i)}${intimados(i)}</div></div>`).join("")
+  + (r.proximo ? `<p class="apagado">e mais ${r.processos - r.proximo} processo(s)</p>` : "") || '<p class="apagado">Nenhuma publicação com prazo escrito neste período.</p>';
+const AVISO_PRAZO = "O prazo é o que está escrito na publicação. Confira o vencimento nos autos.";
+function intimacoesDaFicha(itens) {
+  if (!(itens || []).length) return "";
+  return `<div class="cartao"><h3>Intimações com prazo (${itens.length})</h3><p class="apagado">${AVISO_PRAZO}</p>${itens.slice(0, 5).map((i) => `<div class="campo"><div class="apagado">${esc(i.data || "sem data")}</div><div>${prazosDe(i)}${intimados(i)}</div></div>`).join("")}</div>`;
+}
+// O recurso, a origem, o apenso (D-159).
+function processosLigados(ligados) {
+  if (!(ligados || []).length) return "";
+  return `<div class="cartao"><h3>Processos ligados (${ligados.length})</h3>${ligados.map((x) => `<div class="campo"><div>${x.na_base ? `<a href="#" data-abrir="${esc(x.numero)}">${esc(x.numero)}</a>` : esc(x.numero)}</div><div>${esc(x.descricao)}${x.tipo ? ` (${esc(x.tipo)})` : ""} ${x.certeza === "texto" ? '<span class="chip">citado no texto, confira</span>' : ""}${x.na_base ? "" : ' <span class="chip">ainda não está na base</span>'}
+    <div class="apagado">${esc([x.classe, x.orgao, x.fase].filter(Boolean).join(" · "))}</div>${x.ultimo ? `<div class="alt apagado">${esc(quando(x.ultimo.data).slice(0, 10))}: ${esc(x.ultimo.texto)}</div>` : ""}${x.trecho ? `<div class="alt apagado">“${esc(x.trecho)}”</div>` : ""}</div></div>`).join("")}</div>`;
+}
+
 function desenhar(nota) {
   const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}, marcos: []};
   const listas = c.listas || {};
@@ -730,6 +763,8 @@ function desenhar(nota) {
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>
+    ${intimacoesDaFicha(nota.intimacoes)}
+    ${processosLigados(nota.ligados)}
     <div id="arquivos"></div>
     ${sugestoesDaIA(c.classificacao)}
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
@@ -770,6 +805,7 @@ async function mostrarArquivos(entidade) {
 // Mudou depois de conferir: o que seria gravado já não é o que está na tela.
 $("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ach")) $("achResultado").innerHTML = ""; });
 $("detalhe").addEventListener("click", async (ev) => {
+  const outro = ev.target.closest("a[data-abrir]"); if (outro) { ev.preventDefault(); return abrir(outro.dataset.abrir); }
   const b = ev.target.closest("button"); if (!b) return;
   if (b.dataset.ler) {
     const alvo = b.parentElement.querySelector(".texto");
@@ -880,6 +916,7 @@ $("buscar").onclick = () => buscar(true);
 $("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
 $("etiqueta").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
 $("mais").onclick = () => buscar(false);
+$("nosTextos").onchange = () => { if ($("q").value.trim()) buscar(true); };
 $("aplicar").onclick = () => etiquetar(false);
 $("remover").onclick = () => etiquetar(true);
 $("apagarEtiqueta").onclick = apagarEtiqueta;
@@ -998,6 +1035,7 @@ const OPERACAO = {
     op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
       <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
       <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Intimações com prazo em 15 dias</h3><div id="iPrazos" class="apagado">Carregando…</div></div>
       <div class="cartao"><h3>O que mudou em 7 dias</h3><div id="iMudou" class="apagado">Carregando…</div></div>
       ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
       <p><a href="/conectar" target="_blank"><b>Conectar meu agente de IA</b></a> <span class="apagado">Claude, ChatGPT, Grok, Muse, n8n e outros, ou o seu sistema.</span></p>`);
@@ -1008,7 +1046,7 @@ const OPERACAO = {
       const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); }
       if (ev.target.dataset.aba) trocar(ev.target.dataset.aba);
     };
-    const [pedidos, mudou] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5")]);
+    const [pedidos, mudou, prazos] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5"), api("/v1/intimacoes?limite=5")]);
     if (!$("iPedidos")) return;
     const porNumero = new Map();
     for (const i of pedidos.itens) porNumero.set(i.numero, [...(porNumero.get(i.numero) || []), i]);
@@ -1016,6 +1054,7 @@ const OPERACAO = {
       || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
     $("iMudou").innerHTML = diaEmGrupos(mudou, 5);
     $("iMudou").classList.remove("apagado");
+    $("iPrazos").innerHTML = listaDeIntimacoes(prazos); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
   },
 
   async faltas() {
@@ -1442,6 +1481,7 @@ const OPERACAO = {
 
   async eventos() {
     op(`<div class="cartao"><h3>Resumo <select id="evPeriodo" aria-label="Período"><option value="24">das últimas 24 horas</option><option value="168">dos últimos 7 dias</option><option value="720">dos últimos 30 dias</option></select></h3><div id="evResumo" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Intimações com prazo <select id="evDias" aria-label="Período"><option value="15">dos últimos 15 dias</option><option value="30">dos últimos 30 dias</option><option value="90">dos últimos 90 dias</option></select></h3><p class="apagado">${AVISO_PRAZO}</p><div id="evPrazos">Carregando…</div></div>
       <h3>Tudo, em ordem</h3><div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
       <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
     let itens = [];
@@ -1453,11 +1493,12 @@ const OPERACAO = {
     };
     $("evBuscar").onclick = () => carregar().catch(erro);
     $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>${esc(EVENTO[e.tipo] || e.tipo)} · ${data(e.quando)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
-    $("detalhe").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
     const resumir = async () => { const alvo = $("evResumo"); const dia = await api("/v1/eventos/resumo?limite=20&horas=" + $("evPeriodo").value); alvo.innerHTML = diaEmGrupos(dia, 20); alvo.classList.remove("apagado"); };
     $("evPeriodo").onchange = () => resumir().catch(erro);
-    $("evResumo").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
-    await Promise.all([carregar(), resumir()]);
+    const intimar = async () => { const alvo = $("evPrazos"); const r = await api("/v1/intimacoes?limite=20&dias=" + $("evDias").value); alvo.innerHTML = listaDeIntimacoes(r); };
+    $("evDias").onchange = () => intimar().catch(erro);
+    $("evResumo").onclick = $("evPrazos").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
+    await Promise.all([carregar(), resumir(), intimar()]);
   },
 
   async sql() {

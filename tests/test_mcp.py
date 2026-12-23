@@ -149,6 +149,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "ficha_processo",
         "documentos_processo",
         "ler_documento",
+        "intimacoes_com_prazo",
         "casos_para_ia",
         "classificar_processos",
         "contar_processos",

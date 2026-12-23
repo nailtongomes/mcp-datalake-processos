@@ -1832,3 +1832,38 @@ Completa D-66. A trilha de eventos é para programa. Quem lê quer saber o que i
 - O que chega na primeira hora de um processo novo é a primeira captura, uma novidade só. Dado que mudou e voltou
   não aparece.
 - Não calcula prazo nem resume texto: mostra o que chegou.
+
+## O que os textos dizem (0.18.0)
+
+**D-157. Prazo é o que está escrito, com quem e onde.**
+Completa D-156. Quem acompanha uma carteira precisa saber quais publicações pedem ação.
+
+- Lê o prazo citado no texto, a quem se dirige e a frase. Guarda as intimações mais novas de cada processo.
+- **Não calcula vencimento.** Depende de feriado, de quem foi intimado e de como. Quem lê confere nos autos.
+- Sem saber a quem o prazo se dirige, `para` fica vazio. Adivinhar aqui é pior do que calar.
+- Prazo que já passou, comparação ("inferior a 90 dias"), suspensão do processo e relato não entram.
+
+**D-158. Busca dentro dos textos.**
+Completa D-73. Achar "penhora de salário" exigia abrir processo por processo.
+
+- Índice de palavras no próprio SQLite, com publicações, andamentos e os textos dos arquivos. É derivado: refeito
+  a cada consolidação e fora da amostra. O texto não é guardado duas vezes.
+- Todas as palavras precisam estar no **mesmo texto**. Aspas pedem a expressão; `*` no fim, o começo da palavra.
+- Cada achado traz a origem, a data e o trecho. O cliente só procura na carteira dele.
+
+**D-159. Processos ligados aparecem juntos.**
+O agravo e a origem eram duas fichas que não se conheciam.
+
+- A ligação vem do que a fonte informa (`certeza: fonte`) ou do texto que diz o que o outro número é
+  (`certeza: texto`, com o trecho). Vale nos dois sentidos.
+- Número citado como jurisprudência não é ligação. No texto, só do mesmo tribunal e com dígito verificador certo.
+- O cliente lê o número que a ficha dele já cita. Classe, andamento e as ligações ao contrário só aparecem quando
+  o outro processo também é dele (D-64).
+
+**D-160. O texto do PDF é lido na máquina de quem captura.**
+Completa D-106 e D-151, e substitui o limite de 50 mil caracteres desta. A API continua sem abrir PDF.
+
+- `captura.py importar` lê os PDFs de uma pasta, e o coletor pode responder `{"entidade", "pdf"}`: o programa lê o
+  arquivo e manda o texto junto. Usa o `pdftotext`, se houver, ou o `pypdf`.
+- PDF que é só imagem é avisado. Não há OCR: ele fica com quem captura.
+- Guarda até 1 milhão de caracteres por arquivo. A leitura continua em pedaços.

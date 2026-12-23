@@ -48,6 +48,7 @@ DOCUMENTOS_CHAVE = (
 )
 PUBLICACOES = 3
 DOCUMENTOS = 15
+INTIMACOES = 3
 TRECHO = 600
 # Limites de tamanho (D-54): um andamento de 70 mil caracteres não pode virar uma ficha de 18
 # mil tokens no MCP. Cada texto é cortado em ITEM e a ficha inteira em FICHA; o resto continua
@@ -174,6 +175,34 @@ def _falta(faltas: list[dict[str, Any]]) -> str:
     return texto + (f" As fontes consultadas não informam: {', '.join(sem)}." if sem else "")
 
 
+def linha_do_ligado(x: dict[str, Any]) -> str:
+    """Um processo ligado numa linha: o que é, de onde se soube e em que pé está."""
+    tipo = f" ({_celula(x['tipo'])})" if x.get("tipo") else ""
+    linha = f"- {x['numero']}: {x['descricao']}{tipo}"
+    if x["certeza"] == "texto":
+        linha += "; citado no texto, confira"
+    if not x["na_base"]:
+        return linha + ". Ainda não está na base."
+    dados = [_celula(x[k]) for k in ("classe", "orgao", "fase") if x.get(k)]
+    if dados:
+        linha += ". " + ", ".join(dados)
+    if u := x.get("ultimo"):
+        texto = _curto(" ".join(str(u["texto"]).split()), 160)
+        linha += f". Último: {_data(u['data'])[:10]}, “{_celula(texto)}”"
+    return linha + "."
+
+
+def linhas_da_intimacao(i: dict[str, Any]) -> list[str]:
+    linhas = []
+    for p in i["prazos"]:
+        para = f", para {p['para']}" if p.get("para") else ""
+        trecho = _celula(p["trecho"])
+        linhas.append(f"- {i['data'] or 'sem data'}: **{p['prazo']}**{para}: “{trecho}”")
+    if i["intimados"]:
+        linhas.append(f"  Intimados: {_celula('; '.join(i['intimados'][:4]))}")
+    return linhas
+
+
 def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     c = nota.get("consolidado") or {"campos": {}, "conflitos": [], "listas": {}, "marcos": []}
     campos: dict[str, Any] = c["campos"]
@@ -259,6 +288,19 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
 
     if partes := listas.get("partes"):
         linhas += ["## Partes", "", *_partes(partes), ""]
+
+    if ligados := nota.get("ligados"):
+        linhas += ["## Processos ligados", "", *map(linha_do_ligado, ligados), ""]
+
+    if intimacoes := nota.get("intimacoes"):
+        linhas += [
+            f"## Intimações com prazo ({min(INTIMACOES, len(intimacoes))} mais recentes)",
+            "",
+            "O prazo é o que está escrito na publicação. O vencimento não é calculado.",
+            "",
+            *(x for i in intimacoes[:INTIMACOES] for x in linhas_da_intimacao(i)),
+            "",
+        ]
 
     if indicadores := c.get("indicadores"):
         linhas += [

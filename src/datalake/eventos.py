@@ -110,6 +110,7 @@ def derivar(
         for lista in sorted(nd):
             if nd[lista] > na.get(lista, 0):
                 ultimo = depois.get("ultimos", {}).get(lista) or {}
+                com_prazo = _prazos_novos(antes, depois) if lista == "publicacoes" else []
                 ev(
                     "itens_novos",
                     lista=lista,
@@ -117,6 +118,7 @@ def derivar(
                     total=nd[lista],
                     ultimo=_curto(ultimo.get("texto")),
                     data=ultimo.get("data"),
+                    prazos=com_prazo or None,
                 )
         novos_conflitos = sorted(set(depois.get("conflitos", [])) - set(antes.get("conflitos", [])))
         if novos_conflitos:
@@ -130,6 +132,17 @@ def derivar(
         linhas = linhas[: MAX_POR_CONSOLIDACAO - 1]
         ev("campo_mudou", campo="...", omitidos=resto)
     return linhas
+
+
+def _prazos_novos(antes: dict[str, Any], depois: dict[str, Any]) -> list[str]:
+    """ "15 dias, para parte autora": o que as publicações que acabaram de chegar pedem (D-157)."""
+    vistas = {(i.get("data"), i.get("id")) for i in antes.get("intimacoes", [])}
+    return [
+        p["prazo"] + (f", para {p['para']}" if p.get("para") else "")
+        for i in depois.get("intimacoes", [])
+        if (i.get("data"), i.get("id")) not in vistas
+        for p in i["prazos"]
+    ][:4]
 
 
 async def pessoas_do_processo(conn: AsyncConnection, entidade: str) -> set[tuple[str, str]]:
@@ -307,6 +320,8 @@ def _dito(vistos: list[dict[str, Any]]) -> list[str]:
                 lista = d["lista"]
                 novos[lista] += d.get("novos") or 0
                 nome = (_NOMES if novos[lista] == 1 else _PLURAL).get(lista, lista)
+                if d.get("prazos"):
+                    frases[ordem, "prazo"] = "prazo escrito: " + "; ".join(d["prazos"])
                 ultimo = f": {str(d['ultimo'])[:160]}" if d.get("ultimo") else ""
                 frases[ordem, lista] = f"{novos[lista]} {nome}{ultimo}"
             case "campo_mudou":

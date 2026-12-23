@@ -214,6 +214,10 @@ curl "$URL/v1/pessoas/oab:RN12345/perfil" -H "$AUTH"
    `GET /v1/analises/tabela?etiqueta=revisao_x&formato=jsonl&campos=classe,ultimo_marco,desfecho`.
 4. **Só uma lista** (andamentos, publicações): `GET /v1/analises/itens?lista=publicacoes&...`.
 
+5. **Achar pelo que está escrito** nas publicações, nos andamentos e nas petições:
+   `GET /v1/textos?q=penhora salário` (todas as palavras no mesmo texto; `"entre aspas"` é a
+   expressão). No MCP: `buscar_processos(q="penhora salário", nos_textos=true)`.
+
 Escolha pelo custo: contar antes (`/v1/analises/contagem`), depois puxar só o que precisa.
 O resultado da IA volta pela receita `devolver`.
 
@@ -392,6 +396,8 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
 - Leitor vê os eventos da carteira dele. No MCP: `o_que_mudou`.
 - Para uma pessoa ler: `GET /v1/eventos/resumo` (últimas 24 h, ou `desde_data`), um processo por
   linha, do mais importante para o menos. No MCP: `o_que_mudou(resumo=true)`.
+- O que pede ação: `GET /v1/intimacoes?dias=15` lista as publicações com prazo escrito, de quem é e
+  o trecho. O vencimento não é calculado. No MCP: `intimacoes_com_prazo`.
 - Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo),
   `?alterado_desde=` (ficha mudou) e a fila de versões `GET /v1/limpos?desde=0`.
 
@@ -472,8 +478,12 @@ uv run captura.py --conferir     # só mostra o que faria
 uv run captura.py
 ```
 
-Já tem capturas numa pasta (HTML, JSON, JSONL, CSV)? `uv run captura.py importar PASTA` mostra o que
-reconheceu; com `--enviar`, entrega. No Jupyter: `from captura import coletar, entregar`.
+Já tem capturas numa pasta (HTML, JSON, JSONL, CSV, PDF)? `uv run captura.py importar PASTA` mostra o
+que reconheceu; com `--enviar`, entrega. Do PDF vai o texto, lido na sua máquina: o número do processo
+vem do nome do arquivo ou da pasta, e `--endereco URL` guarda onde o PDF está. O coletor que baixa um
+PDF imprime `{"entidade": "CNJ", "pdf": "caminho.pdf", "peca": "documento", "nome": "Contestação"}`.
+
+No Jupyter: `from captura import coletar, entregar`.
 
 Passo a passo, sem o programa:
 
@@ -604,6 +614,7 @@ curl -X POST "$URL/v1/processos" -H "$AUTH" -H 'Content-Type: application/json' 
 - A ficha abre com "Posso confiar?" (em JSON, `confianca`): idade da captura, se é parcial, conflitos.
 - Todos os andamentos: `/v1/entidades/{cnj}/andamentos?q=sentenca&desde=2024-01` (publicações:
   `lista=publicacoes`). Até 20 processos: `/v1/fichas?numeros=a,b`.
+- Dentro dos textos: `/v1/textos?q=penhora salário`. Publicações com prazo: `/v1/intimacoes?dias=15`.
 - Para acompanhar, guarde o `ETag` da ficha e mande em `If-None-Match`: sem mudança, volta 304.
 - Cliente pronto: baixe `$URL/consumir.py`. `sincronizar PASTA` mantém um JSON por processo.
 - Nos últimos 14 dias do token, `X-Datalake-Token-Dias` vem em toda resposta.
