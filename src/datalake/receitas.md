@@ -294,9 +294,10 @@ Pendências da esteira (formato sem script) também são trabalho para a IA:
 Papel `ia`. O motor roda onde você quiser; o serviço diz onde ler e confere a resposta (D-152).
 
 ```bash
-# 1. onde a leitura ajuda (por=conflito, falta, nunca_lido ou sugestao)
-curl "$URL/v1/classificacoes/pendentes?por=conflito" -H "$AUTH"
-# 2. leia os textos em "ler" e responda; sem "aplicar", só ensaia
+# 1. onde a leitura ajuda (por=conflito, falta, nunca_lido ou sugestao): a pergunta, os valores
+#    aceitos e os trechos do processo que falam dela
+curl "$URL/v1/classificacoes/pendentes?por=conflito&trechos=true" -H "$AUTH"
+# 2. responda pelos trechos (o texto inteiro está em "ler"); sem "aplicar", só ensaia
 curl -X POST $URL/v1/classificacoes -H "$AUTH" -H 'Content-Type: application/json' -d '{
   "fonte": "meu-classificador",
   "itens": [{"numero": "0801234-56.2024.8.20.0001", "produto": "Cartão consignado",
@@ -309,6 +310,11 @@ curl -X POST $URL/v1/classificacoes -H "$AUTH" -H 'Content-Type: application/jso
 Cada valor volta com a `situacao`: `completou`, `desempatou`, `corrigiu`, `confirma`, `sugestao` (o
 curador decide), `decidida` ou `ignorada`. Copie o `trecho` como está no texto: sem ele, ou se ele
 não for achado, nada é desempatado nem corrigido. No MCP: `casos_para_ia` e `classificar_processos`.
+Leu e não havia o que dizer? `"sem_achados": true` tira o processo da fila até a próxima captura.
+
+O que a IA lê do mesmo jeito em três ou mais processos aparece em `GET /v1/indicadores/sugestoes`, com
+a regra pronta e testada nesses casos. Proponha com `POST /v1/indicadores/regras/{indicador}` e
+`{"da_ia": true}`; o curador aprova, e a IA deixa de ser necessária ali (D-169).
 Também dá para mandar pela esteira, com a chave `<fonte>:<cnj>:classificacao`.
 
 ## `links` — Guardar links de documentos baixados ou dos dados completos
@@ -691,24 +697,31 @@ curl -s "$URL/v1/eventos?tipo=pedido_concluido&desde=0" -H "$AUTH"   # avisa qua
 - Repetir enquanto está aberto devolve o mesmo protocolo.
 - `"atualizar": true` força captura nova. Com mais de uma etiqueta, diga em qual entra: `"etiqueta"`.
 
-## `formato` — Cliente: receber a ficha no meu JSON
+## `formato` — Cliente: receber a ficha com os meus nomes
 
-Um JSON Schema por cliente (D-105). Sem `aplicar`, só ensaia. MCP: `definir_formato`.
+Mande um processo da sua carteira **preenchido como o seu sistema usa** (D-165). O serviço compara
+com a ficha dele e monta o de para. Sem `aplicar`, só ensaia. MCP: `definir_formato`.
 
 ```bash
 curl -X PUT $URL/v1/modelo -H "$AUTH" -H 'Content-Type: application/json' -d '{"aplicar": false,
-  "esquema": {"type": "object", "properties": {
-    "numeroProcesso": {"type": "string"}, "vara": {"type": "string"},
-    "natureza": {"type": "string", "x-origem": "campos.classe"},
-    "autores": {"type": "array", "items": {"type": "object", "properties": {"nome": {"type": "string"}}}}}}}'
+  "exemplo": {"NUM_PROC": "0801234-56.2024.8.20.0001", "DS_VARA": "3ª Vara Cível de Natal",
+    "VL_CAUSA": "15.940,00", "DT_DISTRIB": "10/01/2024", "ORIGEM": "DATALAKE",
+    "LITIGANTES": [{"NOME": "MARIA EXEMPLO", "TP_POLO": "A"}]},
+  "de_para": {"ORIGEM": {"fixo": "DATALAKE"}}}'
 curl -s "$URL/v1/entidades/0801234-56.2024.8.20.0001?formato=modelo" -H "$AUTH"
-curl -s "$URL/v1/analises/fichas?formato=modelo" -H "$AUTH"    # a carteira toda, uma por linha
+curl -s "$URL/v1/analises/fichas?formato=modelo" -H "$AUTH"       # a carteira toda, uma por linha
+curl -s "$URL/v1/analises/fichas?formato=modelo_csv" -H "$AUTH"   # o mesmo, em planilha
 ```
 
-- Confira `mapeados`, `sem_origem` e `exemplo`; então repita com `"aplicar": true`.
-- Os nomes comuns são reconhecidos. Para o resto, `x-origem`: `campos.classe`, `listas.partes` com
-  `"x-filtro": {"polo": "ativo"}`, `indicadores.citacao.data`. Dentro de um item, o campo do item.
+- `exemplo` também pode ser texto: o cabeçalho e uma linha da planilha, separados por `;`, `,` ou tab.
+- Leia `confira` (campo com mais de uma origem possível), `diferencas` (o que sairia diferente do
+  exemplo) e `sem_origem`; corrija em `de_para` e repita com `"aplicar": true`.
+- Em `de_para`, cada campo seu diz de onde sai: `"partes[polo=passivo].nome"`,
+  `{"de": "partes.polo", "troca": {"ativo": "A", "passivo": "P"}}`,
+  `{"de": "data_distribuicao", "ajuste": "data_br"}`, `{"fixo": "X"}`. Dentro de uma lista:
+  `"LITIGANTES[].TP_POLO"`.
 - O que falta sai nulo; o cabeçalho `X-Datalake-Avisos` conta os obrigatórios sem dado.
+- Já tem um JSON Schema? Mande em `esquema`, com `x-origem` no que os nomes não resolverem.
 
 ## `sql` — Pergunta que os filtros não cobrem: SELECT direto
 

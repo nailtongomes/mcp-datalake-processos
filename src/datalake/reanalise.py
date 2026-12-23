@@ -17,6 +17,7 @@ Corpo já apagado pela retenção (D-05) ou classificação feita por fora (D-12
 
 from __future__ import annotations
 
+import re
 import time
 from collections import Counter
 from collections.abc import Iterable
@@ -121,6 +122,21 @@ def _como_se_le(x: Any) -> str:
     return " · ".join(p for p in (quando, " ".join(str(texto).split())[:80]) if p) or "item"
 
 
+def _repete(x: Any, z: Any, unico: tuple[str, ...]) -> bool:
+    """``x`` é o mesmo fato de ``z``: o mesmo segundo e o mesmo texto, com ou sem um prefixo que a
+    outra tramitação põe ("Juntado(a) - Expedição de Certidão."). Sem a hora não dá para dizer: dois
+    andamentos iguais no mesmo dia existem (D-166)."""
+    if len(unico) < 2 or not isinstance(x, dict) or not isinstance(z, dict):
+        return False
+    hora = re.search(r"T(\d{2}:\d{2}:\d{2})", str(x.get(unico[0]) or ""))
+    if hora is None or hora[1] == "00:00:00" or any(x.get(c) != z.get(c) for c in unico[:-1]):
+        return False
+    curto, longo = (
+        " ".join(str(i.get(unico[-1]) or "").split()).casefold().rstrip(" .") for i in (x, z)
+    )
+    return bool(curto) and (longo == curto or longo.endswith(f" - {curto}"))
+
+
 def perdas(antes: Any, depois: Any, unico: tuple[str, ...] = (), onde: str = "") -> list[str]:
     """O que havia e deixaria de haver (D-149): campo que fica vazio e item que some de uma lista.
     Valor que muda não é perda. Listas são comparadas pelo item, não pela posição."""
@@ -136,6 +152,8 @@ def perdas(antes: Any, depois: Any, unico: tuple[str, ...] = (), onde: str = "")
             for nome in _nomes_do_item(y, unico):
                 indice.setdefault(nome, []).append(i)
         usados: set[int] = set()
+        pares: dict[int, int] = {}
+        orfaos: list[int] = []
 
         def depois_do_texto(x: dict[str, Any]) -> list[int]:
             """Mesma data e o texto de antes no começo do de agora: a leitura ficou completa."""
@@ -150,6 +168,11 @@ def perdas(antes: Any, depois: Any, unico: tuple[str, ...] = (), onde: str = "")
                 and comparavel(y.get(unico[-1])).startswith(texto)
             ]
 
+        def ficou(pos: int, achado: int) -> None:
+            usados.add(achado)
+            pares[pos] = achado
+
+        soltos: list[int] = []
         for pos, x in enumerate(antes):
             candidatos = {
                 i: None
@@ -163,20 +186,36 @@ def perdas(antes: Any, depois: Any, unico: tuple[str, ...] = (), onde: str = "")
                 key=lambda i: (len(perdas(x, depois[i])), len(perdas(depois[i], x))),
                 default=None,
             )
-            if achado is None and len(unico) > 1 and isinstance(x, dict):
+            if achado is None:
+                soltos.append(pos)
+            else:
+                ficou(pos, achado)
+        # O palpite só vem depois de todos os certos, para não tomar o par de outro item.
+        for pos in soltos:
+            x, achado = antes[pos], None
+            if len(unico) > 1 and isinstance(x, dict):
                 achado = next((i for i in depois_do_texto(x) if i not in usados), None)
             if achado is None and isinstance(x, dict) and pos < len(depois) and pos not in usados:
                 # Item sem identificador: na mesma posição, é o mesmo com outro conteúdo.
                 y = depois[pos]
                 if isinstance(y, dict) and not any(z.get(c) for z in (x, y) for c in _ROTULO):
                     achado = pos
-            aqui = f"{onde}[{_como_se_le(x)}]"
             if achado is None:
+                orfaos.append(pos)
+            else:
+                ficou(pos, achado)
+        for pos, x in enumerate(antes):
+            if isinstance(x, dict) and pos in pares:
+                saida += perdas(x, depois[pares[pos]], (), f"{onde}[{_como_se_le(x)}]")
+        for pos in orfaos:
+            x, aqui = antes[pos], f"{onde}[{_como_se_le(antes[pos])}]"
+            # O par precisa ter ficado: assim só sai a repetição, nunca o fato.
+            par = next((d for p, d in pares.items() if _repete(x, antes[p], unico)), None)
+            if par is None:
                 saida.append(aqui)
                 continue
-            usados.add(achado)
-            if isinstance(x, dict):
-                saida += perdas(x, depois[achado], (), aqui)
+            resto = {k: v for k, v in x.items() if k not in ("id", *unico)}
+            saida += perdas(resto, depois[par], (), aqui)
         return saida
     if depois in (None, "", [], {}) or isinstance(antes, dict | list):
         return [onde or "tudo"]

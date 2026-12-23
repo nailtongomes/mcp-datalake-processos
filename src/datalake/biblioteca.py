@@ -104,6 +104,7 @@ acontece só nos processos do executor (``executor.py``).
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import re
@@ -486,13 +487,20 @@ def script_de_codigo(codigo: str, nome: str, pacote: str, caminho: Path | None =
     )
 
 
+@functools.lru_cache(maxsize=256)
+def _schema_valido(texto: str) -> None:
+    """Confere o próprio JSON Schema. O texto que já passou não é conferido de novo na recarga."""
+    Draft202012Validator.check_schema(json.loads(texto))
+
+
 def _ler_schema(caminho: Path) -> Schema:
     m = _NOME_SCHEMA.match(caminho.name)
     if not m:
         raise BibliotecaInvalida(f"{caminho}: nome deve ser <tipo>.v<N>.json")
     try:
-        documento = json.loads(caminho.read_text(encoding="utf-8"))
-        Draft202012Validator.check_schema(documento)
+        texto = caminho.read_text(encoding="utf-8")
+        _schema_valido(texto)
+        documento = json.loads(texto)
     except (ValueError, SchemaError) as exc:
         raise BibliotecaInvalida(f"{caminho}: schema inválido: {exc}") from exc
     try:

@@ -216,6 +216,48 @@ def test_andamentos_gemeos_sao_pareados_pelo_que_tem_dentro() -> None:
     assert perdas(antes, depois, ("data_hora", "descricao")) == []
 
 
+UNICO = ("data_hora", "descricao")
+
+
+def _m(i: str, texto: str, hora: str = "2026-08-06T16:53:34", **extra: Any) -> dict[str, Any]:
+    return {"id": i, "data_hora": hora, "descricao": texto, **extra}
+
+
+@pytest.mark.parametrize(
+    ("curto", "longo"),
+    [
+        ("Expedição de Certidão.", "Juntado(a) - Expedição de Certidão."),
+        ("Expedição de Ofício.", "Expedição de ofício - Expedição de Ofício."),
+        ("Conclusos ao Juiz", "Conclusos para decisão/despacho - Conclusos ao Juiz"),
+        ("Distribuído por sorteio", "Distribuído por sorteio."),
+    ],
+)
+def test_andamento_repetido_que_sai_nao_e_perda(curto: str, longo: str) -> None:
+    """O Jus.br traz o mesmo ato por duas tramitações, no mesmo segundo (D-166)."""
+    for antes in ([_m("a", curto), _m("b", longo)], [_m("b", longo), _m("a", curto)]):
+        assert perdas({"m": antes}, {"m": [_m("b", longo)]}, UNICO) == []
+
+
+def test_repeticao_so_quando_o_par_ficou_e_nada_dele_some() -> None:
+    curto, longo = "Expedição de Certidão.", "Juntado(a) - Expedição de Certidão."
+    sai = ["m[2026-08-06 · Expedição de Certidão.]"]
+    par = _m("b", longo)
+    outro_segundo = _m("a", curto, "2026-08-06T16:53:35")
+    assert perdas({"m": [outro_segundo, par]}, {"m": [par]}, UNICO) == sai
+    # Só com o dia, dois atos iguais podem ser dois atos.
+    for hora in ("2026-08-06", "2026-08-06T00:00:00"):
+        dois = [_m("a", curto, hora), _m("b", longo, hora)]
+        assert perdas({"m": dois}, {"m": dois[1:]}, UNICO) == sai
+    # Texto que só termina parecido não é repetição.
+    outro = _m("b", "Certidão de não expedição de certidão.")
+    assert perdas({"m": [_m("a", curto), outro]}, {"m": [outro]}, UNICO) == sai
+    # O que só o repetido trazia continua contando.
+    com_documento = _m("a", curto, id_documento="304")
+    assert perdas({"m": [com_documento, par]}, {"m": [par]}, UNICO) == [sai[0] + ".id_documento"]
+    # Os dois somem: o fato sumiu, e isso é perda.
+    assert len(perdas({"m": [_m("a", curto), par]}, {"m": []}, UNICO)) == 2
+
+
 def test_texto_que_ficou_completo_nao_e_perda() -> None:
     def m(i: str, texto: str) -> dict[str, Any]:
         return {"m": [{"id": i, "data_hora": "2026-08-06T16:53:34", "descricao": texto}]}

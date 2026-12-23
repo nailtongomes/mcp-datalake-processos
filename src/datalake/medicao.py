@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from .biblioteca import trocar_regras
-from .consolidacao import indicadores_de
+from .consolidacao import indicadores_de, sem_acento
 
 _MOSTRAR = ("valor", "data", "evidencia", "lista", "montante", "alvo")
 
@@ -46,6 +46,35 @@ def comparar(
         pior = max(pior, durou)
         saida.append({"entidade": entidade, "antes": antes, "depois": depois})
     return {"status": "ok", "itens": saida, "segundos": gasto, "pior": pior}
+
+
+def contrastar(
+    pacote: dict[str, Any],
+    em_uso: dict[str, dict[str, Any]],
+    indicador: str,
+    valor: Any,
+    padroes: list[str],
+    fichas: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any]:
+    """Para cada expressão, em quantas fichas ela aparece onde o indicador já tem outro valor
+    (``contra``) e em quantas no total (``vezes``) (D-169)."""
+    cfg = _so(trocar_regras(pacote, em_uso), indicador)
+    compilados = [re.compile(p) for p in padroes]
+    contra, vezes = [0] * len(padroes), [0] * len(padroes)
+    for entidade, listas in fichas:
+        achado = _achado(listas, cfg, indicador, {re.sub(r"\D", "", entidade)})
+        outro = achado is not None and achado["valor"] != valor
+        formas = [
+            sem_acento(str(i[campo]))
+            for lista, (campo, _) in cfg.listas.items()
+            for i in listas.get(lista, [])
+            if i.get(campo)
+        ]
+        for n, p in enumerate(compilados):
+            if any(p.search(f) for f in formas):
+                vezes[n] += 1
+                contra[n] += outro
+    return {"status": "ok", "contra": contra, "vezes": vezes}
 
 
 def _so(cfg: Any, indicador: str) -> Any:

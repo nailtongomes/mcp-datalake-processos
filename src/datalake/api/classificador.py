@@ -7,6 +7,7 @@ leitura ajuda e o que está em aberto; a IA lê os textos; ``POST /v1/classifica
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -17,7 +18,7 @@ from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, true
 
-from .. import classificacao, conhecimento, faltas
+from .. import classificacao, conhecimento, faltas, pacote
 from ..analises import Filtro
 from ..chaves import normalizar_entidade, numero_errado
 from ..consolidacao import Registro, consolidar
@@ -38,8 +39,7 @@ class _Lido(BaseModel):
     trecho: str | None = Field(
         default=None,
         max_length=4000,
-        description="a frase do processo que sustenta o valor, copiada como está; use ... entre "
-        "pedaços. Sem ela, o valor não desempata nem corrige nada",
+        description="a frase que sustenta o valor, copiada como está (... entre pedaços)",
     )
     confianca: Certeza | None = None
     motivo: str | None = Field(default=None, max_length=1000)
@@ -71,6 +71,9 @@ class Leitura(BaseModel):
     motivo_flag: str | None = Field(default=None, max_length=1000)
     campos: list[CampoLido] = Field(default_factory=list, max_length=60)
     indicadores: list[IndicadorLido] = Field(default_factory=list, max_length=60)
+    sem_achados: bool | None = Field(
+        default=None, description="true: leu e não havia o que dizer; sai da fila"
+    )
 
     def dados(self) -> dict[str, Any]:
         d = self.model_dump(exclude_none=True, exclude={"numero"})
@@ -211,6 +214,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         etiqueta: str | None = Query(None, max_length=80),
         depois_de: str = Query("", max_length=200, description="o ``proximo`` da resposta"),
         limite: int = Query(10, ge=1, le=50),
+        trechos: bool = Query(
+            False, description="o pacote pronto: cada pergunta com os trechos e os valores aceitos"
+        ),
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Em que processos a leitura de uma IA ajuda, com o que está em aberto e onde ler.
@@ -218,7 +224,11 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         Só entram processos com texto na base. Um processo lido só volta quando chega captura
         nova. Sugestão em aberto se decide em ``/v1/entidades/{cnj}/resolucoes`` com o
         ``campo`` e o ``valor`` escolhido (o da IA ou o ``atual``). ``aceitos`` traz os campos e
-        os valores de indicador que a ficha entende."""
+        os valores de indicador que a ficha entende.
+
+        Com ``trechos``, cada processo traz ``perguntas``: o que está em aberto, os valores aceitos
+        e os pedaços do texto que falam disso, copiados como estão. O que nenhum texto menciona vai
+        em ``sem_trecho``; ``ler`` continua ali para quem quiser o texto inteiro."""
         bib = servicos.biblioteca
         e, x = entidades.c, limpos.c
         res = e.resumo
@@ -255,11 +265,38 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         )
         async with db.leitura() as conn:
             linhas = (await conn.execute(Filtro(etiqueta=etiqueta).aplicar(q))).all()
-        itens = []
+            guardados = (
+                {r.entidade: await conhecimento.registros_atuais(conn, r.entidade) for r in linhas}
+                if trechos
+                else {}
+            )
+        itens: list[dict[str, Any]] = []
         for r in linhas[:limite]:
             c = r.consolidado
             base = f"/v1/entidades/{quote(r.entidade, safe='')}"
             listas = c["listas"]
+            vazios = [n for n in campos if n not in c["campos"]]
+            sugestoes = [p for p in c.get("classificacao", []) if p["situacao"] == "sugestao"]
+            ler = {
+                **(
+                    {"publicacoes": f"{base}/andamentos?lista=publicacoes"}
+                    if listas.get("publicacoes")
+                    else {}
+                ),
+                **({"andamentos": f"{base}/andamentos"} if listas.get("movimentos") else {}),
+                "arquivos": [
+                    f"{base}/arquivos/{quote(a['id'], safe=':')}/texto"
+                    for a in listas.get("arquivos", [])
+                    if a.get("tem_texto")
+                ],
+            }
+            if trechos:
+                pronto = await asyncio.to_thread(
+                    pacote.montar, c, guardados[r.entidade], bib, vazios
+                )
+                extra = {"sugestoes": sugestoes} if sugestoes else {}
+                itens.append({"numero": r.entidade, **pronto, **extra, "ler": ler})
+                continue
             itens.append(
                 {
                     "numero": r.entidade,
@@ -273,37 +310,24 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                         }
                         for k in c["conflitos"]
                     ],
-                    "sugestoes": [
-                        p for p in c.get("classificacao", []) if p["situacao"] == "sugestao"
-                    ],
-                    "faltam": [n for n in campos if n not in c["campos"]],
+                    "sugestoes": sugestoes,
+                    "faltam": vazios,
                     # Achado em texto corrido: é onde a regra mais erra.
                     "indicadores_a_conferir": [
                         {"indicador": n, **{k: i.get(k) for k in ("valor", "data", "evidencia")}}
                         for n, i in c["indicadores"].items()
                         if i.get("inferido") and i.get("origem") != "ia"
                     ],
-                    "ler": {
-                        **(
-                            {"publicacoes": f"{base}/andamentos?lista=publicacoes"}
-                            if listas.get("publicacoes")
-                            else {}
-                        ),
-                        **(
-                            {"andamentos": f"{base}/andamentos"} if listas.get("movimentos") else {}
-                        ),
-                        "arquivos": [
-                            f"{base}/arquivos/{quote(a['id'], safe=':')}/texto"
-                            for a in listas.get("arquivos", [])
-                            if a.get("tem_texto")
-                        ],
-                    },
+                    "ler": ler,
                     "lido_em": r.lida,
                 }
             )
+        proximo = itens[-1]["numero"] if len(linhas) > limite else None
+        if trechos:
+            return {"itens": itens, "proximo": proximo}
         return {
             "itens": itens,
-            "proximo": itens[-1]["numero"] if len(linhas) > limite else None,
+            "proximo": proximo,
             "aceitos": {
                 "campos": sorted(classificacao.campos_aceitos(bib)),
                 "indicadores": classificacao.valores_de_indicador(bib),

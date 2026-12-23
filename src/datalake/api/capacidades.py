@@ -67,7 +67,6 @@ def catalogo(
         permitidas -= {"frescor", "pedir"}
     if papel == "leitor":
         limites["consultar_script"] = {"nome": None}
-        limites["consultar_adaptadores"] = {"pid": None}
     if papel in ("leitor", "robo"):
         limites["listar_sinais"] = {"sinal_id": "obrigatorio", "somente_proprios": True}
     if ident.compartilhado:

@@ -31,9 +31,9 @@ CONFIRMA, COMPLETOU, DESEMPATOU, CORRIGIU = "confirma", "completou", "desempatou
 SUGESTAO, DECIDIDA, IGNORADA = "sugestao", "decidida", "ignorada"
 APLICADAS = (COMPLETOU, DESEMPATOU, CORRIGIU)
 INDICADOR = "indicador:"  # prefixo de indicador nas decisões do curador
-_RETICENCIAS = re.compile(r"\[?\s*(?:\.{3,}|…)\s*\]?")
+RETICENCIAS = re.compile(r"\[?\s*(?:\.{3,}|…)\s*\]?")
 _QUANTIA = re.compile(r"\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}\b|\d+")
-_PEDACO = 12  # menos que isso aparece em qualquer texto
+PEDACO = 12  # menos que isso aparece em qualquer texto
 _TRECHO = 500
 
 
@@ -87,10 +87,10 @@ def confere(valor: Any, trecho: Any, base: str, normalizar: Callable[[Any], str]
     """O trecho citado está mesmo num texto da base e fala do valor. Reticências separam pedaços."""
     if not isinstance(trecho, str):
         return False
-    pedacos = [normalizar(p) for p in _RETICENCIAS.split(trecho)]
+    pedacos = [normalizar(p) for p in RETICENCIAS.split(trecho)]
     pedacos = [p for p in pedacos if p]
     return (
-        any(len(p) >= _PEDACO for p in pedacos)
+        any(len(p) >= PEDACO for p in pedacos)
         and all(p in base for p in pedacos)
         and _apoia(valor, trecho, normalizar)
     )

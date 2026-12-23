@@ -42,8 +42,7 @@ Use os nomes de `ferramentas` **da resposta de capacidades** para selecionar
 quais ferramentas oferecer ao agente. Leia também `restricoes`.
 
 - `papel` identifica o perfil. `escopo_cliente` indica leitura limitada à carteira.
-- Para o leitor, `nome: null` em `consultar_script` e `pid: null` em
-  `consultar_adaptadores` orientam a omitir esses argumentos e listar apenas.
+- Para o leitor, `nome: null` em `consultar_script` orienta a omitir o argumento e listar apenas.
 - `somente_proprios` limita o acompanhamento aos protocolos do mesmo titular.
 - Para o supervisor, mantenha `sanitizar` verdadeiro nas amostras e inspeções.
   Para IA, use `aplicar=false` em `reanalisar`.

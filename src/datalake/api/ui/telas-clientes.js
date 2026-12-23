@@ -251,47 +251,76 @@ Object.assign(OPERACAO, {
   },
 
   async formato() {
-    // O formato próprio do cliente (D-105): cola o JSON Schema, testa, salva.
+    // O formato do cliente (D-165): um exemplo preenchido vira a tabela de para; dá para corrigir.
     const admin = !eu.cliente;
     let clientes = [];
     if (admin && eu.papel === "curador") clientes = [...new Set((await api("/v1/visoes")).visoes.map((v) => v.cliente))];
-    const exemplo = {type: "object", properties: {numeroProcesso: {type: "string"}, vara: {type: "string"}, valorDaCausa: {type: "number"},
-      autores: {type: "array", items: {type: "object", properties: {nome: {type: "string"}, cpfCnpj: {type: "string"}}}},
-      andamentos: {type: "array", items: {type: "object", properties: {data: {type: "string"}, texto: {type: "string"}}}}}};
+    const modelo = {NUM_PROC: "", DS_CLASSE: "", DS_VARA: "", DT_DISTRIB: "", VL_CAUSA: "", AUTOR: "", REU: "", DT_ULT_ANDAMENTO: "", DS_ULT_ANDAMENTO: ""};
     op(`<h2>Formato próprio</h2>
-      <p class="apagado">Um JSON Schema por cliente. Os campos são achados pelo nome; testar não grava nada. Depois de salvo, use <code>?formato=modelo</code> em <code>/v1/entidades/{numero}</code> e em <code>/v1/analises/fichas</code>.</p>
+      <p class="apagado">Cole <b>um processo preenchido como o seu sistema usa</b>: um objeto JSON, ou o cabeçalho e uma linha da planilha. Use um processo que já esteja aqui, com o número: a tradução sai da comparação dos valores. Testar não grava nada.</p>
       ${admin ? `<label class="opcao">Cliente <input id="fCliente" list="fClientes" size="20" value="${esc(comoCliente || clientes[0] || "")}"><datalist id="fClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist> <button id="fAbrir">Abrir</button></label>` : ""}
-      <textarea id="fEsquema" rows="18" spellcheck="false" aria-label="JSON Schema"></textarea>
+      <textarea id="fExemploTexto" rows="9" spellcheck="false" aria-label="Exemplo preenchido"></textarea>
       <div class="filtros" style="margin-top:8px"><input id="fNumero" placeholder="testar com este processo (opcional)" size="30">
-        <button id="fTestar" class="primario">Testar</button><button id="fSalvar">Salvar</button><button id="fExemplo">Usar um exemplo</button><button id="fRemover" hidden>Remover</button></div>`);
+        <button id="fTestar" class="primario">Testar</button><button id="fSalvar">Salvar</button><button id="fExemplo">Usar nomes comuns</button><button id="fRemover" hidden>Remover</button></div>
+      <details id="fTabela" style="margin-top:10px"><summary>Tabela de para (para corrigir)</summary>
+        <p class="apagado">Cada campo seu e de onde ele sai: <code>"partes[polo=passivo].nome"</code>, <code>{"de": "polo", "troca": {"ativo": "A"}}</code>, <code>{"de": "data_distribuicao", "ajuste": "data_br"}</code>, <code>{"fixo": "X"}</code>.</p>
+        <textarea id="fDePara" rows="12" spellcheck="false" aria-label="Tabela de para"></textarea></details>
+      <p class="apagado">Depois de salvo: <code>?formato=modelo</code> em <code>/v1/entidades/{numero}</code> e em <code>/v1/analises/fichas</code>, ou <button id="fCsv">baixe em planilha</button>. Já tem um JSON Schema? Cole no lugar do exemplo.</p>`);
     const url = () => "/v1/modelo" + (admin ? "?cliente=" + encodeURIComponent($("fCliente").value.trim()) : "");
-    const mostrar = (r, titulo) => det(`<div class="cartao"><h3>${esc(titulo)}</h3>
-      ${(r.sem_origem || []).length ? `<p class="aviso alerta">Sem origem na ficha: ${esc(r.sem_origem.join(", "))}. Indique com <code>"x-origem": "campos.classe"</code> ou renomeie.</p>` : ""}
-      ${(r.avisos || []).map((a) => `<p class="aviso info">${esc(a)}</p>`).join("")}
-      <table><thead><tr><th>Seu campo</th><th>Vem de</th></tr></thead><tbody>${Object.entries(r.mapeados).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="apagado">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
-      ${"exemplo" in r ? `<div class="cartao"><h3>Exemplo</h3>${r.exemplo ? json(r.exemplo) : '<p class="apagado">nenhum processo na carteira para testar</p>'}</div>` : ""}`);
+    // O que veio da última resposta e o que a pessoa já corrigiu, para mandar só a correção.
+    let visto = {exemplo: null, dePara: {}}, corrigidas = {};
+    const escrito = (v) => typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "");
+    const mostrar = (r, titulo) => {
+      if (r.de_para) { visto.dePara = r.de_para; $("fDePara").value = JSON.stringify(r.de_para, null, 2); }
+      const duvidas = (r.confira || []).map((c) => `<li><b>${esc(c.campo)}</b>: ${esc(c.motivo)}${c.usei ? `. Usei <code>${esc(c.usei)}</code>` : ""}${c.outras ? `; também serviria ${c.outras.map((o) => `<code>${esc(o)}</code>`).join(", ")}` : ""}${c.troca ? ` com a troca <code>${esc(JSON.stringify(c.troca))}</code>` : ""}</li>`).join("");
+      const diferentes = (r.diferencas || []).map((d) => `<tr><td>${esc(d.campo)}</td><td>${esc(escrito(d.seu))}</td><td>${esc(escrito(d.nosso))}</td></tr>`).join("");
+      const outros = (r.outros_exemplos || []).map((e, i) => `<details><summary>Outro processo (${i + 1})</summary>${json(e)}</details>`).join("");
+      det(`<div class="cartao"><h3>${esc(titulo)}</h3>
+        ${(r.sem_origem || []).length ? `<p class="aviso alerta">A ficha não tem: ${esc(r.sem_origem.join(", "))}. Saem vazios; indique a origem ou um valor fixo na tabela de para.</p>` : ""}
+        ${(r.avisos || []).map((a) => `<p class="aviso info">${esc(a)}</p>`).join("")}
+        ${duvidas ? `<p><b>Confira</b></p><ul>${duvidas}</ul>` : ""}
+        ${diferentes ? `<p><b>Saiu diferente do exemplo</b></p><table><thead><tr><th>Campo</th><th>No exemplo</th><th>Sairia</th></tr></thead><tbody>${diferentes}</tbody></table>` : ""}
+        ${duvidas || diferentes ? "<p><b>De para</b></p>" : ""}<table><thead><tr><th>Seu campo</th><th>Vem de</th></tr></thead><tbody>${Object.entries(r.mapeados).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="apagado">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
+        ${"exemplo" in r ? `<div class="cartao"><h3>Como sairia</h3>${r.exemplo ? json(r.exemplo) : '<p class="apagado">nenhum processo na carteira para testar</p>'}${outros}</div>` : ""}`);
+    };
     const ler = async () => {
-      erro(); $("fRemover").hidden = true;
+      erro(); $("fRemover").hidden = true; visto = {exemplo: null, dePara: {}}; corrigidas = {};
       if (admin && !$("fCliente").value.trim()) { det('<p class="apagado">Informe o cliente.</p>'); return; }
       const r = await fetch(url(), {headers: {"Authorization": "Bearer " + token}});
-      if (!$("fEsquema")) return;
-      if (r.status === 404) { $("fEsquema").value = ""; det('<p class="apagado">Nenhum formato cadastrado. Cole o seu JSON Schema ou comece pelo exemplo.</p>'); return; }
+      if (!$("fExemploTexto")) return;
+      if (r.status === 404) { $("fExemploTexto").value = ""; $("fDePara").value = ""; det('<p class="apagado">Nenhum formato cadastrado. Cole um processo como o seu sistema usa.</p>'); return; }
       const m = await r.json();
       if (!r.ok) { erro(JSON.stringify(m.detail || r.status)); return; }
-      $("fEsquema").value = JSON.stringify(m.esquema, null, 2); $("fRemover").hidden = false; mostrar(m, "Formato em uso");
+      if (m.esquema) $("fExemploTexto").value = JSON.stringify(m.esquema, null, 2);
+      if (m.de_para) $("fTabela").open = true;
+      $("fRemover").hidden = false; mostrar(m, "Formato em uso");
+    };
+    const corpo = () => {
+      const texto = $("fExemploTexto").value.trim();
+      if (texto[0] === "{") {
+        const dado = JSON.parse(texto);
+        if (dado.type === "object" && dado.properties) return {esquema: dado};
+      }
+      const tabela = $("fDePara").value.trim() ? JSON.parse($("fDePara").value) : {};
+      if (!texto) return {de_para: tabela};
+      if (texto !== visto.exemplo) corrigidas = {};
+      else for (const [k, v] of Object.entries(tabela)) if (JSON.stringify(v) !== JSON.stringify(visto.dePara[k])) corrigidas[k] = v;
+      visto.exemplo = texto;
+      return {exemplo: texto, ...(Object.keys(corrigidas).length ? {de_para: corrigidas} : {})};
     };
     const mandar = async (aplicar) => {
       erro();
       try {
-        const r = await enviar(url(), {esquema: JSON.parse($("fEsquema").value), aplicar, numero: $("fNumero").value.trim() || null}, "PUT");
+        const r = await enviar(url(), {...corpo(), aplicar, numero: $("fNumero").value.trim() || null}, "PUT");
         mostrar(r, aplicar ? "Formato salvo" : "Teste (nada foi gravado)");
         if (aplicar) $("fRemover").hidden = false;
       } catch (e) { erro(e instanceof SyntaxError ? "O texto não é um JSON válido: " + e.message : e); }
     };
     $("fTestar").onclick = () => mandar(false);
     $("fSalvar").onclick = () => mandar(true);
-    $("fExemplo").onclick = () => { $("fEsquema").value = JSON.stringify(exemplo, null, 2); mandar(false); };
+    $("fExemplo").onclick = () => { $("fExemploTexto").value = JSON.stringify(modelo, null, 2); mandar(false); };
     $("fRemover").onclick = async () => { if (!confirm("Remover o formato próprio?")) return; try { await api(url(), {method: "DELETE"}); await ler(); } catch (e) { erro(e); } };
+    $("fCsv").onclick = () => baixar("/v1/analises/fichas?formato=modelo_csv" + (admin ? "&cliente=" + encodeURIComponent($("fCliente").value.trim()) : ""), "processos.csv").catch(erro);
     if ($("fAbrir")) $("fAbrir").onclick = () => ler().catch(erro);
     await ler();
   },

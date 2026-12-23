@@ -32,15 +32,15 @@ from .. import __version__
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from .auth import Autenticador, Identidade
 from .declaracao import (
-    COMPLETO,
-    ESSENCIAL,
     FERRAMENTAS,
     PERFIS,
     SUBSTITUIDAS,
+    VISIVEIS,
     com_dados,
     declarar,
     do_perfil,
     objeto,
+    perfil_padrao,
 )
 from .instrucoes import guia
 from .mensagens import curtos, parecido
@@ -95,7 +95,7 @@ def _corpo(r: httpx.Response) -> dict[str, Any]:
 
 def _acao(r: httpx.Response) -> str:
     """O próximo passo, com uma ferramenta que este token tem (D-107)."""
-    tem = _visiveis.get() or frozenset()
+    tem = VISIVEIS.get() or frozenset()
     partes = r.request.url.path.split("/")
     if r.status_code in (404, 422) and partes[1:3] == ["v1", "entidades"] and len(partes) > 3:
         numero = normalizar_entidade(partes[3])
@@ -140,7 +140,7 @@ def erro(r: httpx.Response) -> CallToolResult:
         lista = "minhas_capacidades lista o que este token pode; para mais, "
         return falha(
             f"Sem permissão para isto com este token ({detalhe}).",
-            (lista if "minhas_capacidades" in (_visiveis.get() or ()) else "Para isso, ")
+            (lista if "minhas_capacidades" in (VISIVEIS.get() or ()) else "Para isso, ")
             + "fale com o curador, que forneceu o acesso.",
         )
     if r.status_code == 409 and "retry-after" in r.headers:
@@ -156,7 +156,7 @@ def erro(r: httpx.Response) -> CallToolResult:
 def como_pedir(numeros: list[str]) -> str:
     """O pedido de captura pronto, com a ferramenta que este token tem."""
     lista = json.dumps(numeros)
-    if "solicitar_captura" in (_visiveis.get() or ()):
+    if "solicitar_captura" in (VISIVEIS.get() or ()):
         return f"Para capturar: solicitar_captura(numeros={lista})."
     return f"Para capturar: pedir_capturas(numeros={lista}, aplicar=true)."
 
@@ -165,9 +165,6 @@ def cnj_no_caminho(numero: str) -> str:
     return quote(numero.strip(), safe="")
 
 
-# Do token (e do perfil) desta conexão: o que anunciar e o que dizer. Só esconde; quem autoriza
-# continua sendo a rota da API que cada ferramenta chama.
-_visiveis: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_visiveis", default=None)
 _guia: ContextVar[str | None] = ContextVar("guia", default=None)
 
 
@@ -187,16 +184,20 @@ class _Conexao(Server[Any]):
         pass
 
 
+# Quem confere é o servidor, e o erro diz o limite: o agente não precisa carregar isto.
+_SEM_USO = {"title", "maxLength", "additionalProperties"}
+
+
 def _enxuto(esquema: dict[str, Any]) -> dict[str, Any]:
     """O esquema gerado sem o que se repete em cada campo: o título é o próprio nome, e campo
     opcional não precisa dizer que aceita nulo. É metade do que todo agente carrega por conversa,
     e há agente que não entende ``anyOf``."""
-    e = {k: v for k, v in esquema.items() if k != "title"}
+    e = {k: v for k, v in esquema.items() if k not in _SEM_USO}
     opcoes = [o for o in e.get("anyOf", []) if o != {"type": "null"}]
     if len(opcoes) == 1 and "default" in e and e["default"] is None:
         del e["anyOf"], e["default"]
         e = {**opcoes[0], **e}
-        e.pop("title", None)
+        e = {k: v for k, v in e.items() if k not in _SEM_USO}
     for lugar in ("properties", "$defs"):
         if lugar in e:
             e[lugar] = {nome: _enxuto(valor) for nome, valor in e[lugar].items()}
@@ -210,7 +211,7 @@ class _Servidor(MCPServer[Any]):
 
     async def list_tools(self) -> list[Tool]:
         ferramentas = await super().list_tools()
-        nomes = _visiveis.get()
+        nomes = VISIVEIS.get()
         return [
             f.model_copy(
                 update={
@@ -294,7 +295,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @servidor.resource("datalake://schemas/ficha")
     def schema_ficha() -> str:
-        """O adaptador recebe somente o objeto consolidado."""
+        """A forma do consolidado: o que as rotas de ficha devolvem."""
         campos = {
             "fontes": "array",
             "campos": "object",
@@ -759,7 +760,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return await leitura(ctx, f"/v1/sinais/{sinal_id}")
         return await leitura(ctx, "/v1/sinais", estado=estado, limite=30)
 
-    @declarar(servidor, "leitura", "ver_auditoria", perfis="curadoria")
+    @declarar(servidor, "leitura", "ver_auditoria", perfis="")
     async def consultar_auditoria(ctx: Context, acao: str | None = None) -> str | CallToolResult:
         """Últimos 30 registros de auditoria, opcionalmente filtrados por ação."""
         return await leitura(ctx, "/v1/auditoria", acao=acao, limite=30)
@@ -998,7 +999,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             linhas.append(f"(mais {len(d['grupos']) - 200} grupos omitidos)")
         return "\n".join(linhas)
 
-    @declarar(servidor, "registro", "andamento_sinal", perfis="curadoria parsers")
+    @declarar(servidor, "registro", "andamento_sinal", perfis="parsers")
     async def registrar_diagnostico(
         ctx: Context, sinal_id: int, nota: str, grupo_id: int | None = None
     ) -> str | CallToolResult:
@@ -1042,52 +1043,6 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         params = {"resumida": "true"} if resumida else {}
         status, r = await api.chamar(ctx, "GET", "/v1/telemetria.md", params=params)
         return r.text if status == 200 else erro(r)
-
-    @declarar(servidor, "registro", "propor_saida")
-    async def propor_adaptador(
-        ctx: Context, cliente: str, nome: str, versao: int, codigo: str, casos: list[dict[str, Any]]
-    ) -> str | CallToolResult:
-        """Defina transformar(ficha) em Python. Casos sintéticos com entrada e esperado JSON."""
-        status, r = await api.chamar(
-            ctx,
-            "POST",
-            "/v1/adaptadores",
-            json=dict(cliente=cliente, nome=nome, versao=versao, codigo=codigo, casos=casos),
-        )
-        return r.text if status == 200 else erro(r)
-
-    @declarar(servidor, "leitura", "listar_saidas", "detalhe_saida")
-    async def consultar_adaptadores(ctx: Context, pid: int | None = None) -> str | CallToolResult:
-        """Lista versões. Com pid, revisa código e casos (operação)."""
-        return await leitura(ctx, "/v1/adaptadores" + (f"/{pid}" if pid is not None else ""))
-
-    @declarar(servidor, "decisao", "decidir_saida")
-    async def decidir_adaptador(
-        ctx: Context,
-        acao: Literal["aprovar", "recusar", "reverter"],
-        motivo: str,
-        id: int | None = None,
-        pid: int | None = None,
-    ) -> str | CallToolResult:
-        """Somente curador. Ações aprovar, recusar ou reverter."""
-        if (id is None) == (pid is None):
-            return falha("Identificador inválido", "Use apenas id.")
-        pid = id if id is not None else pid
-        status, r = await api.chamar(
-            ctx, "POST", f"/v1/adaptadores/{pid}/decidir", json=dict(acao=acao, motivo=motivo)
-        )
-        return r.text if status == 200 else erro(r)
-
-    @declarar(servidor, "leitura", "exportar_saida")
-    async def exportar_ficha(
-        ctx: Context, pid: int | str, entidade: str, cliente: str | None = None
-    ) -> str | CallToolResult:
-        """Aplica um adaptador ativo à ficha consolidada da carteira autorizada."""
-        if not (str(pid).isdecimal() or str(pid).isidentifier()):
-            return falha("Nome inválido", "Use o nome estável ou id do adaptador.")
-        return await leitura(
-            ctx, f"/v1/adaptadores/{pid}/ficha", entidade=entidade, cliente=cliente
-        )
 
     @declarar(servidor, "registro", "iniciar_plantao", perfis="parsers")
     async def abrir_plantao(ctx: Context) -> str | CallToolResult:
@@ -1220,26 +1175,6 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             entrada=json.dumps(entrada, ensure_ascii=False)
             if isinstance(entrada, (list, dict))
             else entrada,
-        )
-
-    @declarar(servidor, "leitura", "testar_adaptador")
-    async def testar_adaptador(
-        ctx: Context,
-        nome: str,
-        codigo: str,
-        cliente: str | None = None,
-        entidade: str | None = None,
-        entrada: dict[str, Any] | None = None,
-    ) -> str | CallToolResult:
-        """IA. Testa transformar(ficha) com entrada ou cliente e entidade, sem gravar proposta."""
-        return await postar(
-            ctx,
-            "/v1/testes/adaptador",
-            nome=nome,
-            codigo=codigo,
-            cliente=cliente,
-            entidade=entidade,
-            entrada=entrada,
         )
 
     @declarar(servidor, "registro", "enviar", perfis="curadoria parsers")
@@ -1481,29 +1416,34 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @declarar(servidor, "leitura", "ver_modelo", perfis="curadoria")
     async def meu_formato(ctx: Context, cliente: str | None = None) -> str | CallToolResult:
-        """O JSON Schema próprio do cliente e de onde sai cada campo. IA e curador informam
+        """O formato próprio do cliente e de onde sai cada campo. IA e curador informam
         ``cliente``."""
         return await leitura(ctx, "/v1/modelo", cliente=cliente)
 
     @declarar(servidor, "registro", "definir_modelo", perfis="curadoria")
     async def definir_formato(
         ctx: Context,
-        esquema: dict[str, Any],
+        exemplo: dict[str, Any] | str | None = None,
+        de_para: dict[str, Any] | None = None,
+        esquema: dict[str, Any] | None = None,
         aplicar: bool = False,
         numero: str | None = None,
         cliente: str | None = None,
     ) -> str | CallToolResult:
-        """O JSON Schema em que o cliente quer receber os processos (um por cliente; gravar
-        substitui o anterior). Por padrão só ensaia: confira ``mapeados``, ``sem_origem`` e
-        ``exemplo`` e repita com aplicar=true. Os campos são achados pelo nome; o que ficar
-        sem origem ganha "x-origem": "campos.classe", "listas.partes" (com "x-filtro":
-        {"polo": "ativo"}) ou "indicadores.citacao.data". IA e curador informam ``cliente``."""
+        """O formato em que o cliente quer receber os processos (um por cliente). Mande ``exemplo``:
+        um processo da carteira preenchido como o sistema dele mostra (objeto, ou cabeçalho e linha
+        de planilha). Volta o ``de_para`` descoberto, com ``confira``, ``sem_origem`` e
+        ``diferencas``. Corrija só o que mudou em ``de_para``, junto com o exemplo:
+        {"NM_ADVERSO": "partes[polo=passivo].nome", "TP_POLO": {"de": "polo", "troca":
+        {"ativo": "A"}}, "ORIGEM": {"fixo": "X"}}. ``esquema``: se ele já tem um JSON Schema.
+        Só ensaia até aplicar=true. IA e curador informam ``cliente``."""
+        corpo = {"exemplo": exemplo, "de_para": de_para, "esquema": esquema, "numero": numero}
         return await mudar(
             ctx,
             "PUT",
             "/v1/modelo",
             params={"cliente": cliente} if cliente else {},
-            json={"esquema": esquema, "aplicar": aplicar, "numero": numero},
+            json={**{k: v for k, v in corpo.items() if v is not None}, "aplicar": aplicar},
         )
 
     @declarar(servidor, "decisao", "remover_modelo", perfis="curadoria")
@@ -1632,14 +1572,14 @@ class _Protegido:
                 await JSONResponse({"detail": aviso}, status_code=400)(scope, receive, send)
                 return
             cliente = ident.escopo is not None
-            nome = nome or (ESSENCIAL if cliente else COMPLETO)
-            visiveis = _visiveis.set(self.listar(ident) & do_perfil(nome))
+            nome = nome or perfil_padrao(cliente, ident.papel)
+            antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
             validade = ident.aviso_validade
             texto = _guia.set(guia(cliente, nome) + (f"\nAviso: {validade}\n" if validade else ""))
             try:
                 await self.app(scope, receive, send)
             finally:
-                _visiveis.reset(visiveis)
+                VISIVEIS.reset(antes)
                 _guia.reset(texto)
             return
         await self.app(scope, receive, send)

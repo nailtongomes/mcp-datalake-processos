@@ -90,14 +90,15 @@ def responder(c: Cliente, numero: str, resultado: str, sistema: str = "pje") -> 
 @pytest.mark.parametrize("papel", ["ia", "curador", "robo", "supervisor", "leitor_a"])
 def test_lista_e_a_do_token(cliente: Cliente, papel: str) -> None:
     pode = set(cliente.get("/v1/capacidades", papel).json()["ferramentas"])
-    if papel == "leitor_a":  # o cliente começa pelo essencial (D-142)
-        assert ferramentas(cliente, TOKENS[papel]) == pode & do_perfil("essencial")
+    # O cliente começa pelo essencial (D-142); a equipe, pela curadoria (D-167).
+    padrao = {"leitor_a": "essencial", "ia": "curadoria", "curador": "curadoria"}
+    assert ferramentas(cliente, TOKENS[papel]) == pode & do_perfil(padrao.get(papel, "completo"))
     assert ferramentas(cliente, TOKENS[papel], "completo") == pode
 
 
 def test_quem_cura_nao_ve_o_que_e_so_do_cliente(cliente: Cliente) -> None:
     """E o inverso: a lista curta não tira nada de quem usava."""
-    ia, curador = (ferramentas(cliente, TOKENS[p]) for p in ("ia", "curador"))
+    ia, curador = (ferramentas(cliente, TOKENS[p], "completo") for p in ("ia", "curador"))
     assert set(FERRAMENTAS) - curador == {"amostras_recentes", "solicitar_captura"}
     assert {"ingerir_bruto", "propor_script", "decidir_solicitacao", "testar_script"} <= ia
     assert not {"decidir_proposta", "criar_compartilhamento"} & ia
@@ -109,9 +110,27 @@ def test_esconder_nao_e_autorizar(cliente: Cliente) -> None:
     assert "Sem permissão" in texto and "minhas_capacidades" in texto
 
 
+def test_a_equipe_comeca_leve_e_alcanca_o_resto(cliente: Cliente) -> None:
+    """Sem perfil vem o dia a dia, com a captura na máquina local; o resto responde pelo nome."""
+    cliente.enviar("tjrn-pje-1g:0800001-02.2024.8.20.0001:capa", "<html>formato novo</html>")
+    cliente.processar()
+    vistas = ferramentas(cliente, TOKENS["ia"])
+    todas = ferramentas(cliente, TOKENS["ia"], "completo")
+    assert {"o_que_fazer_hoje", "capturas_pendentes", "coletores", "roteiros"} <= vistas < todas
+    assert "listar_referencias" in todas - vistas
+    assert "Sem permissão" not in _ferramenta(cliente, "ia", "listar_referencias")
+    # A fila do dia aponta ferramenta de parser: diz onde ela aparece, e só quando não aparece.
+    pedido = {"name": "o_que_fazer_hoje", "arguments": {}}
+    for perfil, avisa in (("", True), ("parsers", False)):
+        r = _rpc(cliente, "ia", "tools/call", pedido, perfil).json()["result"]["content"][0]["text"]
+        assert "preparar_reparo(" in r and ("(aparece em /mcp?perfil=parsers)" in r) is avisa
+    texto = _rpc(cliente, "ia", "initialize", INICIAR).json()["result"]["instructions"]
+    assert "perfil=parsers" in texto and "perfil=completo" in texto
+
+
 def test_perfil_encurta_sem_ampliar(cliente: Cliente) -> None:
     _base(cliente)
-    todas = ferramentas(cliente, TOKENS["ia"])
+    todas = ferramentas(cliente, TOKENS["ia"], "completo")
     for nome in PERFIS:
         conjunto = do_perfil(nome)
         assert conjunto <= set(FERRAMENTAS), nome
@@ -135,8 +154,8 @@ def test_instrucoes_so_citam_o_que_existe_para_o_token(cliente: Cliente) -> None
     texto = rpc(cliente, a, "initialize", **INICIAR).json()["result"]["instructions"]
     assert citadas(texto) and citadas(texto) <= ferramentas(cliente, a["token"])
     assert "propor_script" not in texto and "obter_processos" in texto
-    completo = _rpc(cliente, "ia", "initialize", INICIAR).json()["result"]["instructions"]
-    assert "propor_script" in completo and len(texto) < len(completo) * 0.7
+    da_equipe = _rpc(cliente, "ia", "initialize", INICIAR).json()["result"]["instructions"]
+    assert "casos_para_ia" in da_equipe and len(texto) < len(da_equipe) * 0.7
     # O leitor do ambiente também é cliente.
     leitor = _rpc(cliente, "leitor_a", "initialize", INICIAR).json()["result"]["instructions"]
     assert leitor == texto
@@ -152,7 +171,7 @@ def test_guia_do_mcp_acompanha_o_token(cliente: Cliente) -> None:
     uri = "datalake://guias/operacao"
     do_cliente = rpc(cliente, a, "resources/read", uri=uri).json()["result"]["contents"][0]["text"]
     da_ia = _rpc(cliente, "ia", "resources/read", {"uri": uri}).json()["result"]["contents"][0]
-    assert do_cliente == guia(True, "essencial") and da_ia["text"] == guia()
+    assert do_cliente == guia(True, "essencial") and da_ia["text"] == guia(False, "curadoria")
 
 
 # --- O próximo passo de cada erro -------------------------------------------------------------
@@ -602,6 +621,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0018"
+        assert current_revision(settings) == "0019"
     finally:
         engine.dispose()

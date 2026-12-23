@@ -16,10 +16,13 @@ ACEITA = {"Accept": "application/json, text/event-stream", "Content-Type": "appl
 OUTRO = "0807777-31.2024.8.20.0001"
 
 
-def _rpc(cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any]) -> Any:
+def _rpc(
+    cliente: Cliente, papel: str | None, metodo: str, params: dict[str, Any], perfil: str = ""
+) -> Any:
     cab = {**ACEITA, **(cabecalho(papel) if papel else {})}
     corpo = {"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}
-    return cliente.http.post("/mcp", json=corpo, headers=cab)
+    url = "/mcp" + (f"?perfil={perfil}" if perfil else "")
+    return cliente.http.post(url, json=corpo, headers=cab)
 
 
 def _ferramenta(cliente: Cliente, papel: str, ferramenta: str, /, **args: Any) -> str:
@@ -65,7 +68,10 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     )
     assert r.status_code == 200, r.text
     assert "ficha_processo" in r.json()["result"]["instructions"]
-    nomes = {t["name"] for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]}
+    nomes = {
+        t["name"]
+        for t in _rpc(cliente, "ia", "tools/list", {}, "completo").json()["result"]["tools"]
+    }
     # Curador e cliente têm outras; a lista mostra só o que o token pode chamar (D-107).
     so_de_outros = {
         "alterar_compartilhamento",
@@ -73,7 +79,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "consultar_auditoria",
         "consultar_sql",
         "criar_compartilhamento",
-        "decidir_adaptador",
         "decidir_proposta",
         "decidir_regra_de_indicador",
         "decidir_versao",
@@ -119,10 +124,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "listar_referencias",
         "ver_operacao",
         "abrir_plantao",
-        "propor_adaptador",
-        "consultar_adaptadores",
-        "decidir_adaptador",
-        "exportar_ficha",
         "exportar_ab2l",
         "amostras_recentes",
         "listar_sinais",
@@ -161,7 +162,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "reprocessar_grupo",
         "reanalisar",
         "testar_script",
-        "testar_adaptador",
         "propor_script",
         "propostas_de_script",
         "decidir_proposta",
@@ -265,7 +265,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
     assert inicio["serverInfo"]["version"] == __version__ != ""
     for recurso in ("resources", "prompts"):
         assert _rpc(cliente, "ia", recurso + "/list", {}).json()["result"][recurso]
-    for t in _rpc(cliente, "ia", "tools/list", {}).json()["result"]["tools"]:
+    for t in _rpc(cliente, "ia", "tools/list", {}, "completo").json()["result"]["tools"]:
         escrita = t["name"] in {
             "arquivar_script_local",
             "decidir_regra_de_indicador",
@@ -297,8 +297,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "classificar_processos",
             "abrir_plantao",
             "reportar_problema",
-            "propor_adaptador",
-            "decidir_adaptador",
             "reprocessar_grupo",
             "reanalisar",
             "fichas_em_espera",
@@ -319,7 +317,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "decidir_solicitacao",
                 "descartar_pendencia",
                 "decidir_proposta",
-                "decidir_adaptador",
                 "fichas_em_espera",
                 "reprocessar_grupo",
                 "reanalisar",

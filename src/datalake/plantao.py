@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados, sinais
 from .db import Database, inserir
-from .schema import adaptadores, brutos, grupos, propostas, relatorios, trilha_sinais
+from .schema import brutos, grupos, propostas, relatorios, trilha_sinais
 from .schema import sinais as fila
 
 AUTOR = "sistema:plantao"
@@ -173,20 +173,15 @@ async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
             i["sinal_id"],
         )
     )
-    decisoes = {}
-    for nome, tabela in (("parsers", propostas), ("adaptadores", adaptadores)):
-        c = tabela.c
-        cond = c.estado == "avaliada"
-        if nome == "parsers":
-            cond = cond & _decidivel()
-        decisoes[nome] = {
-            "total": await conn.scalar(select(func.count()).select_from(tabela).where(cond)),
-            "ids": list(
-                (
-                    await conn.execute(select(c.id).where(cond).order_by(c.id).limit(limite))
-                ).scalars()
-            ),
+    c = propostas.c
+    espera = (c.estado == "avaliada") & _decidivel()
+    ids = await conn.execute(select(c.id).where(espera).order_by(c.id).limit(limite))
+    decisoes = {
+        "parsers": {
+            "total": await conn.scalar(select(func.count()).select_from(propostas).where(espera)),
+            "ids": list(ids.scalars()),
         }
+    }
     fim = await conn.scalar(
         select(func.max(relatorios.c.fim)).where(relatorios.c.destino == "plantao")
     )

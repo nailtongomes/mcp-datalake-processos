@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.19.0: menos ferramentas, nota por fonte](docs/versao-0190.md) · [0.18.0: o que os textos dizem](docs/versao-0180.md) · [0.17.0: ficha completa, com ajuda de IA de fora](docs/versao-0170.md) · [0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.20.0: formato do cliente por exemplo](docs/versao-0200.md) · [0.19.0: menos ferramentas, nota por fonte](docs/versao-0190.md) · [0.18.0: o que os textos dizem](docs/versao-0180.md) · [0.17.0: ficha completa, com ajuda de IA de fora](docs/versao-0170.md) · [0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -372,7 +372,8 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, leitor, ia | Documentos com ids e links, e onde o processo está em cada sistema (leitor: só a carteira) |
 | `GET /v1/localizar?sistema=&id_interno=` | robo, ia | Do id interno de um sistema para o CNJ |
 | `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?, versao_base?}`; com `versao_base`, devolve `desatualizadas` (D-60) |
-| `GET /v1/classificacoes/pendentes?por=&etiqueta=` · `POST /v1/classificacoes` | ia | Onde a leitura de uma IA de fora ajuda, e a resposta dela (D-152): completa, desempata, corrige ou vira sugestão; ensaia por padrão |
+| `GET /v1/classificacoes/pendentes?por=&etiqueta=&trechos=` · `POST /v1/classificacoes` | ia | Onde a leitura de uma IA de fora ajuda, e a resposta dela (D-152): completa, desempata, corrige ou vira sugestão; ensaia por padrão. Com `trechos`, cada pergunta vem com os pedaços do texto (D-168) |
+| `GET /v1/indicadores/sugestoes` | ia | O que a IA leu do mesmo jeito em vários processos, com a regra pronta e testada nos casos (D-169) |
 | `GET /v1/entidades/{entidade}/anotacoes?historico=` | ia | Anotações atuais (ou todas) |
 | `DELETE /v1/anotacoes/{id}` | ia | Retira uma anotação (fica no histórico) |
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
@@ -383,7 +384,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "dias"?}`; renovar mantém o segredo (D-104) |
 | `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
 | `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
-| `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O JSON Schema do cliente; ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas` (D-105) |
+| `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O formato do cliente, a partir de um `exemplo` preenchido ou de uma tabela `de_para` (ou de um JSON Schema); ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas`, que também aceita `modelo_csv` (D-105, D-165) |
 | `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106); `.../texto`: o texto, em pedaços (D-151) |
 | `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: anexa um PDF baixado, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
@@ -726,4 +727,4 @@ para API privada, em `src/datalake/api/coletores/`.
 - **Documentos além da petição inicial** (sentença, decisão, contestação) e análises de IA
   como fontes (`llm-xyz:<cnj>:analise-...`) entrando na mesma visão.
 - Bruto em arquivos SQLite mensais, separados do banco vivo (D-26), quando o volume real pedir;
-  PostgreSQL depois disso. Adaptadores para os schemas dos clientes.
+  PostgreSQL depois disso.

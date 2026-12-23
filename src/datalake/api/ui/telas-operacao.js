@@ -16,7 +16,7 @@ Object.assign(OPERACAO, {
         <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
       <details style="margin-top:12px"><summary>Ligar um agente de IA ou um robô</summary>
         <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre.</p>
-        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia", "/mcp?perfil=curadoria"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
+        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia (é o que vem sem perfil)", "/mcp"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp?perfil=completo"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
     det('<p class="apagado">Escolha um item da fila para resolver aqui.</p>');
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("button"); if (!b) return;

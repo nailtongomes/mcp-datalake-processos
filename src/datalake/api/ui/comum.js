@@ -80,7 +80,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras"};
 
 async function contadores() {
   try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }

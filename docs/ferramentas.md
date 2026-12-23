@@ -13,8 +13,8 @@ O token decide o que se pode usar. O perfil, no endereço, decide o que aparece:
 | `/mcp?perfil=parsers` | pendências, testes e propostas de script |
 | `/mcp?perfil=completo` | tudo o que o token pode usar |
 
-Sem perfil, o cliente recebe o essencial e a equipe recebe tudo. Uma ferramenta que não
-aparece continua respondendo a quem tem permissão.
+Sem perfil, o cliente recebe o essencial, e a IA da equipe e o curador, a curadoria. Uma
+ferramenta que não aparece continua respondendo a quem tem permissão.
 
 | Ferramenta | Faz | Perfis | O que é |
 | --- | --- | --- | --- |
@@ -38,29 +38,26 @@ aparece continua respondendo a quem tem permissão.
 | `anotar_processos` | grava | curadoria | (ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, valor estimado, próximo ato). |
 | `arquivar_script_local` | decide | parsers | (ia vê, curador arquiva) Parsers que só existem nesta instalação. |
 | `buscar_pessoa` | lê | consulta, curadoria | Pessoas e advogados com este nome (aceita omitir S.A. |
-| `capturas_pendentes` | lê | parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando para rodar na sua máquina. |
-| `casos_para_ia` | lê | curadoria | (ia ou curador) Em que processos ler o texto ajuda, onde as regras não chegam: fontes em `conflito`, campo em `falta`, processo que nenhuma IA leu. |
+| `capturas_pendentes` | lê | curadoria, parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando para rodar na sua máquina. |
+| `casos_para_ia` | lê | curadoria | (ia ou curador) Processos em que ler o texto ajuda, onde as regras não chegam: fontes em `conflito`, campo em `falta`, processo que nenhuma IA leu. |
 | `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
-| `coletores` | lê | parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |
+| `coletores` | lê | curadoria, parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |
 | `conferir_base` | lê | curadoria | (robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais a base não tem, só tem o número (minima), tem sem a capa ou os andamentos (incompleta), tem com captura mais velha que `dias` ou tem em dia, e quais já têm pedido em aberto. |
-| `consultar_adaptadores` | lê | completo | Lista versões. |
-| `consultar_auditoria` | lê | curadoria | Últimos 30 registros de auditoria, opcionalmente filtrados por ação. |
+| `consultar_auditoria` | lê | completo | Últimos 30 registros de auditoria, opcionalmente filtrados por ação. |
 | `consultar_script` | lê | parsers | Os parsers. |
 | `consultar_sql` | lê | consulta, curadoria | Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens, já limitadas ao que o token enxerga. |
 | `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco". |
 | `criar_compartilhamento` | decide | curadoria | Curador. |
-| `decidir_adaptador` | decide | completo | Somente curador. |
 | `decidir_proposta` | decide | parsers | Curador. |
 | `decidir_regra_de_indicador` | decide | parsers | (curador) Decide a proposta `codigo`: aprovar põe em uso e refaz as fichas. |
 | `decidir_solicitacao` | decide | curadoria | IA ou curador. |
 | `decidir_versao` | decide | parsers | (curador) Põe em uso uma versão de coletor ou roteiro: aprova o rascunho ou volta a uma anterior (as cinco últimas aprovadas ficam guardadas). |
 | `decidir_vigia` | decide | curadoria | Só o curador. |
-| `definir_formato` | grava | curadoria | O JSON Schema em que o cliente quer receber os processos (um por cliente; gravar substitui o anterior). |
+| `definir_formato` | grava | curadoria | O formato em que o cliente quer receber os processos (um por cliente). |
 | `descartar_pendencia` | decide | parsers | Curador. |
 | `enviar_relacao` | grava | curadoria | (robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier: planilha colada, CSV, lista de objetos ou de linhas. |
 | `etiquetar_processos` | grava | curadoria | (ia ou curador) Põe ou tira etiquetas de até 500 processos. |
 | `exportar_ab2l` | lê | consulta, curadoria, parsers | Ficha processo-v2 AB2L. |
-| `exportar_ficha` | lê | completo | Aplica um adaptador ativo à ficha consolidada da carteira autorizada. |
 | `ficha_processo` | lê | consulta, curadoria, parsers | A ficha de um processo em Markdown: capa, partes, indicadores, andamentos, publicações, documentos, conflitos entre fontes e de onde veio cada dado. |
 | `fichas_em_espera` | decide | curadoria, parsers | Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada sozinho. |
 | `ingerir_bruto` | grava | curadoria, parsers | Robô, IA ou curador. |
@@ -70,7 +67,7 @@ aparece continua respondendo a quem tem permissão.
 | `listar_referencias` | lê | parsers | Capturas conferidas, que servem de prova contra regressão. |
 | `listar_sinais` | lê | curadoria, parsers | Até 30 avisos de problema de clientes e operadores. |
 | `manter_atualizado` | decide | curadoria | (ia ou curador) Recaptura a cada `dias` um processo (`numero`) ou tudo o que tiver a `etiqueta`, inclusive o que a ganhar depois. |
-| `meu_formato` | lê | curadoria | O JSON Schema próprio do cliente e de onde sai cada campo. |
+| `meu_formato` | lê | curadoria | O formato próprio do cliente e de onde sai cada campo. |
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
@@ -78,24 +75,22 @@ aparece continua respondendo a quem tem permissão.
 | `pendencias` | lê | parsers | (ia ou supervisor) Capturas pendentes, agrupadas pela forma: id do grupo, tipo, fonte, formato, quantas e o erro de exemplo. |
 | `perfil_pessoa` | lê | consulta, curadoria | Retrato de uma pessoa (CPF ou CNPJ) ou advogado (OAB com UF): quantos processos, em que polo, tribunais, classes, desfechos, distribuição por ano e nos últimos 12 meses, contrapartes e advogados (ou clientes da OAB), sinais medidos para análise de litigância e contatos com a fonte (token de cliente: só de quem está na carteira). |
 | `preparar_reparo` | lê | parsers | O que é preciso para consertar um parser, com amostras mascaradas. |
-| `propor_adaptador` | grava | completo | Defina transformar(ficha) em Python. |
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |
 | `propor_script` | grava | parsers | (ia) Propõe um script (Python com TIPO, VERSAO, reconhece(item) e extrai(item)). |
 | `propostas_de_script` | lê | parsers | Lista por estado. |
 | `reanalisar` | decide | parsers | Lê de novo as capturas guardadas, com os parsers em uso. |
 | `receitas` | lê | consulta, curadoria, parsers | Como fazer cada tarefa comum pela API, com o pedido pronto: sem `caso`, o índice; com `caso` (o nome que vier no índice; para clientes, comece por "cliente"), a receita. |
-| `registrar_diagnostico` | grava | curadoria, parsers | (ia ou curador) Registra diagnóstico interno de um sinal aberto. |
+| `registrar_diagnostico` | grava | parsers | (ia ou curador) Registra diagnóstico interno de um sinal aberto. |
 | `regras_de_indicador` | lê | parsers | (ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos textos. |
 | `remover_formato` | decide | curadoria | Apaga o formato próprio do cliente; a ficha padrão continua. |
 | `reportar_problema` | grava | consulta, curadoria | Registra algo errado, faltando ou desatualizado numa ficha (ou no serviço). |
 | `reprocessar_grupo` | decide | parsers | Curador. |
 | `resolver_conflitos` | decide | curadoria | Decide até 200 conflitos de uma vez, cada um com `valor` (um dos listados) ou `fonte`. |
-| `roteiros` | lê | parsers | (robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter, filtros que funcionam e cuidados de cada fonte. |
+| `roteiros` | lê | curadoria, parsers | (robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter, filtros que funcionam e cuidados de cada fonte. |
 | `salvar_coletor` | grava | parsers | (ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina. |
 | `salvar_referencia` | grava | parsers | Curador. |
 | `salvar_roteiro` | grava | parsers | (ia ou curador) Guarda em Markdown como usar um ou mais `coletores`: comandos, células de Jupyter, filtros, limites e campos instáveis da fonte. |
 | `situacao_do_servico` | lê | curadoria | Saúde do datalake: eficiência em seis sinais, atraso da fila, pendências, robôs parados, falhas recentes e melhorias sugeridas. |
-| `testar_adaptador` | lê | completo | IA. |
 | `testar_captura` | lê | parsers | (robô, ia ou curador) Algum parser entende esta saída? Passa até 20 capturas pelo mesmo caminho de verdade e diz qual parser leu e o que tirou, sem gravar nada. |
 | `testar_script` | lê | parsers | IA. |
 | `ver_operacao` | lê | curadoria, parsers | Como vai a leitura das capturas. |

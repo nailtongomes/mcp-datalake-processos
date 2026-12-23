@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import contextlib
+import copy
 import shutil
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp.server.mcpserver.tools.base import Tool
+from sqlalchemy.engine import make_url
 
 from datalake.api.app import create_app
 from datalake.config import Settings
+from datalake.db import migrate
 from datalake.servicos import Servicos
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -24,6 +30,54 @@ TOKENS = {
     "ia": "ia-token-0123456789abcdefgh",
     "curador": "curador-token-0123456789abcd",
 }
+
+
+# --- Preparo mais barato (D-164). Só o preparo: cada teste continua com banco, pacote e app dele.
+
+
+@pytest.fixture(scope="session")
+def banco_pronto(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Um banco vazio já na última migration, montado uma vez por execução."""
+    destino = tmp_path_factory.mktemp("banco") / "pronto.db"
+    migrate(Settings(database_url=f"sqlite+aiosqlite:///{destino}", tokens=[]))
+    with contextlib.closing(sqlite3.connect(destino)) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # o arquivo sozinho tem tudo
+    return destino
+
+
+@pytest.fixture(autouse=True)
+def _migrar_por_copia(banco_pronto: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Banco novo nasce da cópia; o que já existe passa pelas migrations de verdade. Quem testa
+    migration chama ``datalake.db.migrate``, que não muda aqui."""
+
+    def migrar(settings: Settings) -> None:
+        caminho = make_url(settings.database_url).database if settings.is_sqlite else None
+        if not caminho or caminho == ":memory:" or Path(caminho).exists():
+            migrate(settings)
+            return
+        Path(caminho).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(banco_pronto, caminho)
+
+    monkeypatch.setattr("datalake.servicos.migrate", migrar)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ferramentas_uma_vez() -> Iterator[None]:
+    """O esquema dos argumentos de cada ferramenta do MCP sai da assinatura, que não muda entre um
+    app e outro: monta na primeira vez e depois só troca a função (que é a do app do teste)."""
+    original = Tool.from_function.__func__  # type: ignore[attr-defined]
+    prontas: dict[Any, Tool] = {}
+
+    def from_function(cls: type[Tool], fn: Any, *args: Any, **kw: Any) -> Tool:
+        chave = (fn.__code__, repr(fn.__defaults__), repr(fn.__kwdefaults__), repr((args, kw)))
+        if (pronta := prontas.get(chave)) is None:
+            pronta = prontas[chave] = original(cls, fn, *args, **kw)
+        novos = {"fn": fn, "parameters": copy.deepcopy(pronta.parameters)}
+        return pronta.model_copy(update=novos)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Tool, "from_function", classmethod(from_function))
+        yield
 
 
 def cabecalho(papel: str) -> dict[str, str]:
