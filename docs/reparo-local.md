@@ -3,6 +3,28 @@
 Use sessões separadas para investigação (ia) e publicação (curador).
 Os pedidos abaixo podem ser enviados ao agente local.
 
+## O caminho curto (0.22.0)
+
+O programa baixa o parser, o schema e os casos, testa tudo na sua máquina e envia a proposta. Ponha `DATALAKE_URL` e
+`DATALAKE_TOKEN` no `.env` da pasta.
+
+```bash
+uv run reparo.py baixar
+```
+
+Edite `reparo/parser.py`, aumentando `VERSAO`, e teste quantas vezes precisar:
+
+```bash
+uv run reparo.py testar
+```
+
+```bash
+uv run reparo.py enviar
+```
+
+O serviço avalia tudo de novo, e o curador decide. Os casos são dados reais: a pasta recusa o Git sozinha. O resto desta
+página é o mesmo trabalho pelo MCP, sem terminal.
+
 ## Quando falta um parser
 
 1. **IA** — “Liste as falhas com `pendencias`. Use `amostra_pendencia` no grupo mais antigo. Identifique o formato e prepare um parser com exemplos de entrada e saída.”

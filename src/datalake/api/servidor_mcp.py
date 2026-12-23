@@ -32,6 +32,7 @@ from .. import __version__
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from .auth import Autenticador, Identidade
 from .declaracao import (
+    COMPLETO,
     FERRAMENTAS,
     PERFIS,
     SUBSTITUIDAS,
@@ -760,11 +761,6 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return await leitura(ctx, f"/v1/sinais/{sinal_id}")
         return await leitura(ctx, "/v1/sinais", estado=estado, limite=30)
 
-    @declarar(servidor, "leitura", "ver_auditoria", perfis="")
-    async def consultar_auditoria(ctx: Context, acao: str | None = None) -> str | CallToolResult:
-        """Últimos 30 registros de auditoria, opcionalmente filtrados por ação."""
-        return await leitura(ctx, "/v1/auditoria", acao=acao, limite=30)
-
     @declarar(servidor, "leitura", "grupos", perfis="parsers")
     async def pendencias(ctx: Context) -> str | CallToolResult:
         """(ia ou supervisor) Capturas pendentes, agrupadas pela forma: id do grupo, tipo,
@@ -1232,20 +1228,25 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     @declarar(servidor, "decisao", "criar_compartilhamento", perfis="curadoria")
     async def criar_compartilhamento(
         ctx: Context,
-        cliente: str,
+        cliente: str | None = None,
         acesso: Literal["etiqueta", "geral"] | None = None,
         etiqueta: str | None = None,
         pedidos: Literal["nao", "revisar", "direto"] | None = None,
         nome: str | None = None,
         dias: int = 30,
         solicitar: bool = False,
+        agente: str | None = None,
+        permissoes: list[Literal["capturar", "propor", "ler"]] | None = None,
+        fontes: list[str] | None = None,
+        por_dia: int | None = None,
     ) -> str | CallToolResult:
         """Curador. Token de leitura (MCP, API e painel) para um cliente. Só ``cliente`` basta:
         ele vê os processos com a etiqueta cliente_<nome>, atuais e futuros. ``etiqueta``: outra
         etiqueta para cliente novo. ``acesso="geral"``: a base inteira, em todos os tokens dele;
         confirme com o curador. ``pedidos``: se pode pedir captura (direto aos robôs ou com
-        revisão). ``nome``: de quem é o token. O segredo aparece uma única vez. Não o inclua em
-        logs ou canais públicos."""
+        revisão). ``nome``: de quem é o token. Para um agente seu, no lugar de cliente: ``agente``,
+        ``permissoes`` e, se quiser, ``fontes`` (tjrn-*) e o limite ``por_dia``. O segredo aparece
+        uma única vez: não o ponha em logs ou canais públicos."""
         return await postar(
             ctx,
             "/v1/compartilhamentos",
@@ -1256,6 +1257,10 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             nome=nome,
             dias=dias,
             solicitar=solicitar,
+            agente=agente,
+            permissoes=permissoes or [],
+            fontes=fontes or [],
+            por_dia=por_dia,
         )
 
     @declarar(
@@ -1272,23 +1277,36 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         pedidos: Literal["nao", "revisar", "direto"] | None = None,
         nome: str | None = None,
         revogar: bool = False,
+        permissoes: list[Literal["capturar", "propor", "ler"]] | None = None,
+        fontes: list[str] | None = None,
+        por_dia: int | None = None,
     ) -> str | CallToolResult:
         """Curador. Renova por ``dias`` a partir de hoje, muda o modo de pedidos ou o nome, sem
-        trocar o token que o cliente já usa. ``revogar=true``: encerra o acesso na hora."""
+        trocar o token já em uso; no de um agente, ``permissoes``, ``fontes`` ([]: todas) e
+        ``por_dia`` (0: sem limite). ``revogar=true``: encerra o acesso na hora."""
+        novo = {
+            "dias": dias,
+            "pedidos": pedidos,
+            "nome": nome,
+            "permissoes": permissoes,
+            "fontes": fontes,
+            "por_dia": por_dia,
+        }
         if revogar:
-            if dias is not None or pedidos is not None or nome is not None:
+            if any(v is not None for v in novo.values()):
                 return falha("Revogar vai sozinho. Nada mudou.", "Mande só codigo e revogar=true.")
             return await postar(ctx, f"/v1/compartilhamentos/{codigo}/revogar")
         return await mudar(
             ctx,
             "PATCH",
             f"/v1/compartilhamentos/{codigo}",
-            json={"dias": dias, "pedidos": pedidos, "nome": nome},
+            json=novo,
         )
 
     @declarar(servidor, "leitura", "listar_compartilhamentos", perfis="curadoria")
     async def listar_compartilhamentos(ctx: Context) -> str | CallToolResult:
-        """Curador. Credenciais ativas e vencidas, com acesso e uso, sem revelar tokens."""
+        """Curador. Acessos de clientes, ativos e vencidos, e os ``agentes``: o que cada um pode, o
+        gasto de hoje e o que fez e acertou em 30 dias. Sem revelar tokens."""
         return await leitura(ctx, "/v1/compartilhamentos")
 
     @declarar(
@@ -1420,7 +1438,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``cliente``."""
         return await leitura(ctx, "/v1/modelo", cliente=cliente)
 
-    @declarar(servidor, "registro", "definir_modelo", perfis="curadoria")
+    @declarar(servidor, "registro", "definir_modelo", "remover_modelo", perfis="curadoria")
     async def definir_formato(
         ctx: Context,
         exemplo: dict[str, Any] | str | None = None,
@@ -1429,6 +1447,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         aplicar: bool = False,
         numero: str | None = None,
         cliente: str | None = None,
+        remover: bool = False,
     ) -> str | CallToolResult:
         """O formato em que o cliente quer receber os processos (um por cliente). Mande ``exemplo``:
         um processo da carteira preenchido como o sistema dele mostra (objeto, ou cabeçalho e linha
@@ -1436,21 +1455,20 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``diferencas``. Corrija só o que mudou em ``de_para``, junto com o exemplo:
         {"NM_ADVERSO": "partes[polo=passivo].nome", "TP_POLO": {"de": "polo", "troca":
         {"ativo": "A"}}, "ORIGEM": {"fixo": "X"}}. ``esquema``: se ele já tem um JSON Schema.
-        Só ensaia até aplicar=true. IA e curador informam ``cliente``."""
+        Só ensaia até aplicar=true. IA e curador informam ``cliente``. ``remover=true``, sozinho,
+        apaga o formato; a ficha padrão continua."""
+        dono = {"cliente": cliente} if cliente else {}
+        if remover:
+            if exemplo or de_para or esquema or aplicar:
+                return falha("Remover vai sozinho. Nada mudou.", "Mande só remover=true.")
+            return await mudar(ctx, "DELETE", "/v1/modelo", params=dono)
         corpo = {"exemplo": exemplo, "de_para": de_para, "esquema": esquema, "numero": numero}
         return await mudar(
             ctx,
             "PUT",
             "/v1/modelo",
-            params={"cliente": cliente} if cliente else {},
+            params=dono,
             json={**{k: v for k, v in corpo.items() if v is not None}, "aplicar": aplicar},
-        )
-
-    @declarar(servidor, "decisao", "remover_modelo", perfis="curadoria")
-    async def remover_formato(ctx: Context, cliente: str | None = None) -> str | CallToolResult:
-        """Apaga o formato próprio do cliente; a ficha padrão continua."""
-        return await mudar(
-            ctx, "DELETE", "/v1/modelo", params={"cliente": cliente} if cliente else {}
         )
 
     @declarar(
@@ -1509,10 +1527,12 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return await postar(ctx, "/v1/solicitacoes:decidir", ids=codigos, **dados)
         return await postar(ctx, f"/v1/solicitacoes/{codigo}/decidir", **dados)
 
-    from . import ferramentas_agentes, ferramentas_operacao  # usam os ajudantes deste módulo
+    # Usam os ajudantes deste módulo.
+    from . import ferramentas_agentes, ferramentas_operacao, ferramentas_tarefas
 
     ferramentas_agentes.registrar(servidor, api)
     ferramentas_operacao.registrar(servidor, api)
+    ferramentas_tarefas.registrar(servidor, api)
     return servidor
 
 
@@ -1572,10 +1592,14 @@ class _Protegido:
                 await JSONResponse({"detail": aviso}, status_code=400)(scope, receive, send)
                 return
             cliente = ident.escopo is not None
-            nome = nome or perfil_padrao(cliente, ident.papel)
+            # A lista de um agente já é curta: aparece tudo o que ele pode.
+            nome = nome or (COMPLETO if ident.agente else perfil_padrao(cliente, ident.papel))
             antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
             validade = ident.aviso_validade
-            texto = _guia.set(guia(cliente, nome) + (f"\nAviso: {validade}\n" if validade else ""))
+            permitido = ident.agente.permissoes if ident.agente else None
+            texto = _guia.set(
+                guia(cliente, nome, permitido) + (f"\nAviso: {validade}\n" if validade else "")
+            )
             try:
                 await self.app(scope, receive, send)
             finally:

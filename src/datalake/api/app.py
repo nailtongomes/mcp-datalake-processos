@@ -19,6 +19,7 @@ from sqlalchemy import insert
 from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import __version__, backup, pedidos, profundidade, radar, remoto, telemetria
+from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
 from ..config import Settings
 from ..manutencao import descartar_corpos
@@ -40,6 +41,7 @@ from . import (
     rotas,
     vigiar,
 )
+from . import tarefas as tarefas_dos_agentes
 from . import textos as rotas_de_texto
 from .auth import Autenticador
 from .portal import router as portal_router
@@ -221,6 +223,14 @@ def create_app(
     async def _nao_encontrado(_: Request, exc: NaoEncontrado) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
 
+    @app.exception_handler(LimiteDoDia)
+    async def _limite_do_dia(_: Request, exc: LimiteDoDia) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=429)
+
+    @app.exception_handler(ForaDoAcesso)
+    async def _fora_do_acesso(_: Request, exc: ForaDoAcesso) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+
     @app.exception_handler(pedidos.EstadoInvalido)
     async def _estado(_: Request, exc: pedidos.EstadoInvalido) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
@@ -242,9 +252,10 @@ def create_app(
     vigiar.registrar(app, servicos, auditar)
     oauth.registrar(app, servicos, auditar)
     agentes.registrar(app, servicos, c.retrato, c.fontes_piorando)
-    classificador.registrar(app, servicos, auditar)
+    c.pendentes = classificador.registrar(app, servicos, auditar)
     rotas_de_texto.registrar(app, servicos)
     ajustes.registrar(app, servicos, auditar, c.publicador)
+    tarefas_dos_agentes.registrar(app, c)
     rotas.registrar(app, c)
     c.indice_perfis = capacidades.indexar(app)
     return app

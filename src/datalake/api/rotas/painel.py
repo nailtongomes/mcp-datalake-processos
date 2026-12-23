@@ -21,6 +21,7 @@ SCRIPTS = (
     "comum",
     "telas-processos",
     "telas-clientes",
+    "telas-agentes",
     "telas-scripts",
     "telas-operacao",
     "partida",

@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select
 
-from ... import conhecimento, consultas, faltas, pedidos
+from ... import conhecimento, consultas, faltas, pausas, pedidos
 from ...analises import Filtro
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
@@ -213,37 +213,37 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return r
 
     @app.post("/v1/pedidos:reservar", tags=["pedidos"])
-    async def reservar_pedidos(corpo: ReservaIn, _: Identidade = robo) -> dict[str, Any]:
+    async def reservar_pedidos(corpo: ReservaIn, ident: Identidade = robo) -> dict[str, Any]:
         """O worker logado num sistema pega um bloco. Atender = enviar a captura pelo
         ``POST /v1/brutos`` (o pedido fecha sozinho); não deu = ``/responder``. Com ``espera``,
         a chamada aguarda até esse tempo por pedido novo em vez de o robô consultar em laço."""
         prazo = time.monotonic() + min(corpo.espera, settings.pedidos_espera_max_seconds)
         while True:
             evento = servicos.sinal_pedidos.atual()
-            async with servicos.db.escrita() as conn:
-                itens = await pedidos.reservar(
-                    conn,
-                    servicos.biblioteca,
-                    corpo.sistema,
-                    corpo.worker,
-                    corpo.n,
-                    settings.pedidos_reserva_seconds,
-                    settings.pedidos_max_tentativas,
-                    corpo.pecas,
-                    corpo.tribunais,
-                )
+            itens = await c.reservar(
+                ident, corpo.sistema, corpo.n, corpo.worker, corpo.pecas, corpo.tribunais
+            )
             restante = prazo - time.monotonic()
             if itens or restante <= 0:
-                return {"pedidos": itens, "reserva_seconds": settings.pedidos_reserva_seconds}
+                async with servicos.db.leitura() as conn:
+                    parou = await pausas.atuais(conn)
+                pausa = next((p for p in parou if p["sistema"] == corpo.sistema), None)
+                return {
+                    "pedidos": itens,
+                    "reserva_seconds": settings.pedidos_reserva_seconds,
+                    **({"pausa": pausa} if pausa else {}),
+                }
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(evento.wait(), restante)
 
     @app.post("/v1/pedidos/{pedido_id}/responder", tags=["pedidos"])
     async def responder_pedido(
-        pedido_id: int, corpo: RespostaIn, _: Identidade = robo
+        pedido_id: int, corpo: RespostaIn, ident: Identidade = robo
     ) -> dict[str, Any]:
         """Não deu para atender: ``nao_encontrado`` (passa ao próximo sistema), ``sem_acesso``
-        (segredo, sigilo), ``inexistente`` (a peça não existe) ou ``erro`` (tenta de novo)."""
+        (segredo, sigilo), ``inexistente`` (a peça não existe), ``erro`` (tenta de novo),
+        ``fora_do_ar`` (a fonte para e volta mais tarde), ``login_vencido`` (a fonte para até alguém
+        renovar) ou ``devolvido`` (volta para a fila sem gastar tentativa)."""
         async with servicos.db.escrita() as conn:
             try:
                 r = await pedidos.responder(
@@ -254,6 +254,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     corpo.sistema,
                     corpo.motivo,
                     settings.pedidos_max_tentativas,
+                    ident.quem,
+                    so_de=ident.quem if ident.agente else None,
                 )
             except LookupError as exc:
                 raise NaoEncontrado(str(exc)) from exc

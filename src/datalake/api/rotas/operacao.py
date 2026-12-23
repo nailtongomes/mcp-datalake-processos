@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import insert, select
 
 from ... import arquivo_frio, estados, plantao, radar, referencias, reparo
+from ...agentes_ia import LER
 from ...chaves import normalizar_entidade
 from ...pipeline import NaoEncontrado, carregar_corpo
 from ...schema import auditoria, brutos, conteudos, entidades, relatorios
@@ -91,6 +92,28 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 [bruto_id] if bruto_id else ids,
                 normalizar_entidade(entidade) if entidade else None,
             )
+
+    @app.get("/v1/operacao/kit")
+    async def kit_de_reparo(
+        grupo_id: int | None = Query(None, gt=0),
+        script: str | None = Query(None, min_length=1, max_length=120),
+        mascarar: bool = Query(False, description="troca nomes, números e valores"),
+        ident: Identidade = ia,
+    ) -> dict[str, Any]:
+        """O que o ``/reparo.py`` baixa para consertar um parser na sua máquina: código, schema e
+        casos. Agente sem a permissão ``ler`` recebe os casos mascarados."""
+        original = not mascarar and ident.pode(LER)
+        async with servicos.db.leitura() as conn:
+            r = await reparo.kit(conn, servicos.biblioteca, grupo_id, script, original)
+        ids = [caso["bruto_id"] for caso in r["casos"] if "bruto_id" in caso]
+        await auditar(
+            servicos,
+            ident,
+            "baixar_kit",
+            f"grupo:{grupo_id}" if grupo_id else script,
+            {"original": original, "ids": ids},
+        )
+        return r
 
     @app.get("/v1/operacao/capturas/{entidade}")
     async def inspecionar_captura(
@@ -300,6 +323,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "Use propor_script com grupo_id e exemplos. Aguarde o curador.",
             ],
         )
+
+    c.preparar_reparo = preparar_reparo
 
     @app.get("/v1/referencias/{id}")
     async def consultar_referencia(id: int, _: Identidade = operacao) -> dict[str, Any]:

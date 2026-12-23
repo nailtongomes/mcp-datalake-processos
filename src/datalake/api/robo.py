@@ -50,6 +50,14 @@ class Inexistente(Exception):
     """O processo existe, mas não tem esta peça."""
 
 
+class ForaDoAr(Exception):
+    """O site do tribunal não responde: a fonte para e volta mais tarde, sozinha."""
+
+
+class LoginVencido(Exception):
+    """A senha ou o certificado não entra mais: a fonte para até alguém renovar."""
+
+
 @dataclass
 class Pagina:
     """Uma página como veio do tribunal. O serviço é que a entende: não limpe nada aqui."""
@@ -72,7 +80,10 @@ RESPOSTAS: dict[type[Exception], str] = {
     NaoEncontrado: "nao_encontrado",
     SemAcesso: "sem_acesso",
     Inexistente: "inexistente",
+    ForaDoAr: "fora_do_ar",
+    LoginVencido: "login_vencido",
 }
+PARAM = ("fora_do_ar", "login_vencido")
 ARQUIVO = re.compile(r"(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4})\.([a-z-]+)\.(?:html|json|txt)")
 Captura = Callable[[str, list[str], list[dict[str, Any]]], list[Pagina | Pdf]]
 
@@ -81,8 +92,8 @@ def capturar(numero: str, pecas: list[str], acessos: list[dict[str, Any]]) -> li
     """ESCREVA AQUI. Chamada uma vez por processo, com todas as peças pedidas dele.
 
     ``acessos``: links e ids internos que a base já conhece neste sistema, para ir direto.
-    Levante NaoEncontrado, SemAcesso ou Inexistente quando for o caso; qualquer outro erro é
-    informado e o pedido volta para a fila.
+    Levante NaoEncontrado, SemAcesso, Inexistente, ForaDoAr ou LoginVencido quando for o caso;
+    qualquer outro erro é informado e o pedido volta para a fila.
 
         html = sessao.get(url_do_processo(numero)).text
         return [Pagina("capa", html, origem=url_do_processo(numero))]
@@ -126,20 +137,29 @@ class Robo:
         por_processo: dict[str, list[dict[str, Any]]] = {}
         for p in self.chamar("POST", "/v1/pedidos:reservar", json=corpo)["pedidos"]:
             por_processo.setdefault(p["entidade"], []).append(p)
-        return all([self.tratar(numero, pedidos) for numero, pedidos in por_processo.items()])
+        fila = list(por_processo.items())
+        certo = True
+        for i, (numero, pedidos) in enumerate(fila):
+            resultado = self.tratar(numero, pedidos)
+            certo = certo and resultado != "erro"
+            if resultado in PARAM:  # insistir com o resto só gastaria tempo
+                for _, outros in fila[i + 1 :]:
+                    self.responder(outros, "devolvido", Exception("a fonte parou"))
+                break
+        return certo
 
-    def tratar(self, numero: str, pedidos: list[dict[str, Any]]) -> bool:
+    def tratar(self, numero: str, pedidos: list[dict[str, Any]]) -> str:
         pecas = list(dict.fromkeys(p["peca"] for p in pedidos))
         try:
             achados = self.captura(numero, pecas, pedidos[0]["acessos"])
         except Exception as exc:  # o que for: informa e segue para o próximo processo
             resultado = RESPOSTAS.get(type(exc), "erro")
             self.responder(pedidos, resultado, exc)
-            return resultado != "erro"
+            return resultado
         for a in achados:
             self.entregar(numero, a)
         diga(numero, "entregue", ", ".join(pecas))
-        return True
+        return "entregue"
 
     def da_pasta(self, pasta: Path) -> int:
         """Entrega ``NUMERO.tipo.html|json|txt`` e move para ``enviados``."""

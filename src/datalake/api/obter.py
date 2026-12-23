@@ -133,6 +133,7 @@ def registrar(
                 ultimo["criado_em"],
                 medidos,
                 liberado=visivel,
+                pausa=ultimo["pausa"],
             )
         return visivel, saida
 

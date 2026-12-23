@@ -56,6 +56,19 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "cliente": None,
                 "token": ident.impressao,
             }
+        if ident.agente:
+            return {
+                "papel": "agente",
+                "nome": ident.agente.nome,
+                "cliente": None,
+                "permissoes": sorted(ident.agente.permissoes),
+                "fontes": list(ident.agente.fontes),
+                "por_dia": ident.agente.por_dia,
+                "token": ident.impressao,
+                "expira_em": ident.expira_em,
+                "dias_restantes": ident.dias_restantes,
+                "aviso": ident.aviso_validade,
+            }
         if ident.compartilhado:
             return {
                 "papel": "leitor",

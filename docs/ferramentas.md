@@ -43,7 +43,6 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
 | `coletores` | lê | curadoria, parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |
 | `conferir_base` | lê | curadoria | (robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais a base não tem, só tem o número (minima), tem sem a capa ou os andamentos (incompleta), tem com captura mais velha que `dias` ou tem em dia, e quais já têm pedido em aberto. |
-| `consultar_auditoria` | lê | completo | Últimos 30 registros de auditoria, opcionalmente filtrados por ação. |
 | `consultar_script` | lê | parsers | Os parsers. |
 | `consultar_sql` | lê | consulta, curadoria | Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens, já limitadas ao que o token enxerga. |
 | `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco". |
@@ -55,6 +54,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `decidir_vigia` | decide | curadoria | Só o curador. |
 | `definir_formato` | grava | curadoria | O formato em que o cliente quer receber os processos (um por cliente). |
 | `descartar_pendencia` | decide | parsers | Curador. |
+| `devolver_tarefa` | grava | curadoria, parsers | O que não deu para fazer. |
 | `enviar_relacao` | grava | curadoria | (robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier: planilha colada, CSV, lista de objetos ou de linhas. |
 | `etiquetar_processos` | grava | curadoria | (ia ou curador) Põe ou tira etiquetas de até 500 processos. |
 | `exportar_ab2l` | lê | consulta, curadoria, parsers | Ficha processo-v2 AB2L. |
@@ -78,15 +78,15 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |
 | `propor_script` | grava | parsers | (ia) Propõe um script (Python com TIPO, VERSAO, reconhece(item) e extrai(item)). |
 | `propostas_de_script` | lê | parsers | Lista por estado. |
+| `proxima_tarefa` | grava | curadoria, parsers | O trabalho mais útil de agora, reservado para você, com tudo junto e o `como`: `pedidos`, `parser` quebrado, `fonte` que piorou ou `leitura` de textos. |
 | `reanalisar` | decide | parsers | Lê de novo as capturas guardadas, com os parsers em uso. |
 | `receitas` | lê | consulta, curadoria, parsers | Como fazer cada tarefa comum pela API, com o pedido pronto: sem `caso`, o índice; com `caso` (o nome que vier no índice; para clientes, comece por "cliente"), a receita. |
 | `registrar_diagnostico` | grava | parsers | (ia ou curador) Registra diagnóstico interno de um sinal aberto. |
 | `regras_de_indicador` | lê | parsers | (ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos textos. |
-| `remover_formato` | decide | curadoria | Apaga o formato próprio do cliente; a ficha padrão continua. |
 | `reportar_problema` | grava | consulta, curadoria | Registra algo errado, faltando ou desatualizado numa ficha (ou no serviço). |
 | `reprocessar_grupo` | decide | parsers | Curador. |
 | `resolver_conflitos` | decide | curadoria | Decide até 200 conflitos de uma vez, cada um com `valor` (um dos listados) ou `fonte`. |
-| `roteiros` | lê | curadoria, parsers | (robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter, filtros que funcionam e cuidados de cada fonte. |
+| `roteiros` | lê | parsers | (robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter, filtros que funcionam e cuidados de cada fonte. |
 | `salvar_coletor` | grava | parsers | (ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina. |
 | `salvar_referencia` | grava | parsers | Curador. |
 | `salvar_roteiro` | grava | parsers | (ia ou curador) Guarda em Markdown como usar um ou mais `coletores`: comandos, células de Jupyter, filtros, limites e campos instáveis da fonte. |

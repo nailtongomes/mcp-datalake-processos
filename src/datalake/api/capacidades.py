@@ -37,10 +37,39 @@ def indexar(app: FastAPI) -> dict[str, frozenset[str]]:
     return indice
 
 
+def _validade(ident: Identidade) -> dict[str, Any]:
+    return {
+        "validade": {
+            "expira_em": ident.expira_em,
+            "dias_restantes": ident.dias_restantes,
+            "aviso": ident.aviso_validade,
+        }
+    }
+
+
+def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str, Any]:
+    """Só o que as permissões dele abrem (D-176)."""
+    assert ident.agente is not None
+    a, rotas = ident.agente, ident.rotas & indice.keys()
+    return {
+        "papel": "agente",
+        "agente": a.nome,
+        "permissoes": sorted(a.permissoes),
+        "fontes": list(a.fontes) or "todas",
+        "por_dia": a.por_dia,
+        "ferramentas": sorted(f.nome for f in FERRAMENTAS.values() if rotas.intersection(f.rotas)),
+        "restricoes": {"listar_sinais": {"sinal_id": "obrigatorio", "somente_proprios": True}},
+        "escopo_cliente": False,
+        **_validade(ident),
+    }
+
+
 def catalogo(
     ident: Identidade, settings: Settings, indice: dict[str, frozenset[str]]
 ) -> dict[str, Any]:
     papel = ident.papel
+    if ident.agente:
+        return _do_agente(ident, indice)
     permitidas = {nome for nome, perfis in indice.items() if papel in perfis}
     if settings.telemetria_publica or papel in ("curador", "supervisor", "ia"):
         permitidas.add("ver_telemetria_md")
@@ -88,15 +117,5 @@ def catalogo(
         "ferramentas": nomes,
         "restricoes": limites,
         "escopo_cliente": ident.escopo is not None,
-        **(
-            {
-                "validade": {
-                    "expira_em": ident.expira_em,
-                    "dias_restantes": ident.dias_restantes,
-                    "aviso": ident.aviso_validade,
-                }
-            }
-            if ident.compartilhado
-            else {}
-        ),
+        **(_validade(ident) if ident.compartilhado else {}),
     }

@@ -630,7 +630,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['sem_mudanca']} já estava(m) assim."
         )
 
-    @declarar(servidor, "leitura", "pendentes", perfis="curadoria")
+    @declarar(servidor, "leitura", "rota_pendentes", perfis="curadoria")
     async def casos_para_ia(
         ctx: Context,
         por: Literal["conflito", "falta", "nunca_lido", "sugestao"] | None = None,
@@ -654,7 +654,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         )
         return r.text if r.status_code == 200 else erro(r)
 
-    @declarar(servidor, "registro", "classificar", perfis="curadoria")
+    @declarar(servidor, "registro", "classificar_leituras", perfis="curadoria")
     async def classificar_processos(
         ctx: Context,
         itens: list[Leitura],

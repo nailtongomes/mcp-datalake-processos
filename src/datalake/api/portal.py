@@ -30,6 +30,7 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 - [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
 - [Captura local](/captura.py): rodar na sua máquina tudo o que falta, importar uma pasta, Jupyter
+- [Conserto de parser](/reparo.py): baixar os casos, testar em segundos e enviar a proposta
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
@@ -97,6 +98,7 @@ def integracoes() -> dict[str, Any]:
         "cliente_consumo": "/consumir.py",
         "captura_local": "/captura.py",
         "robo_modelo": "/robo.py",
+        "conserto_de_parser": "/reparo.py",
         "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
         "painel": "/ui",
@@ -126,6 +128,12 @@ def robo_modelo() -> PlainTextResponse:
 def captura_local() -> PlainTextResponse:
     """Um comando na sua máquina: busca o que falta, roda os scripts aprovados e entrega."""
     return _baixar("captura.py")
+
+
+@router.get("/reparo.py", response_class=PlainTextResponse, tags=["descoberta"])
+def reparo_local() -> PlainTextResponse:
+    """Conserta um parser na sua máquina: baixa os casos, testa e envia a proposta (D-179)."""
+    return _baixar("reparo.py")
 
 
 def _baixar(nome: str) -> PlainTextResponse:

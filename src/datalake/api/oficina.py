@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, update
 from starlette.background import BackgroundTask
 
-from .. import amostras, coletores, ensaio, pedidos, roteiros, versionados, vigias
+from .. import agentes_ia, amostras, coletores, ensaio, pedidos, roteiros, versionados, vigias
 from .. import schema as tabelas
 from ..chaves import normalizar_entidade
 from ..schema import links_amostras
@@ -176,6 +176,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
             )
         teste = await _ensaiar(corpo.amostra) if corpo.amostra else None
         async with db.escrita() as conn:
+            if ident.agente:
+                await agentes_ia.gastar(conn, ident.agente, "propostas")
             r = await coletores.salvar(
                 conn,
                 nome=nome,
@@ -243,13 +245,18 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         sistema: str | None = Query(None, max_length=80),
         peca: str | None = Query(None, max_length=40),
         limite: int = Query(100, ge=1, le=1000),
-        _: Identidade = leitura,
+        ident: Identidade = leitura,
     ) -> dict[str, Any]:
         """O que falta capturar, com o comando pronto para rodar na sua máquina: ``grupos`` são
         os pedidos em aberto por coletor; ``buscas``, as vigias que venceram (D-136)."""
         async with db.leitura() as conn:
             saida = await pedidos.a_capturar(
-                conn, servicos.biblioteca, sistema=sistema, peca=peca, limite=limite
+                conn,
+                servicos.biblioteca,
+                sistema=sistema,
+                peca=peca,
+                limite=limite,
+                atende=ident.agente.atende if ident.agente and ident.agente.fontes else None,
             )
             if sistema or peca:  # quem filtra quer só os pedidos
                 return saida | {"buscas": [], "buscas_sem_coletor": []}
@@ -294,6 +301,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
     ) -> dict[str, Any]:
         """Guarda uma versão nova. Do curador já vale; da IA fica em rascunho até ele aprovar."""
         async with db.escrita() as conn:
+            if ident.agente:
+                await agentes_ia.gastar(conn, ident.agente, "propostas")
             r = await roteiros.salvar(
                 conn,
                 nome=nome,

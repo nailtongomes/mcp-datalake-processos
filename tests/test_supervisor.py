@@ -35,7 +35,7 @@ def test_diagnostico(cliente: Cliente) -> None:
     script = json.loads(_ferramenta(cliente, P, "consultar_script", nome="pje_capa_html"))
     assert script["historico"][0]["sha"] == script["sha"]
     assert "extrai" in script["codigo"] and script["schema"]
-    log = _ferramenta(cliente, P, "consultar_auditoria", acao="leitura_supervisor")
+    log = _ferramenta(cliente, P, "ver_operacao", visao="auditoria", motivo="leitura_supervisor")
     assert "supervisor@plantao" in log and "pendencias/exportar" in log
     assert TOKENS[P] not in log and "formato desconhecido" not in log
     for papel in ("robo", "leitor_a", "leitor_b"):

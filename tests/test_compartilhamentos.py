@@ -51,7 +51,6 @@ def test_leitura_revogavel(cliente: Cliente) -> None:
     # O formato dele (D-105) e o aviso de erro (D-107); obter_processos só lê (D-143).
     assert escrevem == {
         "definir_formato",
-        "remover_formato",
         "reportar_problema",
     }
     assert r["token"] not in cliente.get(URL).text

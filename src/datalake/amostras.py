@@ -70,6 +70,9 @@ FORA = (
     "releituras",
     "ligacoes",
     "textos",
+    "agentes_dia",
+    "pausas",
+    "tarefas",
 )
 
 

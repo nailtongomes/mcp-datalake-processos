@@ -116,7 +116,8 @@ def test_a_equipe_comeca_leve_e_alcanca_o_resto(cliente: Cliente) -> None:
     cliente.processar()
     vistas = ferramentas(cliente, TOKENS["ia"])
     todas = ferramentas(cliente, TOKENS["ia"], "completo")
-    assert {"o_que_fazer_hoje", "capturas_pendentes", "coletores", "roteiros"} <= vistas < todas
+    dia_a_dia = {"o_que_fazer_hoje", "capturas_pendentes", "coletores", "proxima_tarefa"}
+    assert dia_a_dia <= vistas < todas
     assert "listar_referencias" in todas - vistas
     assert "Sem permissão" not in _ferramenta(cliente, "ia", "listar_referencias")
     # A fila do dia aponta ferramenta de parser: diz onde ela aparece, e só quando não aparece.
@@ -621,6 +622,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0020"
+        assert current_revision(settings) == "0021"
     finally:
         engine.dispose()

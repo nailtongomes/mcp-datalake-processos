@@ -329,7 +329,11 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         codigo = p.pop("codigo", "").strip().removeprefix("Bearer ").strip()
         autenticador: Autenticador = request.app.state.autenticador
         ident = await autenticador.autenticar(codigo)
-        if ident is None or not ident.compartilhado or not codigo.startswith("dlr_"):
+        if (
+            ident is None
+            or not (ident.compartilhado or ident.agente)
+            or not codigo.startswith("dlr_")
+        ):
             request.app.state.medidor.falha_autenticacao(ip_de(request))
             motivo = "Código não reconhecido. Confira se copiou inteiro."
             if ident is not None:

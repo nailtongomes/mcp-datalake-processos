@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 
-from ... import propostas, radar, reparo, sinais
+from ... import agentes_ia, propostas, radar, reparo, sinais
 from ...isolamento import AvaliacaoInterrompida, Isolado
 from ...pipeline import Conflito, NaoEncontrado
 from ...schema import referencias as tabela_referencias
@@ -279,6 +279,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         mudar nada; só vale depois que o curador aprova."""
         script = propostas.ler(corpo.codigo, corpo.nome, servicos.biblioteca)
         autor = corpo.autor or ident.impressao.replace("token:", "token-")
+        if ident.agente:
+            autor = ident.quem[:40]
+            async with servicos.db.escrita() as conn:
+                await agentes_ia.gastar(conn, ident.agente, "propostas")
         return await _avaliar_e_registrar(
             script,
             ident,

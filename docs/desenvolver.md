@@ -52,6 +52,7 @@ agrupada por formato. O bruto igual não é processado de novo, e o limpo igual 
 | Prioridade de fonte, indicadores, marcos | `pacotes/juridico/pacote.json` |
 | O que a ficha junta e escolhe | `src/datalake/consolidacao.py`, `conhecimento.py` |
 | Audiências, prazos, conferência, controle | `audiencias.py`, `prazos.py`, `conferencia.py`, `controles.py` |
+| Acesso dos agentes, pausas, próxima tarefa | `agentes_ia.py`, `pausas.py`, `tarefas.py` |
 | Rotas | `src/datalake/api/rotas/`, um arquivo por assunto |
 | Ferramentas do MCP | `src/datalake/api/ferramentas_*.py` |
 | Painel | `src/datalake/api/ui/`, um `telas-*.js` por área |
@@ -77,7 +78,10 @@ def extrai(item: str) -> dict: ...  # validado pelo schema do tipo
 Ao lado, `fixtures/pje_capa_html/<caso>.html` e `<caso>.esperado.json`. Os scripts podem usar a
 biblioteca padrão e o `selectolax` (`from selectolax.lexbor import LexborHTMLParser`).
 
-**Fluxo para um formato novo**
+**O caminho curto** é `/reparo.py`, baixado do próprio serviço: `baixar` traz o parser, o schema e os casos, `testar` roda
+tudo em segundos e `enviar` propõe (D-179). Os casos são dados reais e não vão para o Git.
+
+**Fluxo para um formato novo, no repositório**
 
 1. `GET /v1/grupos` mostra o grupo; `POST /v1/grupos/{id}/reservar?n=5` traz amostras e o schema.
 2. Escreva o script e salve as amostras como fixtures (com o `esperado.json`).

@@ -2,6 +2,67 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.22.0 • Um agente de IA que trabalha sozinho
+
+Decisões: D-176 a D-179.
+
+### Um acesso para cada agente
+
+Em **Clientes › Acessos › Agentes de IA**, crie um acesso por agente. Você marca o que ele pode, em quais fontes e quanto por
+dia. O painel entrega o endereço, o token e a instrução pronta, e depois mostra o que cada um entregou e acertou.
+
+| Permissão | O agente pode |
+| --- | --- |
+| Atender pedidos | Pegar pedidos de captura, entregar ou devolver com o motivo |
+| Consertar parsers | Testar e enviar propostas. Quem aprova é você |
+| Ler os textos | Ver todos os processos e responder o que o texto diz |
+
+### “Qual é a próxima tarefa?”
+
+O agente chama `proxima_tarefa` e recebe a mais útil do momento, reservada para ele, com os dados e o passo a passo. Cliente
+esperando vem primeiro. Se não conseguir, `devolver_tarefa` com o motivo, e ela aparece em **Hoje**. Dois agentes não recebem
+a mesma tarefa.
+
+Na API: `POST /v1/tarefas:proxima` e `POST /v1/tarefas:devolver`.
+
+### O motivo decide o que vem depois
+
+| O robô responde | O que acontece | O cliente lê |
+| --- | --- | --- |
+| Site fora do ar | A fonte para e volta sozinha, de 15 minutos a 6 horas depois | “O site do tribunal está fora do ar; tentamos de novo às 14h30” |
+| Login vencido | A fonte para e abre o seu dia | “Estamos renovando o nosso acesso a este tribunal” |
+| Segredo de justiça | O pedido encerra | “Sem acesso (sigilo ou segredo de justiça)” |
+| Não achou neste sistema | Tenta o próximo | “Capturando”, como antes |
+
+O pedido não gasta mais tentativa com site fora do ar.
+
+### Conserto de parser na máquina do agente
+
+```bash
+curl -sO https://SEU-ENDERECO/reparo.py
+```
+
+```bash
+uv run reparo.py baixar
+```
+
+Depois de editar `reparo/parser.py`, `uv run reparo.py testar` roda o antigo e o novo em todos os casos, em segundos, e
+`uv run reparo.py enviar` manda a proposta. O serviço testa de novo e você decide.
+
+### O que mudou de nome no MCP
+
+- `consultar_auditoria` agora é `ver_operacao(visao="auditoria")`.
+- `remover_formato` agora é `definir_formato(remover=true)`.
+- `roteiros` saiu da lista inicial da curadoria. Está em `/mcp?perfil=parsers`.
+
+Quem chamar os nomes antigos recebe o novo na resposta.
+
+### Atualização
+
+- A migração 0021 cria três tabelas pequenas e uma coluna. Faça o backup antes: a versão anterior não abre o banco migrado.
+- Os tokens que já existem continuam iguais. Os robôs atuais funcionam sem mudança.
+- Para o seu robô aproveitar os motivos novos, baixe `/robo.py` de novo.
+
 ## 0.21.0 • Agenda de audiências, fontes conferidas, painel mais curto
 
 Decisões: D-170 a D-174.
