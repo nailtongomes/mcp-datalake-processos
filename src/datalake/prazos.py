@@ -74,7 +74,7 @@ _ABREVIADO = re.compile(r"\b(art|arts|fl|fls|n|no|id|ids|inc|par|dr|dra|sr|sra|e
 _FIM = re.compile(r"[.;!?](?=\s)")
 
 
-def _frase(plano: str, inicio: int, fim: int) -> tuple[int, int]:
+def frase(plano: str, inicio: int, fim: int) -> tuple[int, int]:
     """Os limites da frase em volta: "art. 357" e "Id. 11" não terminam uma."""
     cortes = [
         m.end()
@@ -110,9 +110,9 @@ def achar(texto: Any) -> list[dict[str, Any]]:
     for m in casos:
         if m.start("n") == visto:  # "no prazo de 15 dias" casou pelas duas regras
             continue
-        antes, depois = _frase(plano, m.start(), m.end())
-        frase = plano[antes:depois]
-        if not _ORDEM.search(frase) or _NAO.search(plano, max(antes, m.start() - 45), m.end("n")):
+        antes, depois = frase(plano, m.start(), m.end())
+        escrita = plano[antes:depois]
+        if not _ORDEM.search(escrita) or _NAO.search(plano, max(antes, m.start() - 45), m.end("n")):
             continue
         visto = m.start("n")
         n = _NUMEROS.get(m["n"]) or int(m["n"] if m["n"].isdigit() else 0)

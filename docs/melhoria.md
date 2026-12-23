@@ -39,7 +39,7 @@ processo na telemetria: para ver amostras é preciso token `ia`.
 
 ## 3. Propor (sempre por pull request, com prova)
 
-1. Script em `pacotes/juridico/scripts/` (contrato no README: `TIPO`, `VERSAO`, `FORMATOS`,
+1. Script em `pacotes/juridico/scripts/` (contrato em `desenvolver.md`: `TIPO`, `VERSAO`, `FORMATOS`,
    `reconhece`, `extrai`), fixture anonimizada ao lado (nomes, CPF/CNPJ e OAB trocados).
 2. `uv run datalake biblioteca` passa (todas as fixtures aprovadas continuam valendo).
 3. `uv run datalake backtest script.py` sem `piorou` contra as capturas guardadas.

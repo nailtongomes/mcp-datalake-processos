@@ -19,15 +19,20 @@
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 </head>
 <body>
-<header><a href="index.html">Painel</a><a href="docs.html?doc=README.md">README</a><a href="docs.html?doc=melhoria.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></header>
+<header><a href="index.html">Painel</a><a href="docs.html?doc=README.md">Início</a><a href="docs.html?doc=cliente.md">Cliente</a><a href="docs.html?doc=curador.md">Curador</a><a href="docs.html?doc=desenvolver.md">Desenvolver</a><a href="docs.html?doc=versoes.md">Versões</a><a href="docs.html?doc=melhoria.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></header>
 <article id="doc">Carregando…</article>
 <script>
-const permitidos = ["README.md", "decisoes.md", "melhoria.md"];
+const permitidos = ["README.md", "cliente.md", "curador.md", "desenvolver.md", "api.md", "versoes.md", "decisoes.md", "melhoria.md"];
 const pedido = new URLSearchParams(location.search).get("doc") || "README.md";
 const doc = permitidos.includes(pedido) ? pedido : "README.md";
 fetch(doc).then((r) => r.text()).then((md) => {
   document.getElementById("doc").innerHTML = DOMPurify.sanitize(marked.parse(md));
   document.title = `datalake · ${doc}`;
+  // Os links entre os guias abrem aqui mesmo, e não o Markdown cru.
+  document.querySelectorAll("#doc a").forEach((a) => {
+    const [caminho] = (a.getAttribute("href") || "").split("#"); const nome = caminho.split("/").pop();
+    if (!/^https?:/.test(caminho) && nome.endsWith(".md")) a.href = permitidos.includes(nome) && !caminho.includes("examples/") ? `docs.html?doc=${nome}` : `https://github.com/nailtongomes/mcp-datalake-processos/blob/main/${caminho.startsWith("../") ? caminho.slice(3) : doc === "README.md" ? caminho : "docs/" + caminho}`;
+  });
 });
 </script>
 </body>

@@ -621,6 +621,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0019"
+        assert current_revision(settings) == "0020"
     finally:
         engine.dispose()

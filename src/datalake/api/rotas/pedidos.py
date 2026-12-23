@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select
 
-from ... import conhecimento, faltas, pedidos
+from ... import conhecimento, consultas, faltas, pedidos
 from ...analises import Filtro
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
@@ -146,6 +146,19 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 for e, p in achados
                 if not problema_cnj(e)
             ]
+        elif corpo.incompletas:
+            if pecas or corpo.parciais or itens or recusados or carteira is not None:
+                raise ValueError("incompletas já diz a peça e a fonte: use só com etiqueta")
+            async with servicos.db.leitura() as conn:
+                cortadas = await consultas.fontes_incompletas(
+                    conn, corpo.incompletas, corpo.etiqueta, 5000
+                )
+            itens = [
+                pedidos.Novo(i["numero"], p, "", corpo.incompletas, corpo.prioridade)
+                for i in cortadas["itens"]
+                for p in compartilhar.ATALHOS["dados"]
+                if not problema_cnj(i["numero"])
+            ]
         elif corpo.etiqueta or corpo.parciais:
             if not pecas:
                 raise ValueError("com etiqueta, diga a peça")
@@ -166,7 +179,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if not itens:
             if recusados:
                 raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
-            if corpo.parciais or corpo.falta:
+            if corpo.parciais or corpo.falta or corpo.incompletas:
                 return {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400

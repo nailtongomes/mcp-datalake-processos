@@ -137,7 +137,7 @@ def test_o_prazo_aparece_onde_se_le_o_processo(cliente: Cliente) -> None:
     _semear(cliente)
     _ligar(cliente, CNJ)
     a = emitir(cliente)
-    texto = resultado(cliente, a, "intimacoes_com_prazo")["content"][0]["text"]
+    texto = resultado(cliente, a, "agenda", ver="prazos")["content"][0]["text"]
     assert CNJ in texto and "15 dias, para parte autora" in texto and "confira o venc" in texto
     for formato in ("md", "sintese"):
         md = cliente.get(f"/v1/entidades/{CNJ}?formato={formato}", "leitor_a").text

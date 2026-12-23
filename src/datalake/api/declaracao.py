@@ -51,6 +51,7 @@ FERRAMENTAS: dict[str, Ferramenta] = {}
 # Nome antigo -> como se chama agora (D-161). Quem guardou o nome recebe o caminho certo em vez
 # de "ferramenta desconhecida"; um teste confere se cada caminho existe.
 SUBSTITUIDAS = {
+    "intimacoes_com_prazo": 'agenda(ver="prazos")',
     "acompanhar_sinal": "listar_sinais(sinal_id=...)",
     "arquivos_processo": "documentos_processo(numero=...): os PDFs vêm em arquivos",
     "colunas_disponiveis": "contar_processos() sem argumentos",

@@ -111,6 +111,21 @@ function intimacoesDaFicha(itens) {
   if (!(itens || []).length) return "";
   return `<div class="cartao"><h3>Intimações com prazo (${itens.length})</h3><p class="apagado">${AVISO_PRAZO}</p>${itens.slice(0, 5).map((i) => `<div class="campo"><div class="apagado">${esc(i.data || "sem data")}</div><div>${prazosDe(i)}${intimados(i)}</div></div>`).join("")}</div>`;
 }
+// Uma fonte que mostra menos que a outra no mesmo período (D-171).
+const ONDE_FALTA = {no_fim: "não traz os andamentos mais novos", no_meio: "pulou um trecho", no_comeco: "não traz os mais antigos"};
+function fontesCortadas(nota) {
+  const lista = ((nota.conferencia || {}).incompletas || []);
+  return lista.length ? `<div class="aviso alerta so-admin"><b>Captura cortada.</b> ${lista.map((i) => `<div>${esc(i.fonte)} ${ONDE_FALTA[i.onde]}: faltam andamentos de ${i.faltam} horários que ${esc(i.comparada_com)} mostra (${esc(i.de.split("-").reverse().join("/"))} a ${esc(i.ate.split("-").reverse().join("/"))}). <button class="mini" data-recapturar="${esc(i.fonte)}">pedir de novo a ${esc(i.fonte)}</button></div>`).join("")}</div>` : "";
+}
+// Audiências (D-170): o mesmo desenho na ficha, no início do cliente e nas novidades.
+const COR_AUDIENCIA = {marcada: "confirmado", remarcada: "conflito", cancelada: "conflito"};
+function umaAudiencia(a) {
+  const link = /^https:\/\//.test(a.link || "") ? ` <a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">abrir a sala</a>` : "";
+  return `<div class="campo"><div><b>${esc(a.data.split("-").reverse().join("/"))}${a.hora ? ` ${esc(a.hora)}` : ""}</b>${a.numero ? `<div><a href="#" data-abrir="${esc(a.numero)}">${esc(a.numero)}</a></div>` : ""}</div><div><span class="chip ${COR_AUDIENCIA[a.situacao] || ""}">${esc(a.situacao.replace("nao_", "não "))}${a.para ? ` para ${esc(a.para)}` : a.era ? `, era ${esc(a.era)}` : ""}</span> ${esc([a.tipo, a.modo, a.local].filter(Boolean).join(" · "))}${link}
+    <div class="alt apagado">${esc(a.dito_em)}: “${esc(a.trecho)}”</div></div></div>`;
+}
+const listaDeAudiencias = (r) => r.itens.map(umaAudiencia).join("") + (r.proximo ? `<p class="apagado">e mais ${r.total - r.proximo}</p>` : "") || '<p class="apagado">Nenhuma audiência neste período.</p>';
+const audienciasDaFicha = (itens) => (itens || []).length ? `<div class="cartao"><h3>Audiências (${itens.length})</h3>${itens.map(umaAudiencia).join("")}</div>` : "";
 // O recurso, a origem, o apenso (D-159).
 function processosLigados(ligados) {
   if (!(ligados || []).length) return "";
@@ -164,6 +179,8 @@ function desenhar(nota) {
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>
+    ${fontesCortadas(nota)}
+    ${audienciasDaFicha(nota.audiencias)}
     ${intimacoesDaFicha(nota.intimacoes)}
     ${processosLigados(nota.ligados)}
     <div id="arquivos"></div>
@@ -285,6 +302,10 @@ $("detalhe").addEventListener("click", async (ev) => {
       const alvo = b.closest("details"); alvo.open = true;
       alvo.querySelector(".versoes").innerHTML = versoes.map((v) => `<details><summary>v${v.versao} · ${esc(new Date(v.publicado_em * 1000).toLocaleString("pt-BR"))} · ${esc(v.script.nome)}@${esc(v.script.versao)}</summary><div class="texto">${esc(JSON.stringify(v.dados, null, 2))}</div></details>`).join("");
       return;
+    }
+    if (b.dataset.recapturar) {
+      const r = await enviar("/v1/pedidos:lote", {itens: ["capa", "movimentos"].map((peca) => ({entidade: atual, peca, sistema: b.dataset.recapturar}))});
+      b.textContent = r.criados ? "pedido feito" : "já estava pedido"; b.disabled = true; return;
     }
     if (b.dataset.desfazer) await api(`/v1/entidades/${encodeURIComponent(atual)}/resolucoes/${encodeURIComponent(b.dataset.desfazer)}`, {method: "DELETE"});
     else if (b.dataset.campo) {

@@ -129,6 +129,37 @@ class Intimacoes(BaseModel):
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
 
 
+class Audiencia(BaseModel):
+    data: str
+    hora: str | None = None
+    situacao: Literal["marcada", "remarcada", "cancelada", "realizada", "nao_realizada"]
+    tipo: str | None = None
+    local: str | None = None
+    modo: Literal["presencial", "virtual", "híbrida"] | None = None
+    link: str | None = None
+    era: str | None = Field(default=None, description="a data anterior, se foi remarcada")
+    para: str | None = Field(default=None, description="remarcada: a data nova")
+    origem: Literal["andamento", "publicacao"]
+    dito_em: str = Field(description="quando a fonte informou")
+    trecho: str
+
+
+class AudienciaDaBase(Audiencia):
+    numero: str
+    classe: str | None
+    orgao: str | None
+    partes: list[str | None]
+
+
+class Agenda(BaseModel):
+    de: str
+    ate: str
+    total: int
+    marcadas: int
+    itens: list[AudienciaDaBase]
+    proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+
+
 class AchadoNoTexto(BaseModel):
     onde: Literal["publicacoes", "andamentos", "arquivos"]
     data: str | None
@@ -214,6 +245,9 @@ class FichaSimples(BaseModel):
     publicacoes: list[Publicacao] = Field(description="as 5 mais novas")
     intimacoes: list[Intimacao] = Field(
         default=[], description="as 5 mais novas com prazo escrito; o vencimento não é calculado"
+    )
+    audiencias: list[Audiencia] = Field(
+        default=[], description="da mais distante para a mais antiga; veja situacao"
     )
     ligados: list[Ligado] = Field(default=[], description="recurso, origem, apenso")
     documentos: list[Documento]
@@ -432,6 +466,7 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "ver_eventos": Eventos,
     "buscar_nos_textos": AchadosNosTextos,
     "intimacoes": Intimacoes,
+    "audiencias": Agenda,
     "solicitar_captura": Protocolo,
     "listar_solicitacoes": Pedidos,
     "vigiar": Vigia,

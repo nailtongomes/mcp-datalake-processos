@@ -6,10 +6,12 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 
-from ... import conhecimento, reanalise, releitura
+from ... import conhecimento, consultas, controles, reanalise, releitura
 from ...chaves import normalizar_entidade
+from ...pipeline import NaoEncontrado
 from ..auth import Identidade
-from ..entradas import TEXTO_CURTO, ReanaliseIn, ReanaliseLoteIn, ReleituraIn
+from ..compartilhar import cnj_invalido
+from ..entradas import TEXTO_CURTO, ControleIn, ReanaliseIn, ReanaliseLoteIn, ReleituraIn
 from .apoio import Contexto, auditar
 
 
@@ -29,6 +31,61 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         preencheram, comparado com os ``dias`` anteriores. ``piorou`` vem primeiro, com o porquê
         em palavras. Campo que a fonte nunca informou fica em ``nunca_traz`` e não tira ponto."""
         return await c.notas(dias, fonte)
+
+    @app.get("/v1/qualidade/conferencia", tags=["qualidade"])
+    async def conferencia_das_fontes(
+        fonte: str | None = Query(None, max_length=120, description="só esta fonte"),
+        etiqueta: str | None = Query(None, max_length=800),
+        limite: int = Query(50, ge=1, le=1000),
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        """Processos em que uma fonte mostra um trecho de andamentos e a outra não: a captura veio
+        cortada (D-171). Para pedir de novo: ``POST /v1/pedidos:lote`` com ``incompletas``."""
+        async with servicos.db.leitura() as conn:
+            return await consultas.fontes_incompletas(conn, fonte, etiqueta, limite)
+
+    @app.get("/v1/controles", tags=["qualidade"])
+    async def listar_controles(_: Identidade = operacao) -> dict[str, Any]:
+        """O processo de controle de cada fonte e se ela ainda traz dele o que trazia (D-172)."""
+        async with servicos.db.leitura() as conn:
+            return {"itens": await controles.avaliar(conn)}
+
+    @app.put("/v1/controles", tags=["qualidade"])
+    async def definir_controle(corpo: ControleIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Escolhe o processo de controle da fonte e já pede a captura dele. A primeira que chegar
+        vira o esperado: confira em ``GET /v1/controles``. Sem ``numero``, aceita como certo o que
+        a última captura trouxe. Trocar e aceitar, só o curador."""
+        async with servicos.db.escrita() as conn:
+            atual = await controles.numero_de(conn, corpo.fonte)
+            if atual and ident.papel != "curador":
+                raise HTTPException(403, "esta fonte já tem controle: só o curador troca ou aceita")
+            if corpo.numero is None:
+                if atual is None:
+                    raise ValueError("esta fonte ainda não tem controle: informe numero")
+                if not await controles.aceitar(conn, corpo.fonte):
+                    raise ValueError("o controle ainda não foi capturado: não há o que aceitar")
+            else:
+                numero = normalizar_entidade(corpo.numero)
+                if motivo := cnj_invalido(numero):
+                    raise ValueError(motivo)
+                if outra := await controles.fonte_de(conn, numero, corpo.fonte):
+                    raise ValueError(f"este processo já é o controle de {outra}: escolha outro")
+                await controles.definir(conn, corpo.fonte, numero, ident.impressao)
+        if await controles.varrer(servicos.db, servicos.biblioteca):
+            servicos.sinal_pedidos.avisar()
+        await auditar(servicos, ident, "definir_controle", corpo.fonte, {"numero": corpo.numero})
+        async with servicos.db.leitura() as conn:
+            return next(i for i in await controles.avaliar(conn) if i["fonte"] == corpo.fonte)
+
+    @app.delete("/v1/controles/{fonte}", tags=["qualidade"])
+    async def remover_controle(fonte: str, ident: Identidade = curador) -> dict[str, Any]:
+        """Para de conferir a fonte por este processo. A ficha e o que está na fila ficam."""
+        async with servicos.db.escrita() as conn:
+            numero = await controles.remover(conn, fonte)
+        if numero is None:
+            raise NaoEncontrado("esta fonte não tem controle")
+        await auditar(servicos, ident, "remover_controle", fonte, {"numero": numero})
+        return {"removido": fonte, "numero": numero}
 
     @app.post("/v1/entidades/{entidade:path}/reanalisar", tags=["qualidade"])
     async def reanalisar(

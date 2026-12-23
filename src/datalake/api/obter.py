@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import acompanhar, conhecimento, consultas, entrega, faltas, leitura, pedidos
+from .. import acompanhar, conhecimento, consultas, controles, entrega, faltas, leitura, pedidos
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
 from ..ficha import ficha_markdown
@@ -64,6 +64,11 @@ class ManterIn(BaseModel):
 async def laco(servicos: Servicos, parar: asyncio.Event) -> None:
     """Uma varredura por hora. Erro numa volta não derruba as próximas."""
     while not parar.is_set():
+        try:
+            if await controles.varrer(servicos.db, servicos.biblioteca):
+                servicos.sinal_pedidos.avisar()
+        except Exception:
+            log.exception("falha ao pedir os processos de controle")
         try:
             feitos = await acompanhar.varrer(servicos.db, servicos.biblioteca)
             if any(feitos.values()):

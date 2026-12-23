@@ -35,6 +35,8 @@ VISOES: dict[str, tuple[str, dict[str, str]]] = {
     ),
     "boletins": ("/v1/operacao/relatorios", {}),
     "notas": ("/v1/qualidade/fontes", {"dias": "dias", "fonte": "fonte"}),
+    "conferencia": ("/v1/qualidade/conferencia", {"fonte": "fonte", "limite": "limite"}),
+    "controles": ("/v1/controles", {}),
 }
 
 
@@ -85,6 +87,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "ver_radar",
         "relatorios_radar",
         "notas_das_fontes",
+        "conferencia_das_fontes",
+        "listar_controles",
         perfis="curadoria parsers",
     )
     async def ver_operacao(
@@ -99,6 +103,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             "radar",
             "boletins",
             "notas",
+            "conferencia",
+            "controles",
         ] = "resumo",
         horas: int | None = None,
         dias: int | None = None,
@@ -110,7 +116,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         limite: int | None = None,
     ) -> str | CallToolResult:
         """Como vai a leitura das capturas. ``visao``: ``resumo`` da esteira (``horas``);
-        ``notas``, de 0 a 10 por fonte, com o que piorou (``dias``, ``fonte``); ``diagnostico``,
+        ``notas``, de 0 a 10 por fonte, com o que piorou (``dias``, ``fonte``);
+        ``conferencia``, a fonte que veio cortada perto de outra (``fonte``); ``controles``, o
+        processo conhecido de cada fonte e o que mudou nele; ``diagnostico``,
         os grupos presos por risco e volume (``limite``); ``falhas``, o que ninguém entendeu, por
         volume (``horas``, ``fonte``, ``script``, ``motivo``); ``formatos_parecidos``, a mesma
         falha em várias fontes; ``radar``, alertas de falha e de campo que sumiu, com ids para

@@ -1,4 +1,5 @@
 // Hoje e as abas de Operação: saúde, avisos, manutenção e auditoria.
+const CONTROLE = {ok: "como sempre", diferente: "mudou", nao_lida: "não foi lida", sem_captura: "sem captura", esperando: "esperando a primeira captura"};
 Object.assign(OPERACAO, {
   async hoje() {
     const h = await api("/v1/curadoria/hoje");
@@ -38,9 +39,16 @@ Object.assign(OPERACAO, {
   async saude() {
     const parsers = await api("/v1/operacao/saude-parsers");
     const t = await api("/v1/telemetria");
+    const { itens: controles } = await api("/v1/controles");
     const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
     op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc(t.estado)}</span>
         <button class="mini" data-op="saude">atualizar</button></div>
+      <h3>Processo de controle por fonte</h3>
+      <p class="apagado">Um processo que você conhece, recapturado todo dia. Se ele deixar de sair como sempre, a página da fonte pode ter mudado.</p>
+      ${controles.map((c) => `<div class="grupo${c.problemas.length ? " gravidade-alta" : ""}"><b>${esc(c.fonte)}</b> <span class="chip ${c.problemas.length ? "conflito" : c.situacao === "ok" ? "confirmado" : ""}">${esc(CONTROLE[c.situacao])}</span> <a href="#" data-processo="${esc(c.numero)}">${esc(c.numero)}</a>
+        ${c.problemas.map((p) => `<div>${esc(p)}</div>`).join("")}<div class="apagado">esperado: ${c.esperado.campos.length} campos da capa, ${c.esperado.partes} partes, andamentos de ${c.esperado.horarios_de_andamento} horários · última captura ${c.ultima_captura ? data(c.ultima_captura) : "nenhuma"}</div>
+        <div class="alt so-curador">${c.situacao === "diferente" ? `<button class="mini" data-aceitar="${esc(c.fonte)}">aceitar como está agora</button> ` : ""}<button class="mini" data-tirar="${esc(c.fonte)}">deixar de conferir</button></div></div>`).join("")}
+      <div class="filtros"><input id="ctFonte" placeholder="fonte (ex.: pje)" size="14"><input id="ctNumero" placeholder="número do processo" size="28"><button id="ctDefinir">Usar como controle</button></div>
       <h3>Saúde dos parsers · últimas 24 horas</h3>
       ${parsers.itens.length ? parsers.itens.map(p => `<div class="grupo"><b>${esc(p.script)}@${esc(p.script_versao)}</b> · ${esc(p.falhas)} falhas em ${esc(p.total)} · ${esc(p.sucesso_pct)}% de sucesso<div class="apagado">Última execução ${esc(new Date(p.ultima*1000).toLocaleString("pt-BR"))}</div></div>`).join("") : "<p>Sem execuções recentes.</p>"}
       ${t.melhorias.length ? t.melhorias.map((m, i) => `
@@ -48,7 +56,15 @@ Object.assign(OPERACAO, {
           <div><b>${esc(m.titulo)}</b> <span class="chip">${esc(m.gravidade)}</span> <span class="chip">${esc(m.codigo)}</span></div>
           <div class="apagado">${esc(m.acao)}</div>${m.onde ? `<div class="apagado">onde: <code>${esc(m.onde)}</code></div>` : ""}
         </div>`).join("") : `<p class="apagado">Nada a fazer: nenhuma melhoria sugerida.</p>`}`);
-    $("painelOp").onclick = (ev) => {
+    $("painelOp").onclick = async (ev) => {
+      const { aceitar, tirar, processo } = ev.target.dataset;
+      if (processo) { ev.preventDefault(); return abrir(processo); }
+      try {
+        if (ev.target.id === "ctDefinir") await enviar("/v1/controles", {fonte: $("ctFonte").value.trim(), numero: $("ctNumero").value.trim()}, "PUT");
+        else if (aceitar) { if (!confirm(`Aceitar o que ${aceitar} trouxe na última captura como o esperado?`)) return; await enviar("/v1/controles", {fonte: aceitar}, "PUT"); }
+        else if (tirar) { if (!confirm(`Deixar de conferir ${tirar}?`)) return; await api("/v1/controles/" + encodeURIComponent(tirar), {method: "DELETE"}); }
+        if (ev.target.id === "ctDefinir" || aceitar || tirar) return trocar("saude");
+      } catch (e) { return erro(e); }
       const g = ev.target.closest("[data-melhoria]"); if (g) det(`<div class="cartao"><h3>evidência</h3>${json(t.melhorias[+g.dataset.melhoria].evidencia)}</div>`);
       if (ev.target.dataset.op) trocar(ev.target.dataset.op);
     };

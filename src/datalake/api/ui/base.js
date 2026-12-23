@@ -149,16 +149,48 @@ async function verPedidos() {
 const areaDe = (b) => b.dataset.area.split(" ");
 const abas = () => [...document.querySelectorAll("#abas button")];
 const permitida = (b) => !(["visoes", "amostras"].includes(b.dataset.aba) && eu.papel !== "curador") && !(b.dataset.aba === "sql" && semSql);
-const daArea = (area) => abas().filter((b) => areaDe(b).includes(area) && permitida(b));
+const daArea = (area) => {
+  const visiveis = abas().filter((b) => areaDe(b).includes(area) && permitida(b));
+  return area === "cliente" ? visiveis : visiveis.sort((a, b) => ORDEM.indexOf(a.dataset.aba) - ORDEM.indexOf(b.dataset.aba));
+};
 let semSql = false;
 const ultimaAba = {};
+
+// Quem administra vê uma aba por assunto e, dentro dela, as telas (D-173). O cliente vê as telas direto.
+const CONJUNTOS = {
+  "O que fazer": ["hoje"], Pedidos: ["solicitacoes"],
+  Processos: ["base"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias"], "O que falta": ["faltas"],
+  Acessos: ["visoes", "carteira"], Formato: ["formato"],
+  Parsers: ["parsers", "pendencias", "propostas", "regras"], Coletores: ["coletores", "roteiros"],
+  "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
+};
+const ORDEM = Object.values(CONJUNTOS).flat();
+const conjuntoDe = (aba) => Object.keys(CONJUNTOS).find((c) => CONJUNTOS[c].includes(aba));
+function desenharConjuntos(visiveis, nome) {
+  const nomes = [...new Set(visiveis.map((b) => conjuntoDe(b.dataset.aba)))];
+  $("conjuntos").innerHTML = nomes.map((c) => {
+    // O número da aba é a soma do que espera nas telas dela.
+    const conts = CONJUNTOS[c].flatMap((a) => [...document.querySelectorAll(`#abas [data-aba="${a}"] .cont`)]);
+    const n = conts.reduce((t, e) => t + (parseInt(e.textContent, 10) || 0), 0);
+    return `<button data-conjunto="${esc(c)}" class="${conjuntoDe(nome) === c ? "ativa" : ""}">${esc(c)}${n ? ` <span class="cont${conts.some((e) => e.classList.contains("alerta")) ? " alerta" : ""}">${n}</span>` : ""}</button>`;
+  }).join("");
+}
+
+const trocarConjuntos = () => { if (eu.papel !== "leitor" && painel) desenharConjuntos(daArea(areaAtual), painel); };
+let areaAtual = "hoje";
 
 function trocar(nome) {
   painel = nome; erro(); trocando++;
   const cliente = eu.papel === "leitor";
   const area = cliente ? "cliente" : areaDe(document.querySelector(`#abas [data-aba="${nome}"]`)).find((a) => a !== "cliente");
-  ultimaAba[area] = nome;
-  const visiveis = daArea(area);
+  ultimaAba[area] = nome; areaAtual = area;
+  let visiveis = daArea(area);
+  if (!cliente) {
+    ultimaAba[conjuntoDe(nome)] = nome;
+    desenharConjuntos(visiveis, nome);
+    visiveis = visiveis.filter((b) => conjuntoDe(b.dataset.aba) === conjuntoDe(nome));
+  }
+  $("abas").hidden = !cliente && visiveis.length < 2;
   abas().forEach((b) => { b.hidden = !visiveis.includes(b); b.classList.toggle("ativa", b.dataset.aba === nome); });
   document.querySelectorAll("#areas button").forEach((b) => b.classList.toggle("ativa", b.dataset.area === area));
   $("esteira").hidden = area !== "operacao";

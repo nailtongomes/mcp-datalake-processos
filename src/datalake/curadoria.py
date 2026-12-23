@@ -16,7 +16,17 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, conhecimento, plantao, regras, releitura, versionados, vigias
+from . import (
+    coletores,
+    conhecimento,
+    consultas,
+    controles,
+    plantao,
+    regras,
+    releitura,
+    versionados,
+    vigias,
+)
 from . import schema as tabelas
 from .analises import Filtro
 from .consolidacao import comparavel, normalizar
@@ -569,6 +579,36 @@ async def hoje(
                 exemplos,
                 "pedir_capturas",
                 {"parciais": True},
+            )
+        )
+
+    avaliados = await controles.avaliar(conn, agora)
+    if mudaram := [c for c in avaliados if c["problemas"]]:
+        itens.append(
+            _item(
+                "controles",
+                1,
+                "O processo de controle não saiu como sempre: a página da fonte pode ter mudado",
+                len(mudaram),
+                [f"{c['fonte']}: {'; '.join(c['problemas'])}" for c in mudaram],
+                "ver_operacao",
+                {"visao": "controles"},
+            )
+        )
+
+    cortadas = await consultas.fontes_incompletas(conn, limite=EXEMPLOS, sem_pedido=True)
+    if cortadas["fontes"]:
+        pior = next(iter(cortadas["fontes"]))
+        itens.append(
+            _item(
+                "fontes_incompletas",
+                3,
+                "Capturas cortadas: outra fonte mostra andamentos que faltam nesta. "
+                + ", ".join(f"{f} ({n})" for f, n in list(cortadas["fontes"].items())[:4]),
+                sum(cortadas["fontes"].values()),
+                [f"{i['numero']}: {i['resumo']}" for i in cortadas["itens"]],
+                "pedir_capturas",
+                {"incompletas": pior},
             )
         )
 

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
 
 metadata = MetaData()
@@ -198,6 +199,10 @@ Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
 Index("ix_entidades_ultimo_evento", entidades.c.ultimo_evento)
 Index("ix_entidades_mudou_em", entidades.c.mudou_em)
+# Só os processos em que uma fonte veio cortada (D-171). A consulta usa o mesmo texto: é assim
+# que o SQLite reconhece o índice parcial.
+FONTE_INCOMPLETA = "json_type(resumo, '$.conferencia.incompletas[0]') IS NOT NULL"
+Index("ix_entidades_incompletas", entidades.c.entidade, sqlite_where=text(FONTE_INCOMPLETA))
 
 # Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI
 # ou já no envio do robô.
@@ -395,6 +400,18 @@ acompanhamentos = Table(
     Column("criado_em", Float, nullable=False),
     Column("ultima_em", Float, nullable=True),
     Column("ultimos_pedidos", Integer, nullable=True),
+)
+
+# Um processo conhecido por fonte e o que ela deve trazer dele (D-172).
+controles = Table(
+    "controles",
+    metadata,
+    Column("fonte", String(80), primary_key=True),
+    Column("entidade", String(200), nullable=False, unique=True),
+    Column("esperado", JSON, nullable=False),
+    Column("visto", JSON, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("definido_em", Float, nullable=False),
 )
 
 # Vigia de OAB, CPF, CNPJ ou nome (D-136): quem acompanhar e quando cada coletor buscou.

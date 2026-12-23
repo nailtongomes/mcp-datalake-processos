@@ -95,14 +95,14 @@ Já tem o número? obter_processos lê o que há e diz o que falta capturar. Par
 8. o_que_mudou para acompanhar sem reler fichas: o que mudou desde uma data, por processo,
    pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...). Com
    resumo=true, o dia numa resposta: uma linha por processo, do mais importante para o menos.
-   intimacoes_com_prazo lista as publicações que pedem ação, com o prazo como está escrito.
+   agenda: as próximas audiências, e as publicações que pedem ação com o prazo escrito.
 9. consultar_sql (se o token tiver permissão) para perguntas que os filtros não cobrem:
    SELECT sobre visões já limitadas ao que o token enxerga; sem argumentos, mostra as colunas.
 """
 
 _USO_CURTO = """\
 obter_processos lê pelo número; buscar_processos e processos_da_pessoa acham; andamentos_processo e
-documentos_processo trazem o resto do processo. intimacoes_com_prazo lista o que pede ação,
+documentos_processo trazem o resto. agenda lista audiências e publicações com prazo,
 o_que_mudou acompanha sem reler fichas, e vigiar acompanha uma OAB, CPF, CNPJ ou nome.
 """
 

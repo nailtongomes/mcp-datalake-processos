@@ -1,9 +1,9 @@
-"""O que os textos dizem: busca dentro deles (D-158) e intimações com prazo (D-157)."""
+"""O que os textos dizem: busca (D-158), intimações com prazo (D-157) e audiências (D-170)."""
 
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Query
@@ -15,6 +15,7 @@ from .agentes import DATA
 from .auth import Identidade, exigir
 
 DIA = 86_400
+BRASIL = timezone(timedelta(hours=-3))  # à noite, em UTC já é amanhã
 
 
 def registrar(app: FastAPI, servicos: Servicos) -> None:
@@ -74,6 +75,31 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 desde=desde,
                 etiqueta=etiqueta,
                 oab=advogado,
+                limite=limite,
+                inicio=inicio,
+            )
+
+    @app.get("/v1/audiencias", tags=["consumo"])
+    async def audiencias(
+        dias: int = Query(30, ge=1, le=730, description="de hoje até daqui a N dias"),
+        de: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, no lugar de hoje"),
+        etiqueta: str | None = Query(None, max_length=800),
+        limite: int = Query(100, ge=1, le=500),
+        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
+        ident: Identidade = consumidor,
+    ) -> dict[str, Any]:
+        """A agenda: data, hora, tipo, local ou link e o trecho de onde saiu, da mais próxima para
+        a mais distante. As canceladas e as remarcadas também vêm, com ``situacao``: quem já tinha
+        a data anotada precisa saber."""
+        hoje = datetime.now(BRASIL).date()
+        inicio_em = date.fromisoformat(de) if de else hoje
+        async with db.leitura() as conn:
+            return await consultas.agenda_de_audiencias(
+                conn,
+                cliente=ident.escopo,
+                de=inicio_em.isoformat(),
+                ate=(inicio_em + timedelta(days=dias)).isoformat(),
+                etiqueta=etiqueta,
                 limite=limite,
                 inicio=inicio,
             )

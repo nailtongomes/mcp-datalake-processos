@@ -19,6 +19,7 @@ from .ficha import (
     _curto,
     _falta,
     _valor,
+    linha_da_audiencia,
     linha_do_ligado,
     linhas_da_intimacao,
     suspeito,
@@ -30,6 +31,7 @@ ANDAMENTOS = 3
 PUBLICACOES = 2
 PARTES = 6
 LIGADOS = 5
+AUDIENCIAS = 3
 TEXTO = 220
 PUBLICACAO = 400
 
@@ -137,6 +139,9 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
     if intimacoes := nota.get("intimacoes"):
         linhas += ["", "## Intimações com prazo (o escrito; o vencimento não é calculado)", ""]
         linhas += [x for i in intimacoes[:PUBLICACOES] for x in linhas_da_intimacao(i)]
+
+    if audiencias := nota.get("audiencias"):
+        linhas += ["", "## Audiências", "", *map(linha_da_audiencia, audiencias[:AUDIENCIAS])]
 
     recentes = sorted(
         (m for m in movimentos if m.get("marco")), key=lambda m: str(m.get("data_hora") or "")

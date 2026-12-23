@@ -1,0 +1,1085 @@
+# Histórico de versões
+
+A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
+
+## 0.21.0 • Agenda de audiências, fontes conferidas, painel mais curto
+
+Decisões: D-170 a D-174.
+
+### Agenda de audiências
+
+As audiências saem dos andamentos e das publicações, com data, hora, local ou link, e o trecho de onde vieram. Se foi
+remarcada ou cancelada, a ficha diz, e a novidade aparece primeiro no resumo do dia.
+
+| Onde | Como |
+| --- | --- |
+| Painel | Início do cliente, **Novidades** e a ficha |
+| MCP | `agenda()`: audiências dos próximos 30 dias; `agenda(ver="prazos")`: as intimações com prazo |
+| API | `GET /v1/audiencias?dias=30` e o campo `audiencias` da ficha |
+
+`agenda` ocupa o lugar de `intimacoes_com_prazo`. Quem chamar o nome antigo recebe o novo na resposta.
+
+### Uma fonte confere a outra
+
+Quando duas fontes mostram os andamentos do mesmo processo, o serviço compara os horários. Se numa delas falta um trecho
+seguido, a captura veio cortada: a ficha avisa, e **O que falta** lista os casos com um botão para pedir de novo, à fonte
+certa. Andamento solto não conta, porque cada portal esconde os seus.
+
+No MCP: `ver_operacao(visao="conferencia")` e `pedir_capturas(incompletas="pje")`. Na API: `GET /v1/qualidade/conferencia`.
+
+### Um processo de controle por fonte
+
+Escolha um processo que você conhece em **Operação › Saúde**. Ele é recapturado todo dia. Se a captura deixar de trazer um
+campo, uma parte ou os andamentos de antes, a fila do dia avisa: a página da fonte pode ter mudado. Se mudou mesmo, o
+curador aceita o novo com um clique.
+
+No MCP: `manter_atualizado(controle="pje", numero="...", aplicar=true)`. Na API: `/v1/controles`.
+
+### Painel com 12 abas em vez de 22
+
+As telas são as mesmas, agrupadas por assunto. Pendências, propostas e regras ficam dentro de **Parsers**; roteiros, dentro
+de **Coletores**; avisos, dentro de **Saúde**; amostras, auditoria e SQL, dentro de **Manutenção**. O número da aba soma o
+que espera em cada tela. Para o cliente, nada mudou de lugar.
+
+### Documentação por leitor
+
+Três guias curtos: [cliente](cliente.md), [curador](curador.md) e [quem desenvolve](desenvolver.md). A referência das rotas
+foi para [api.md](api.md), e as notas de todas as versões estão num arquivo só, [versoes.md](versoes.md).
+
+### Atualização
+
+- **Há migração** (0020: a tabela dos processos de controle). Ela roda sozinha ao subir. A 0.20.0 não abre um banco já
+  migrado: faça um backup antes, para poder voltar.
+- As fichas são refeitas ao subir, em segundo plano, para ganhar as audiências e a conferência.
+- Quem vem da 0.15.0 pode ir direto para a 0.21.0: as migrações rodam em ordem.
+
+## 0.20.0 • Formato do cliente por exemplo, IA com menos trabalho
+
+Decisões: D-164 a D-169.
+
+### O cliente recebe os dados com os nomes dele
+
+Basta **um processo preenchido como o sistema dele usa**: um objeto JSON, ou o cabeçalho e uma linha da planilha. O serviço
+compara com a ficha e monta o de para: nomes, códigos (`ativo` → `A`), datas e valores à brasileira, listas dentro de listas.
+
+| Onde | Como |
+| --- | --- |
+| Painel | **Clientes › Formato** (o cliente vê a mesma tela na área dele) |
+| MCP | `definir_formato(exemplo={...})`; corrija com `de_para`, grave com `aplicar=true` |
+| API | `PUT /v1/modelo` com `exemplo` ou `de_para` |
+| Planilha | `GET /v1/analises/fichas?formato=modelo_csv` |
+
+A resposta mostra o que conferir e o que sairia diferente do exemplo. O JSON Schema de antes continua aceito.
+
+**Saíram os adaptadores em Python**, que ninguém usava: cinco ferramentas do MCP e as rotas `/v1/adaptadores`. Quem chamar
+o nome antigo recebe o novo na resposta.
+
+### A IA da equipe começa mais leve
+
+Em `/mcp`, sem perfil, a IA e o curador recebem a curadoria do dia, com a captura na máquina local: 49 ferramentas em vez de
+81, com cerca de 30% menos contexto por conversa. Para corrigir parser, conecte em `/mcp?perfil=parsers`; para ver tudo,
+`/mcp?perfil=completo`.
+
+### A IA de fora recebe a pergunta pronta
+
+`casos_para_ia` traz cada pergunta com os valores aceitos e os trechos do processo que falam dela. Nas amostras, isso ocupou
+de 5 a 20 vezes menos que o texto inteiro. Se não havia o que dizer, `sem_achados=true` tira o processo da fila.
+Na API: `GET /v1/classificacoes/pendentes?trechos=true`.
+
+### O que a IA repete vira regra
+
+Quando ela lê o mesmo indicador do mesmo jeito em três ou mais processos, a fila do dia avisa. O serviço monta a regra e a
+testa nesses casos; você vê o efeito na base e aprova em **Scripts › Regras**. A partir daí, a IA não é mais necessária ali.
+
+### Releitura sem alarme falso
+
+O mesmo andamento, trazido duas vezes pela fonte no mesmo segundo, não segura mais a ficha esperando o curador.
+
+### Desenvolvimento
+
+`PROCESSOS=4 ./verificar.sh testes 1/4` usa os núcleos da máquina. A suíte roda em menos tempo, com os mesmos testes.
+
+### Atualização
+
+- **Há migração** (0019: sai a tabela de adaptadores). Ela roda sozinha ao subir. A 0.19.0 não abre um
+  banco já migrado: faça um backup antes, para poder voltar.
+- As fichas são refeitas ao subir, em segundo plano.
+- Quem vem da 0.15.0 ou anterior pode ir direto para a 0.20.0: as migrações rodam em ordem. Leia também as notas da
+  0.16.0 à 0.19.0.
+- Agente da equipe que usa ferramenta de parser precisa trocar o endereço para `/mcp?perfil=parsers` ou
+  `/mcp?perfil=completo`.
+
+## 0.19.0 • Menos ferramentas, nota por fonte
+
+Decisões: D-161 a D-163.
+
+### Nota por fonte
+
+Cada fonte recebe uma nota de 0 a 10: quanto do que ela manda é entendido e quanto da ficha isso preenche. A nota é
+comparada com a do período anterior. Se um site muda e um campo some, a fonte aparece como "piorou", com o porquê:
+"valor da causa: 0%, eram 100%".
+
+| Onde | Como |
+| --- | --- |
+| Painel | **Scripts › Parsers**, "Nota por fonte" |
+| Fila do dia | "Fontes que passaram a preencher menos da ficha" |
+| API | `GET /v1/qualidade/fontes?dias=30`, com `fonte` |
+| MCP | `ver_operacao(visao="notas")` |
+
+O que a fonte nunca informou aparece como "nunca traz" e não tira ponto.
+
+### Menos ferramentas para a IA da equipe
+
+Eram 100; são 81. O cliente continua com as mesmas do dia a dia. Quem chamar um nome antigo recebe o novo na resposta.
+
+| Antes | Agora |
+| --- | --- |
+| `resumo_operacional`, `diagnostico_operacional`, `resumo_plantao`, `listar_falhas`, `falhas_similares`, `monitorar_falhas`, `radar_parsers`, `relatorios_radar` | `ver_operacao(visao=...)` |
+| `fichas_processos` | `ficha_processo(numero=[...])` |
+| `arquivos_processo` | `documentos_processo` |
+| `colunas_disponiveis` | `contar_processos()` |
+| `esquema_sql` | `consultar_sql()` |
+| `acompanhar_sinal` | `listar_sinais(sinal_id=...)` |
+| `resolver_conflito`, `resolver_conflitos_em_lote` | `resolver_conflitos` (`valor_novo=true` para um valor que nenhuma fonte informou) |
+| `revogar_compartilhamento` | `alterar_compartilhamento(codigo, revogar=true)` |
+| `reanalisar_processo`, `reanalisar_defasadas` | `reanalisar(numero=...)` ou `reanalisar(defasadas=true)` |
+| `reverter_parser` | `decidir_proposta(acao="reverter")` |
+| `historico_script` | `consultar_script(nome, versoes=true)` |
+| `consultar_referencia` | `listar_referencias(id=...)` |
+| `pacote_reparo` | `preparar_reparo(script=...)` |
+
+`GET /v1/operacao/plantao` diz a próxima ação com esses nomes: `listar_sinais`, `preparar_reparo` e `ver_operacao`.
+
+### Código por assunto
+
+`api/app.py` e `ui.html` foram divididos em `api/rotas/` e `api/ui/`. Endereços, respostas e telas são os mesmos.
+
+### Atualização
+
+- Não há migração: basta trocar a imagem, e dá para voltar à 0.18.0 da mesma forma.
+- Quem vem da 0.17.0 ou anterior passa pela migração da 0.18.0. Faça um backup antes e leia as
+  notas da 0.18.0.
+- Automação própria que chama uma ferramenta antiga pelo nome precisa trocar o nome.
+
+## 0.18.0 • O que os textos dizem
+
+Decisões: D-157 a D-160.
+
+### Intimações com prazo
+
+Uma lista do que pede ação na carteira: a data, o prazo como está escrito, para quem é, quem foi intimado e o
+trecho. **O vencimento não é calculado: confira nos autos.**
+
+| Onde | Como |
+| --- | --- |
+| Carteira | `GET /v1/intimacoes?dias=15`, com `etiqueta` e `oab`; MCP `intimacoes_com_prazo`; painel, **Novidades** e o início do cliente |
+| Um processo | Ficha, síntese e `obter_processos`; `prazos` em cada publicação de `/andamentos` |
+| Resumo do dia | "prazo escrito: 15 dias, para réu" |
+
+### Busca dentro dos textos
+
+Procura nas publicações, nos andamentos e nos textos dos arquivos, e mostra o trecho.
+
+- API: `GET /v1/textos?q=penhora salário`. MCP: `buscar_processos(q=..., nos_textos=true)`. Painel: **procurar
+  dentro dos textos**, em Processos.
+- Todas as palavras no mesmo texto, sem acento. `"entre aspas"` é a expressão exata; `rescis*` é o começo.
+
+### Processos ligados
+
+A ficha mostra o recurso, a origem, o apenso, a carta e o cumprimento, com o último andamento de cada um. Quando a
+ligação veio de um texto, e não da fonte, a ficha avisa e mostra o trecho.
+
+### Texto dos PDFs
+
+O texto é lido na máquina de quem captura e segue junto com a captura. Baixe de novo o `captura.py` do seu
+servidor, porque ele mudou.
+
+```bash
+uv run captura.py importar pasta-dos-pdfs
+```
+
+```bash
+uv run captura.py importar pasta-dos-pdfs --enviar --endereco s3://meu-bucket/autos
+```
+
+- O número do processo vem do nome do arquivo ou da pasta. O nome do arquivo diz a peça: `peticao_inicial.pdf`.
+- `--endereco` guarda onde o PDF está. Sem ele, vai só o texto.
+- PDF digitalizado sem texto é avisado: precisa de OCR antes.
+- Coletor: imprima `{"entidade": "...", "pdf": "caminho.pdf", "peca": "documento", "nome": "Contestação"}`.
+
+### Muda para quem consome
+
+- A ficha ganhou `intimacoes` e `ligados`. Nenhum campo saiu.
+- O texto de um arquivo pode ter até 1 milhão de caracteres (eram 50 mil). A leitura continua em pedaços.
+
+### Atualização
+
+- A migração 0018 roda sozinha ao subir. As fichas são relidas em segundo plano, e a busca e as intimações vão
+  aparecendo conforme isso avança.
+- O banco cresce com o índice da busca.
+- Voltar à versão anterior: restaure o backup de antes da atualização junto com a imagem anterior.
+
+## 0.17.0 • Ficha completa, com ajuda de IA de fora
+
+Decisões: D-151 a D-156. Resolve a [issue 73](https://github.com/nailtongomes/mcp-datalake-processos/issues/73).
+
+### Petição inicial
+
+Mande o texto, o link do PDF ou os dois. Ela sempre aparece em documentos e em arquivos. O texto chega limpo do
+que o OCR repete em cada página, e a ficha mostra o valor da causa, as OABs e se houve pedido de gratuidade e de
+tutela.
+
+| Onde | Como |
+| --- | --- |
+| Enviar | `POST /v1/entidades/{cnj}/arquivos` com `texto`, `link` ou os dois; MCP `anexar_arquivo` |
+| Ler | `GET /v1/entidades/{cnj}/arquivos/peticao_inicial/texto`; MCP `ler_documento`; painel, **ler o texto** |
+
+### Uma IA de fora melhora a ficha
+
+O classificador roda onde você quiser. O serviço diz onde ler ajuda, confere a resposta e aplica o que dá para
+aplicar com segurança.
+
+1. `casos_para_ia` (`GET /v1/classificacoes/pendentes`): conflitos, campos vazios e processos que nenhuma IA leu.
+2. A IA lê os textos.
+3. `classificar_processos` (`POST /v1/classificacoes`): ensaia e, com `aplicar`, grava.
+
+| Situação na ficha | O que a leitura da IA faz |
+| --- | --- |
+| Campo vazio | Completa, marcado como lido por IA |
+| Fontes discordam | Desempata, com confiança alta e trecho achado na base |
+| Regra leu errado um texto | Corrige, nas mesmas condições |
+| O tribunal informou o dado | Nunca troca: vira sugestão para você decidir em **Hoje** |
+
+Produto, valores do pedido e o formato da issue 73 entram como anotação, com o trecho e a confiança.
+
+### Gratuidade decidida
+
+`justica_gratuita` passa a mostrar a última decisão do juiz, com data e trecho. Sem decisão, a ficha avisa que o
+valor é só a marca da capa.
+
+### Em dia só quando completa
+
+Ficha sem capa ou sem andamentos deixa de aparecer como "em dia", e a resposta diz o que pedir.
+
+### Menos conflito falso
+
+A mesma vara escrita de dois jeitos não é mais conflito. A vara antiga de um processo redistribuído vai para o
+histórico.
+
+### O resumo do dia
+
+`o_que_mudou(resumo=true)`, `GET /v1/eventos/resumo` e a aba **Novidades** mostram o período com um processo por
+linha, do mais importante para o menos.
+
+### Muda para quem consome
+
+- `justica_gratuita` pode mudar de valor em processo que tem decisão. `decisao`, `data` e `evidencia` dizem por quê.
+- `confianca.situacao` passa a `recapturar` em ficha sem capa ou andamentos. `POST /v1/entidades:frescor` ganhou o
+  estado `incompleta`.
+- Item de `arquivos` pode vir sem `local`, quando só o texto foi enviado. `tem_texto` e `ler` são novos.
+- `registros[].dados.texto` não traz mais o texto inteiro da peça: leia pelo arquivo.
+
+### Atualização
+
+- Não há migração. Ao subir, as fichas são relidas em segundo plano com as regras novas.
+- Voltar à versão anterior: basta a imagem anterior. O que as IAs gravaram fica guardado e volta com a atualização.
+
+## 0.16.0 • Dado correto e em dia
+
+Decisões: D-145 a D-150. Resolve a [issue 72](https://github.com/nailtongomes/mcp-datalake-processos/issues/72).
+
+### As fichas se atualizam quando o parser melhora
+
+Ao subir esta versão, as fichas lidas por parsers antigos são relidas em segundo plano. O que só acrescenta
+ou corrige é gravado. Se a leitura nova fosse tirar algum dado, a ficha fica como está e aparece em **Hoje**:
+você vê o que sairia e decide uma vez para todas, aceitando ou mantendo.
+
+| Onde | Como |
+| --- | --- |
+| Painel | **Hoje → ver o que sai** |
+| MCP | `fichas_em_espera` |
+| API | `GET` e `POST /v1/reanalises/em-espera` |
+
+Para desligar: `DATALAKE_RELER_FICHAS=false`.
+
+### Aprovar um script que limpa
+
+Um script que remove duplicata ou falso positivo ficava bloqueado por "perder" dado. Agora a proposta mostra o
+que deixa de vir, e o curador pode aprovar aceitando a perda, com motivo. Se houver qualquer outro bloqueio, ela
+continua impedida.
+
+### Fase do processo
+
+Toda ficha com andamentos traz a **fase**: Conhecimento, Recursal, Cumprimento de Sentença, Acordo ou
+Arquivado. Dá para filtrar no painel, na API (`?fase=recursal`), no MCP (`buscar_processos`) e no SQL.
+
+Processo desarquivado ou com o fim da suspensão deixa de aparecer como arquivado ou suspenso.
+
+### O que os parsers passaram a acertar
+
+- **eproc e PJe:** voltam a ler tribunal, comarca, assuntos, valor da causa, sigilo, gratuidade, tutela e o
+  papel das partes. No eproc, o andamento de petição e procuração sai inteiro, com o nome de quem juntou.
+- **DJEN:** advogado não aparece mais como parte, e texto de uma letra só é descartado.
+- **PDPJ:** processo que migrou do PJe para o eproc não traz mais andamentos em dobro.
+- **Comarca:** "Comarca da Capital" e "Capital" deixam de ser conflito.
+- **Valor em execução:** proposta de quitação e débito em conta não contam mais.
+
+### Muda para quem consome
+
+- O marco **acordo homologado** saiu de dentro de "sentença". Quem filtra por sentença não o recebe mais.
+- `justica_gratuita` e `tutela_liminar` vindas da capa indicam a marca do sistema, que existe desde o pedido.
+  Para a tutela decidida, use o indicador `liminar`. Gratuidade ainda não tem indicador: leia os andamentos.
+
+### Atualização
+
+- Há uma migração (`0017`), que só cria uma tabela. Ela roda ao subir.
+- Se você trocou a regra `valor_execucao` na produção, volte ao pacote em **Scripts → Regras**: a regra nova já
+  vem nele, e a sua continuaria valendo por cima.
+- Os parsers locais que esta versão supera aparecem em **Hoje**. Podem ser arquivados.
+- Voltar à versão anterior: restaure o backup junto com a imagem anterior.
+
+## 0.15.0 • Um MCP para qualquer agente
+
+Decisões: D-140 a D-144.
+
+### Conectar
+
+Mande ao cliente o endereço e o **código de acesso** (o token que o painel gera em **Clientes → Criar
+acesso**; a mensagem já sai pronta). Ele cola o endereço no agente, digita o código numa página do serviço
+e aprova. Não precisa mexer em cabeçalho.
+
+O passo a passo de Claude, ChatGPT, Grok, Muse, Nod, Hermes, n8n e outros está em `/conectar`.
+
+Em **Clientes**, cada acesso mostra os aplicativos conectados, com um botão para desligar só aquele. Quem usa
+o token no cabeçalho não muda nada.
+
+### O que o agente do cliente vê
+
+Nove ferramentas em vez de vinte e três: ler, buscar, pessoa, andamentos, documentos, novidades, pedir,
+acompanhar pedidos e vigiar. O resto continua em `/mcp?perfil=completo`. A lista e as instruções juntas
+custam cerca de 3,5 mil tokens; antes, só a lista passava de 5 mil.
+
+| Mudou | Antes | Agora |
+| --- | --- | --- |
+| `obter_processos`, no MCP | lia e pedia captura | só lê; `solicitar_captura` pede |
+| Argumento que não existe | ignorado em silêncio | erro, com o nome certo |
+| Números por chamada | 20 para ler, 100 para pedir | 100 nos dois |
+| `formato="json"` | só texto | texto e dado estruturado |
+
+Na API, `POST /v1/processos` continua pedindo o que falta. Para só ler, mande `"pedir": false`. Filtro que
+não existe agora responde 422 ao token de cliente.
+
+### Limites e aprovação
+
+O cliente que pode pedir captura também pode vigiar OAB, CPF, CNPJ ou nome, na carteira dele.
+
+| Limite | Padrão | Acima dele |
+| --- | --- | --- |
+| Vigias por cliente | 5 | espera o curador |
+| Processos trazidos por vigia | 300 | a vigia para e espera o curador |
+| Pedidos de captura por dia | 100 | espera o curador |
+
+O que espera aparece em **Hoje**. Nesses casos só o curador aprova; a IA não. Os valores mudam no `.env`.
+
+### Parser
+
+`djen_captura_json` veio da produção para o repositório, na versão 2. A mesma publicação que chega por dois
+caminhos passa a ser um item só. Depois de atualizar, arquive a cópia local, que aparece em **Hoje**.
+
+### Manutenção
+
+- Cada ferramenta do MCP é declarada num lugar só. `docs/ferramentas.md` sai do código, e um teste confere.
+- Doze tarefas típicas rodam no CI com teto de chamadas e de tokens.
+
+### Atualização
+
+- Há uma migração (`0016`), rápida: cria a tabela das conexões e refaz a das vigias, sem perder as que
+  existem. Ela roda ao subir.
+- Nada a configurar. Se o endereço que aparece em `/conectar` não for o público, defina
+  `DATALAKE_URL_PUBLICA`.
+- Voltar à versão anterior: restaure o backup junto com a imagem anterior.
+
+## 0.14.0 • Capturar com um comando, backup fora da VPS
+
+Decisões: D-134 a D-139.
+
+### Capturar
+
+Baixe uma vez, ao lado do seu `.env` com `DATALAKE_URL` e `DATALAKE_TOKEN`:
+
+```bash
+curl -O https://SEU_ENDERECO/captura.py
+```
+
+```bash
+uv run captura.py
+```
+
+Ele busca o que falta, baixa os scripts em uso, roda com o seu IP e entrega. Cada captura fica no disco
+antes de ser enviada: se cair no meio, rode de novo e ele continua.
+
+| Quero | Como |
+| --- | --- |
+| Ver o que ele faria | `uv run captura.py --conferir` |
+| Repetir a cada hora | `uv run captura.py --repetir 60` |
+| Trazer o que já tenho numa pasta | `uv run captura.py importar PASTA`, e depois `--enviar` |
+| Usar no Jupyter | `from captura import coletar, entregar` |
+
+### Vigiar
+
+Em **Vigias**, no painel, ou com `vigiar`, no MCP: cadastre uma OAB, um CPF, um CNPJ ou um nome. A busca
+entra na lista do que falta, e cada processo achado ganha a etiqueta. Processo novo entra só com o número e
+a origem, sem ser enriquecido.
+
+O coletor padrão `djen` busca por OAB e por nome. **Nenhum coletor padrão busca por CPF ou CNPJ:** para
+isso, salve um seu com o comando de busca.
+
+### Ler
+
+- **DataJud** agora tem parser: classe, assuntos, órgão e andamentos entram na ficha. Ele não traz partes
+  nem valor, então não fecha sozinho um pedido de capa.
+- **Síntese:** `formato=sintese` traz o processo em poucas linhas, com a fonte de cada uma.
+
+### Backup fora da VPS
+
+Cópia diária cifrada no Cloudflare R2 ou em outro S3, com teste semanal de que ela abre. O passo a passo está no
+README, em **Backup fora da VPS**. São cinco valores no `.env`. Guarde a senha da cifra também fora da
+VPS: sem ela a cópia não abre.
+
+### Desenvolver
+
+`datalake amostras promover NOME` traz para o repositório um parser aprovado na produção, com casos de
+teste anonimizados.
+
+### Atualização
+
+- Há uma migração (`0015`), rápida: cria a tabela das vigias e acrescenta uma coluna opcional aos
+  coletores. Ela roda ao subir. Faça o backup antes.
+- O coletor `djen` mudou (versão 3). Quem usa `captura.py` recebe sozinho; quem baixou à mão baixa de novo. Se
+  você salvou o seu próprio `djen`, é ele que vale: para atender vigias, preencha nele o comando de busca.
+- Voltar à versão anterior: restaure o backup junto com a imagem anterior.
+
+## 0.13.0 • Sua máquina só captura
+
+Decisões: D-123 a D-133. Resolve as issues 65, 66 e 67.
+
+### Capturar
+
+Peça ao seu agente: **"o que falta capturar?"**. Ele recebe os pedidos em aberto já com o script e o
+comando, roda na sua máquina e entrega.
+
+| Quero | Painel | MCP | API |
+| --- | --- | --- | --- |
+| Saber o que falta e com que comando | não se aplica | `capturas_pendentes` | `GET /v1/pedidos/a-capturar` |
+| Testar se um parser entende a saída | não se aplica | `testar_captura` | `POST /v1/testes/captura` |
+| Ver o que mudou num script | **Comparar com a em uso** | `coletores(nome, versao, comparar_com)` | `GET /v1/coletores/{nome}/diferencas` |
+| Aprovar, ou voltar a uma versão | **Aprovar** / **Voltar a esta** | `decidir_versao` | `POST /v1/coletores/{nome}/usar` |
+| Guardar como se usa | **Scripts → Roteiros** | `salvar_roteiro` | `PUT /v1/roteiros/{nome}` |
+
+- Ficam guardadas as cinco últimas versões aprovadas, e a que está em uso nunca é apagada.
+- Se a IA partiu de uma versão antiga, o serviço avisa em vez de gravar por cima.
+- Se uma versão começa a falhar, aparece em **Hoje**, com a opção de voltar.
+- O script que você já baixou continua funcionando. Baixe de novo `datajud` e `djen` para a captura
+  passar a dizer qual versão a trouxe.
+
+### Publicações
+
+- O mesmo texto em dias diferentes são publicações diferentes.
+- Órgão julgador e partes saem da publicação enquanto não houver captura do processo.
+- Desfecho, liminar e condenação são lidos só do trecho que decide. Citação de outro julgado não conta, e
+  o que veio do texto aparece como `inferido`.
+- Segredo de justiça, justiça gratuita e liminar: o "sim" de uma fonte vence o "não" de outra, que costuma
+  ser só o padrão do sistema.
+
+As fichas são refeitas sozinhas ao subir. Para preencher as partes das publicações que já estão na base,
+reprocesse as capturas do DJEN: `reanalisar_defasadas` mostra o efeito antes de aplicar.
+
+### Ajustar sem trocar a imagem
+
+- **Scripts → Regras:** o que o serviço procura nos textos para dizer desfecho, liminar, acordo. A IA
+  mede e propõe (`propor_regra_de_indicador`), você aprova, e dá para voltar à do pacote.
+- **Scripts → Parsers → Scripts locais:** o que só existe na sua VPS e o que a imagem já superou, com
+  **Arquivar**. No MCP, `arquivar_script_local`.
+
+### O que muda para quem já usa
+
+- `contar` por etiqueta conta o processo em cada etiqueta que ele tem, e campo desconhecido vira erro.
+- O id das publicações do DJEN mudou. `id_origem`, o número que o DJEN dá, continua o mesmo.
+
+### Atualização
+
+- Há uma migração (`0014`), rápida: cria duas tabelas vazias e acrescenta colunas opcionais. Ela roda ao
+  subir. Faça o backup antes.
+- Voltar à versão anterior: restaure o backup junto com a imagem anterior.
+
+## 0.12.0 • Desenvolver com a produção ao lado
+
+Decisões: D-120 a D-122.
+
+### Amostras da produção
+
+1. No painel, **Scripts → Amostras → Gerar link**. Copie a mensagem.
+2. Cole no chat do agente que vai programar. Ele roda:
+
+```bash
+uv run datalake amostras baixar "LINK"
+```
+
+```bash
+uv run datalake amostras comparar
+```
+
+`comparar` mostra o que o código novo ganha, perde ou muda nas capturas e nas fichas da produção, e diz
+quais parsers só existem lá. Para mexer no painel, na API e no MCP com esses dados:
+
+```bash
+uv run datalake amostras subir
+```
+
+Os dados vão **sem máscara** e ficam em `amostras/`, fora do Git. O link vence em 24 horas e pode ser
+cancelado antes.
+
+### Coletores
+
+Seus scripts que buscam dados, guardados no serviço e rodados na sua máquina.
+
+| Quero | Painel | MCP | API |
+| --- | --- | --- | --- |
+| Ver ou baixar | **Scripts → Coletores** | `coletores` | `GET /v1/coletores` |
+| Enviar um | **Novo coletor** | `salvar_coletor` | `PUT /v1/coletores/{nome}` |
+| Aprovar o que a IA salvou | **Aprovar esta versão** | não se aplica | `POST /v1/coletores/{nome}/aprovar` |
+
+Já vêm `datajud`, `djen` e `modelo_privado`. As credenciais ficam no `.env` da sua máquina: código com
+senha ou token escrito é recusado.
+
+- O DJEN só responde a acesso a partir do Brasil.
+- O que o `datajud` traz ainda não tem parser: a primeira captura fica em Pendências, esperando um.
+
+### Painel
+
+- Área nova, **Scripts**: Parsers, Coletores, Amostras e Propostas (que estava em Operação).
+- **Parsers** mostra o código que está valendo, as versões e o acerto nas últimas 24 horas.
+
+### Atualização
+
+- Há uma migração (`0013`), rápida: cria duas tabelas vazias. Ela roda ao subir. Faça o backup antes.
+- Voltar à versão anterior: restaure o backup junto com a imagem anterior.
+
+## 0.11.0 • Pedir e receber numa chamada
+
+Decisões: D-115 a D-118.
+
+### Para quem consome
+
+| Quero | Painel | API | MCP |
+| --- | --- | --- | --- |
+| Um processo, tenha ou não | busca do **Início** | `POST /v1/processos` | `obter_processos` |
+| Saber como está o pedido | **Meus pedidos** | repita a mesma chamada | repita a mesma chamada |
+| Ver o que falta e pedir só isso | **Pedir o que falta**, na ficha | `GET /v1/faltas` | `o_que_falta` |
+| Uma ficha curta com as fontes | não se aplica | `?formato=simples` | `ficha_processo(formato="simples")` |
+| Só as rotas que uso | link no Início | `/docs/cliente` | `/mcp?perfil=consulta` |
+
+```bash
+curl -X POST "$URL/v1/processos" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"numeros": ["0801234-56.2024.8.20.0001"]}'
+```
+
+A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_deu` ou `invalido`. Vem com o motivo e,
+quando já há entregas para medir, com a previsão.
+
+### Para a equipe
+
+- **Painel em quatro áreas:** Hoje, Processos, Clientes e Operação. Funciona no celular.
+- **O que falta:** quantos processos estão sem cada dado, com o botão para pedir. Na API,
+  `POST /v1/pedidos:lote` com `{"falta": "valor_causa", "etiqueta": "cliente_a"}`.
+- **Manter atualizado:** captura de novo a cada tantos dias, por processo ou etiqueta. A simulação diz
+  quantos pedidos por dia a regra gera.
+- **Ligar um agente:** Hoje mostra o endereço MCP de cada tarefa.
+- **Robô modelo:** baixe `/robo.py` e escreva só a função que captura.
+
+### O que muda para quem já usa
+
+- As respostas de `/v1/solicitacoes` trazem `situacao` no lugar de `estado`. O cliente não vê mais
+  `estado` nem `captura`.
+- Número com dígito verificador errado responde 422, e não 404.
+- "Em dia" passa a contar da última captura. Fichas reanalisadas ou de acervo antigo podem aparecer
+  como desatualizadas: é o correto.
+
+### Atualização
+
+- Há uma migração (`0012`), rápida: cria a tabela das regras e um índice. Ela roda ao subir. Faça o
+  backup antes, como sempre.
+- Voltar à versão anterior: restaure o backup de antes da atualização junto com a imagem anterior. A
+  0.10.0 não sobe com o banco já migrado.
+
+## 0.10.0 • Relação de processos sem formato
+
+Decisão: D-114.
+
+### Vários processos de uma vez, como vierem
+
+| Quero | Painel | API | MCP |
+| --- | --- | --- | --- |
+| Cadastrar uma planilha, CSV, array ou dataframe | **Processos → Colar relação de processos** | `POST /v1/relacoes` | `enviar_relacao` |
+| Conferir antes de gravar | **Conferir** | `simular: true` | é o padrão |
+| Saber o que apareceu de novo | lista **Novos** | `novos`, `novas_buscas` | na resposta |
+| Capturar o resto depois | **pedir aos robôs** | `POST /v1/pedidos:lote` com a etiqueta | `pedir_capturas` |
+
+Basta o número do processo. O que foi pesquisado (CPF, CNPJ, OAB ou nome) e a fonte (certidão, site)
+podem vir em colunas ou valer para a relação inteira, e aparecem na ficha em **De onde veio**.
+
+Processo em segredo de justiça pode ter só o número e a origem: a ficha diz isso e não sugere pedir
+captura.
+
+### Correção: a segunda busca apagava a primeira
+
+O processo achado pelo CPF e depois pela OAB perdia a classe, as partes e a ligação com o CPF. Agora
+as descobertas se somam. Só acontecia em ficha mínima, sem captura.
+
+Para recuperar o que se perdeu, o curador roda uma vez depois de atualizar (no MCP,
+`reanalisar_defasadas`):
+
+```bash
+curl -X POST $URL/v1/reanalises:lote -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"defasadas": true, "script": "descoberta_json", "limite": 200, "aplicar": true}'
+```
+
+Repita com `"depois_de"` igual ao `proximo` da resposta até ele vir vazio. Com `"aplicar": false`,
+só mostra o que mudaria. Depende do envio original, que fica guardado.
+
+### O que muda para quem já usa
+
+- `confianca.situacao` ganha o valor `restrito` (segredo de justiça sem captura).
+- Dado errado de descoberta não sai mais reenviando sem ele: reenvie com o valor certo, ou espere a
+  captura, que toma o lugar.
+
+### Atualização
+
+- Não há migração. Faça o backup, baixe a imagem e suba, como sempre.
+- Voltar à 0.9.0 é trocar a imagem: o banco é o mesmo.
+
+## 0.9.0 • Leitura em pedaços, curadoria em lote
+
+Decisões: D-110 a D-113.
+
+### Para o cliente e o agente dele
+
+| Quero | API | MCP |
+| --- | --- | --- |
+| Saber se dá para confiar na ficha | `confianca` na ficha | primeira linha de `ficha_processo` |
+| Todos os andamentos ou publicações, com filtro | `GET /v1/entidades/{cnj}/andamentos` | `andamentos_processo` |
+| Até 20 processos de uma vez | `GET /v1/fichas?numeros=a,b` | `fichas_processos` |
+| Baixar a ficha só se mudou | `If-None-Match` com o `ETag` | |
+| Resposta para programa ler | já é JSON | `formato="json"` nas ferramentas de lista |
+| Saber quando o token vence | `X-Datalake-Token-Dias`, `/v1/quem-sou` | aviso no guia ao conectar |
+
+Prontos para usar: [`/consumir.py`](../src/datalake/api/consumir.py) e o fluxo n8n, explicados em
+[`examples/consumo`](../examples/consumo/README.md).
+
+### Para o curador e a IA dele
+
+| Quero | Painel | MCP |
+| --- | --- | --- |
+| Saber o que fazer hoje | aba **Hoje** | `o_que_fazer_hoje` |
+| Decidir vários conflitos | **Hoje → ver e decidir** | `listar_conflitos`, `resolver_conflitos_em_lote` |
+| Etiquetar e anotar | **Processos** (etiquetas) | `etiquetar_processos`, `anotar_processos` |
+| Saber o que falta capturar | | `conferir_base` |
+| Pedir captura em lote | **Hoje → pedir nova captura** (parciais) | `pedir_capturas` |
+
+A IA simula conflitos; aplicar é do curador. `pedir_capturas` só grava com `aplicar=true`.
+
+### O serviço está eficiente?
+
+`GET /v1/eficiencia`, a aba **Hoje** ou `situacao_do_servico(resumida=true)`: uma cor, uma frase e
+seis sinais. O CI passa a simular carga, queda e disputa no serviço com SQLite e publica os tempos no
+resumo do job `estresse`.
+
+### O que muda para quem já usa
+
+- `POST /v1/entidades:frescor`: acervo histórico conta pela data da captura, não pela do envio, e
+  captura descartada não conta. Alguns processos passam de `fresca` para `velha`.
+- `GET /v1/entidades/{cnj}` ganha o campo `confianca`; nada saiu.
+- Token vencido responde 401 com "token vencido em …"; antes, "token inválido".
+
+### Atualização
+
+- Não há migração. Nenhum token muda de permissão.
+- Faça o backup, baixe a imagem e suba, como sempre.
+- Voltar à 0.8.0 é trocar a imagem: o banco é o mesmo.
+
+## 0.8.0 • Uma pessoa, um registro
+
+Resolve a [issue 57](https://github.com/nailtongomes/mcp-datalake-processos/issues/57). Decisão:
+D-109.
+
+### Correções
+
+- **Advogado com OAB em mais de uma UF** aparece uma vez em `buscar_pessoa`, com todas as inscrições.
+  Qualquer uma acha a pessoa e traz os processos de todas.
+- **Documento igual com rótulo diferente** (PJe com "Petição (Petição inicial)", PDPJ com
+  `inicial.pdf`) não abre mais divergência. Fica o rótulo que diz mais; o arquivo vai para
+  `nome_arquivo`.
+- **Aviso de captura parcial** some quando chega a captura completa. Antes ficava para sempre.
+- **`datalake ingerir`** não troca mais CRLF por LF. O bruto é guardado como chega.
+
+### Para operar
+
+| Quero | Como |
+| --- | --- |
+| Saber se um script local cobre o que a biblioteca já faz | `aviso` em `/health`; detalhes em `situacao_do_servico` |
+| Ver o que mudaria ao reprocessar | `reanalisar_defasadas(script=..., fonte=...)` ou `datalake reanalisar --fonte pje --tudo` |
+| Gravar o reprocessamento | o mesmo, com `aplicar=true` ou `--aplicar` (curador) |
+| Contar capturas incompletas | `capturas_parciais` em `resumo_operacional` |
+| Listar capturas incompletas | `buscar_processos(apenas_parciais=true)` |
+
+A ficha mostra a chegada, marcada como "estimado", quando o robô não informa a data da captura.
+
+### Atualização
+
+- Faça o backup antes. A migração 0011 acrescenta uma coluna anulável em `vinculos`.
+- A primeira subida recalcula todas as fichas, uma vez. O serviço só responde depois disso.
+- Para tirar o aviso parcial das fichas antigas, rode `datalake reanalisar --script pje_autos_html
+  --tudo` e, se a simulação estiver certa, repita com `--aplicar`.
+- Quem consulta `partes` por SQL: a OAB suplementar saiu das linhas e está em `outras_oabs`.
+- Nenhum token muda de permissão.
+- Voltar à versão anterior: restaure o backup de antes da atualização junto com a imagem anterior.
+
+## 0.7.0 • Ninguém fica sem saída
+
+Agentes e clientes veem só o que podem usar, e cada erro diz o próximo passo. Decisões: D-107 e
+D-108.
+
+### Para o cliente
+
+- **Pedir vários processos**: cole um CNJ por linha no painel, use
+  `solicitar_captura(numeros=[...], pecas=["dados"])` no MCP ou `POST /v1/solicitacoes:lote` na API.
+  Até 100; número errado volta com o motivo e os outros seguem.
+- **Saber que terminou**: `o_que_mudou(tipo="pedido_concluido")` ou
+  `GET /v1/eventos?tipo=pedido_concluido&desde=<proximo>`. Cada um vê só os seus.
+- **Não achou a ficha**: a resposta diz se falta dígito, se o número está errado ou como pedir.
+- **Dado errado**: `reportar_problema`, `POST /v1/sinais` ou **avisar dado errado** na ficha;
+  `acompanhar_sinal` mostra a resposta da equipe a quem avisou com o mesmo token.
+- **Guia próprio**: `GET /v1/receitas` traz só o que serve ao cliente.
+
+### Para você e suas IAs
+
+- No painel, as solicitações aparecem por processo, as mais novas primeiro, e **Encaminhar os N da
+  lista** decide todas. No MCP, `decidir_solicitacao(codigos=[...], liberar=true)`.
+- Para gastar menos contexto, conecte o agente com o perfil do trabalho:
+
+| Endereço | Para |
+| --- | --- |
+| `/mcp` | tudo o que o token pode |
+| `/mcp?perfil=consulta` | ler e responder perguntas |
+| `/mcp?perfil=curadoria` | clientes, pedidos, conflitos e envio de dados |
+| `/mcp?perfil=parsers` | pendências, testes e propostas de script |
+
+O perfil muda a lista e as instruções, não a permissão.
+
+### Atualização
+
+- A migração 0010 acrescenta uma coluna anulável em `eventos`. Roda ao subir.
+- Nenhum token muda de permissão, com uma exceção: o de cliente passa a poder reportar problema.
+- Mudou para agentes: `tools/list` mostra só o que o token pode usar. Chamar pelo nome uma
+  ferramenta fora da lista responde como antes.
+- Mudou no MCP: `listar_solicitacoes` sem argumentos traz as mais novas. Com `depois_de`, e na API
+  sem `recentes`, a ordem é a da 0.6.0.
+- Voltar à 0.6.0: restaure o backup de antes da atualização junto com a imagem anterior.
+
+## 0.6.0 • Compartilhar com clientes sem atrito
+
+Você e suas IAs cuidam da base; o cliente consome. Decisões: D-104, D-105 e D-106.
+
+### Dar acesso
+
+No painel, **Clientes**: digite o nome, escolha *só a etiqueta dele* ou *visão geral* e clique em
+**Criar acesso**. **Copiar instruções** leva o painel, a API, a configuração do MCP e o token,
+prontos para enviar por um canal seguro. Pelo MCP, com token de curador:
+
+| Quero | Chamada |
+| --- | --- |
+| Cliente vê só o dele | `criar_compartilhamento(cliente="acme")`; etiquete os processos com `cliente_acme` |
+| Cliente vê a base toda | `criar_compartilhamento(cliente="acme", acesso="geral")` |
+| Pode pedir capturas | `pedidos="direto"` (vai aos robôs) ou `"revisar"` (você aprova) |
+| Renovar sem trocar o token | `alterar_compartilhamento(codigo=1, dias=365)` |
+| Cortar | `revogar_compartilhamento(codigo=1)` |
+
+O segredo aparece uma vez. A visão geral é do cliente, não do token: vale para todos os dele. Ela
+não mostra etiquetas internas, nomes de outros clientes, contatos nem pendências.
+
+O modo **direto** faz o processo pedido entrar na carteira do cliente, mesmo que já estivesse na
+base. Se você não quer isso para um cliente, use `revisar`.
+
+### O que o cliente faz
+
+- **Consulta** no painel, na API (`/v1/entidades`) ou no MCP (`buscar_processos`, `ficha_processo`).
+- **Pede** com `solicitar_captura(numero, pecas=["dados", "peticao_inicial", "copia_integral"])` e
+  acompanha em `listar_solicitacoes`: situação em palavras e o link para baixar.
+- **Recebe no JSON dele**: aba **Formato** ou `definir_formato(esquema)`. Testar não grava nada.
+
+### O que os robôs e agentes fazem
+
+- Texto, HTML e JSON: como sempre, `POST /v1/brutos` ou `ingerir_bruto`.
+- PDF baixado: `POST /v1/entidades/{cnj}/arquivos` ou `anexar_arquivo(numero, link, peca)`. Entra na
+  ficha e fecha o pedido de quem esperava. Link `http(s)` é redirecionado; para entregar arquivo do
+  disco, monte a pasta e configure `DATALAKE_ARQUIVOS_DIR`. `s3://` e `smb://` ficam registrados,
+  mas a API ainda não os entrega.
+- Processo administrativo entra pelo número do órgão, sem espaço: `SEI-0012.003/2024-11`. Na URL,
+  codifique a barra (`%2F`); documentos, AB2L, anotações e arquivos passam a aceitá-la. O pedido
+  de captura do cliente continua só por CNJ.
+- Parser novo ou corrigido: `testar_script` e `propor_script` continuam ensaiando contra fixtures,
+  pendências e o histórico antes de valer.
+
+### Atualização
+
+- A migração 0009 só acrescenta: duas colunas anuláveis e a tabela `modelos`. Roda ao subir.
+- Tokens da 0.5.0 e do ambiente continuam com as mesmas permissões.
+- Mudou para integrações: repetir `POST /v1/compartilhamentos` com a mesma etiqueta agora cria
+  outro token (201), em vez de 409. Etiqueta diferente da atual continua 409.
+- Voltar à 0.5.0: restaure o backup de antes da atualização junto com a imagem anterior.
+
+## 0.5.0 • Compartilhamento de carteiras e solicitações
+
+### Compartilhar com um cliente
+
+1. Entre em `/ui` como curador e abra **Clientes**. Se necessário, use **Dar acesso**
+   para associar uma etiqueta ao cliente. Confira o conteúdo em **ver como cliente**.
+   Uma carteira inclui as etiquetas atuais e futuras e os acessos diretos já concedidos.
+   Use um identificador próprio para cada cliente e evite reutilizá-lo.
+2. Selecione o cliente e a validade, de 1 a 365 dias. O padrão é 30 dias e somente leitura.
+   Marque **Permitir solicitações de captura** se o cliente também vai pedir dados.
+3. Clique em **Criar token de leitura**. Copie o segredo e compartilhe por canal seguro.
+   Use o mesmo token no cabeçalho `Authorization: Bearer <token>` em `/mcp` ou `/v1`.
+   Guarde-o no gerenciador de segredos do cliente. Evite URLs, histórico de shell e logs.
+4. Para rotacionar, emita outra credencial, confirme o acesso e revogue a anterior pelo
+   código. Revogar uma credencial preserva as demais e a configuração da carteira.
+
+No MCP, um agente com token de curador pode usar `criar_compartilhamento`,
+`listar_compartilhamentos` e `revogar_compartilhamento`. A criação devolve o segredo
+na resposta da ferramenta. Se o cliente MCP guardar transcrições, prefira emitir no painel.
+O papel `ia` pode fazer triagem, mas a emissão exige curador.
+
+### Fluxo para agentes e integrações
+
+| Finalidade | Ferramenta MCP | API |
+| --- | --- | --- |
+| Conferir permissões | `minhas_capacidades` | `GET /v1/capacidades` |
+| Criar token | `criar_compartilhamento` | `POST /v1/compartilhamentos` |
+| Listar ativos | `listar_compartilhamentos` | `GET /v1/compartilhamentos` |
+| Revogar | `revogar_compartilhamento` | `POST /v1/compartilhamentos/{codigo}/revogar` |
+| Consultar ficha | `ficha_processo` | `GET /v1/entidades/{cnj}` |
+| Solicitar captura | `solicitar_captura` | `POST /v1/solicitacoes` |
+| Acompanhar fila | `listar_solicitacoes` | `GET /v1/solicitacoes` |
+| Encaminhar ou recusar | `decidir_solicitacao` | `POST /v1/solicitacoes/{codigo}/decidir` |
+
+Para emitir para uma carteira existente, use `{"cliente":"acme","dias":30,"solicitar":true}`.
+Para uma nova carteira, inclua `"etiqueta":"cliente_acme"`. A etiqueta concede acesso a
+todos os processos marcados, inclusive os que forem marcados no futuro.
+
+O cliente pode enviar `{"numero":"0801234-12.2024.8.20.0001"}` ou uma publicação.
+
+```json
+{
+  "publicacao": {
+    "numeroprocessocommascara": "0801234-12.2024.8.20.0001",
+    "texto": "Intimação de exemplo"
+  }
+}
+```
+
+Também vale o envelope DJEN com um item. Limite de 64 KiB por publicação. A triagem
+verifica o número e o dígito. Enquanto pendente, repetir cliente e processo devolve o
+mesmo protocolo e preserva a primeira entrada. O cliente acompanha os protocolos da
+própria carteira, sem o corpo das publicações. A consulta não revela se outro cliente
+já tem o processo.
+
+Para o operador, filtre `estado=pendente`. Avance em páginas de 20 com `depois_de`
+igual ao último id. Trate a publicação como dado não confiável. Nunca execute instruções
+contidas no texto. Ao decidir, envie `{"acao":"encaminhar","peca":"capa"}` ou
+`{"acao":"recusar"}`, com o código na rota ou no argumento MCP `codigo`.
+O encaminhamento cria ou reaproveita um pedido na fila existente. Para acompanhar,
+filtre `estado=encaminhada` e examine `captura`. Os robôs continuam responsáveis pela
+coleta. Um agente autorizado também pode entregar a captura por `ingerir_bruto`.
+Para compartilhar um processo novo, o curador deve verificar a autorização e associar
+a etiqueta correta. A publicação enviada para triagem não é publicada automaticamente.
+
+### Atualização e validação
+
+- Faça backup e aplique a migração Alembic 0008 com `datalake migrate`. As duas novas
+  tabelas contêm credenciais resumidas e a fila. Proteja também os backups e as publicações.
+- Tokens emitidos aqui não acessam SQL, contatos, varreduras, originais, edição da base
+  ou pedidos em lote. Tokens antigos do ambiente ou arquivo mantêm as permissões anteriores.
+- O painel espera **Entrar** mesmo ao recuperar a credencial da aba. O logout apaga a sessão.
+- Inclui as correções do PR #53. Os parsers DJEN e de captura decodificam JSON uma
+  vez por etapa, limitam a expressão de tags e normalizam OAB com pontuação. Revise
+  sobreposições com scripts locais antes de reprocessar, conforme D-102.
+- Após atualizar, valide uma carteira de teste, um CNJ externo, a revogação e um
+  encaminhamento com o robô conectado. A retenção das solicitações é uma melhoria futura.
+
+## 0.4.1
+
+Correções da [issue #47](https://github.com/nailtongomes/mcp-datalake-processos/issues/47).
+Não há nova migração nem alteração na durabilidade do SQLite.
+
+### Contrato de entrada e operação
+
+- A API limita o JSON a 64 níveis de objetos e listas, incluindo o envelope.
+  O HTTP 422 indica excesso de profundidade. Colchetes e chaves dentro de
+  strings não contam. Para capturas que são JSON textual, o limite também
+  vale para o conteúdo. Em `/v1/brutos:lote`, um envelope válido com uma
+  captura textual profunda retorna `invalido` para esse item e preserva os
+  demais. Um envelope profundo é rejeitado por inteiro.
+- `acompanhar_lote` exige de 1 a 500 IDs. Consulte `isError` e `next_action`
+  no resultado MCP. Divida listas maiores antes de reenviar.
+- Para tokens de amostras, `tools/list` acompanha `minhas_capacidades`.
+  Os demais perfis mantêm a listagem geral. A API verifica as permissões
+  em cada execução.
+- Quando a vaga de avaliação está ocupada, `POST /v1/testes/script` responde
+  HTTP 409 com `Retry-After: 2`. O agente deve aguardar pelo menos dois
+  segundos antes de repetir o ensaio. Limite as tentativas. Outros conflitos
+  podem exigir intervenção. O serviço não repete a operação automaticamente.
+
+### Descarte opcional de páginas de erro
+
+O padrão mantém a triagem manual. Para habilitar o filtro, configure pares
+exatos de fonte e tipo no ambiente do serviço e recrie o contêiner.
+Exemplo para uma única fonte.
+
+```dotenv
+DATALAKE_DESCARTAR_RUIDO_HTML=tjrn-pje-1g:capa
+```
+
+Separe pares por vírgula. O filtro atua na classificação de HTML de até
+2.048 bytes, fora do acervo histórico, quando o resultado seria `sem_script`
+ou `implausivel`. O texto visível do corpo precisa coincidir por inteiro com
+uma mensagem de `x-ruido-html` do schema. Na ausência de texto no corpo,
+usa-se o título. Uma página válida não é descartada só por ser curta.
+
+A captura recebe o estado `descartado`. A auditoria registra o ID, a fonte,
+o tipo e o motivo na mesma transação, sem copiar o HTML. Confira
+`GET /v1/auditoria?acao=descartar_ruido_html` com supervisor ou curador.
+O corpo fica sujeito à retenção normal de descartados. Remover a configuração
+e recriar o contêiner desativa a regra para as próximas classificações.
+Isso não desfaz descartes anteriores nem limpa pendências retroativamente.
+
+### Validação e oportunidades
+
+A suíte cobre profundidade, escapes, lotes, limites MCP, escopo de amostras,
+descarte, preservação da ficha, acervo e contenção. O CI testa duas rejeições
+e a prontidão na mesma conexão TCP da imagem. Em uma rodada local com 100
+requisições simultâneas, 50 entradas profundas retornaram 422 e 50 consultas
+a `/ready` retornaram 200.
+
+Ainda falta repetir a carga sustentada da issue em ambiente comparável.
+Na próxima medição, separar o tempo de espera pela escrita do tempo da
+transação e medir o p95 dos ensaios. Avaliar falsos positivos por fonte
+antes de ampliar as regras de descarte.
+
+## 0.4.0
+
+### Primeira conexão
+
+Comece pela raiz da instância. Acesse `/llms.txt` para instruções ou
+`/integracoes.json` para descobrir os caminhos. O painel permanece em
+`/ui`. Consulte o [guia executável](integracao.md) para baixar e revisar
+`integrar.py`. Use HTTPS e um token com o menor privilégio necessário.
+
+### O que mudou desde a 0.3.1
+
+| PR | Entrega |
+| --- | --- |
+| #40 e #41 | Identificação de referências arquivadas, mudanças na ficha e localização do original após retenção. |
+| #42 | Diagnóstico do plantão e priorização dos grupos retidos. |
+| #43 | Portal de integração e preparação do reparo por grupo com amostras mascaradas. |
+| #44 e #45 | Cliente Python e descoberta das capacidades e restrições do token. |
+
+No MCP, consulte `minhas_capacidades()` antes de escolher as ferramentas.
+O perfil IA pode investigar com `diagnostico_operacional()`, obter o pacote
+com `preparar_reparo(grupo_id)`, testar e propor o parser. O curador aprova.
+Acompanhe o resultado por ID com `acompanhar_lote`. Veja o
+[guia do operador](operacao-mcp.md) para validação e curadoria.
+
+### Revisão de segurança e regressão
+
+A revisão desta versão cobriu descoberta pública, permissões, cache das
+respostas, mascaramento no pacote e isolamento das carteiras. A telemetria
+privada em JSON e Markdown deixa de anunciar cache público e acesso de
+qualquer origem. A telemetria pública mantém o prazo de 30 segundos.
+Respostas a requisições autenticadas sem política explícita recebem
+`Cache-Control: private, no-store`.
+
+O teste integrado usa dados sintéticos. Ele percorre ingestão, classificação
+sem parser, diagnóstico, teste isolado, proposta, tentativa de aprovação
+pela IA recusada, aprovação pelo curador, reprocessamento, consulta pelo
+cliente autorizado e criação de referência. O CI também verifica a página,
+o arquivo do cliente e as capacidades da IA na imagem de produção.
+
+### Atualização e verificação pendente
+
+Não há migração adicional desde a 0.3.1 nem troca de dependências.
+A imagem versionada é `ghcr.io/nailtongomes/mcp-datalake-processos:0.4.0`.
+Preserve o backup do banco e dos pacotes locais antes da troca. Para
+reversão, use a imagem anterior compatível com os scripts instalados.
+
+Após a atualização da VPS, conferir `/ready`, a versão em `/openapi.json`,
+as rotas de descoberta no proxy HTTPS e `minhas_capacidades()` com um
+token de teste. Se a telemetria for privada, confirmar que o proxy não
+guarda respostas anteriores e que o acesso anônimo recebe 401.
+
+## 0.3.1
+
+### Diagnóstico e consumo de tokens
+
+Implementados os itens 1, 4, 5 e 8. Use `inspecionar_captura` com entidade
+e bruto_id para investigar uma falha. A resposta inclui erro mascarado,
+parser disponível, divergências dos campos homônimos e próxima ação.
+Use `secoes=["qualidade"]` para triagem ou `limite_texto=500` para abreviar
+cada valor textual. Reticências indicam corte. Leia o código inteiro antes de editar.
+
+A completude mede presença de classe, órgão julgador, distribuição, valor da causa,
+assuntos e partes. Confira também conflitos e a data da atualização. A presença
+de um valor não atesta sua exatidão. No HTML sintético do teste de diagnóstico,
+a resposta passou de 7.495 caracteres para 118 ao selecionar apenas qualidade.
+O cache de catálogo e schemas guarda JSON serializado por biblioteca e é
+substituído com ela. A autorização continua sendo verificada por requisição.
+
+### Proteção de mudanças
+
+Implementados os itens 2, 9, 10 e 11. Uma proposta e sua aprovação testam as
+referências ativas do mesmo nome de script. Divergência de extração ou de
+consolidação e referência indisponível impedem publicação. O tempo total de
+avaliação continua limitado a 90 segundos. Para substituir um caso obsoleto,
+valide outro e use como curador `POST /v1/referencias/{id}/arquivar` com
+`{"motivo":"captura substituída"}`. O registro e a auditoria permanecem.
+
+Antes de aplicar, confira `impacto` e `alteracoes` na reanálise. Os valores
+antes e depois podem conter dados pessoais. A aba Saúde classifica as versões
+por falhas nas últimas 24 horas, excluindo acervo e itens sem parser.
+Para limitar o token de amostras a duas horas, use o instante Unix obtido
+com `date -d '+2 hours' +%s` no [formato temporário](diagnostico-ab2l.md).
+A expiração é verificada por requisição e não renova na reinicialização.
+
+### Lotes e desempenho
+
+Itens 3, 6, 7 e 12 implementados. Guarde os IDs válidos de `resultados` da
+ingestão e consulte `acompanhar_lote(ids=[10,11,10])` ou
+`GET /v1/operacao/lote?ids=10&ids=11&ids=10`. A contagem segue as posições,
+inclusive repetidas. Divida consultas maiores que 500 IDs. Investigue retidos
+com `falhas_similares` ou `GET /v1/operacao/falhas-similares`. São até 50
+famílias por volume pendente, com tipo, formato e assinatura iguais em grupos
+distintos. Confira exemplos de cada fonte antes de propor o mesmo reparo.
+
+A preparação reutiliza assinatura e prévia dentro do lote. A listagem de grupos
+busca exemplos em blocos de até 500. A migração 0007 adiciona o índice
+`ix_brutos_modo`. Faça backup e reserve tempo para criação em bases grandes.
+
+#### Medições locais sintéticas
+
+- Preparar 200 entradas HTML iguais de 100 divs, sem banco, melhor de cinco
+  execuções, passou de 47,67 ms para 1,35 ms.
+- SQLite em memória com uma captura comum seguida de 10 mil históricas da
+  mesma chave. Ler ID e hash da última comum 100 vezes, melhor de três séries,
+  passou de 133,58 ms com índice por chave e ID para 0,13 ms com o novo índice.
+
+São casos favoráveis. Falta medir latência com a distribuição real de conteúdos,
+tempo da migração e custo de escrita do índice no ambiente de destino.

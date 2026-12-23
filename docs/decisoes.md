@@ -1021,7 +1021,7 @@ na mesma transação. [Guia de operação](operacao-mcp.md).
 A semelhança estrutural orienta a triagem sem combinar filas. O cache de
 conteúdo termina com o lote. Referências ativas protegem mudanças de parser
 na proposta e na aprovação. Restrinja o acesso aos comparativos, que podem
-conter dados pessoais. [Plano, resultados e limites](versao-031.md).
+conter dados pessoais. [Plano, resultados e limites](versoes.md).
 
 **D-94. Triagem de referências antes de propor um parser.**
 O catálogo da API e do MCP filtra por script, arquivamento e mudança da
@@ -1076,7 +1076,7 @@ Ao criar variantes ou restrições por argumento, atualizar o mapa e os testes.
 **D-100. Consolidação da 0.4.0.**
 O CI passa a verificar o portal, a cópia do cliente Python e a separação
 entre proposta e aprovação na imagem. O cache público de telemetria fica
-restrito ao modo público. [Resultados, escopo e atualização](versao-040.md)
+restrito ao modo público. [Resultados, escopo e atualização](versoes.md)
 
 **D-101. Controle de profundidade e triagem sob carga (#47, 0.4.1).**
 A entrada JSON é verificada iterativamente antes do parser recursivo.
@@ -1084,7 +1084,7 @@ O MCP valida o tamanho da lista antes da chamada HTTP e restringe a
 descoberta de amostras por requisição. O descarte de ruído exige adesão
 explícita por fonte e tipo e mantém auditoria transacional. A vaga única
 para ensaios e a durabilidade do SQLite permanecem inalteradas.
-[Limites, configuração e medições pendentes](versao-041.md)
+[Limites, configuração e medições pendentes](versoes.md)
 
 **D-102. Consolidação de capturas judiciais e diagnóstico de HTML (#49–52).**
 
@@ -1134,7 +1134,7 @@ etiquetas e reaproveita a fila D-35. A resposta DJEN é evidência para triagem.
 Operações são auditadas sem gravar o segredo ou a publicação na auditoria.
 
 Fluxo implantável, testes realizados e verificações pendentes estão nas
-[notas de 0.5.0](versao-050.md). Próximos passos incluem retenção de solicitações e
+[notas de 0.5.0](versoes.md). Próximos passos incluem retenção de solicitações e
 avaliação das taxas de recusa e tempo até a captura.
 
 ## Cliente como consumidor: acesso, pedido, formato e PDF (0.6.0)
@@ -1967,3 +1967,53 @@ Completa D-125 e D-152. A leitura custa uma chamada por processo; a regra, nenhu
 - As leituras da IA passam a testar qualquer mudança de regra do indicador, inclusive a escrita à mão.
 - Vale para indicador. Conflito de campo que se repete entre as mesmas fontes segue em `padroes`, de
   `listar_conflitos`: ali o que muda é a prioridade das fontes, no pacote.
+
+## Datas certas e fontes que se conferem (0.21.0)
+
+**D-170. As audiências viram agenda.**
+Completa D-157. A audiência aparecia só como mais um andamento, e a remarcada continuava lá.
+
+- Data, hora, local ou link e tipo são lidos de andamentos e publicações. Sem data escrita, não há audiência.
+- O ato mais novo decide: marcada, remarcada (com a data de antes), cancelada, realizada ou não realizada. Publicação não
+  reabre o que um andamento encerrou, porque o diário sai depois.
+- Cada audiência leva o trecho e a origem. É leitura do texto: quem decide confere nos autos.
+- Audiência nova ou alterada é um evento próprio, o primeiro do resumo do dia.
+- No MCP, `agenda` responde audiências e prazos, no lugar de `intimacoes_com_prazo` (D-161).
+
+**D-171. Uma fonte confere a outra pelos horários dos andamentos.**
+Completa D-20 e D-109. A captura parcial só era percebida quando o robô avisava.
+
+- As fontes contam o mesmo andamento com palavras diferentes, mas no mesmo minuto. Compara-se o instante, não o texto nem
+  o total. Fonte que só dá o dia, ou em outro fuso, é comparada por dia.
+- **Só trecho seguido conta:** cinco horários no começo ou no meio, três no fim. Andamento solto que falta é o que aquele
+  portal não mostra, e avisar disso seria ruído.
+- Não é falta o que aconteceu depois da captura, nem o recurso que corre em outro sistema.
+- A ficha continua completa, porque junta as duas. O aviso é para a equipe, com o pedido dirigido à fonte que veio cortada.
+
+**D-172. Um processo de controle por fonte.**
+Completa D-162. A nota olha o conjunto e demora a mexer.
+
+- Um processo conhecido por fonte, recapturado todo dia na própria fonte, com prioridade baixa e validade de um dia.
+- A comparação é feita **com o que a captura trouxe**, anotado na esteira antes de juntar. A ficha acumula (D-19): nela, o
+  que deixou de vir continua aparecendo.
+- A primeira captura vira o esperado, e ele cresce com o processo. Andamento novo não é diferença; campo, parte ou
+  andamento que some é. Páginas enviadas em seguida contam como uma captura só.
+- Também avisa quando ninguém entendeu a captura, ou quando ela não vem há um dia e meio.
+- **Aceitar o novo, trocar ou tirar o controle é do curador.** A IA pode criar o primeiro.
+- Guarda-se só o retrato do controle: capa, nomes das partes e horários.
+
+**D-173. O painel tem uma aba por assunto.**
+Substitui em D-118 e D-121 a lista de abas de cada área; as cinco áreas ficam. Eram 22 abas para quem administra.
+
+- São 12. Telas do mesmo assunto ficam na mesma aba, escolhidas dentro dela, e o número da aba soma o que espera nelas.
+- Nenhuma tela saiu nem mudou de endereço. O cliente, que tem seis, vê as telas direto.
+- Tela nova entra numa aba que existe. Um teste segura o total em 12.
+
+**D-174. A documentação é por leitor, e as versões são um arquivo só.**
+Substitui em D-119 a origem das notas da release.
+
+- Três guias: cliente, curador e quem desenvolve. O README aponta para eles, e a referência das rotas fica em `api.md`.
+- As notas de todas as versões ficam em `docs/versoes.md`. A release copia a seção da versão, com os links apontando para
+  os arquivos daquela versão.
+- Um teste recusa versão sem notas e link quebrado entre os documentos.
+- O guia do curador ensina a atualizar à mão. Atualizar sozinho não é o caminho recomendado.

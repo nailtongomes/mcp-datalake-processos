@@ -95,18 +95,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.publicar.outputs.commit }}
-      # As notas são docs/versao-<sem pontos>.md; sem o arquivo, o GitHub lista os PRs.
+      # As notas são a seção da versão em docs/versoes.md; sem ela, o GitHub lista os PRs.
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSAO: ${{ needs.publicar.outputs.versao }}
           COMMIT: ${{ needs.publicar.outputs.commit }}
         run: |
-          arquivo="docs/versao-${VERSAO//./}.md"
           titulo="v$VERSAO"
           notas=(--generate-notes)
-          if [ -f "$arquivo" ]; then
-            titulo=$(head -n 1 "$arquivo" | sed 's/^# Versão /v/')
-            tail -n +2 "$arquivo" > "$RUNNER_TEMP/notas.md"
+          if achado=$(python3 .github/scripts/notas.py "$VERSAO" "$RUNNER_TEMP/notas.md"); then
+            titulo=$achado
             notas=(--notes-file "$RUNNER_TEMP/notas.md")
           fi
           gh release create "v$VERSAO" --target "$COMMIT" --title "$titulo" "${notas[@]}"
