@@ -237,7 +237,8 @@ async def listar_entidades(
                 if c in campos
             },
             "partes": [p.get("nome") for p in res.get("partes", [])][:6],
-            "indicadores": sorted(res.get("indicadores", {})),
+            "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),
+            "fase": (inds.get("fase") or {}).get("valor"),
         }
         if campos.get("aviso_captura"):
             item["aviso_captura"] = campos["aviso_captura"]

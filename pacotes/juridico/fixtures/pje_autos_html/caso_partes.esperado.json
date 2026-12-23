@@ -1,0 +1,85 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0800123-28.2024.8.20.5001",
+        "tribunal": "TJRN",
+        "classe": "Procedimento comum",
+        "classe_codigo": "7",
+        "justica_gratuita": true,
+        "partes": [
+          {
+            "nome": "FULANA DE TAL",
+            "polo": "ativo",
+            "papel": "Autor",
+            "documento": "11122233344",
+            "tipo_documento": "cpf",
+            "advogados": [
+              {
+                "nome": "ANA EXEMPLO",
+                "oab": "RN12345",
+                "uf": "RN"
+              }
+            ]
+          },
+          {
+            "nome": "BANCO EXEMPLO S.A.",
+            "polo": "passivo",
+            "papel": "Réu",
+            "documento": "11222333000181",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "BELTRANO ADVOGADO",
+                "oab": "MG98765A",
+                "uf": "MG"
+              }
+            ]
+          },
+          {
+            "nome": "MUNICIPIO DE EXEMPLO",
+            "polo": "passivo",
+            "papel": "Réu"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0800123-28.2024.8.20.5001",
+        "movimentos": [
+          {
+            "id": "2f04c90745984573782151b578c808a5ba32273f756d3e39325dbf6aed008141",
+            "descricao": "Expedição de Certidão.",
+            "data_hora": "2025-01-10T12:10",
+            "documento": "123456"
+          },
+          {
+            "id": "9592aa55dd464604eb2a081529f3b0dea0f930e7796f6f3597f1278285b90647",
+            "descricao": "Conclusos para decisão",
+            "data_hora": "2025-01-10T12:15"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0800123-28.2024.8.20.5001",
+        "documentos": [
+          {
+            "id": "123456",
+            "nome": "Certidão",
+            "tipo": "Certidão",
+            "data_juntada": "2025-01-10T12:10",
+            "ids": {
+              "origem": "123456"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

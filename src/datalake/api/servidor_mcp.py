@@ -345,6 +345,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         conflitos: bool = False,
         tribunal: str | None = None,
         classe: str | None = None,
+        fase: str | None = None,
         documento: str | None = None,
         oab: str | None = None,
         polo: str | None = None,
@@ -365,7 +366,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         classe ou vara (palavras ou começo delas; acento não importa). ``etiqueta``: "a;b" =
         as duas; "!c" exclui. ``novidades_desde``: AAAA-MM-DD, andamento ou publicação novos.
         ``conflitos``: só os que têm divergência entre fontes. ``tribunal`` (TJRN), ``classe``
-        (trecho), ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo``
+        (trecho), ``fase`` (Conhecimento, Recursal, Cumprimento de Sentença, Acordo,
+        Arquivado), ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo``
         (ativo, passivo, outros). ``distribuido_desde``/``ate`` (AAAA-MM-DD),
         ``valor_min``/``max`` (valor da causa), ``parado_ha_dias`` (sem andamento há N dias),
         ``sem_atualizacao_dias`` (ficha velha: peça captura), ``minima`` (só descoberta, nada
@@ -381,6 +383,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             ("depois_de", depois_de),
             ("tribunal", tribunal),
             ("classe", classe),
+            ("fase", fase),
             ("documento", documento),
             ("oab", oab),
             ("polo", polo),
@@ -414,6 +417,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             extra = [str(v) for v in (i.get("resumo") or {}).values() if v not in (None, "")]
             if i.get("partes"):
                 extra.append("partes: " + ", ".join(p for p in i["partes"] if p))
+            if i.get("fase"):
+                extra.append(f"fase: {i['fase']}")
             if i.get("indicadores"):
                 extra.append("indicadores: " + ", ".join(i["indicadores"]))
             if i.get("conflitos"):
@@ -833,7 +838,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         teste = a.get("backtest") or {}
         return (
             f"Proposta {p.get('id')} ({a.get('script')}): "
-            + ("APROVÁVEL" if a.get("aprovavel") else "com bloqueios")
+            + (
+                "APROVÁVEL"
+                if a.get("aprovavel")
+                else "deixa de trazer dado: só com o curador aceitando a perda"
+                if a.get("so_perda")
+                else "com bloqueios"
+            )
             + f"\nbloqueios: {a.get('bloqueios') or 'nenhum'}"
             + f"\nexemplos: {a.get('exemplos')}"
             + f"\npendências: {a.get('pendencias')}; extrações ok: {a.get('extracoes_ok')}"
@@ -856,7 +867,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return f"Nenhuma proposta {estado}."
         return "\n".join(
             f"- {p.get('id')}: {p.get('nome')}@{p.get('versao')} "
-            f"aprovável={p.get('aprovavel')} autor={p.get('autor')}"
+            f"aprovável={'só aceitando a perda' if p.get('so_perda') else p.get('aprovavel')} "
+            f"autor={p.get('autor')}"
             for p in itens[:100]
         )
 
@@ -876,9 +888,12 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         proposta_id: int | None = None,
         aprovar: bool | None = None,
         reprocessar_pendentes: bool = True,
+        aceitar_perdas: bool = False,
     ) -> str | CallToolResult:
         """Curador. Use id, acao e motivo. Aprovar já enfileira todos os pendentes livres.
-        Para limitar, use reprocessar_pendentes=false e depois reprocessar_grupo."""
+        Para limitar, use reprocessar_pendentes=false e depois reprocessar_grupo.
+        ``aceitar_perdas``: aprova mesmo tirando campos ou itens (duplicata, falso positivo), se
+        for só isso que impede. Antes, mostre à pessoa o que sai (propostas_de_script)."""
         if (id is not None and proposta_id is not None) or (
             acao is not None and aprovar is not None
         ):
@@ -891,7 +906,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             ctx,
             "POST",
             f"/v1/propostas/{proposta_id}/{acao}",
-            json={"motivo": motivo, "reprocessar_pendentes": reprocessar_pendentes},
+            json={
+                "motivo": motivo,
+                "reprocessar_pendentes": reprocessar_pendentes,
+                "aceitar_perdas": aceitar_perdas,
+            },
         )
         if status != 200:
             return erro(r)
@@ -1238,6 +1257,51 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             aplicar=aplicar,
             limite=max(1, min(limite, 200)),
             depois_de=depois_de,
+        )
+
+    @declarar(
+        servidor,
+        "decisao",
+        "fichas_em_espera",
+        "decidir_fichas_em_espera",
+        perfis="curadoria parsers",
+    )
+    async def fichas_em_espera(
+        ctx: Context,
+        acao: Literal["ver", "aceitar", "manter"] = "ver",
+        motivo: str | None = None,
+        entidades: list[str] | None = None,
+        limite: Limite = 20,
+    ) -> str | CallToolResult:
+        """Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada
+        sozinho. ``ver`` mostra o que sairia de cada uma. (curador) ``aceitar`` grava a leitura
+        nova; ``manter`` deixa como está. Vale para todas, ou só para ``entidades``; precisa de
+        ``motivo``. Mostre à pessoa o que sai antes de aceitar."""
+        if acao == "ver":
+            status, r = await api.chamar(
+                ctx, "GET", "/v1/reanalises/em-espera", params={"limite": limite}
+            )
+            if status != 200:
+                return erro(r)
+            d = r.json()
+            linhas = [f"{d['total']} ficha(s) esperando decisão."]
+            for i in d["itens"]:
+                mais = f" e mais {i['total'] - 8}" if i["total"] > 8 else ""
+                linhas.append(f"- {i['entidade']}: sai {'; '.join(i['perdas'][:8])}{mais}")
+            if (s := d["sem_captura"])["total"]:
+                linhas.append(
+                    f"{s['total']} sem a captura original, só pedindo de novo "
+                    f"({', '.join(s['pecas']) or 'dados'}): {', '.join(s['entidades'][:20])}"
+                )
+            return "\n".join(linhas)
+        if not motivo:
+            return falha("Falta o motivo.", "Diga por que aceitar ou manter: fica na auditoria.")
+        return await postar(
+            ctx,
+            "/v1/reanalises/em-espera",
+            acao=acao,
+            motivo=motivo,
+            entidades=entidades or [],
         )
 
     @declarar(servidor, "leitura", "testar_script", perfis="parsers")

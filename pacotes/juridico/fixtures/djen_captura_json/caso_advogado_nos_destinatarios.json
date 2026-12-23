@@ -1,0 +1,72 @@
+{
+  "status": "success",
+  "count": 2,
+  "items": [
+    {
+      "id": 920000001,
+      "data_disponibilizacao": "2026-05-04",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "nomeClasse": "Procedimento Comum Cível",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "texto": "Designo audiência de conciliação para o dia 20/06/2026 às 10h00.",
+      "destinatarios": [
+        {
+          "nome": "ZENTRA COMERCIAL LTDA",
+          "polo": "A"
+        },
+        {
+          "nome": "ALFA SERVICOS LTDA",
+          "polo": "P"
+        },
+        {
+          "nome": "JOAO PEDRO NOGUEIRA",
+          "polo": "A"
+        },
+        {
+          "nome": "FERNANDA ALVES ROCHA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "JOÃO PEDRO NOGUEIRA",
+            "numero_oab": "10234",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    },
+    {
+      "id": 920000002,
+      "data_disponibilizacao": "2026-05-18",
+      "siglaTribunal": "TJRN",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "3ª Vara Cível da Comarca de Natal",
+      "nomeClasse": "Procedimento Comum Cível",
+      "numeroprocessocommascara": "0800123-28.2024.8.20.5001",
+      "texto": "Intime-se a parte ré para especificar provas no prazo de 10 dias.",
+      "destinatarios": [
+        {
+          "nome": "ALFA SERVICOS LTDA",
+          "polo": "P"
+        },
+        {
+          "nome": "FERNANDA ALVES ROCHA",
+          "polo": "P"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "FERNANDA ALVES ROCHA",
+            "numero_oab": "20456",
+            "uf_oab": "RN"
+          }
+        }
+      ]
+    }
+  ]
+}

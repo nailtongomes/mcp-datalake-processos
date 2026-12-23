@@ -47,10 +47,12 @@ def _parado(valor: Any, agora: float) -> str:
     return f", há {dias} dia(s)" if dias >= 0 else ""
 
 
-def _situacao(movimentos: list[dict[str, Any]], agora: float) -> list[str]:
+def _situacao(
+    movimentos: list[dict[str, Any]], agora: float, fase: dict[str, Any] | None = None
+) -> list[str]:
     if not movimentos:
         return ["Situação: sem andamentos na base."]
-    linhas = []
+    linhas = [f"Fase: {fase['valor']} (lida dos andamentos)."] if fase else []
     com_data = sorted(movimentos, key=lambda m: str(m.get("data_hora") or ""))
     if marcos := [m for m in com_data if m.get("marco")]:
         m = marcos[-1]
@@ -105,7 +107,8 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
     campos: dict[str, Any] = c["campos"]
     listas: dict[str, list[dict[str, Any]]] = c.get("listas", {})
     movimentos = listas.get("movimentos", [])
-    linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora)]
+    inds: dict[str, dict[str, Any]] = c.get("indicadores") or {}
+    linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora, inds.get("fase"))]
     if confianca := nota.get("confianca"):
         linhas.append(_confianca(confianca).removeprefix("> "))
 
@@ -138,7 +141,7 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
             f"{_fontes(p)}"
             for p in reversed(publicacoes[-PUBLICACOES:])
         ]
-    if indicadores := c.get("indicadores"):
+    if indicadores := {n: i for n, i in inds.items() if n != "fase"}:
         achados = sorted(indicadores.items(), key=lambda i: str(i[1].get("data") or ""))
         linhas += ["", "## Sinais achados no texto", ""]
         for nome, i in reversed(achados[-INDICADORES:]):

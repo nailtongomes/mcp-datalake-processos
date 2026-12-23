@@ -182,6 +182,7 @@
         <label><input type="checkbox" id="conflitos"> com conflito</label>
         <label class="so-admin"><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
         <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
+        <select id="fase" title="em que ponto o processo está"><option value="">qualquer fase</option><option>Conhecimento</option><option>Recursal</option><option>Cumprimento de Sentença</option><option>Acordo</option><option>Arquivado</option></select>
         <select id="falta" title="só processos sem este dado"><option value="">completos ou não</option><option value="classe">sem classe</option><option value="orgao_julgador">sem órgão julgador</option><option value="data_distribuicao">sem data de distribuição</option><option value="valor_causa">sem valor da causa</option><option value="partes">sem partes</option><option value="documento_partes">sem CPF ou CNPJ de parte</option><option value="movimentos">sem andamentos</option></select>
         <label class="apagado">novidade desde <input type="date" id="novidades"></label>
       </div></details>
@@ -331,7 +332,7 @@ async function iniciar() {
   try {
     const { indicadores } = await api("/v1/analises/colunas");
     const atualTem = $("tem").value;
-    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
     $("tem").value = atualTem;
   } catch (e) { /* papel sem acesso às análises */ }
   try {
@@ -447,6 +448,7 @@ function filtroCorpo() {
   if ($("conflitos").checked) f.conflitos = true;
   if ($("semEtiqueta").checked) f.sem_etiqueta = true;
   if ($("tem").value) f.tem = [$("tem").value];
+  if ($("fase").value) f.fase = $("fase").value;
   if ($("falta").value) f.falta = $("falta").value;
   if ($("novidades").value) f.novidades_desde = $("novidades").value;
   return f;
@@ -461,7 +463,7 @@ function linha(e) {
   const resumo = e.resumo || {};
   return `<tr class="linha" data-e="${esc(e.entidade)}">
     <td><input type="checkbox" class="sel so-admin" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
-    <td><b>${esc(e.entidade)}</b>${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
+    <td><b>${esc(e.entidade)}</b>${e.fase ? ` <span class="chip">${esc(e.fase)}</span>` : ""}${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
       <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}</div></td>
     <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
     <td class="apagado">${esc((e.ultimo_evento || "").slice(0, 10))}</td>
@@ -616,6 +618,35 @@ async function conflitosEmLote(depois) {
   };
 }
 
+// Parser novo leria menos do que a ficha tem (D-149): o curador vê o que sai e decide uma vez.
+async function fichasEmEspera() {
+  const r = await api("/v1/reanalises/em-espera?limite=50");
+  const curador = eu.papel === "curador"; const s = r.sem_captura;
+  det(`${r.total ? `<div class="cartao"><h2>O que o parser novo tiraria</h2>
+    <p class="apagado">Um parser mudou e, relidas, estas fichas ficariam sem algum dado. Pode ser limpeza (duplicata, advogado listado como parte) ou perda de verdade. O resto já foi atualizado.</p>
+    <p>${Object.entries(r.sai).map(([campo, n]) => `<span class="chip">${esc(campo.replaceAll("_", " "))}: ${n} ficha(s)</span>`).join(" ")}</p>
+    ${r.itens.map((i) => `<div class="grupo"><label class="opcao"><input type="checkbox" class="reSel so-admin" value="${esc(i.entidade)}"></label> <button class="mini" data-abrir="${esc(i.entidade)}">${esc(i.entidade)}</button>
+      <ul>${i.perdas.slice(0, 8).map((p) => `<li>${esc(p.replaceAll("_", " "))}</li>`).join("")}</ul>${i.total > 8 ? `<div class="apagado">e mais ${i.total - 8}</div>` : ""}</div>`).join("")}
+    ${curador ? `<p><input id="reMotivo" size="40" maxlength="500" placeholder="motivo (fica na auditoria)"> <button class="primario" data-releitura="aceitar">Aceitar o que sai</button> <button data-releitura="manter">Manter como está</button></p>
+      <p class="apagado">Sem marcar nenhuma, ${r.total > 1 ? `vale para as ${r.total} fichas` : "vale para a ficha acima"}.</p>` : ""}</div>` : ""}
+    ${s.total ? `<div class="cartao"><h3>Sem a captura original</h3><p>${s.total} ficha(s) vieram de um parser antigo e o original já foi apagado. Só uma captura nova as atualiza.</p>
+      <p>${s.entidades.map((e) => `<button class="mini" data-abrir="${esc(e)}">${esc(e)}</button>`).join(" ")}</p></div>` : ""}
+    ${r.total || s.total ? "" : '<p class="apagado">Nenhuma ficha esperando.</p>'}`);
+  document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
+  document.querySelectorAll("[data-releitura]").forEach((b) => b.onclick = async () => {
+    erro();
+    const entidades = [...document.querySelectorAll(".reSel:checked")].map((x) => x.value); const motivo = $("reMotivo").value.trim();
+    if (motivo.length < 3) return erro("Informe o motivo.");
+    if (!confirm(`${b.dataset.releitura === "aceitar" ? "Tirar estes dados de" : "Manter como estão"} ${entidades.length || r.total} ficha(s)?`)) return;
+    b.disabled = true;
+    try {
+      const f = await enviar("/v1/reanalises/em-espera", {acao: b.dataset.releitura, motivo, entidades});
+      if (f.restantes) alert(`${f.fichas} feitas. Faltam ${f.restantes}: repita.`);
+      await OPERACAO.hoje(); await fichasEmEspera();
+    } catch (e) { erro(e); b.disabled = false; }
+  });
+}
+
 const podePedir = () => eu.solicitar !== false; // false: o acesso do cliente não faz pedidos
 function oQueFalta(nota) {
   const falta = nota.falta || []; const equipe = eu.papel !== "leitor";
@@ -652,7 +683,7 @@ function desenhar(nota) {
   const partes = (listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
       ${(p.advogados || []).length ? `<div class="apagado">adv.: ${esc(p.advogados.map((a) => a.nome + (a.oab ? " (" + a.oab + ")" : "")).join(", "))}</div>` : ""}
       ${p.divergencias ? `<div class="apagado">variações: ${esc(Object.entries(p.divergencias).map(([k, v]) => k + ": " + v.join(" | ")).join("; "))}</div>` : ""}</div></div>`).join("");
-  const inds = Object.entries(c.indicadores || {}).map(([nome, i]) => `<div class="campo"><div><b>${esc(nome.replaceAll("_", " "))}</b></div>
+  const inds = Object.entries(c.indicadores || {}).sort(([a], [b]) => (b === "fase") - (a === "fase")).map(([nome, i]) => `<div class="campo"><div><b>${esc(nome.replaceAll("_", " "))}</b></div>
       <div>${i.valor === true ? "sim" : esc(fmt(i.valor))} <span class="apagado">· ${esc(quando(i.data).slice(0, 10))}${i.ocorrencias > 1 ? ` · ${i.ocorrencias}× desde ${esc(quando(i.primeira).slice(0, 10))}` : ""} · ${esc(i.lista)}</span>
       ${(i.alvos || []).length ? `<div class="apagado">nomeados: ${esc(i.alvos.join("; "))}</div>` : ""}
       <div class="alt apagado">“${esc(i.evidencia)}”</div></div></div>`).join("");
@@ -832,6 +863,7 @@ $("apagarEtiqueta").onclick = apagarEtiqueta;
 $("relacao").onclick = relacao;
 $("csv").onclick = baixarCsv;
 $("tem").onchange = () => buscar(true);
+$("fase").onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
 // --- Operação: acompanhar e agir (D-76) ----------------------------------------------------
 // Cada aba desenha a lista à esquerda e o detalhe à direita. O que o token não pode ver
@@ -1055,6 +1087,7 @@ const OPERACAO = {
     const curador = eu.papel === "curador";
     const exemplo = (e) => typeof e === "string" ? `<button class="mini" data-processo="${esc(e)}">${esc(e)}</button>` : `<span class="chip">${esc(typeof e === "object" ? Object.values(e).filter((v) => v != null).join(" · ") : "#" + e)}</span>`;
     const acao = (i) => i.tipo === "conflitos" ? '<button class="mini" data-conflitos="1">ver e decidir</button>'
+      : i.tipo === "releituras" || i.tipo === "sem_captura" ? '<button class="mini" data-releituras="1">ver o que sai</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
     op(`<div class="cartao"><h2>${BOLA[h.eficiencia.situacao]} ${esc(h.eficiencia.frase)}</h2>
@@ -1072,6 +1105,7 @@ const OPERACAO = {
       try {
         if (b.dataset.processo) await abrir(b.dataset.processo);
         if (b.dataset.conflitos) await conflitosEmLote();
+        if (b.dataset.releituras) await fichasEmEspera();
         if (b.dataset.parciais) {
           const pedido = {parciais: true, pecas: ["dados"]};
           const s = await enviar("/v1/pedidos:lote", {...pedido, simular: true});
@@ -1322,7 +1356,7 @@ const OPERACAO = {
       const { propostas } = await api("/v1/propostas?" + new URLSearchParams($("estadoProposta").value ? {estado: $("estadoProposta").value} : {}));
       $("listaPropostas").innerHTML = propostas.length ? `<table><thead><tr><th>#</th><th>Script</th><th>Autor</th><th>Estado</th><th>Criada</th></tr></thead><tbody>${propostas.map((p) => `
         <tr class="linha" data-proposta="${p.id}"><td>${p.id}</td><td>${esc(p.nome)}@${p.versao} <span class="apagado">${esc(p.tipo)}</span></td><td>${esc(p.autor)}</td>
-        <td><span class="chip ${p.aprovavel ? "confirmado" : "conflito"}">${esc(p.estado)}${p.estado === "avaliada" ? (p.aprovavel ? " · aprovável" : " · bloqueada") : ""}</span></td><td class="apagado">${data(p.criado_em)}</td></tr>`).join("")}</tbody></table>`
+        <td><span class="chip ${p.aprovavel ? "confirmado" : "conflito"}">${esc(p.estado)}${p.estado === "avaliada" ? (p.aprovavel ? " · aprovável" : p.so_perda ? " · tira dado" : " · bloqueada") : ""}</span></td><td class="apagado">${data(p.criado_em)}</td></tr>`).join("")}</tbody></table>`
         : `<p class="apagado">Nenhuma proposta neste estado.</p>`;
     };
     $("estadoProposta").onchange = () => desenharLista().catch(erro);
@@ -1763,16 +1797,19 @@ async function verProposta(id) {
   const aberta = p.estado === "avaliada";
   const podeAprovar = a.aprovavel && (!aberta || a.isolamento);
   const teste = a.backtest || {};
-  det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : "bloqueada"}</span></h3>
+  det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
-        <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""}>Aprovar</button>
+        <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""} ${a.so_perda ? "hidden" : ""}>Aprovar</button>
+        ${!podeAprovar && a.so_perda && a.isolamento ? '<button class="primario" id="pAceitar">Aprovar aceitando a perda</button>' : ""}
         <button id="pRecusar">Recusar</button></div>` : ""}</div>
     ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
     ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
     ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
       ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
+    ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
+      ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
     ${lista("Campos alterados", teste.exemplos?.mudou)}
     <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
     <div class="cartao"><h3>código</h3>${codigoHtml(codigo)}</div>`);
@@ -1781,6 +1818,8 @@ async function verProposta(id) {
     if (!confirm(pergunta)) return;
     try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO.propostas(); await verProposta(id); contadores(); } catch (e) { erro(e); }
   };
+  if ($("pAceitar")) $("pAceitar").onclick = () => { if ($("pMotivo").value.trim().length < 3) return erro("Informe o motivo de aceitar a perda."); decidir(`/v1/propostas/${id}/aprovar`, {aceitar_perdas: true}, `Aprovar ${p.nome}@${p.versao} mesmo deixando de trazer o que está na lista?`); };
+  document.querySelectorAll("#detalhe [data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
   $("pAprovar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {}, `Aprovar ${p.nome}@${p.versao}? Vale na hora e as pendências do formato voltam à fila.`);
   $("pRecusar").onclick = () => decidir(`/v1/propostas/${id}/recusar`, {}, `Recusar ${p.nome}@${p.versao}?`);
 }
@@ -1796,7 +1835,7 @@ async function iniciarCliente() {
   if (eu.aviso) $("resumo").textContent += ` · ${eu.aviso}`;
   try {
     const { indicadores } = await api("/v1/analises/colunas");
-    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
   } catch (e) { /* sem análises */ }
   trocar("inicio");
 }

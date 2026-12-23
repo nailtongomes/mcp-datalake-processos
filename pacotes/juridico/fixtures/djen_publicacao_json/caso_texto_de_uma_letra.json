@@ -1,0 +1,54 @@
+{
+  "status": "success",
+  "count": 3,
+  "items": [
+    {
+      "id": 910000001,
+      "data_disponibilizacao": "2026-06-10",
+      "siglaTribunal": "TJRJ",
+      "tipoComunicacao": "Intimação",
+      "tipoDocumento": "Despacho",
+      "nomeOrgao": "12ª Vara Cível da Comarca da Capital",
+      "nomeClasse": "Procedimento Comum Cível",
+      "numeroprocessocommascara": "0800456-35.2025.8.19.0001",
+      "texto": "Intime-se a parte autora para réplica no prazo legal de 15 dias.",
+      "destinatarios": [
+        {
+          "nome": "MARINA COSTA LIMA",
+          "polo": "A"
+        }
+      ],
+      "destinatarioadvogados": [
+        {
+          "advogado": {
+            "nome": "CARLOS EDUARDO MENDES",
+            "numero_oab": "123456",
+            "uf_oab": "RJ"
+          }
+        }
+      ]
+    },
+    {
+      "id": 910000002,
+      "data_disponibilizacao": "2026-06-11",
+      "siglaTribunal": "TJRJ",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "12ª Vara Cível da Comarca da Capital",
+      "numeroprocessocommascara": "0800456-35.2025.8.19.0001",
+      "texto": "h",
+      "destinatarios": [],
+      "destinatarioadvogados": []
+    },
+    {
+      "id": 910000003,
+      "data_disponibilizacao": "2026-06-11",
+      "siglaTribunal": "TJRJ",
+      "tipoComunicacao": "Intimação",
+      "nomeOrgao": "12ª Vara Cível da Comarca da Capital",
+      "numeroprocessocommascara": "0800456-35.2025.8.19.0001",
+      "texto": "<p>l</p>",
+      "destinatarios": [],
+      "destinatarioadvogados": []
+    }
+  ]
+}

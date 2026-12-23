@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, conhecimento, plantao, regras, versionados, vigias
+from . import coletores, conhecimento, plantao, regras, releitura, versionados, vigias
 from . import schema as tabelas
 from .analises import Filtro
 from .consolidacao import comparavel, normalizar
@@ -365,6 +365,34 @@ async def hoje(
             itens.append(
                 _item(tipo, 2, titulo, total, ids, ferramenta, {argumento: ids[0]}, "curador")
             )
+
+    espera = await releitura.pendentes(conn, EXEMPLOS)
+    if espera["total"]:
+        sai = ", ".join(f"{campo} ({n})" for campo, n in list(espera["sai"].items())[:4])
+        itens.append(
+            _item(
+                "releituras",
+                2,
+                f"Fichas que o parser novo leria com menos dados. Sai: {sai}",
+                espera["total"],
+                [i["entidade"] for i in espera["itens"]],
+                "fichas_em_espera",
+                {},
+                decide="curador",
+            )
+        )
+    if espera["sem_captura"]["total"]:
+        itens.append(
+            _item(
+                "sem_captura",
+                3,
+                "Fichas de parser antigo sem a captura original: só pedindo de novo",
+                espera["sem_captura"]["total"],
+                espera["sem_captura"]["entidades"],
+                "fichas_em_espera",
+                {},
+            )
+        )
 
     for quebrado in (await coletores.falhando(conn, agora))[:EXEMPLOS]:
         nome, versao = quebrado["nome"], quebrado["versao"]

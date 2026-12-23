@@ -85,6 +85,10 @@ class Settings(BaseSettings):
         default_factory=lambda: [Path("./pacotes/juridico")]
     )
 
+    # Parser novo: as fichas já publicadas são relidas em segundo plano, e o que tiraria dado
+    # espera o curador (D-149). false: só com reanalisar_defasadas.
+    reler_fichas: bool = True
+
     # --- Acesso ---------------------------------------------------------
     # Lista "papel:token" ou "leitor@cliente:token", separada por vírgula (D-10).
     tokens: Annotated[list[str], NoDecode] = Field(default_factory=list)

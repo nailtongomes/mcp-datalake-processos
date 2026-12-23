@@ -1,0 +1,93 @@
+[
+  {
+    "numeroProcesso": "0800321-02.2025.8.19.0202",
+    "siglaTribunal": "TJRJ",
+    "nivelSigilo": 0,
+    "tramitacaoAtual": {
+      "ativo": true,
+      "grau": {
+        "sigla": "G1"
+      },
+      "classe": [
+        {
+          "codigo": "7",
+          "descricao": "Procedimento Comum Cível"
+        }
+      ],
+      "distribuicao": [
+        {
+          "orgaoJulgador": [
+            {
+              "nome": "2ª Vara Cível da Comarca de Beta",
+              "jurisdicao": {
+                "descricao": "Comarca de Beta"
+              }
+            }
+          ]
+        }
+      ],
+      "partes": [
+        {
+          "nome": "MARINA COSTA LIMA",
+          "polo": "ATIVO"
+        },
+        {
+          "nome": "BANCO BETA S.A.",
+          "polo": "PASSIVO"
+        }
+      ],
+      "movimentos": [
+        {
+          "dataHora": "2025-02-07T11:36:53",
+          "descricao": "Juntado(a) - Petição Inicial"
+        },
+        {
+          "dataHora": "2025-02-07T11:36:53",
+          "descricao": "Distribuído por sorteio"
+        },
+        {
+          "dataHora": "2025-10-07T17:07:27",
+          "descricao": "Juntado(a) - Expedição de Outros documentos."
+        },
+        {
+          "dataHora": "2025-10-07T17:07:27",
+          "descricao": "Juntado(a) - Expedição de Outros documentos."
+        },
+        {
+          "dataHora": "2025-11-12T14:42:46",
+          "descricao": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de petição"
+        },
+        {
+          "dataHora": "2026-09-18T02:10:55",
+          "descricao": "Conclusos para decisão/despacho"
+        }
+      ]
+    },
+    "tramitacoes": [
+      {
+        "ativo": true,
+        "grau": {
+          "sigla": "G1"
+        },
+        "movimentos": [
+          {
+            "dataHora": "2025-02-07T11:36:53.120",
+            "descricao": "Distribuído por sorteio"
+          },
+          {
+            "dataHora": "2025-10-07T17:07:27.534",
+            "descricao": "Expedição de Outros documentos."
+          },
+          {
+            "dataHora": "2025-10-07T17:07:27.776",
+            "descricao": "Expedição de Outros documentos."
+          },
+          {
+            "dataHora": "2025-11-12T14:42:46.720",
+            "descricao": "Juntada de Petição de petição"
+          }
+        ]
+      }
+    ]
+  }
+]

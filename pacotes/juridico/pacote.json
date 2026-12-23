@@ -9,7 +9,9 @@
     "pdpj",
     "tjrn-pje-1g",
     "pje-1g",
-    "*-pje", "*-pje-*", "pje-*",
+    "*-pje",
+    "*-pje-*",
+    "pje-*",
     "autos",
     "djen",
     "datajud",
@@ -62,8 +64,12 @@
         "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido|^(nao )?provimento|^(nao )?conhecimento de recurso"
       },
       {
+        "marco": "acordo homologado",
+        "padrao": "homologad[ao]s? (?:a |o )?(?:transacao|acordo|composicao)|^homologacao d[aeo] (?:transacao|acordo)"
+      },
+      {
         "marco": "sentença",
-        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^(im)?procedencia|^sentenca|homologad|^homologacao de transacao|resolucao do merito"
+        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^(im)?procedencia|^sentenca|homologad|resolucao do merito"
       },
       {
         "marco": "extinção",
@@ -75,7 +81,7 @@
       },
       {
         "marco": "recurso",
-        "padrao": "apelacao|agravo|recurso especial|recurso extraordinario"
+        "padrao": "apelacao|agravo|recurso (?:inominado|especial|extraordinario|ordinario|de revista)"
       },
       {
         "marco": "mudança de classe",
@@ -90,12 +96,20 @@
         "padrao": "audiencia"
       },
       {
+        "marco": "fim da suspensão",
+        "padrao": "\\b(?:levantad[oa]|levantamento|termino|fim|cessad[oa]|cessacao|encerrad[oa]) (?:(?:d?[oa]|de|causa) )*(?:suspens|sobrestamento)|\\bdessobrest"
+      },
+      {
         "marco": "suspensão",
         "padrao": "^suspens(?!ao de prazo)|processo suspenso|suspensao do processo|sobrestad"
       },
       {
+        "marco": "desarquivamento",
+        "padrao": "\\bdesarquivad|^desarquivamento"
+      },
+      {
         "marco": "arquivamento",
-        "padrao": "arquivad|^arquivamento|baixa definitiva"
+        "padrao": "\\barquivad|^arquivamento|baixa definitiva"
       },
       {
         "marco": "reativação",
@@ -132,6 +146,16 @@
     "ruido": "^(juntado\\(a\\) - )?expedicao de (outros documentos|informacoes|certidao)\\.?$|^disponibilizacao no diario|^publicado .{0,40}diario da justica",
     "escolha": {
       "desfecho": "ordem"
+    },
+    "encerra": {
+      "arquivamento": [
+        "desarquivamento",
+        "reativação"
+      ],
+      "suspensao": [
+        "fim da suspensão",
+        "reativação"
+      ]
     },
     "regras": [
       {
@@ -430,7 +454,8 @@
       },
       {
         "indicador": "valor_execucao",
-        "padrao": "(cumprimento de sentenca|execucao|debito|calculos?|valor atualizado)[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "padrao": "(cumprimento de sentenca|execucao|(?:valor|planilha|memoria|atualizacao|saldo) d[eo] debito|calculos? d[ae] (?:liquidacao|execucao|cumprimento)|valor atualizado d[aeo] (?:execucao|condenacao|divida|debito))[^;]{0,160}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
+        "ignorar": "proposta\\s+(?:de\\s+|para\\s+)?(?:quitacao|acordo|pagamento|parcelamento)|quitacao\\s+(?:total\\s+)?d[eo]\\s+debito|superendividamento|plano\\s+de\\s+pagamento",
         "em": [
           "publicacoes"
         ]
@@ -474,6 +499,70 @@
         "padrao": "multa[^;]{0,100}?r\\$\\s*(?P<valor>\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+,\\d{2})",
         "em": [
           "publicacoes"
+        ]
+      }
+    ]
+  },
+  "fase": {
+    "indicador": "fase",
+    "inicial": "Conhecimento",
+    "regras": [
+      {
+        "fase": "Arquivado",
+        "entra": [
+          "arquivamento"
+        ],
+        "sai": [
+          "desarquivamento",
+          "reativação"
+        ]
+      },
+      {
+        "fase": "Acordo",
+        "entra": [
+          "acordo homologado"
+        ],
+        "sai": [
+          "cumprimento de sentença",
+          "indicador:cumprimento_sentenca"
+        ]
+      },
+      {
+        "fase": "Cumprimento de Sentença",
+        "entra": [
+          "cumprimento de sentença",
+          "indicador:cumprimento_sentenca"
+        ],
+        "campo": {
+          "classe": "^cumprimento (?:provisorio )?de sentenca"
+        }
+      },
+      {
+        "fase": "Recursal",
+        "entra": [
+          "acórdão",
+          "remessa ao 2º grau"
+        ],
+        "sai": [
+          "retorno do 2º grau",
+          "trânsito em julgado"
+        ],
+        "campo": {
+          "grau": "^(?:g2|tr|sup)$"
+        }
+      },
+      {
+        "fase": "Recursal",
+        "entra": [
+          "recurso"
+        ],
+        "depois_de": [
+          "sentença",
+          "indicador:desfecho"
+        ],
+        "sai": [
+          "retorno do 2º grau",
+          "trânsito em julgado"
         ]
       }
     ]

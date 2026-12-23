@@ -43,8 +43,8 @@ processo na telemetria: para ver amostras é preciso token `ia`.
    `reconhece`, `extrai`), fixture anonimizada ao lado (nomes, CPF/CNPJ e OAB trocados).
 2. `uv run datalake biblioteca` passa (todas as fixtures aprovadas continuam valendo).
 3. `uv run datalake backtest script.py` sem `piorou` contra as capturas guardadas.
-4. Depois do merge, `POST /v1/grupos/{id}/reprocessar` e, se preciso,
-   `datalake reanalisar --script <nome> --aplicar`.
+4. Depois de subir a versão, `POST /v1/grupos/{id}/reprocessar`. As fichas antigas são relidas
+   sozinhas; o que tiraria dado espera em `GET /v1/reanalises/em-espera`.
 
 ## 4. Reportar o que você viu como consumidor
 

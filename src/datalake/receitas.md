@@ -407,7 +407,8 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
   nem o curador força. Script só lê o texto e devolve um dict.
 - Para correções, preserve o tipo, aumente VERSAO e inclua entrada anonimizada com
   saída esperada. Confira perdas, trocas de script e caminhos alterados no backtest.
-  Reenvie propostas antigas para avaliação isolada. Nenhum bloqueio admite força (D-82).
+  Reenvie propostas antigas para avaliação isolada. Nenhum bloqueio admite força (D-82);
+  só a perda de dado o curador pode aceitar, com `aceitar_perdas` e motivo (D-150).
 - Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
 
@@ -690,6 +691,8 @@ curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application
 
 ## `replay` — Script corrigido: refazer o que já foi publicado
 
+- Depois de atualizar o serviço ou aprovar um script, as fichas antigas são relidas sozinhas. O que
+  tiraria dado espera o curador em `GET /v1/reanalises/em-espera` (MCP: `fichas_em_espera`, D-149).
 - Simular um processo: `POST /v1/entidades/{cnj}/reanalisar` (sem corpo: só a diferença).
   Aplicar (somente curador, inclusive em lote): `{"aplicar": true}`.
 - Em lote, tudo que veio de versão velha de um script:

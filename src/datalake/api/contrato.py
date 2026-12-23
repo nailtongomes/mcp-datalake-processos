@@ -180,6 +180,7 @@ class ProcessoListado(BaseModel):
     resumo: dict[str, Any]
     partes: list[str]
     indicadores: list[Any]
+    fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
 
 
 class Lista(BaseModel):

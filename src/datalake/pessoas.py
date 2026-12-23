@@ -491,6 +491,7 @@ async def contagem(conn: AsyncConnection) -> dict[str, int]:
 _DIMENSOES = {
     "tribunal": "$.campos.tribunal",
     "classe": "$.campos.classe",
+    "fase": "$.indicadores.fase.valor",
     "desfecho": "$.indicadores.desfecho.valor",
     "ultimo_marco": "$.ultimo_marco.marco",
 }

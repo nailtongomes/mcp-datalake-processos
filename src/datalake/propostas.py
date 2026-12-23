@@ -320,10 +320,13 @@ async def avaliar(
     )
     piorou = teste["contagem"].get("piorou", 0)
     motivos = []
+    perda = None
     if teste["trocas"]:
         motivos.append(f"{teste['trocas']} captura(s) mudaram de script")
     if teste["perdas"]:
-        motivos.append(f"{teste['perdas']} captura(s) perderam campos ou itens")
+        sai = "; ".join(f"{campo} em {n}" for campo, n in teste["perde"].items())
+        perda = f"{teste['perdas']} captura(s) perderam campos ou itens: {sai}"
+        motivos.append(perda)
     if conferencia and conferencia["diferentes"]:
         motivos.append("divergência com dados devolvidos")
     if (
@@ -361,6 +364,8 @@ async def avaliar(
         "isolamento": "seccomp-v1",
         "aprovavel": not motivos and not seguranca,
         "bloqueios": motivos + seguranca,
+        # D-150: só a perda impede. O curador pode aceitá-la, vendo o que sai.
+        "so_perda": perda is not None and motivos == [perda] and not seguranca,
         "seguranca": seguranca,
         "exemplos": {k: v for k, v in teste_exemplos.items() if k != "proibido"},
         "extracoes_ok": executou,
@@ -428,6 +433,7 @@ async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, An
             propostas.c.criado_em,
             propostas.c.decidido_em,
             propostas.c.avaliacao["aprovavel"].label("aprovavel"),
+            propostas.c.avaliacao["so_perda"].as_boolean().label("so_perda"),
             propostas.c.avaliacao["_entradas"]["amostra"].as_integer().label("amostra"),
             propostas.c.avaliacao["isolamento"].as_string().label("isolamento"),
         )
@@ -441,7 +447,8 @@ async def listar(conn: AsyncConnection, estado: str | None) -> list[dict[str, An
         isolamento = item.pop("isolamento")
         amostra = item.pop("amostra")
         if item["estado"] == AVALIADA and (isolamento != "seccomp-v1" or amostra is None):
-            item["aprovavel"] = False
+            item["aprovavel"] = item["so_perda"] = False
+        item["so_perda"] = bool(item["so_perda"])
     return itens
 
 

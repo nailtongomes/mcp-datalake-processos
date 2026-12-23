@@ -57,6 +57,22 @@ Indicadores (D-27) são fatos com data e evidência (o trecho que casou), não d
 decretada em 2025-05-20", "desfecho: improcedente". O grupo ``alvo`` guarda quem o andamento
 nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?"; o
 grupo ``valor`` captura uma quantia (``R$ 1.234,56``), que vira ``montante`` (D-33).
+``encerra`` diz que marcos encerram um indicador de estado: ``{"arquivamento":
+["desarquivamento"]}`` (D-147).
+
+Fase (D-147): em que ponto o processo está, um indicador derivado dos marcos e dos outros
+indicadores. Vale a primeira regra ativa; nenhuma ativa, ``inicial``::
+
+    "fase": {"indicador": "fase", "inicial": "Conhecimento",
+             "regras": [{"fase": "Arquivado", "entra": ["arquivamento"],
+                         "sai": ["desarquivamento"]},
+                        {"fase": "Recursal", "entra": ["recurso"], "depois_de": ["sentença"],
+                         "sai": ["retorno do 2º grau"]},
+                        {"fase": "Cumprimento", "campo": {"classe": "^cumprimento"}}]}
+
+Uma regra está ativa se o último evento de ``entra`` é posterior ao último de ``sai``; com
+``depois_de``, só contam as entradas a partir do primeiro desses eventos. ``campo`` é uma entrada
+sem data. O nome de um indicador vai com o prefixo ``indicador:``.
 
 Pedidos (D-35): o que se pode pedir a um robô e em que sistemas procurar cada tribunal::
 
@@ -159,6 +175,28 @@ class Marcos:
     regras: tuple[tuple[str, re.Pattern[str]], ...]
 
 
+@dataclass(frozen=True)
+class RegraFase:
+    fase: str
+    entra: tuple[str, ...] = ()
+    sai: tuple[str, ...] = ()
+    depois_de: tuple[str, ...] = ()
+    campo: tuple[tuple[str, re.Pattern[str]], ...] = ()
+
+
+@dataclass(frozen=True)
+class Fase:
+    """Em que ponto o processo está, derivado dos marcos e indicadores (D-147)."""
+
+    indicador: str
+    inicial: str
+    regras: tuple[RegraFase, ...]
+
+    @property
+    def valores(self) -> list[str]:
+        return list(dict.fromkeys([self.inicial, *(r.fase for r in self.regras)]))
+
+
 CRITERIOS = ("prioridade", "recente", "afirmativo")
 ESCOLHAS = ("recente", "ordem")
 
@@ -197,6 +235,7 @@ class Indicadores:
     leitura: dict[str, Leitura] = field(default_factory=dict)  # lista -> como ler o texto
     # As regras como foram escritas, para mostrar, trocar e comparar (D-125).
     declaradas: tuple[dict[str, Any], ...] = ()
+    encerra: dict[str, tuple[str, ...]] = field(default_factory=dict)  # indicador -> marcos
 
 
 @dataclass(frozen=True)
@@ -293,7 +332,7 @@ class Candidato:
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 2
+PROJECAO = 3
 
 
 @dataclass
@@ -316,6 +355,7 @@ class Biblioteca:
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
     indicadores: Indicadores | None = None
+    fase: Fase | None = None
     indicadores_pacote: dict[str, Any] = field(default_factory=dict)  # sem as trocas (D-125)
     trocas: dict[str, dict[str, Any]] = field(default_factory=dict)  # indicador -> em uso
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
@@ -599,6 +639,10 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if (indicadores := dados.get("indicadores")) is not None:
         bib.indicadores = _ler_indicadores(config, indicadores)
         bib.indicadores_pacote = indicadores
+    if (fase := dados.get("fase")) is not None:
+        bib.fase = _ler_fase(config, fase, bib)
+    for nome, eventos in (bib.indicadores.encerra if bib.indicadores else {}).items():
+        _conferir_eventos(config, f"indicadores.encerra.{nome}", eventos, bib)
 
     if (pedidos := dados.get("pedidos")) is not None:
         _ler_pedidos(bib, config, pedidos)
@@ -606,7 +650,7 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     bib.regras_pacote.append(
         {
             k: dados.get(k)
-            for k in ("criterios", "transicoes", "marcos", "indicadores")
+            for k in ("criterios", "transicoes", "marcos", "indicadores", "fase")
             if k in dados
         }
     )
@@ -750,6 +794,55 @@ def _ler_leitura(config: Path, onde: str, regra: dict[str, Any], extra: set[str]
     )
 
 
+def _lista_de_textos(valor: Any) -> bool:
+    return isinstance(valor, list) and all(isinstance(x, str) for x in valor)
+
+
+def _conferir_eventos(config: Path, onde: str, nomes: Iterable[str], bib: Biblioteca) -> None:
+    """Marco ou indicador escrito errado faria a regra nunca valer, sem aviso."""
+    marcos = {nome for nome, _ in bib.marcos.regras} if bib.marcos else set()
+    indicadores = {r.indicador for r in bib.indicadores.regras} if bib.indicadores else set()
+    for nome in nomes:
+        if nome not in marcos and nome not in {f"indicador:{i}" for i in indicadores}:
+            raise BibliotecaInvalida(f"{config}: {onde}: não há marco nem indicador {nome!r}")
+
+
+def _ler_fase(config: Path, dados: Any, bib: Biblioteca) -> Fase:
+    campos = _textos(config, "fase", dados, ("indicador", "inicial"))
+    if not _NOME_INDICADOR.match(campos["indicador"]):
+        raise BibliotecaInvalida(f"{config}: fase.indicador deve ser [a-z0-9_]")
+    if not isinstance(dados.get("regras"), list) or not dados["regras"]:
+        raise BibliotecaInvalida(f"{config}: fase.regras deve ser uma lista não vazia")
+    regras = []
+    for i, r in enumerate(dados["regras"]):
+        onde = f"fase.regras[{i}]"
+        nome = _textos(config, onde, r, ("fase",))["fase"]
+        listas = {k: r.get(k, []) for k in ("entra", "sai", "depois_de")}
+        campo = r.get("campo", {})
+        if (
+            not set(r) <= {"fase", "campo", *listas}
+            or not all(_lista_de_textos(x) for x in listas.values())
+            or not isinstance(campo, dict)
+            or not (listas["entra"] or campo)
+        ):
+            raise BibliotecaInvalida(
+                f"{config}: {onde}: {{fase, entra: [...], sai?, depois_de?, "
+                "campo?: {nome: regex}}"
+            )
+        for lista in listas.values():
+            _conferir_eventos(config, onde, lista, bib)
+        regras.append(
+            RegraFase(
+                nome,
+                tuple(listas["entra"]),
+                tuple(listas["sai"]),
+                tuple(listas["depois_de"]),
+                tuple((c, _regex(config, onde, p)) for c, p in campo.items()),
+            )
+        )
+    return Fase(campos["indicador"], campos["inicial"], tuple(regras))
+
+
 def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
     if not isinstance(dados, dict):
         raise BibliotecaInvalida(f"{config}: indicadores deve ser um objeto")
@@ -767,6 +860,9 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
     escolha = dados.get("escolha", {})
     if not isinstance(escolha, dict) or any(e not in ESCOLHAS for e in escolha.values()):
         raise BibliotecaInvalida(f"{config}: indicadores.escolha: nome -> recente | ordem")
+    encerra = dados.get("encerra", {})
+    if not isinstance(encerra, dict) or not all(_lista_de_textos(e) for e in encerra.values()):
+        raise BibliotecaInvalida(f"{config}: indicadores.encerra: nome -> [marcos]")
     ruido = dados.get("ruido")
     regras_cfg = dados.get("regras")
     if not isinstance(regras_cfg, list) or not regras_cfg:
@@ -804,6 +900,7 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         escolha=dict(escolha),
         leitura=leitura,
         declaradas=tuple(regras_cfg),
+        encerra={nome: tuple(e) for nome, e in encerra.items()},
     )
 
 

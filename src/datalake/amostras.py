@@ -67,6 +67,7 @@ FORA = (
     "roteiros",
     "regras_indicadores",
     "links_amostras",
+    "releituras",
 )
 
 

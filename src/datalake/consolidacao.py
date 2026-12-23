@@ -35,6 +35,7 @@ from typing import Any
 from .biblioteca import (
     Biblioteca,
     Campo,
+    Fase,
     Indicadores,
     Leitura,
     Lista,
@@ -514,7 +515,10 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
                 elif nome == "retorno do 2º grau":
                     remessa = False
                 item["marco"] = nome
-                saida.append({"data": item.get(m.data), "marco": nome, "descricao": texto})
+                marco = {"data": item.get(m.data), "marco": nome, "descricao": texto}
+                if item.get("grau"):
+                    marco["grau"] = item["grau"]
+                saida.append(marco)
                 break
     saida.sort(key=lambda x: str(x["data"] or ""))
     return saida
@@ -690,6 +694,88 @@ def _indicadores(
     return saida
 
 
+_SEGUNDO_GRAU = {"G2", "SUP"}
+
+
+def _eventos_de_fase(
+    listas: dict[str, list[dict[str, Any]]],
+    marcos: list[dict[str, Any]],
+    indicadores: dict[str, dict[str, Any]],
+) -> list[tuple[str, str, str, str]]:
+    """``(data, nome, evidência, lista)`` de cada marco e indicador, do mais antigo ao mais novo."""
+    primeiro_grau = any(
+        m.get("grau") and _mesmo_grau(m) not in _SEGUNDO_GRAU for m in listas.get("movimentos", [])
+    )
+    eventos = []
+    for m in marcos:
+        nome = m["marco"]
+        if nome == "arquivamento" and primeiro_grau and _mesmo_grau(m) in _SEGUNDO_GRAU:
+            nome = "retorno do 2º grau"  # a baixa no tribunal devolve o processo à origem
+        eventos.append((_data(m["data"]) or "", nome, m["descricao"], "movimentos"))
+    for nome, i in indicadores.items():
+        for data in dict.fromkeys([i.get("primeira"), i.get("data")]):
+            if data:
+                eventos.append((data, f"indicador:{nome}", i["evidencia"], i["lista"]))
+    return sorted(eventos, key=lambda e: e[0])
+
+
+def _encerrar(
+    indicadores: dict[str, dict[str, Any]], marcos: list[dict[str, Any]], cfg: Indicadores | None
+) -> None:
+    """O processo desarquivado não está arquivado: o fim do estado tira o indicador (D-147)."""
+    for nome, fim in (cfg.encerra if cfg else {}).items():
+        if (info := indicadores.get(nome)) and any(
+            m["marco"] in fim and (_data(m["data"]) or "") >= (info["data"] or "") for m in marcos
+        ):
+            del indicadores[nome]
+
+
+def _fase(
+    cfg: Fase, eventos: list[tuple[str, str, str, str]], campos: dict[str, Any]
+) -> dict[str, Any]:
+    """A primeira regra ativa: o último evento que faz entrar é posterior ao último que faz sair."""
+    for r in cfg.regras:
+        # O dia basta: a publicação não traz a hora, e o recurso pode sair no dia da sentença.
+        inicio = min((e[0][:10] for e in eventos if e[1] in r.depois_de), default=None)
+        if r.depois_de and inicio is None:
+            continue
+        entradas = [e for e in eventos if e[1] in r.entra and e[0][:10] >= (inicio or "")]
+        saida = max((e[0] for e in eventos if e[1] in r.sai), default="")
+        if entradas and entradas[-1][0] >= saida:
+            data, _, evidencia, lista = entradas[-1]
+            return {"valor": r.fase, "data": data or None, "evidencia": evidencia, "lista": lista}
+        for nome, padrao in r.campo:
+            valor = (campos.get(nome) or {}).get("valor")
+            desde = str((campos.get(nome) or {}).get("data") or "")
+            if isinstance(valor, str) and padrao.search(normalizar(valor)) and desde >= saida:
+                return {
+                    "valor": r.fase,
+                    "data": desde or None,
+                    "evidencia": f"{nome}: {valor}",
+                    "lista": "campos",
+                }
+    ultimo = eventos[-1] if eventos else ("", "", "nenhum marco de outra fase", "movimentos")
+    return {
+        "valor": cfg.inicial,
+        "data": ultimo[0] or None,
+        "evidencia": ultimo[2],
+        "lista": ultimo[3],
+    }
+
+
+# "Comarca da Capital" e "Capital" são o mesmo lugar; "Santo Antônio" e "Santo Antônio de Pádua",
+# não: por isso igualdade depois de tirar o prefixo, e não um texto dentro do outro (D-146).
+_PREFIXO_LOCAL = re.compile(
+    r"^(?:comarca|foro|circunscricao(?: judiciaria)?|(?:sub)?secao(?: judiciaria)?) d[aeo]s? "
+)
+_UF_NO_FIM = re.compile(r"\s*(?:[-/–]\s*[A-Z]{2}|\([A-Z]{2}\))\s*$")
+
+
+def _comarca(valor: Any) -> str:
+    solto = normalizar(_UF_NO_FIM.sub("", str(valor)))
+    return _PREFIXO_LOCAL.sub("", solto).replace(" ", "")
+
+
 def _decidir(
     candidatos: list[_Candidato],
     transicoes: list[dict[str, Any]],
@@ -717,7 +803,9 @@ def _decidir(
     grupos: dict[str, dict[str, Any]] = {}
     for c in sorted(candidatos, key=lambda c: c.ordem):
         chave = comparavel(c.valor)
-        if nome in ("comarca", "orgao_julgador"):
+        if nome == "comarca":
+            chave = _comarca(c.valor)
+        elif nome == "orgao_julgador":
             chave = re.sub(
                 r"^(?:comarca de |juizo d[ao] |cartorio d[ao] )", "", normalizar(c.valor)
             ).replace(" ", "")
@@ -726,6 +814,8 @@ def _decidir(
         )
         if c.fonte not in g["fontes"]:
             g["fontes"].append(c.fonte)
+        if nome == "comarca" and len(str(c.valor)) > len(str(g["valor"])):
+            g["valor"] = c.valor  # a forma mais descritiva
         if c.data and (g["data"] is None or c.data > g["data"]):
             g["data"] = c.data
     for k, g in grupos.items():
@@ -976,6 +1066,7 @@ def consolidar(
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
     indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros))
+    _encerrar(indicadores, marcos, bib.indicadores)
 
     # --- Campos simples -------------------------------------------------------------------
     candidatos: dict[str, list[_Candidato]] = {}
@@ -1093,6 +1184,11 @@ def consolidar(
                     "valores": valores,
                 }
             )
+
+    # Sem andamento nem publicação não se sabe a fase: dizer "Conhecimento" seria um chute.
+    if bib.fase and (listas.get("movimentos") or listas.get("publicacoes")):
+        eventos = _eventos_de_fase(listas, marcos, indicadores)
+        indicadores[bib.fase.indicador] = {**_fase(bib.fase, eventos, campos), "ocorrencias": 1}
 
     fontes = sorted({r.fonte for r in registros})
     notas = _anotacoes(anotacoes or [])

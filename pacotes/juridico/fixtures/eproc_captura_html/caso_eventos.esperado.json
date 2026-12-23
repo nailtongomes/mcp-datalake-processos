@@ -4,6 +4,7 @@
       "tipo": "capa",
       "dados": {
         "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
         "classe": "Procedimento comum",
         "partes": [
           {
@@ -52,9 +53,13 @@
           {
             "tipo": "Certidão",
             "id": "123",
+            "ids": {
+              "origem": "123"
+            },
             "nome": "Certidão",
             "mime": "text/html",
-            "data_juntada": "2025-01-10T12:10:02"
+            "data_juntada": "2025-01-10T12:10:02",
+            "sequencia": 2
           }
         ]
       }

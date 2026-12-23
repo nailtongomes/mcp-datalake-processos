@@ -145,7 +145,7 @@ def test_pacote_traz_os_processos_inteiros_e_sem_mascara(
     m = desenvolvimento.ler_manifesto(pacote_baixado)
     assert (m["processos"], m["processos_na_base"]) == (2, 2)
     assert m["capturas"] == m["capturas_com_conteudo"] == 3
-    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0016"
+    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0017"
     assert {c["script"] for c in m["cobertura"]} == {"pje_capa_html", "capa_nova", None}
     ficha = producao.get(f"/v1/entidades/{CNJ}").json()["consolidado"]
     ((la,),) = _linhas(
@@ -292,6 +292,23 @@ def test_comparar_acusa_regra_que_tira_dado_da_ficha(pacote_baixado: Path, daqui
     assert r["regressao"] and r["capturas"]["perdeu_dado"] == 0
     assert r["fichas"]["perdeu_dado"] >= 1
     assert "orgao_julgador" in desenvolvimento.texto(r)
+
+
+def test_comparar_acusa_o_que_so_esta_no_gravado(pacote_baixado: Path, daqui: Path) -> None:
+    """O campo foi lido por um parser que não está em nenhuma das duas bibliotecas: comparar uma
+    com a outra não acusa nada, e era assim que a perda passava (D-149)."""
+    with sqlite3.connect(pacote_baixado / "datalake.db") as conn:
+        conn.execute(
+            "UPDATE limpos SET hash_limpo = 'outro', dados = json_set(dados, '$.comarca', 'Natal') "
+            "WHERE tipo = 'capa' AND entidade = ?",
+            (CNJ,),
+        )
+    r = _comparar(pacote_baixado, daqui)
+    assert r["capturas"]["perdeu_dado"] == 0 and r["gravado"]["perderiam"] == 1
+    assert r["regressao"]
+    (exemplo,) = r["gravado"]["exemplos"]
+    assert exemplo["processo"] == CNJ and exemplo["sai"][0].endswith("comarca")
+    assert "esperariam o curador" in desenvolvimento.texto(r)
 
 
 def test_subir_abre_o_servico_com_os_dados_da_producao(pacote_baixado: Path) -> None:

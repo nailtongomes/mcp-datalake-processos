@@ -51,6 +51,7 @@ from .. import (
     reanalise,
     receitas,
     referencias,
+    releitura,
     remoto,
     reparo,
     sinais,
@@ -257,6 +258,19 @@ class DecisaoIn(BaseModel):
     reprocessar_pendentes: bool = True
     motivo: str | None = Field(default=None, max_length=500)
     forcar: bool = False  # compatibilidade: não remove bloqueios
+    aceitar_perdas: bool = Field(
+        default=False,
+        description="curador: aprova o script que tira campos ou itens (veja backtest.perde), "
+        "quando é só isso que impede; exige motivo",
+    )
+
+
+class ReleituraIn(BaseModel):
+    acao: Literal["aceitar", "manter"]
+    motivo: str = Field(min_length=3, max_length=500)
+    entidades: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=500, description="vazio: todas as que esperam"
+    )
 
 
 class DescarteIn(BaseModel):
@@ -294,6 +308,7 @@ class FiltroIn(BaseModel):
     polo: Literal["ativo", "passivo", "outros"] | None = None
     tribunal: str | None = Field(default=None, max_length=20)
     classe: str | None = Field(default=None, max_length=120)
+    fase: str | None = Field(default=None, max_length=40)
     distribuido_desde: str | None = Field(default=None, max_length=10)
     distribuido_ate: str | None = Field(default=None, max_length=10)
     valor_min: float | None = None
@@ -349,6 +364,7 @@ def _filtro_query(
     ),
     tribunal: str | None = Query(None, max_length=20, description="TJRN, TRF5..."),
     classe: str | None = Query(None, max_length=120, description="trecho da classe"),
+    fase: str | None = Query(None, max_length=40, description=" | ".join(analises.FASES)),
     distribuido_desde: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
     distribuido_ate: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
     valor_min: float | None = Query(None, description="valor da causa a partir de"),
@@ -379,6 +395,7 @@ def _filtro_query(
         polo=polo,
         tribunal=tribunal,
         classe=classe,
+        fase=fase,
         distribuido_desde=distribuido_desde,
         distribuido_ate=distribuido_ate,
         valor_min=valor_min,
@@ -2448,6 +2465,7 @@ def create_app(
             "campos": sorted(c.campos),
             "quantidades": sorted(f"qtd_{x}" for x in c.listas),
             "indicadores": c.indicadores,
+            "fases": list(analises.FASES),
             "indicadores_sim_nao": sorted(c.booleanos),
             "indicadores_com_parte": sorted(c.com_alvo),
             "sufixos": list(analises._SUFIXOS),
@@ -2710,6 +2728,31 @@ def create_app(
             quem=ident.impressao,
         )
         return r | {k: d[k] for k in ("total", "proximo") if k in d}
+
+    @app.get("/v1/reanalises/em-espera", tags=["qualidade"])
+    async def fichas_em_espera(
+        limite: Annotated[int, Query(ge=1, le=500)] = 50, _: Identidade = ia
+    ) -> dict[str, Any]:
+        """Fichas que a releitura com parser novo não atualizou sozinha, porque sairia algum dado
+        delas, e as que não têm mais a captura original (D-149)."""
+        async with servicos.db.leitura() as conn:
+            return await releitura.pendentes(conn, limite)
+
+    @app.post("/v1/reanalises/em-espera", tags=["qualidade"])
+    async def decidir_fichas_em_espera(
+        corpo: ReleituraIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Decide de uma vez: ``aceitar`` grava a leitura nova, com o que ela tira; ``manter``
+        deixa as fichas como estão. Sem ``entidades``, todas as que esperam."""
+        return await releitura.decidir(
+            servicos.db,
+            servicos.biblioteca,
+            servicos.executor,
+            aceitar=corpo.acao == "aceitar",
+            motivo=corpo.motivo.strip(),
+            entidades=[normalizar_entidade(e) for e in corpo.entidades],
+            quem=ident.impressao,
+        )
 
     @app.get("/v1/qualidade/defasadas", tags=["qualidade"])
     async def defasadas(
@@ -3112,7 +3155,7 @@ def create_app(
                                     falhas.append({"id": rid, "motivo": str(exc)[:180]})
                             avaliacao["referencias"] = {"total": len(ids), "falhas": falhas}
                             if falhas:
-                                avaliacao["aprovavel"] = False
+                                avaliacao["aprovavel"] = avaliacao["so_perda"] = False
                                 avaliacao["bloqueios"].append(
                                     f"{len(falhas)} referência(s) divergentes ou indisponíveis"
                                 )
@@ -3125,6 +3168,7 @@ def create_app(
                 "script": f"{script.nome}@{script.versao}",
                 "tipo": script.tipo,
                 "aprovavel": False,
+                "so_perda": False,
                 "bloqueios": bloqueios,
                 "seguranca": bloqueios,
                 "extracoes_ok": 0,
@@ -3146,7 +3190,9 @@ def create_app(
     ) -> dict[str, Any]:
         avaliacao = await _avaliar(script, grupo_id, devolvidos, amostra, exemplos)
         registro = avaliacao.copy()
-        if avaliacao["aprovavel"]:
+        # Decidível: sem bloqueio, ou só com a perda que o curador pode aceitar (D-150).
+        decidivel = avaliacao["aprovavel"] or avaliacao["so_perda"]
+        if decidivel:
             registro["_entradas"] = {
                 "amostra": amostra,
                 "exemplos": exemplos,
@@ -3155,7 +3201,7 @@ def create_app(
         async with servicos.db.escrita() as conn:
             pid = await propostas.registrar(conn, script, autor, registro, grupo_id)
             if sinal_id is not None:
-                ok = avaliacao["aprovavel"]
+                ok = decidivel
                 await sinais.atualizar(
                     conn,
                     sinal_id,
@@ -3720,7 +3766,10 @@ def create_app(
             raise Conflito("bloqueio de segurança: " + "; ".join(seguranca))
         if p["avaliacao"].get("isolamento") != "seccomp-v1":
             raise Conflito("reenvie a proposta para avaliação isolada")
-        if not p["avaliacao"].get("aprovavel"):
+        aceita = decisao.aceitar_perdas
+        if aceita and len((decisao.motivo or "").strip()) < 3:
+            raise ValueError("aceitar_perdas precisa de motivo")
+        if not p["avaliacao"].get("aprovavel") and not (aceita and p["avaliacao"].get("so_perda")):
             raise Conflito(
                 "a avaliação tem bloqueios: "
                 + "; ".join(p["avaliacao"].get("bloqueios", []))
@@ -3735,7 +3784,7 @@ def create_app(
         atual = await _avaliar(
             script, p["grupo_id"], devolvidos, entradas["amostra"], entradas["exemplos"]
         )
-        if not atual["aprovavel"]:
+        if not atual["aprovavel"] and not (aceita and atual["so_perda"]):
             raise Conflito("reavaliação bloqueada: " + "; ".join(atual["bloqueios"]))
         if devolvidos and atual["conferencia_com_devolvidos"]["iguais"] != len(devolvidos):
             raise Conflito("reavaliação incompleta dos itens devolvidos")
