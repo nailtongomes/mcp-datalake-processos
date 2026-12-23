@@ -17,15 +17,17 @@ parte cada advogado representa, então eles não são pendurados numa parte da c
 v2 (schema publicacao.v3): `id` com a data, `partes` com o polo, texto sem `<style>`/`<script>` e
 sem o miolo acima de 50 mil caracteres, OAB com letra no fim, resposta vazia reconhecida; lista
 ou comunicação solta ficam com `captura_jusbr_json`.
+v3: advogado listado também em `destinatarios` não vira parte.
 """
 
 import hashlib
 import html
 import json
 import re
+import unicodedata
 
 TIPO = "captura"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 PRIORIDADE = 1
@@ -123,12 +125,30 @@ def _oab(adv):
     return texto if _OAB.fullmatch(texto) else None
 
 
+def _chave_nome(nome):
+    """Nome sem acento, caixa e espaço repetido: o mesmo advogado sai escrito de dois jeitos."""
+    solto = unicodedata.normalize("NFKD", str(nome or ""))
+    return " ".join("".join(c for c in solto if not unicodedata.combining(c)).casefold().split())
+
+
+def _nomes_de_advogado(itens):
+    """Quem aparece como advogado em qualquer publicação do lote. O DJEN também os lista entre os
+    destinatários, até com polo, e advogado não é parte."""
+    return {
+        _chave_nome(a["advogado"].get("nome"))
+        for i in itens
+        for a in i.get("destinatarioadvogados") or []
+        if isinstance(a, dict) and isinstance(a.get("advogado"), dict)
+    }
+
+
 def _polo(destinatario):
     return _POLOS.get(_texto(destinatario.get("polo")).upper(), "outros")
 
 
 def _publicacoes(numero, itens):
     unicas = {}
+    nomes_adv = _nomes_de_advogado(itens)
     for i in sorted(
         itens, key=lambda x: (_data(x.get("data_disponibilizacao")) or "", str(x.get("id")))
     ):
@@ -146,7 +166,7 @@ def _publicacoes(numero, itens):
             nome = _texto(dst.get("nome")) if isinstance(dst, dict) else ""
             if nome and nome not in destinatarios:
                 destinatarios.append(nome)
-            if len(nome) >= 2:
+            if len(nome) >= 2 and _chave_nome(nome) not in nomes_adv:
                 partes.setdefault(nome.casefold(), {"nome": nome, "polo": _polo(dst)})
         dia = _data(i.get("data_disponibilizacao")) or _data(i.get("datadisponibilizacao"))
         base = f"{dia}|{texto.casefold()}" if dia else texto.casefold()
@@ -199,12 +219,13 @@ def _capa(numero, itens):
     if m := _COMARCA.search(capa.get("orgao_julgador", "")):
         capa["comarca"] = _texto(m.group(1))
     partes = {}
+    nomes_adv = _nomes_de_advogado(itens)
     for i in ordenados:
         for dst in i.get("destinatarios") or []:
             if not isinstance(dst, dict):
                 continue
             nome = _texto(dst.get("nome"))
-            if len(nome) < 2:
+            if len(nome) < 2 or _chave_nome(nome) in nomes_adv:
                 continue
             polo = _polo(dst)
             partes.setdefault((polo, nome.casefold()), {"polo": polo, "nome": nome})
@@ -229,4 +250,5 @@ def extrai(item):
         fragmentos.append({"fonte": "djen", "tipo": "capa", "dados": capa})
     if pubs := _publicacoes(numero, itens):
         fragmentos.append({"fonte": "djen", "tipo": "publicacao", "dados": pubs})
-    return {"fragmentos": fragmentos}
+    # Só texto de uma letra e nenhuma capa: não há o que guardar, e isso não é erro.
+    return {"fragmentos": fragmentos} if fragmentos else {"sem_efeito": True}

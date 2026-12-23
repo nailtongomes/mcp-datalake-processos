@@ -1,0 +1,314 @@
+"""Fase, estados que terminam, comarca e valor em execução (D-145 a D-148, issue 72)."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from datalake.analises import FASES, Filtro
+from datalake.biblioteca import BibliotecaInvalida, carregar
+from datalake.consolidacao import Registro, consolidar, resumo
+from datalake.eventos import derivar as eventos_de
+from datalake.sintese import sintese
+
+from .conftest import FIXTURES, Cliente
+
+PACOTE = Path(__file__).parents[1] / "pacotes" / "juridico"
+BIB = carregar([PACOTE])
+N = "0800123-28.2024.8.20.5001"
+
+
+def _registros(*andamentos: tuple[str, ...], capa: dict | None = None, pubs: tuple = ()) -> list:
+    movimentos = [
+        {"id": f"m{i}", "data_hora": f"{a[0]}T10:00:00", "descricao": a[1]}
+        | ({"grau": a[2]} if len(a) > 2 else {})
+        for i, a in enumerate(andamentos)
+    ]
+    saida = []
+    if movimentos:
+        dados = {"numero_processo": N, "movimentos": movimentos}
+        saida.append(Registro(f"jusbr:{N}:movimentacao", "jusbr", "movimentacao", dados, 1))
+    if capa:
+        saida.append(Registro(f"jusbr:{N}:capa", "jusbr", "capa", {"numero": N, **capa}, 1))
+    if pubs:
+        lista = [
+            {"id": f"p{i}", "data_disponibilizacao": d, "texto": t} for i, (d, t) in enumerate(pubs)
+        ]
+        dados = {"numero_processo": N, "publicacoes": lista}
+        saida.append(Registro(f"djen:{N}:publicacao", "djen", "publicacao", dados, 1))
+    return saida
+
+
+def _fase(*andamentos: tuple[str, ...], **k) -> str:
+    return consolidar(_registros(*andamentos, **k), BIB)["indicadores"]["fase"]["valor"]
+
+
+INICIO = ("2024-01-10", "Distribuído por sorteio")
+SENTENCA = ("2025-02-01", "Julgado procedente o pedido")
+
+
+@pytest.mark.parametrize(
+    ("andamentos", "fase"),
+    [
+        ([INICIO], "Conhecimento"),
+        ([INICIO, ("2024-03-01", "Extinção da execução fiscal apensa")], "Conhecimento"),
+        ([INICIO, ("2024-03-01", "Manifestação de acordo com o despacho")], "Conhecimento"),
+        # Agravo e embargos antes da sentença não levam à fase recursal; depois dela, levam.
+        ([INICIO, ("2024-03-01", "Juntada de Petição de agravo de instrumento")], "Conhecimento"),
+        ([INICIO, ("2024-03-01", "Embargos de Declaração Acolhidos")], "Conhecimento"),
+        ([INICIO, SENTENCA], "Conhecimento"),
+        ([INICIO, SENTENCA, ("2025-03-01", "Juntada de Petição de apelação")], "Recursal"),
+        ([INICIO, SENTENCA, ("2025-03-01", "Juntada de Petição de recurso inominado")], "Recursal"),
+        ([INICIO, ("2025-03-01", "Conhecido o recurso e não provido", "G2")], "Recursal"),
+        # O processo voltou do tribunal ou transitou: não está mais em recurso.
+        (
+            [
+                INICIO,
+                SENTENCA,
+                ("2025-03-01", "Remetidos os autos em grau de recurso"),
+                ("2025-09-01", "Recebidos os autos"),
+            ],
+            "Conhecimento",
+        ),
+        (
+            [
+                INICIO,
+                SENTENCA,
+                ("2025-03-01", "Juntada de Petição de apelação"),
+                ("2025-09-01", "Transitado em Julgado em 01/09/2025"),
+                ("2025-10-01", "Iniciado o cumprimento de sentença"),
+            ],
+            "Cumprimento de Sentença",
+        ),
+        ([INICIO, ("2024-06-01", "Homologada a Transação")], "Acordo"),
+        (
+            [
+                INICIO,
+                ("2024-06-01", "Homologada a Transação"),
+                ("2024-09-01", "Iniciado o cumprimento de sentença"),
+            ],
+            "Cumprimento de Sentença",
+        ),
+        # O acordo no meio do cumprimento é o estado atual.
+        (
+            [
+                INICIO,
+                ("2024-06-01", "Iniciado o cumprimento de sentença"),
+                ("2024-09-01", "Homologado o acordo"),
+            ],
+            "Acordo",
+        ),
+        ([INICIO, SENTENCA, ("2025-04-01", "Arquivado Definitivamente")], "Arquivado"),
+        (
+            [
+                INICIO,
+                SENTENCA,
+                ("2025-04-01", "Arquivado Definitivamente"),
+                ("2025-05-01", "Processo Desarquivado"),
+            ],
+            "Conhecimento",
+        ),
+        (
+            [
+                INICIO,
+                ("2025-04-01", "Arquivado Definitivamente"),
+                ("2025-05-01", "Processo Desarquivado"),
+                ("2025-06-01", "Arquivado Definitivamente"),
+            ],
+            "Arquivado",
+        ),
+        # A baixa no tribunal devolve o processo à origem, não o arquiva.
+        (
+            [
+                (*INICIO, "G1"),
+                (*SENTENCA, "G1"),
+                ("2025-03-01", "Conhecido o recurso e provido", "G2"),
+                ("2025-04-01", "Baixa Definitiva", "G2"),
+            ],
+            "Conhecimento",
+        ),
+    ],
+)
+def test_fase(andamentos: list[tuple[str, ...]], fase: str) -> None:
+    assert _fase(*andamentos) == fase
+
+
+def test_fase_usa_a_capa_e_a_publicacao() -> None:
+    assert _fase(INICIO, capa={"classe": "Cumprimento de sentença"}) == "Cumprimento de Sentença"
+    assert _fase(INICIO, capa={"classe": "Procedimento Comum Cível", "grau": "G2"}) == "Recursal"
+    # A sentença só saiu no diário; o recurso, nos andamentos.
+    pubs = (("2025-02-01", "Ante o exposto, julgo improcedente o pedido inicial."),)
+    assert _fase(INICIO, ("2025-02-20", "Juntada de Petição de apelação"), pubs=pubs) == "Recursal"
+
+
+def test_sem_andamento_nao_ha_fase() -> None:
+    c = consolidar(_registros(capa={"classe": "Procedimento Comum Cível"}), BIB)
+    assert "fase" not in c["indicadores"]
+
+
+def test_estado_que_terminou_sai_dos_indicadores() -> None:
+    arquivado = ("2025-04-01", "Arquivado Definitivamente")
+    suspenso = ("2024-02-01", "Processo suspenso por decisão judicial")
+    c = consolidar(_registros(INICIO, suspenso, arquivado), BIB)
+    assert {"arquivamento", "suspensao"} <= set(c["indicadores"])
+    c = consolidar(
+        _registros(
+            INICIO,
+            suspenso,
+            ("2024-08-01", "Levantada a suspensão do processo"),
+            arquivado,
+            ("2025-05-01", "Processo Desarquivado"),
+        ),
+        BIB,
+    )
+    assert not {"arquivamento", "suspensao"} & set(c["indicadores"])
+    # Nada some: a história toda fica nos marcos.
+    assert [m["marco"] for m in c["marcos"]] == [
+        "distribuição",
+        "suspensão",
+        "fim da suspensão",
+        "arquivamento",
+        "desarquivamento",
+    ]
+
+
+def test_mudanca_de_fase_vira_evento_e_a_primeira_nao() -> None:
+    def res(*andamentos: tuple[str, ...]) -> dict:
+        return resumo(consolidar(_registros(*andamentos), BIB), BIB)
+
+    antes, depois = res(INICIO, SENTENCA), res(INICIO, SENTENCA, ("2025-04-01", "Arquivado"))
+    mudou = [
+        e["detalhes"]
+        for e in eventos_de(N, antes, depois, set(), set())
+        if e["detalhes"].get("campo") == "fase"
+    ]
+    assert mudou == [{"campo": "fase", "antes": "Conhecimento", "depois": "Arquivado"}]
+    del antes["indicadores"]["fase"]
+    linhas = eventos_de(N, antes, depois, set(), set())
+    assert not [e for e in linhas if e["detalhes"].get("campo") == "fase"]
+
+
+def test_sintese_diz_a_fase() -> None:
+    c = consolidar(_registros(INICIO, SENTENCA), BIB)
+    texto = sintese({"entidade": N, "consolidado": c})
+    assert "Fase: Conhecimento" in texto
+    assert ": fase" not in texto  # não se repete entre os sinais
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "valor", "conflito"),
+    [
+        ("Comarca da Capital", "Capital", "Comarca da Capital", False),
+        ("Capital", "Comarca da Capital", "Comarca da Capital", False),
+        ("Comarca de Natal", "NATAL", "Comarca de Natal", False),
+        ("Foro de Campinas", "Campinas/SP", "Foro de Campinas", False),
+        ("Subseção Judiciária de Mossoró", "Mossoró - RN", "Subseção Judiciária de Mossoró", False),
+        ("Comarca de Natal", "Comarca de Mossoró", "Comarca de Natal", True),
+        # Um nome dentro do outro não é o mesmo lugar.
+        ("Santo Antônio", "Santo Antônio de Pádua", "Santo Antônio", True),
+    ],
+)
+def test_comarca(a: str, b: str, valor: str, conflito: bool) -> None:
+    capa = {"numero": N, "classe": "Procedimento Comum Cível"}
+    c = consolidar(
+        [
+            Registro(f"jusbr:{N}:capa", "jusbr", "capa", {**capa, "comarca": a}, 1),
+            Registro(f"zzz:{N}:capa", "zzz", "capa", {**capa, "comarca": b}, 1),
+        ],
+        BIB,
+    )
+    comarca = c["campos"]["comarca"]
+    assert (comarca["valor"], comarca["conflito"]) == (valor, conflito)
+    assert comarca["fontes"] == (["jusbr"] if conflito else ["jusbr", "zzz"])
+
+
+@pytest.mark.parametrize(
+    ("texto", "montante"),
+    [
+        (
+            "Aberta a audiência de conciliação (superendividamento), o Banco Beta apresentou "
+            "proposta para quitação total do débito em atraso por R$ 4.457,27 à vista ou "
+            "parcelado em 24x.",
+            None,
+        ),
+        (
+            "Alega descumprimento da tutela de urgência pela ré diante da realização de débitos "
+            "diretamente na conta-corrente da autora, nos valores de R$ 453,77 e R$ 1.312,72.",
+            None,
+        ),
+        ("Conforme os cálculos da contadoria, a parte recebeu R$ 1.000,00.", None),
+        (
+            "Intime-se o executado para pagamento do débito em cumprimento de sentença no valor "
+            "atualizado de R$ 18.450,32, sob pena de multa de 10%.",
+            18450.32,
+        ),
+        ("Homologo a memória de débito de fls. 20, no total de R$ 2.310,00.", 2310.0),
+    ],
+)
+def test_valor_em_execucao(texto: str, montante: float | None) -> None:
+    c = consolidar(_registros(pubs=(("2026-05-01", texto),)), BIB)
+    assert (c["indicadores"].get("valor_execucao") or {}).get("montante") == montante
+
+
+@pytest.mark.parametrize(
+    ("caminho", "novo", "erro"),
+    [
+        (("fase", "regras", 0, "entra"), ["arquivamentos"], "não há marco nem indicador"),
+        (("fase", "regras", 0, "sai"), "desarquivamento", "fase.regras"),
+        (("fase", "regras", 0, "campo"), {"classe": "("}, "fase.regras"),
+        (("fase", "indicador"), "Fase!", "fase.indicador"),
+        (("fase", "regras"), [], "fase.regras"),
+        (("indicadores", "encerra"), {"suspensao": ["nada disso"]}, "encerra.suspensao"),
+        (("indicadores", "encerra"), ["suspensao"], "indicadores.encerra"),
+    ],
+)
+def test_regra_de_fase_errada_nao_carrega(
+    tmp_path: Path, caminho: tuple, novo: object, erro: str
+) -> None:
+    pasta = tmp_path / "juridico"
+    shutil.copytree(PACOTE, pasta)
+    dados = json.loads((pasta / "pacote.json").read_text())
+    alvo = dados
+    for passo in caminho[:-1]:
+        alvo = alvo[passo]
+    alvo[caminho[-1]] = novo
+    (pasta / "pacote.json").write_text(json.dumps(dados))
+    with pytest.raises(BibliotecaInvalida, match=erro):
+        carregar([pasta])
+
+
+def test_filtro_conhece_as_fases_do_pacote() -> None:
+    assert BIB.fase and set(FASES) == set(BIB.fase.valores)
+    Filtro(fase="cumprimento de sentenca").validar()
+    with pytest.raises(ValueError, match="fase: Conhecimento"):
+        Filtro(fase="Execução").validar()
+
+
+def test_fase_na_busca_na_tabela_e_no_historico(cliente: Cliente) -> None:
+    texto = (FIXTURES / "captura_jusbr_json" / "caso_migrado_pje_eproc.json").read_text("utf-8")
+    numero = "0800321-02.2025.8.19.0202"
+
+    def achados(fase: str) -> list[str]:
+        r = cliente.get("/v1/entidades", params={"fase": fase})
+        assert r.status_code == 200, r.text
+        assert {i["fase"] for i in r.json()["itens"]} <= {fase}
+        return [i["entidade"] for i in r.json()["itens"]]
+
+    cliente.enviar(f"pdpj:{numero}:captura", texto, formato="json")
+    cliente.processar()
+    assert achados("Conhecimento") == [numero] and achados("Arquivado") == []
+
+    dados = json.loads(texto)
+    dados[0]["tramitacoes"][0]["movimentos"].append(
+        {"descricao": "Arquivado Definitivamente", "dataHora": "2026-10-01T09:00:00.000000"}
+    )
+    cliente.enviar(f"pdpj:{numero}:captura", json.dumps(dados), formato="json")
+    cliente.processar()
+    assert achados("Arquivado") == [numero] and achados("Conhecimento") == []
+    tabela = cliente.get("/v1/analises/tabela", params={"campos": "entidade,fase"})
+    assert tabela.text.lstrip("\ufeff").split() == ["entidade;fase", f"{numero};Arquivado"]
+    assert cliente.get("/v1/entidades", params={"fase": "Execução"}).status_code == 422
+    eventos = cliente.get("/v1/eventos", params={"entidade": numero}).json()["itens"]
+    mudou = [e["detalhes"] for e in eventos if e["detalhes"].get("campo") == "fase"]
+    assert mudou == [{"campo": "fase", "antes": "Conhecimento", "depois": "Arquivado"}]

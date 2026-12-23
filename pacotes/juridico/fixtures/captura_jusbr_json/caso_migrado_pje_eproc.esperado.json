@@ -1,0 +1,85 @@
+{
+  "fragmentos": [
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0800321-02.2025.8.19.0202",
+        "tribunal": "TJRJ",
+        "classe": "Procedimento Comum Cível",
+        "assuntos": [],
+        "orgao_julgador": "2ª Vara Cível da Comarca de Beta",
+        "comarca": "Comarca de Beta",
+        "grau": "G1",
+        "data_distribuicao": null,
+        "valor_causa": null,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "MARINA COSTA LIMA",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "BANCO BETA S.A.",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          }
+        ],
+        "consultado_em": "2026-09-18T02:10:55",
+        "classe_codigo": "7",
+        "segredo_justica": false
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0800321-02.2025.8.19.0202",
+        "movimentos": [
+          {
+            "id": "m299de4431d991176",
+            "data_hora": "2025-02-07T11:36:53",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G1"
+          },
+          {
+            "id": "mc7dd6cbc8dd5acbf",
+            "data_hora": "2025-02-07T11:36:53",
+            "descricao": "Juntado(a) - Petição Inicial",
+            "grau": "G1"
+          },
+          {
+            "id": "mb8ea45217b1f713f",
+            "data_hora": "2025-10-07T17:07:27",
+            "descricao": "Juntado(a) - Expedição de Outros documentos.",
+            "grau": "G1"
+          },
+          {
+            "id": "mcebf94e3cfdd1528",
+            "data_hora": "2025-10-07T17:07:27",
+            "descricao": "Juntado(a) - Expedição de Outros documentos.",
+            "grau": "G1"
+          },
+          {
+            "id": "m4172974e95cd6754",
+            "data_hora": "2025-11-12T14:42:46",
+            "descricao": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de petição",
+            "grau": "G1"
+          },
+          {
+            "id": "m2542206b34de5835",
+            "data_hora": "2026-09-18T02:10:55",
+            "descricao": "Conclusos para decisão/despacho",
+            "grau": "G1"
+          }
+        ]
+      }
+    }
+  ]
+}

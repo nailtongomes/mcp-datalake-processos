@@ -27,8 +27,8 @@ from .config import Settings
 from .conhecimento import EXTERNO, atualizar_entidade
 from .db import Database, migrate
 from .executor import Executor
-from .pipeline import Resultado, carregar_corpo, validar
-from .reanalise import _situacao, comparar_campos
+from .pipeline import NaoEncontrado, Resultado, carregar_corpo, validar
+from .reanalise import _situacao, comparar_campos, perdas, perdas_da_saida, reanalisar
 from .schema import brutos, entidades, scripts
 
 PASTA = Path("amostras")
@@ -171,7 +171,7 @@ async def _capturas(
         ).all()
     contagem: dict[str, int] = {}
     exemplos: dict[str, list[dict[str, Any]]] = {}
-    perdas = sem_conteudo = 0
+    com_perda = sem_conteudo = 0
     for linha in linhas:
         async with db.leitura() as conn:
             texto = await carregar_corpo(conn, linha.hash_bruto)
@@ -195,8 +195,8 @@ async def _capturas(
         }
         if situacao == "mudou":
             item["diferencas"] = comparar_campos(antes.dados, depois.dados)
-            if item["diferencas"]["totais"]["removido"]:
-                perdas += 1
+            if perdas_da_saida(antes.dados, depois.dados, nova.schemas, linha.tipo):
+                com_perda += 1
                 situacao = "perdeu_dado"
         elif depois.motivo:
             item["agora"] = f"{depois.motivo}: {depois.erro or ''}"[:300]
@@ -209,8 +209,41 @@ async def _capturas(
         "contagem": contagem,
         "exemplos": exemplos,
         "piorou": contagem.get("piorou", 0),
-        "perdeu_dado": perdas,
+        "perdeu_dado": com_perda,
     }
+
+
+async def _gravado(db: Database, nova: Biblioteca, executor: Executor) -> dict[str, Any]:
+    """O que está **gravado** contra o que os parsers daqui leriam (D-149). A comparação entre as
+    duas bibliotecas não basta: a ficha pode ter sido escrita por um parser que não vale mais, e
+    o campo que só ele lia não aparece em nenhuma das duas."""
+    async with db.leitura() as conn:
+        nomes = list((await conn.execute(select(entidades.c.entidade))).scalars())
+    itens = []
+    mudam = 0
+    for nome in sorted(nomes):
+        try:
+            r = await reanalisar(db, nova, executor, nome)
+        except NaoEncontrado:
+            continue
+        mudam += bool(r["resumo"]["muda"] or r["resumo"]["nova"])
+        saem = [
+            f"{c['chave'].split(':')[0]}, {p}" for c in r["chaves"] for p in c.get("perdas", [])
+        ]
+        if saem:
+            itens.append({"processo": nome, "sai": saem})
+    return {
+        "total": len(nomes),
+        "mudariam": mudam,
+        "perderiam": len(itens),
+        "exemplos": itens[:EXEMPLOS],
+    }
+
+
+def _so_dados(ficha: dict[str, Any]) -> dict[str, Any]:
+    """A ficha sem o que diz de onde veio: um conflito que se resolve sai dela, e isso é bom."""
+    campos = {k: c["valor"] for k, c in ficha.get("campos", {}).items()}
+    return {**{k: v for k, v in ficha.items() if k != "conflitos"}, "campos": campos}
 
 
 async def _fichas(db: Database, nova: Biblioteca) -> dict[str, Any]:
@@ -224,17 +257,19 @@ async def _fichas(db: Database, nova: Biblioteca) -> dict[str, Any]:
         for nome in antes:
             await atualizar_entidade(conn, nome, nova)
     mudaram: list[dict[str, Any]] = []
-    perdas = total = 0
+    com_perda = total = 0
     async with db.leitura() as conn:
         for r in await conn.execute(select(entidades.c.entidade, entidades.c.consolidado)):
             d = comparar_campos(antes[r.entidade], r.consolidado)
             if not d["caminhos"]:
                 continue
             total += 1
-            perdas += bool(d["totais"]["removido"])
-            if len(mudaram) < EXEMPLOS:
-                mudaram.append({"processo": r.entidade, "diferencas": d})
-    return {"total": len(antes), "mudaram": total, "perdeu_dado": perdas, "exemplos": mudaram}
+            saem = perdas(_so_dados(antes[r.entidade]), _so_dados(r.consolidado))
+            com_perda += bool(saem)
+            if saem or len(mudaram) < EXEMPLOS:
+                mudaram.append({"processo": r.entidade, "diferencas": d, "sai": saem})
+    mudaram = sorted(mudaram, key=lambda m: not m["sai"])[:EXEMPLOS]
+    return {"total": len(antes), "mudaram": total, "perdeu_dado": com_perda, "exemplos": mudaram}
 
 
 async def comparar(pacote: Path, pacotes: list[Path], processos: int = 2) -> dict[str, Any]:
@@ -259,21 +294,26 @@ async def comparar(pacote: Path, pacotes: list[Path], processos: int = 2) -> dic
                 "so_na_producao": _so_na_producao(producao, nova),
                 "versao_repetida": await _versoes_repetidas(db, nova),
                 "capturas": await _capturas(db, producao, nova, executor),
+                "gravado": await _gravado(db, nova, executor),
                 "fichas": await _fichas(db, nova),
             }
         finally:
             executor.fechar()
             await db.close()
-    c, f = saida["capturas"], saida["fichas"]
+    c, f, g = saida["capturas"], saida["fichas"], saida["gravado"]
     saida["regressao"] = bool(
-        saida["versao_repetida"] or c["piorou"] or c["perdeu_dado"] or f["perdeu_dado"]
+        saida["versao_repetida"]
+        or c["piorou"]
+        or c["perdeu_dado"]
+        or f["perdeu_dado"]
+        or g["perderiam"]
     )
     return saida
 
 
 def texto(r: dict[str, Any]) -> str:
     """O resultado em poucas linhas, para pessoa e para agente."""
-    c, f = r["capturas"], r["fichas"]
+    c, f, g = r["capturas"], r["fichas"], r["gravado"]
     linhas = [
         ("REGRESSÃO: há perda em relação à produção." if r["regressao"] else "Sem regressão.")
         + f" Produção na {r['producao']}.",
@@ -282,6 +322,8 @@ def texto(r: dict[str, Any]) -> str:
         + (f" · {c['sem_conteudo']} sem conteúdo guardado" if c["sem_conteudo"] else ""),
         f"Fichas: {f['total']} refeitas · {f['mudaram']} mudaram · "
         f"{f['perdeu_dado']} perderam dado",
+        f"Contra o que está gravado: {g['mudariam']} seriam atualizadas · "
+        f"{g['perderiam']} esperariam o curador, porque sairia dado",
     ]
     for s in r["so_na_producao"]:
         aqui = f"aqui está na {s['aqui']}" if s["aqui"] else "não está aqui"
@@ -298,8 +340,12 @@ def texto(r: dict[str, Any]) -> str:
                 + (f" {str(i['agora']).strip(' :')}" if i.get("agora") else "")
             )
             linhas += _campos(i.get("diferencas"))
+    for i in g["exemplos"]:
+        linhas.append(f"- sairia da ficha gravada: {i['processo']}")
+        linhas += [f"    {p}" for p in i["sai"][:10]]
     for i in f["exemplos"]:
-        linhas.append(f"- ficha mudou: {i['processo']}")
+        linhas.append(f"- ficha {'perdeu dado' if i['sai'] else 'mudou'}: {i['processo']}")
+        linhas += [f"    sai: {p}" for p in i["sai"][:10]]
         linhas += _campos(i["diferencas"])
     return "\n".join(linhas)
 

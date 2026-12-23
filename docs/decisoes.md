@@ -1706,3 +1706,65 @@ Completa D-136 e D-104. O cliente podia pedir captura e não podia acompanhar um
   do limite diário. A revisão comum continua com a IA. Aparece em **Hoje**.
 - A fila de espera também tem teto por cliente: 20 vigias e `DATALAKE_SOLICITACOES_ESPERANDO_POR_CLIENTE`
   (300) pedidos. Depois disso, 429.
+
+## Dado correto e em dia (0.16.0)
+
+**D-145. A mesma regra em todos os parsers do DJEN, e o que é andamento repetido.**
+Completa D-51 e D-123. A mesma publicação chega por três caminhos (consulta direta, robô e PDPJ), e cada
+parser errava de um jeito.
+
+- **Advogado não é parte.** O DJEN repete o advogado em `destinatarios`. Quem está na lista de advogados do
+  lote sai de `partes`.
+- **Texto com menos de 10 caracteres é lixo** (o DJEN às vezes devolve só `h`). Sai o item, não o lote. Se
+  só há lixo, a captura não tem efeito e a ficha não muda.
+- **Processo que migrou do PJe para o eproc** aparece duas vezes no PDPJ, com os mesmos andamentos. São um
+  só quando têm o mesmo grau e segundo, vêm de tramitações diferentes e um texto contém o outro. Fica o mais
+  completo. Dentro da mesma tramitação nada é unido: dois atos iguais no mesmo segundo existem.
+- `justica_gratuita` e `tutela_liminar` lidas da capa são a **marca do sistema**, que vale desde o pedido
+  ("Requerida"). O que o juiz decidiu está nos andamentos e, para a tutela, no indicador `liminar`.
+
+**D-146. "Comarca da Capital" e "Capital" são a mesma comarca.**
+Completa D-20. A comparação ignora o prefixo (Comarca de, Foro de, Subseção de...) e a UF no fim. Depois
+disso os nomes precisam ser **iguais**: "Rio" dentro de "Rio Bonito" não é a mesma comarca. Fica a forma
+mais longa.
+
+**D-147. A fase do processo, e estados que terminam.**
+Completa D-23 e D-27. Quem consome precisa saber em que ponto o processo está sem ler cem andamentos.
+
+- `fase` é um indicador derivado dos marcos, na ordem do tempo: **Conhecimento, Recursal, Cumprimento de
+  Sentença, Acordo, Arquivado**. As regras ficam em `pacote.json`; o motor não conhece direito.
+- Vale o fato mais recente. O que termina uma fase devolve a anterior: desarquivou, volta para onde estava.
+- Recurso só abre a fase recursal **depois da sentença**. Agravo de instrumento no começo não muda a fase.
+- A baixa no 2º grau não arquiva o processo que segue no 1º: conta como retorno.
+- Sem andamento nem publicação não há fase. Melhor vazio do que "Conhecimento" chutado.
+- **Arquivamento e suspensão terminam** (`encerra`): desarquivado ou reativado, o indicador sai da ficha.
+- O acordo homologado virou um marco próprio. Antes era contado como sentença.
+
+**D-148. Valor em execução só quando se fala de execução.**
+Completa D-124. "Débito" seguido de um valor também aparece em proposta de quitação e em débito indevido na conta. A regra
+pede o contexto (cumprimento, execução, valor do débito, planilha) e ignora proposta e superendividamento.
+
+**D-149. Parser novo relê as fichas sozinho, e não tira nada sem o curador.**
+Completa D-39 e D-109. O parser novo só valia para o que chegasse depois, e a ficha antiga ficava com o
+erro até alguém lembrar de reanalisar.
+
+- Ao subir, ao recarregar e ao aprovar um script, as fichas defasadas são relidas em segundo plano, uma por
+  vez. `DATALAKE_RELER_FICHAS=false` desliga.
+- **O que só soma ou corrige é gravado.** A parte em que sairia um campo ou um item fica como está, e a ficha
+  espera o curador, que vê o que sai e decide uma vez para todas. Aceitar é só do curador, com motivo.
+- Perda é o que havia e deixaria de haver. Valor que muda não é. Listas são comparadas pelo item, não pela
+  posição, e texto que ficou mais completo é o mesmo item.
+- Conferida e igual, a ficha fica em dia sem versão nova. `defasadas` chega a zero.
+- Sem a captura original (retenção), não há o que reler: a ficha é listada com o que pedir de novo, e uma
+  captura nova resolve.
+- `datalake amostras comparar` passou a comparar também com **o que está gravado**. Comparar duas bibliotecas
+  não acusa o campo que só um terceiro parser lia, e foi assim que uma perda passou.
+
+**D-150. O curador pode aprovar um script que tira dado.**
+Substitui, só nisto, a D-82, em que perda bloqueava sempre. Corrigir duplicata e falso positivo **é** tirar
+dado, e a correção ficava presa até o próximo deploy.
+
+- Só quando a perda é o **único** bloqueio, com `aceitar_perdas` e motivo. A avaliação mostra o que sai, em
+  quantas capturas, com exemplos. O aceite vai para a auditoria.
+- Segurança, fixture quebrada, piora, troca de script e referência divergente continuam impedindo. `forcar`
+  continua sem efeito, e a IA continua sem poder aprovar.

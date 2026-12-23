@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados, sinais
@@ -90,6 +90,15 @@ async def executar(db: Database, boletim: dict[str, Any], autor: str) -> dict[st
         }
 
 
+def _decidivel() -> ColumnElement[bool]:
+    """Proposta que o curador pode aprovar: sem bloqueio, ou só com a perda a aceitar (D-150)."""
+    a = propostas.c.avaliacao
+    return and_(
+        or_(a["aprovavel"].as_boolean().is_(True), a["so_perda"].as_boolean().is_(True)),
+        a["_entradas"]["amostra"].as_integer().is_not(None),
+    )
+
+
 async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
     s = fila.c
     t = trilha_sinais.c
@@ -121,10 +130,7 @@ async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
             t.fase,
             p.id.label("pid"),
             p.estado,
-            (
-                p.avaliacao["aprovavel"].as_boolean().is_(True)
-                & p.avaliacao["_entradas"]["amostra"].as_integer().is_not(None)
-            ).label("ok"),
+            _decidivel().label("ok"),
             p.avaliacao["reversao"]["quando"].as_float().label("reversao"),
         )
         .select_from(
@@ -170,11 +176,7 @@ async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
         c = tabela.c
         cond = c.estado == "avaliada"
         if nome == "parsers":
-            cond = (
-                cond
-                & p.avaliacao["aprovavel"].as_boolean().is_(True)
-                & p.avaliacao["_entradas"]["amostra"].as_integer().is_not(None)
-            )
+            cond = cond & _decidivel()
         decisoes[nome] = {
             "total": await conn.scalar(select(func.count()).select_from(tabela).where(cond)),
             "ids": list(

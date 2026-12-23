@@ -32,6 +32,10 @@ petição truncada pelo pipeline (``[TRUNCADO PELO PIPELINE...]``), petição se
 (``texto: null``: não vira registro vazio; o índice de documentos mostra que ela existe),
 texto UTF-8 gravado como GBK por algum dump (``"C铆vel"`` volta a ser ``"Cível"``).
 
+(v10) O mesmo andamento em duas tramitações do mesmo grau vira um só também quando o sistema novo
+prefixa o texto do antigo (PJe migrado para o eproc); fica a descrição mais completa. Advogado
+listado entre os destinatários do DJEN não vira parte.
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -41,10 +45,11 @@ import hashlib
 import html
 import json
 import re
+import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 9
+VERSAO = 10
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -330,12 +335,29 @@ def _movimentos(numero, movimentos, grau=None, segundos=False):
     return {"numero_processo": numero, "movimentos": saida} if saida else None
 
 
-def _partes_djen(p):
+def _chave_nome(nome):
+    """Nome sem acento, caixa e espaço repetido: o mesmo advogado sai escrito de dois jeitos."""
+    solto = unicodedata.normalize("NFKD", str(nome or ""))
+    return " ".join("".join(c for c in solto if not unicodedata.combining(c)).casefold().split())
+
+
+def _nomes_de_advogado(itens):
+    """Quem aparece como advogado em qualquer publicação do lote. O DJEN também os lista entre os
+    destinatários, até com polo, e advogado não é parte."""
+    return {
+        _chave_nome(a["advogado"].get("nome"))
+        for i in itens
+        for a in i.get("destinatarioadvogados") or []
+        if isinstance(a, dict) and isinstance(a.get("advogado"), dict)
+    }
+
+
+def _partes_djen(p, advogados):
     vistas = {}
     for d in p.get("destinatarios") or []:
         nome = _texto(d.get("nome"))
         polo = {"A": "ativo", "P": "passivo"}.get(_texto(d.get("polo")).upper(), "outros")
-        if len(nome) >= 2:
+        if len(nome) >= 2 and _chave_nome(nome) not in advogados:
             vistas.setdefault(nome.casefold(), {"nome": nome, "polo": polo})
     return list(vistas.values())
 
@@ -351,6 +373,7 @@ def _completar(atual, outra):
 
 def _publicacoes(numero, itens, tribunal=None):
     unicas = {}
+    nomes_adv = _nomes_de_advogado(p for p in itens or [] if isinstance(p, dict))
     for p in itens or []:
         if not isinstance(p, dict):
             continue
@@ -375,7 +398,7 @@ def _publicacoes(numero, itens, tribunal=None):
                 "destinatarios": [
                     _texto(x.get("nome")) for x in p.get("destinatarios") or [] if x.get("nome")
                 ],
-                "partes": _partes_djen(p),
+                "partes": _partes_djen(p, nomes_adv),
                 "advogados": sorted(
                     (
                         a
@@ -604,6 +627,47 @@ def _grau(t):
     }.get(t.get("instancia"))
 
 
+def _juntar_tramitacoes(numero, tramitacoes):
+    """Andamentos de todas as tramitações, cada um uma vez.
+
+    O mesmo segundo e o mesmo texto em duas tramitações é o mesmo andamento. No mesmo grau, também
+    quando um texto contém o outro: o eproc copia o histórico do PJe com um prefixo. Um andamento
+    só casa com um da outra tramitação: repetição dentro da mesma continua contando."""
+    juntos = {}  # segundo -> andamentos
+    for t in tramitacoes:
+        bloco = _movimentos(numero, t.get("movimentos"), _grau(t), segundos=True)
+        novos = bloco["movimentos"] if bloco else []
+        livres = {seg: list(ms) for seg, ms in juntos.items()}
+        for igual in (True, False):  # primeiro os idênticos; depois o que sobrou
+            sobra = []
+            for m in novos:
+                candidatos = livres.get(m["data_hora"], [])
+                par = next((x for x in candidatos if _mesmo_andamento(x, m, igual)), None)
+                if par is None:
+                    sobra.append(m)
+                    continue
+                candidatos[:] = [x for x in candidatos if x is not par]
+                maior, menor = sorted((par, m), key=lambda x: -len(x["descricao"]))
+                completo = {**menor, **maior}
+                par.clear()
+                par.update(completo)
+            novos = sobra
+        for m in novos:
+            juntos.setdefault(m["data_hora"], []).append(m)
+    lista = [m for ms in juntos.values() for m in ms]
+    vistos = {}
+    for m in lista:
+        base = (m["data_hora"], m["descricao"].casefold())
+        vistos[base] = vistos.get(base, 0) + 1
+        m["id"] = _hash("m", *base, str(vistos[base]))
+    return sorted(lista, key=lambda x: (x["data_hora"], x["id"]))
+
+
+def _mesmo_andamento(a, b, igual):
+    x, y = a["descricao"].casefold(), b["descricao"].casefold()
+    return x == y if igual else a.get("grau") == b.get("grau") and (x in y or y in x)
+
+
 def _pdpj(itens):
     numeros = {_texto(i.get("numeroProcesso")) for i in itens} - {""}
     if len(numeros) != 1:
@@ -618,20 +682,7 @@ def _pdpj(itens):
         tramitacoes += [t for t in i.get("tramitacoes") or [] if isinstance(t, dict)]
     atual = tramitacoes[0] if tramitacoes else {}
 
-    # Movimentos de todas as tramitações; o mesmo andamento (mesmo segundo e texto) repetido
-    # em duas tramitações conta uma vez só, pelo maior número de ocorrências numa delas.
-    movimentos, maximo = {}, {}
-    for t in tramitacoes:
-        grau = _grau(t)
-        bloco = _movimentos(numero, t.get("movimentos"), grau, segundos=True)
-        contagem = {}
-        for m in bloco["movimentos"] if bloco else []:
-            base = (m["data_hora"], m["descricao"].casefold())
-            contagem[base] = contagem.get(base, 0) + 1
-            if contagem[base] > maximo.get(base, 0):
-                maximo[base] = contagem[base]
-                movimentos[m["id"]] = m
-    lista = sorted(movimentos.values(), key=lambda x: (x["data_hora"], x["id"]))
+    lista = _juntar_tramitacoes(numero, tramitacoes)
 
     fragmentos = []
     classe = _nome(_ultimo(atual.get("classe")))
@@ -731,11 +782,12 @@ def extrai(item):
             and i.get("nomeClasse")
             and i.get("nomeOrgao")
         ):
+            nomes_adv = _nomes_de_advogado(itens)
             partes = {
                 (_texto(x.get("nome")), x.get("polo"))
                 for pub in itens
                 for x in pub.get("destinatarios") or []
-                if x.get("nome")
+                if x.get("nome") and _chave_nome(x["nome"]) not in nomes_adv
             }
             capa = {
                 "numero": numero,
@@ -750,6 +802,8 @@ def extrai(item):
             if re.fullmatch(r"\d{1,8}", _texto(i.get("codigoClasse"))):
                 capa["classe_codigo"] = _texto(i["codigoClasse"])
             fragmentos += _fragmento("djen", "capa", capa)
+        if not fragmentos:
+            return {"sem_efeito": True}  # só texto de uma letra: nada a guardar, e não é erro
     elif forma == "consolidado":
         numero = d["numero_processo"]
         tribunal = _ou_nada(d.get("tribunal"))

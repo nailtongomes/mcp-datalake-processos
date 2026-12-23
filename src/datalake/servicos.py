@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import propostas, regras, sobreposicao
+from . import propostas, regras, releitura, sobreposicao
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
@@ -81,6 +81,7 @@ class Servicos:
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
         self.trocas: dict[str, dict[str, Any]] = {}  # regras de indicador em produção (D-125)
         self._refazendo: asyncio.Task[int] | None = None
+        self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,
@@ -101,9 +102,19 @@ class Servicos:
 
     async def _parar_de_refazer(self) -> None:
         """Duas regras refazendo fichas ao mesmo tempo desfariam uma o trabalho da outra."""
-        if self._refazendo is not None and not self._refazendo.done():
-            self._refazendo.cancel()
-            await asyncio.gather(self._refazendo, return_exceptions=True)
+        for tarefa in (self._relendo, self._refazendo):
+            if tarefa is not None and not tarefa.done():
+                tarefa.cancel()
+                await asyncio.gather(tarefa, return_exceptions=True)
+
+    def reler(self) -> asyncio.Task[dict[str, int]] | None:
+        """Relê em segundo plano as fichas de parsers antigos. Interrompida, recomeça de onde
+        parou: a ficha já relida não está mais defasada."""
+        if self.settings.reler_fichas and (self._relendo is None or self._relendo.done()):
+            self._relendo = asyncio.create_task(
+                releitura.reler(self.db, self.biblioteca, self.executor)
+            )
+        return self._relendo
 
     async def recarregar_biblioteca(self) -> dict[str, Any]:
         if self.diario.exists():
@@ -124,6 +135,7 @@ class Servicos:
         # Regras da visão consolidada mudaram (x-entidade, prioridade): recalcula (D-20).
         reconsolidadas = await reconsolidar(self.db, bib)
         await sobreposicao.conferir(bib, self.executor)
+        self.reler()
         return {
             "reconsolidadas": reconsolidadas,
             "scripts_novos": novos,
@@ -152,6 +164,7 @@ class Servicos:
         self.biblioteca = self.pipeline.biblioteca = bib
         self._refazendo = asyncio.create_task(reconsolidar(self.db, bib))
         prontas, _ = await asyncio.wait({self._refazendo}, timeout=ESPERA_FICHAS)
+        self.reler()
         return {**feito, "fichas_refeitas": self._refazendo.result() if prontas else None}
 
     async def arquivar_local(self, nome: str, quem: str, *, aplicar: bool) -> dict[str, Any]:
@@ -291,6 +304,7 @@ class Servicos:
             json.dumps({"id": pid, "antes": antes, "reverter": reverter}), encoding="utf-8"
         )
         tmp.replace(self.diario)
+        await self._parar_de_refazer()
         try:
             self._instalar(nome, codigo)
             bib = await asyncio.to_thread(self._carregar)
@@ -329,6 +343,12 @@ class Servicos:
                             "script": f"{nome}@{p['versao']}",
                             "forcado": False,
                             "sha_ativo": esperado,
+                            # O que o curador aceitou deixar de trazer (D-150).
+                            **(
+                                {"perda_aceita": revisao["backtest"]["perde"]}
+                                if revisao and not revisao["aprovavel"]
+                                else {}
+                            ),
                         },
                     )
                 )
@@ -340,6 +360,7 @@ class Servicos:
             self.pipeline.acordar.set()
         self.diario.unlink()
         await sobreposicao.conferir(bib, self.executor)
+        self.reler()
         return {
             "id": pid,
             "estado": propostas.APROVADA,

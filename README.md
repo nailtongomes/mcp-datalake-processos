@@ -1,6 +1,6 @@
 # datalake
 
-[Notas da versão 0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
+[Notas da versão 0.16.0: dado correto e em dia](docs/versao-0160.md) · [0.15.0: um MCP para qualquer agente](docs/versao-0150.md) · [0.14.0: capturar com um comando, backup fora da VPS](docs/versao-0140.md) · [0.13.0: sua máquina só captura](docs/versao-0130.md) · [0.12.0: desenvolver com a produção ao lado](docs/versao-0120.md) · [0.11.0: pedir e receber numa chamada](docs/versao-0110.md) · [0.10.0: relação de processos sem formato](docs/versao-0100.md) · [0.9.0: leitura em pedaços, curadoria em lote](docs/versao-090.md) · [0.8.0: uma pessoa, um registro](docs/versao-080.md) · [0.7.0: pedidos em lote e agentes](docs/versao-070.md) · [0.6.0: compartilhar com clientes](docs/versao-060.md)
 
 [Guia executável de integração para agentes e softwares](docs/integracao.md) ·
 [Consumir com Python ou n8n](examples/consumo/README.md)
@@ -355,7 +355,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
 | `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
 | `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
-| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
+| `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&fase=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
 | `GET /v1/eventos?desde=&desde_data=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo` |
 | `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
@@ -398,7 +398,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
 | `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
 | `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
-| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. Bloqueios impedem aprovação mesmo com `forcar` ([D-82](docs/supervisao.md)) |
+| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. Bloqueios impedem aprovação mesmo com `forcar` ([D-82](docs/supervisao.md)); se for só perda de dado, `{"aceitar_perdas": true, "motivo": "..."}` (D-150) |
 | `GET /v1/consultas/lentas` · `GET /v1/configuracao` | curador | Consultas SQL mais lentas (p95, estouradas) e configuração arriscada com a versão no ar (D-77) |
 | `GET /v1/consultas/esquema` · `POST /v1/consultas:sql` | tokens em `DATALAKE_CONSULTA_SQL` (curador sempre) | `{"sql": "SELECT ...", "limite"?, "formato"?: "csv"}`: SELECT livre sobre as visões `processos`, `partes`, `etiquetas`, `eventos`, `itens`; leitor só a carteira (D-75) |
 | `POST /mcp` | leitor, ia | Servidor MCP (D-49) |
@@ -409,6 +409,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em D-10. Documentação
 | `POST /v1/entidades/{entidade}/reanalisar` | ia simula, curador aplica | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
 | `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `fonte`, `aplicar` e `limite` (até 200); há mais: `proximo` volta em `depois_de` (D-109) |
 | `GET /v1/qualidade/defasadas?script=&fonte=&depois_de=` | ia | Entidades cuja versão vigente veio de versão velha de script |
+| `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
@@ -517,6 +518,8 @@ no serviço, iguais para todos os scripts:
 - **Reanálise e backtest** (D-39): corrigiu o script ou entrou regra nova? A reanálise refaz a
   ficha com os scripts atuais sobre as capturas guardadas (180 dias de corpo). Primeiro simula
   e mostra a diferença por chave (campos que mudam, itens que saem); com `aplicar`, grava.
+  Ao subir uma versão ou aprovar um script isso acontece sozinho, em segundo plano; o que tiraria
+  dado espera o curador em **Hoje** (D-149).
   Antes de publicar uma versão de script, o backtest a roda contra capturas reais e acusa o que
   piorou.
 

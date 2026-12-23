@@ -45,7 +45,7 @@ from .conhecimento import (
     separar_etiquetas,
     ve_tudo,
 )
-from .consolidacao import normalizar, sem_acento
+from .consolidacao import comparavel, normalizar, sem_acento
 from .db import Database
 from .pessoas import POLOS, entidades_com
 from .schema import brutos, entidades, etiquetas, limpos, visoes
@@ -62,6 +62,11 @@ _PARAMETROS = 900  # itens por IN (...): abaixo do limite de variáveis do SQLit
 def _epoch(valor: str) -> float:
     """``AAAA-MM-DD`` ou ISO completo -> segundos (fuso local do servidor)."""
     return datetime.fromisoformat(valor).timestamp()
+
+
+# As fases do pacote jurídico (D-147), para o filtro conferir o nome; acento não importa.
+FASES = ("Conhecimento", "Recursal", "Cumprimento de Sentença", "Acordo", "Arquivado")
+_FASES = {comparavel(f): f for f in FASES}
 
 
 @dataclass
@@ -85,6 +90,7 @@ class Filtro:
     # D-70: recortes que robô e agente pediam (sobre o resumo materializado)
     tribunal: str | None = None  # TJRN, TRF5 (campo da capa)
     classe: str | None = None  # trecho da classe, sem diferença de maiúsculas
+    fase: str | None = None  # Conhecimento, Recursal... (D-147)
     distribuido_desde: str | None = None  # AAAA-MM-DD
     distribuido_ate: str | None = None
     valor_min: float | None = None  # valor da causa
@@ -113,6 +119,8 @@ class Filtro:
         if self.polo and not (self.documento or self.oab):
             raise ValueError("polo vai junto com documento ou oab")
         self.chaves_pessoa()
+        if self.fase and comparavel(self.fase) not in _FASES:
+            raise ValueError(f"fase: {' | '.join(FASES)}")
         for nome in self.tem:
             if not _INDICADOR.match(nome):
                 raise ValueError(f"indicador inválido: {nome!r}")
@@ -211,6 +219,11 @@ class Filtro:
         if self.classe:
             consulta = consulta.where(
                 func.instr(func.lower(campo("classe")), self.classe.lower()) > 0
+            )
+        if self.fase:
+            consulta = consulta.where(
+                func.json_extract(entidades.c.resumo, "$.indicadores.fase.valor")
+                == _FASES[comparavel(self.fase)]
             )
         distribuicao = func.substr(campo("data_distribuicao"), 1, 10)
         if self.distribuido_desde:
@@ -463,10 +476,13 @@ class Colunas:
         hoje: date | None = None,
     ) -> None:
         regras = bib.indicadores.regras if bib.indicadores else ()
-        self.indicadores = list(dict.fromkeys(r.indicador for r in regras))
+        self.indicadores = [
+            *([bib.fase.indicador] if bib.fase else []),
+            *dict.fromkeys(r.indicador for r in regras),
+        ]
         self.booleanos = {
             nome
-            for nome in self.indicadores
+            for nome in dict.fromkeys(r.indicador for r in regras)
             if all(r.valor is None for r in regras if r.indicador == nome)
         }
         self.com_alvo = {r.indicador for r in regras if "alvo" in r.padrao.groupindex}

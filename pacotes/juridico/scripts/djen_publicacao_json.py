@@ -10,15 +10,18 @@ em ordem de nome (a mesma publicação por outro caminho não vira versão nova)
 v7 (schema publicacao.v3): ``id`` vem da data e do texto (o mesmo texto em dias diferentes são
 duas publicações; no mesmo dia, uma só); sai o conteúdo de ``<style>`` e ``<script>``; texto
 acima de 50 mil caracteres perde o miolo, com marca; ``partes`` traz o polo dos destinatários.
+v9: item com menos de 10 caracteres de texto (o DJEN às vezes devolve só ``h``) sai, em vez de
+derrubar o lote; advogado listado também em ``destinatarios`` não vira parte.
 """
 
 import hashlib
 import html
 import json
 import re
+import unicodedata
 
 TIPO = "publicacao"
-VERSAO = 7
+VERSAO = 9
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
@@ -82,12 +85,29 @@ def _id(data, texto):
     return "t" + hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
 
 
-def _partes(destinatarios):
+def _chave_nome(nome):
+    """Nome sem acento, caixa e espaço repetido: o mesmo advogado sai escrito de dois jeitos."""
+    solto = unicodedata.normalize("NFKD", str(nome or ""))
+    return " ".join("".join(c for c in solto if not unicodedata.combining(c)).casefold().split())
+
+
+def _nomes_de_advogado(itens):
+    """Quem aparece como advogado em qualquer publicação do lote. O DJEN também os lista entre os
+    destinatários, até com polo, e advogado não é parte."""
+    return {
+        _chave_nome(a["advogado"].get("nome"))
+        for i in itens
+        for a in i.get("destinatarioadvogados") or []
+        if isinstance(a, dict) and isinstance(a.get("advogado"), dict)
+    }
+
+
+def _partes(destinatarios, advogados):
     vistas = {}
     for d in destinatarios:
         nome = " ".join(str(d.get("nome") or "").split())
         polo = _POLOS.get(str(d.get("polo") or "").strip().upper(), "outros")
-        if len(nome) >= 2:
+        if len(nome) >= 2 and _chave_nome(nome) not in advogados:
             vistas.setdefault(nome.casefold(), {"nome": nome, "polo": polo})
     return list(vistas.values())
 
@@ -109,6 +129,7 @@ def extrai(item):
     if len(numeros) != 1:
         raise ValueError(f"esperava um processo, vieram {len(numeros)}")
     publicacoes = []
+    nomes_adv = _nomes_de_advogado(itens)
     for i in sorted(itens, key=lambda x: (x.get("data_disponibilizacao") or "", str(x["id"]))):
         advogados = [
             {"nome": a["advogado"]["nome"], "oab": _oab(a["advogado"])}
@@ -116,6 +137,8 @@ def extrai(item):
             if a.get("advogado")
         ]
         texto = _texto(i.get("texto"))
+        if len(texto) < 10:
+            continue
         publicacoes.append(
             {
                 "id": _id(i["data_disponibilizacao"], texto),
@@ -128,9 +151,11 @@ def extrai(item):
                 "classe": i.get("nomeClasse"),
                 "texto": _recortado(texto),
                 "destinatarios": [d["nome"] for d in i.get("destinatarios") or []],
-                "partes": _partes(i.get("destinatarios") or []),
+                "partes": _partes(i.get("destinatarios") or [], nomes_adv),
                 "advogados": sorted(advogados, key=lambda a: a["nome"]),
                 "link": i.get("link"),
             }
         )
+    if not publicacoes:
+        return {"sem_efeito": True}
     return {"numero_processo": numeros.pop(), "publicacoes": publicacoes}

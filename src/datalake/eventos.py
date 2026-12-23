@@ -92,6 +92,11 @@ def derivar(
                     antes=_curto(ca.get(campo)),
                     depois=_curto(cd.get(campo)),
                 )
+        fa, fd = (
+            (r.get("indicadores", {}).get("fase") or {}).get("valor") for r in (antes, depois)
+        )
+        if fa and fd and fa != fd:  # a fase calculada pela primeira vez não é mudança
+            ev("campo_mudou", campo="fase", antes=fa, depois=fd)
         ma, md = antes.get("ultimo_marco"), depois.get("ultimo_marco")
         if md and md != ma:
             ev(

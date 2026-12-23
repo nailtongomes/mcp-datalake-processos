@@ -18,21 +18,22 @@ Corpo já apagado pela retenção (D-05) ou classificação feita por fora (D-12
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import and_, func, insert, select
+from sqlalchemy import and_, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import conhecimento, estados
 from .biblioteca import Biblioteca, Candidato, Schema, Script
 from .chaves import normalizar_entidade, parse_chave
 from .conhecimento import EXTERNO, atualizar_entidade
-from .consolidacao import Registro, consolidar
+from .consolidacao import Registro, comparavel, consolidar, identidade
 from .db import Database
 from .executor import Executor
-from .hashing import hash_limpo
+from .hashing import hash_limpo, json_canonico, sem_volateis
 from .isolamento import Isolado
 from .pipeline import (
     NaoEncontrado,
@@ -43,7 +44,7 @@ from .pipeline import (
     fonte_do_fragmento,
     validar,
 )
-from .schema import auditoria, brutos, limpos
+from .schema import auditoria, brutos, limpos, releituras
 
 MAX_DIFERENCAS = 20  # campos e ids listados por chave; o total vem sempre
 
@@ -78,6 +79,139 @@ class _Atual:
     hash: str
     dados: Any
     contribuintes: set[int] = field(default_factory=set)
+
+
+_ROTULO = ("id", "documento", "nome", "oab")
+
+
+def _nomes_do_item(x: Any, unico: tuple[str, ...]) -> list[str]:
+    """Por onde achar o item na outra leitura: cada identificador que ele tem e, por último,
+    ``unico`` (data e texto), para quando o parser só mudou o jeito de calcular o id."""
+    if not isinstance(x, dict):
+        return [comparavel(x)]
+    if not any(x.get(c) for c in _ROTULO):
+        return [json_canonico(x)]
+    nomes = [f"{c}={comparavel(x[c])}" for c in _ROTULO if x.get(c)]
+    ident = identidade(x, unico) if unico else None
+    return [*nomes, f"unico={ident}"] if ident is not None else nomes
+
+
+def _mesmo(a: Any, b: Any, unico: tuple[str, ...]) -> bool:
+    """Vale o identificador mais forte que os dois têm: mesmo nome com documentos diferentes são
+    duas pessoas."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return type(a) is type(b)
+    if not any(a.get(c) for c in _ROTULO):
+        return a == b
+    for campo in _ROTULO:
+        if a.get(campo) and b.get(campo):
+            if comparavel(a[campo]) == comparavel(b[campo]):
+                return True
+            break
+    ident = identidade(a, unico) if unico else None
+    return ident is not None and ident == identidade(b, unico)
+
+
+def _como_se_le(x: Any) -> str:
+    """Como o item aparece para quem decide: data e texto, ou nome. Id só na falta deles."""
+    if not isinstance(x, dict):
+        return str(x)[:80]
+    texto = next((x[c] for c in ("nome", "descricao", "titulo", "texto", *_ROTULO) if x.get(c)), "")
+    quando = next((str(v)[:10] for c, v in x.items() if c.startswith("data") and v), "")
+    return " · ".join(p for p in (quando, " ".join(str(texto).split())[:80]) if p) or "item"
+
+
+def perdas(antes: Any, depois: Any, unico: tuple[str, ...] = (), onde: str = "") -> list[str]:
+    """O que havia e deixaria de haver (D-149): campo que fica vazio e item que some de uma lista.
+    Valor que muda não é perda. Listas são comparadas pelo item, não pela posição."""
+    saida: list[str] = []
+    if isinstance(antes, dict) and isinstance(depois, dict):
+        for k, v in antes.items():
+            if v not in (None, "", [], {}):
+                saida += perdas(v, depois.get(k), unico, f"{onde}.{k}" if onde else k)
+        return saida
+    if isinstance(antes, list) and isinstance(depois, list):
+        indice: dict[str, list[int]] = {}
+        for i, y in enumerate(depois):
+            for nome in _nomes_do_item(y, unico):
+                indice.setdefault(nome, []).append(i)
+        usados: set[int] = set()
+
+        def depois_do_texto(x: dict[str, Any]) -> list[int]:
+            """Mesma data e o texto de antes no começo do de agora: a leitura ficou completa."""
+            quando, texto = identidade(x, unico[:-1]), comparavel(x.get(unico[-1]))
+            return [
+                i
+                for i, y in enumerate(depois)
+                if quando is not None
+                and texto
+                and isinstance(y, dict)
+                and identidade(y, unico[:-1]) == quando
+                and comparavel(y.get(unico[-1])).startswith(texto)
+            ]
+
+        for pos, x in enumerate(antes):
+            candidatos = {
+                i: None
+                for nome in _nomes_do_item(x, unico)
+                for i in indice.get(nome, [])
+                if i not in usados and _mesmo(x, depois[i], unico)
+            }
+            # Dois andamentos iguais no mesmo minuto: vale o que mais se parece com o de antes.
+            achado = min(
+                candidatos,
+                key=lambda i: (len(perdas(x, depois[i])), len(perdas(depois[i], x))),
+                default=None,
+            )
+            if achado is None and len(unico) > 1 and isinstance(x, dict):
+                achado = next((i for i in depois_do_texto(x) if i not in usados), None)
+            if achado is None and isinstance(x, dict) and pos < len(depois) and pos not in usados:
+                # Item sem identificador: na mesma posição, é o mesmo com outro conteúdo.
+                y = depois[pos]
+                if isinstance(y, dict) and not any(z.get(c) for z in (x, y) for c in _ROTULO):
+                    achado = pos
+            aqui = f"{onde}[{_como_se_le(x)}]"
+            if achado is None:
+                saida.append(aqui)
+                continue
+            usados.add(achado)
+            if isinstance(x, dict):
+                saida += perdas(x, depois[achado], (), aqui)
+        return saida
+    if depois in (None, "", [], {}) or isinstance(antes, dict | list):
+        return [onde or "tudo"]
+    # O "sim" que vira "não" na releitura da mesma captura é quase sempre leitura pior.
+    return [onde] if antes is True and depois is False else []
+
+
+def perdas_da_saida(antes: Any, depois: Any, schemas: dict[str, Schema], tipo: str) -> list[str]:
+    """As perdas entre duas saídas de script para a mesma captura, pedaço por pedaço (D-150)."""
+
+    def pedacos(dados: Any) -> dict[tuple[str, str], Any]:
+        if isinstance(dados, dict) and isinstance(dados.get("fragmentos"), list):
+            return {
+                (f["tipo"], str(f.get("fonte") or f.get("fonte_sugerida") or "")): f["dados"]
+                for f in dados["fragmentos"]
+            }
+        return {} if dados == {"sem_efeito": True} else {(tipo, ""): dados}
+
+    a, b = pedacos(antes), pedacos(depois)
+    saida = []
+    for (nome, fonte), dados in a.items():
+        # A fonte sugerida pode mudar de nome entre versões: o tipo basta quando é um só.
+        novo = b.get((nome, fonte))
+        if novo is None:
+            do_tipo = [d for (t, _), d in b.items() if t == nome]
+            novo = do_tipo[0] if len(do_tipo) == 1 else None
+        s = schemas.get(nome)
+        volateis = s.volateis if s else ()
+        achadas = perdas(
+            sem_volateis(dados, volateis),
+            sem_volateis(novo, volateis),
+            s.colecao.unico if s and s.colecao else (),
+        )
+        saida += [f"{nome}: {p}" for p in achadas]
+    return saida
 
 
 def _diferenca(atual: Any, novo: Any, schema: Schema) -> dict[str, Any]:
@@ -146,7 +280,9 @@ async def reanalisar(
     entidade: str,
     aplicar: bool = False,
     quem: str = "sistema",
+    so_sem_perda: bool = False,
 ) -> dict[str, Any]:
+    """``so_sem_perda``: a chave em que sairia algum dado não é gravada, fica ``espera`` (D-149)."""
     entidade = normalizar_entidade(entidade)
     async with db.leitura() as conn:
         capturas, atuais = await _ler(conn, entidade)
@@ -183,9 +319,11 @@ async def reanalisar(
     externas = [c.id for c in capturas if c.externa]
     chaves: list[dict[str, Any]] = []
     a_gravar: list[tuple[str, _Acumulado, int | None]] = []
+    iguais: list[tuple[str, _Acumulado, int]] = []
     for chave in sorted(set(atuais) | set(novos)):
         atual, novo = atuais.get(chave), novos.get(chave)
         item: dict[str, Any] = {"chave": chave, "versao_atual": atual.versao if atual else None}
+        item["tipo"] = chave.split(":")[-1]
         faltam = sorted(atual.contribuintes - reexecutadas) if atual else []
         if faltam:
             item |= {"situacao": "incompleta", "capturas_sem_reanalise": faltam[:MAX_DIFERENCAS]}
@@ -197,9 +335,21 @@ async def reanalisar(
             a_gravar.append((chave, novo, None))
         elif hash_limpo(novo.dados, novo.schema.volateis) == atual.hash:
             item["situacao"] = "igual"
+            iguais.append((chave, novo, atual.versao))
         else:
             item |= {"situacao": "muda", **_diferenca(atual.dados, novo.dados, novo.schema)}
-            a_gravar.append((chave, novo, atual.versao))
+            volateis = novo.schema.volateis
+            sai = perdas(
+                sem_volateis(atual.dados, volateis),
+                sem_volateis(novo.dados, volateis),
+                novo.schema.colecao.unico if novo.schema.colecao else (),
+            )
+            if sai:
+                item |= {"perdas": sai[:MAX_DIFERENCAS], "total_perdas": len(sai)}
+            if sai and so_sem_perda:
+                item["situacao"] = "espera"
+            else:
+                a_gravar.append((chave, novo, atual.versao))
         chaves.append(item)
 
     falhas = [
@@ -207,7 +357,7 @@ async def reanalisar(
         for c in capturas
         if c.resultado is not None and c.resultado.motivo is not None
     ]
-    incompletos = {x["chave"].split(":")[-1] for x in chaves if x["situacao"] == "incompleta"}
+    incompletos = {x["tipo"] for x in chaves if x["situacao"] == "incompleta"}
     pecas = sorted(n for n, p in bib.pecas.items() if incompletos & set(p.tipos))
     saida: dict[str, Any] = {
         "entidade": entidade,
@@ -221,7 +371,7 @@ async def reanalisar(
         },
         "resumo": {
             s: sum(1 for x in chaves if x["situacao"] == s)
-            for s in ("igual", "muda", "nova", "incompleta", "sem_dados_validos")
+            for s in ("igual", "muda", "nova", "espera", "incompleta", "sem_dados_validos")
         },
         "chaves": chaves,
         "pecas_para_recapturar": pecas,
@@ -251,7 +401,9 @@ async def reanalisar(
                         saida["alteracoes"][f"{secao}.{k}"] = {"antes": a, "depois": b}
     if aplicar:
         saida["aplicado"] = True
-        saida["gravadas"] = await _gravar(db, bib, entidade, a_gravar, capturas, quem, saida)
+        saida["gravadas"] = await _gravar(
+            db, bib, entidade, a_gravar, iguais, capturas, quem, saida
+        )
     return saida
 
 
@@ -260,6 +412,7 @@ async def _gravar(
     bib: Biblioteca,
     entidade: str,
     a_gravar: list[tuple[str, _Acumulado, int | None]],
+    iguais: list[tuple[str, _Acumulado, int]],
     capturas: list[_Captura],
     quem: str,
     saida: dict[str, Any],
@@ -300,8 +453,23 @@ async def _gravar(
             if origem[acc.bruto_id] != chave:
                 await _herdar_acessos(conn, origem[acc.bruto_id], chave, agora)
             gravadas += 1
+        for chave, acc, versao in iguais:
+            # Conferida com o parser de agora e igual: em dia, sem versão nova (D-149).
+            assert acc.r is not None
+            await conn.execute(
+                update(limpos)
+                .where(limpos.c.chave == chave, limpos.c.versao == versao)
+                .values(
+                    script=acc.r.script,
+                    script_versao=acc.r.script_versao,
+                    script_sha=acc.r.script_sha,
+                )
+            )
         if gravadas:
             await atualizar_entidade(conn, entidade, bib)
+        pendencias = ("espera", "incompleta", "sem_dados_validos")
+        if not any(saida["resumo"][s] for s in pendencias):
+            await conn.execute(delete(releituras).where(releituras.c.entidade == entidade))
         await conn.execute(
             insert(auditoria).values(
                 quando=agora,
@@ -325,8 +493,8 @@ async def defasadas(
 ) -> dict[str, Any]:
     """Entidades cuja versão vigente de alguma chave veio de um script mais velho que o atual.
 
-    Em ordem de número. Ficha que a reanálise deixa igual continua na conta (nada é regravado),
-    por isso um lote grande avança por ``proximo`` e não repetindo a mesma chamada (D-109)."""
+    Em ordem de número; um lote grande avança por ``proximo`` (D-109). A que já foi relida e
+    espera decisão, ou não tem mais a captura, sai da conta e vai em ``esperando`` (D-149)."""
     vigentes = (
         select(limpos.c.chave, func.max(limpos.c.versao).label("versao"))
         .group_by(limpos.c.chave)
@@ -336,6 +504,7 @@ async def defasadas(
     por_script: dict[str, int] = {}
     entidades: set[str] = set()
     async with db.leitura() as conn:
+        relidas = set((await conn.execute(select(releituras.c.entidade))).scalars())
         for nome in nomes:
             s = bib.scripts.get(nome)
             if s is None:
@@ -349,14 +518,17 @@ async def defasadas(
                 filtro = filtro.where(limpos.c.fonte == fonte)
             achadas = (await conn.execute(filtro.distinct().order_by(limpos.c.entidade))).scalars()
             lista = list(achadas)
-            if lista:
-                por_script[f"{nome}@{s.versao}"] = len(lista)
+            if a_reler := len(set(lista) - relidas):
+                por_script[f"{nome}@{s.versao}"] = a_reler
             entidades.update(lista)
+    esperando = len(entidades & relidas)
+    entidades -= relidas
     restantes = sorted(e for e in entidades if depois_de is None or e > depois_de)
     pagina = restantes[:limite]
     return {
         "por_script": por_script,
         "total": len(entidades),
+        "esperando": esperando,
         "entidades": pagina,
         "proximo": pagina[-1] if len(restantes) > limite else None,
     }
@@ -492,7 +664,8 @@ async def backtest(
                 .limit(amostra)
             )
         ).all()
-    perdas = trocas = 0
+    com_perda = trocas = 0
+    saindo: Counter[str] = Counter()  # o que sai -> em quantas capturas
     contagem: dict[str, int] = {}
     exemplos: dict[str, list[dict[str, Any]]] = {}
     for b in linhas:
@@ -518,13 +691,16 @@ async def backtest(
         )
         situacao = _situacao(r_base, r_cand)
         diferencas = None
+        saem: list[str] = []
         if situacao in ("igual", "mudou"):
             if r_base.script != r_cand.script:
                 trocas += 1
                 situacao = "mudou"
             diferencas = comparar_campos(r_base.dados, r_cand.dados)
-            if diferencas["totais"]["removido"]:
-                perdas += 1
+            saem = perdas_da_saida(r_base.dados, r_cand.dados, bib.schemas, candidato.tipo)
+            if saem:
+                com_perda += 1
+                saindo.update({p.split("[")[0] for p in saem})
             if diferencas["caminhos"]:
                 situacao = "mudou"
         contagem[situacao] = contagem.get(situacao, 0) + 1
@@ -534,6 +710,8 @@ async def backtest(
         if diferencas:
             ex["diferencas"] = diferencas
             ex["scripts"] = [r_base.script, r_cand.script]
+        if saem:
+            ex["perde"] = saem[:MAX_DIFERENCAS]
         if situacao == "mudou" and isinstance(r_base.dados, dict):
             ex["campos"] = sorted(
                 k
@@ -553,6 +731,7 @@ async def backtest(
         "contagem": contagem,
         "exemplos": exemplos,
         "trocas": trocas,
-        "perdas": perdas,
+        "perdas": com_perda,
+        "perde": dict(saindo.most_common()),
         "piorou": contagem.get("piorou", 0),
     }

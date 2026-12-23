@@ -1,0 +1,101 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0800321-02.2025.8.19.0202",
+        "tribunal": "TJRJ",
+        "classe": "Procedimento de Repactuação de Dívidas",
+        "competencia": "Cível",
+        "status": "MOVIMENTO",
+        "orgao_julgador": "Juízo da Vara Única da Comarca de Vila Exemplo",
+        "magistrado": "JUIZA DE EXEMPLO",
+        "data_autuacao": "2025-02-07",
+        "comarca": "Comarca de Vila Exemplo",
+        "assuntos": [
+          "Superendividamento",
+          "Cartão de Crédito"
+        ],
+        "justica_gratuita": true,
+        "tutela_liminar": false,
+        "valor_causa": 15940.0,
+        "segredo_justica": false,
+        "partes": [
+          {
+            "nome": "FULANA DE TAL",
+            "polo": "ativo",
+            "papel": "Requerente",
+            "documento": "11122233344",
+            "tipo_documento": "cpf",
+            "advogados": [
+              {
+                "nome": "ANA EXEMPLO",
+                "oab": "RJ123456"
+              }
+            ]
+          },
+          {
+            "nome": "BANCO EXEMPLO S A",
+            "polo": "passivo",
+            "papel": "Requerido",
+            "documento": "11222333000181",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "BELTRANO ADVOGADO",
+                "oab": "MG98765"
+              }
+            ]
+          },
+          {
+            "nome": "EMPRESA EXEMPLO LTDA",
+            "polo": "passivo",
+            "papel": "Requerido"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0800321-02.2025.8.19.0202",
+        "movimentos": [
+          {
+            "id": "156fd8c3852825af08958ce9d573e321977455e97c3690372fcdd1c15a4eb28b",
+            "data_hora": "2025-02-12T16:53:34",
+            "descricao": "PROCURAÇÃO - BANCO ALFA S.A. (RJ000111 - ADVOGADA EXEMPLO) - Refer. ao Evento: 2"
+          },
+          {
+            "id": "52add6b1b7475d065a2314ea6abda1587a6b271437e8ee19804fff28528c7a3f",
+            "data_hora": "2025-02-10T09:15:30",
+            "descricao": "Proferido despacho"
+          },
+          {
+            "id": "c3785a3604db2b88e7961fef2ff3c30c882c414a6b12263bd9517ba923b6bb13",
+            "data_hora": "2025-02-07T11:36:53",
+            "descricao": "Distribuído por sorteio"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0800321-02.2025.8.19.0202",
+        "documentos": [
+          {
+            "tipo": "DESPADEC1",
+            "id": "777001",
+            "ids": {
+              "origem": "777001"
+            },
+            "nome": "DESPADEC",
+            "mime": "text/html",
+            "data_juntada": "2025-02-10T09:15:30",
+            "sequencia": 2
+          }
+        ]
+      }
+    }
+  ]
+}

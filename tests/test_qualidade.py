@@ -283,6 +283,7 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
     assert d == {
         "por_script": {"robo_teste_json@2": 1},
         "total": 1,
+        "esperando": 0,
         "entidades": [CNJ],
         "proximo": None,
     }

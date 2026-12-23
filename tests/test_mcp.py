@@ -90,6 +90,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert nomes | so_de_outros == {
         "arquivar_script_local",
         "capturas_pendentes",
+        "fichas_em_espera",
         "coletores",
         "decidir_regra_de_indicador",
         "decidir_versao",
@@ -321,6 +322,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "reprocessar_grupo",
             "reanalisar_defasadas",
             "reanalisar_processo",
+            "fichas_em_espera",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
         assert t["annotations"]["destructiveHint"] == (
@@ -341,6 +343,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "descartar_pendencia",
                 "decidir_proposta",
                 "decidir_adaptador",
+                "fichas_em_espera",
                 "reverter_parser",
                 "reprocessar_grupo",
                 "reanalisar_defasadas",

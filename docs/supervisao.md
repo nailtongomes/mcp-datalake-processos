@@ -108,7 +108,8 @@ podem continuar resolvendo diretamente. O histórico registra cada ação na mes
   os valores nos caminhos. Confira manualmente mudanças de valor, mesmo com schema válido.
 - [x] Fixtures quebradas, falhas em exemplos, perda de campos ou itens, mudança de
   script vencedor, piora no backtest e divergência com devoluções aceitas impedem
-  aprovação. Não há exceção por forcar. Reenvie propostas anteriores à D-82.
+  aprovação. Não há exceção por forcar. A perda, sozinha, pode ser aceita pelo curador
+  com `aceitar_perdas` e motivo (D-150). Reenvie propostas anteriores à D-82.
   Uma amostra vazia não demonstra ausência de regressão.
 
 **Roteiro de correção.** Use o supervisor para investigar. Mantenha o token ia com a

@@ -65,6 +65,7 @@ aparece continua respondendo a quem tem permissão.
 | `exportar_ficha` | lê | completo | Aplica um adaptador ativo à ficha consolidada da carteira autorizada. |
 | `falhas_similares` | lê | parsers | Até 50 formatos pendentes comuns entre fontes. |
 | `ficha_processo` | lê | consulta, curadoria, parsers | A ficha completa de um processo em Markdown: capa, partes, indicadores, andamentos, publicações, documentos, conflitos entre fontes e de onde veio cada dado. |
+| `fichas_em_espera` | decide | curadoria, parsers | Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada sozinho. |
 | `fichas_processos` | lê | consulta, curadoria | Até 20 processos numa chamada. |
 | `historico_script` | lê | parsers | Lista versões registradas. |
 | `ingerir_bruto` | grava | curadoria, parsers | Robô, IA ou curador. |

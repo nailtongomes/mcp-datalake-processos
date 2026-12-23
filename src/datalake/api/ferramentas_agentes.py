@@ -86,12 +86,14 @@ def _resumo(i: dict[str, Any]) -> str:
     partes = [str(i[k]) for k in ("classe", "orgao_julgador", "tribunal") if i.get(k)]
     if nomes := [f"{p['nome']} ({p['polo']})" for p in i["partes"] if p.get("nome")]:
         partes.append("partes: " + ", ".join(nomes[:6]))
+    if fase := i["indicadores"].get("fase"):
+        partes.append(f"fase: {fase['valor']}")
     if marco := i.get("ultimo_marco"):
         partes.append(f"último marco: {marco['marco']} em {str(marco['data'])[:10]}")
     for u in list(i["ultimos"].values())[:1]:
         partes.append(f"último andamento {u['data'][:10]}: {_texto(u['texto'], 160)}")
-    if i["indicadores"]:
-        partes.append("indicadores: " + ", ".join(i["indicadores"]))
+    if achados := [n for n in i["indicadores"] if n != "fase"]:
+        partes.append("indicadores: " + ", ".join(achados))
     confia = SITUACOES[c["situacao"]]
     if c["motivos"]:
         confia += f" ({'; '.join(c['motivos'])})"

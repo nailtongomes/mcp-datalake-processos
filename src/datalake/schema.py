@@ -655,3 +655,17 @@ links_amostras = Table(
     Column("usos", Integer, nullable=False, server_default="0"),
     Column("ultimo_uso", Float, nullable=True),
 )
+
+# Fichas que a releitura com parser novo não atualizou sozinha (D-149). Uma linha por processo,
+# da última biblioteca que o leu; some quando a ficha fica em dia.
+releituras = Table(
+    "releituras",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("leitura", String(64), nullable=False),  # os scripts com que foi lida
+    Column("estado", String(12), nullable=False),  # espera, mantida, sem_captura
+    Column("perdas", JSON, nullable=False),  # o que sairia, até MAX_DIFERENCAS
+    Column("total", Integer, nullable=False),  # quantas perdas são ao todo
+    Column("pecas", JSON, nullable=False),  # o que pedir de novo aos robôs
+    Column("criado_em", Float, nullable=False),
+)
