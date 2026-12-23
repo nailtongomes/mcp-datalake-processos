@@ -41,7 +41,7 @@ async function verProposta(id) {
   const teste = a.backtest || {};
   det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
-      <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
+      <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos?.total != null ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
         <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""} ${a.so_perda ? "hidden" : ""}>Aprovar</button>
         ${!podeAprovar && a.so_perda && a.isolamento ? '<button class="primario" id="pAceitar">Aprovar aceitando a perda</button>' : ""}
