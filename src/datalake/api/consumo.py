@@ -15,7 +15,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import conhecimento, consultas, modelos
+from .. import conhecimento, consultas, depara, modelos
 from ..analises import Filtro
 from ..biblioteca import Biblioteca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
@@ -32,15 +32,34 @@ LEITURA = (7_000, 5_000)  # início e fim servidos de uma vez: qualificação, p
 PEDACO = sum(LEITURA)
 
 SEM_FORMATO = (
-    "nenhum formato cadastrado: envie o JSON Schema em PUT /v1/modelo (MCP: definir_formato)"
+    "nenhum formato cadastrado: envie um exemplo preenchido, a tabela de para ou o JSON Schema em "
+    "PUT /v1/modelo (MCP: definir_formato)"
 )
 
 
 class ModeloIn(BaseModel):
+    """O formato do cliente, do jeito que for mais fácil para ele (D-165): um ``exemplo``
+    preenchido, a tabela ``de_para``, os dois (o ``de_para`` corrige o exemplo) ou o JSON Schema."""
+
     model_config = ConfigDict(extra="forbid")
-    esquema: dict[str, Any] = Field(description="o JSON Schema do cliente")
+    exemplo: dict[str, Any] | list[dict[str, Any]] | str | None = Field(
+        default=None,
+        description="um processo como o seu sistema usa: objeto JSON, ou o cabeçalho e uma "
+        "linha da planilha",
+    )
+    de_para: depara.DePara | None = Field(
+        default=None,
+        description='{"NUM_PROC": {"de": "numero", "ajuste": "digitos"}, "DS_CLASSE": "classe"}',
+    )
+    esquema: dict[str, Any] | None = Field(default=None, description="o JSON Schema do cliente")
     aplicar: bool = Field(default=False, description="false só ensaia: nada é gravado")
     numero: str | None = Field(default=None, max_length=200, description="processo do ensaio")
+
+    @model_validator(mode="after")
+    def _um_jeito(self) -> ModeloIn:
+        if (self.esquema is None) == (self.exemplo is None and self.de_para is None):
+            raise ValueError("envie exemplo, de_para ou os dois; ou então só o esquema")
+        return self
 
 
 class AnexoIn(BaseModel):
@@ -146,6 +165,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         if guardado is None:
             raise NaoEncontrado(SEM_FORMATO)
         m = modelos.preparar(guardado["esquema"], servicos.biblioteca)
+        if regras := guardado["esquema"].get("x-de-para"):
+            guardado = {**guardado, "esquema": None, "de_para": regras}
         return {"cliente": dono, **guardado, "mapeados": m.mapeados, "sem_origem": m.sem_origem}
 
     @app.put("/v1/modelo", tags=["consumo"])
@@ -156,36 +177,71 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     ) -> dict[str, Any]:
         """Ensaia (padrão) ou grava, com ``aplicar=true``, o único formato próprio do cliente.
 
-        A resposta mostra de onde sai cada propriedade, as que ficaram ``sem_origem`` e um
-        ``exemplo`` com um processo da carteira. Depois de gravar, use ``?formato=modelo`` em
-        ``/v1/entidades/{numero}`` e ``/v1/analises/fichas``."""
+        Mande um ``exemplo``: um processo da carteira como o seu sistema o mostra. A resposta traz
+        o ``de_para`` descoberto, o que precisa de ``confira``, o que ficou ``sem_origem`` e as
+        ``diferencas`` entre o exemplo e o que sairia. Corrija mandando só o que mudou em
+        ``de_para``, junto com o mesmo exemplo. ``exemplo`` e ``outros_exemplos`` mostram
+        processos reais no formato novo. Depois de gravar, use ``?formato=modelo`` em
+        ``/v1/entidades/{numero}`` e ``/v1/analises/fichas`` (lá também ``modelo_csv``)."""
         dono = _dono(ident, cliente)
-        m = modelos.preparar(corpo.esquema, servicos.biblioteca)
-        if not m.mapeados:
-            raise ValueError("nenhuma propriedade achou origem na ficha: use x-origem")
+        bib = servicos.biblioteca
+        cru = depara.ler_exemplo(corpo.exemplo) if corpo.exemplo is not None else None
+        pedido = corpo.numero or (depara.numero_no_exemplo(cru) if cru else None)
+        alvo = normalizar_entidade(pedido) if pedido else None
         e = entidades.c
         async with db.leitura() as conn:
             carteira = await conhecimento.carteira_de(conn, dono)
             q = Filtro().aplicar(select(e.entidade, e.consolidado), carteira)
-            if corpo.numero:
-                q = q.where(e.entidade == normalizar_entidade(corpo.numero))
-            linha = (await conn.execute(q.order_by(e.atualizado_em.desc()).limit(1))).first()
-        if corpo.numero and linha is None:
+            primeira = (await conn.execute(q.where(e.entidade == alvo))).first() if alvo else None
+            recentes = (
+                await conn.execute(
+                    q.where(e.entidade != (alvo or "")).order_by(e.atualizado_em.desc()).limit(3)
+                )
+            ).all()
+        if corpo.numero and primeira is None:
             raise NaoEncontrado("nada publicado para esta entidade")
-        exemplo: dict[str, Any] | None = None
         avisos: list[str] = []
-        if linha is not None:
-            exemplo, avisos = modelos.aplicar(m, linha.entidade, linha.consolidado)
+        saida: dict[str, Any] = {}
+        regras: dict[str, Any] = corpo.model_dump(exclude_unset=True).get("de_para") or {}
+        if cru is not None:
+            if primeira is None:
+                porque = "não está na carteira" if alvo else "veio sem o número"
+                avisos.append(
+                    f"o processo do exemplo {porque}: traduzi só pelos nomes. Mande um da "
+                    "carteira, com o número, para eu comparar os valores"
+                )
+            nossa = (
+                modelos.ficha_plana(primeira.entidade, primeira.consolidado) if primeira else None
+            )
+            proposta = await asyncio.to_thread(depara.inferir, cru, nossa, bib, regras)
+            regras = proposta.de_para
+            saida = {"confira": proposta.confira}
+        esquema = corpo.esquema
+        if esquema is None:
+            esquema = depara.compilar(regras)
+            saida = {"de_para": regras, **saida}
+        m = modelos.preparar(esquema, bib)
+        if not m.mapeados:
+            raise ValueError("nenhum campo achou origem na ficha: diga no de_para de onde sai")
+        prontas = []
+        for linha in [x for x in (primeira, *recentes) if x is not None][:3]:
+            dados, faltou = modelos.aplicar(m, linha.entidade, linha.consolidado)
+            prontas.append(dados)
+            avisos += [a for a in faltou if a not in avisos]
+        if cru is not None and primeira is not None:
+            saida["diferencas"] = depara.diferencas(cru, prontas[0])[:50]
         if corpo.aplicar:
             async with db.escrita() as conn:
-                await modelos.gravar(conn, dono, corpo.esquema, ident.impressao)
+                await modelos.gravar(conn, dono, esquema, ident.impressao)
             await auditar(ident, "definir_modelo", dono, {"propriedades": len(m.mapeados)})
         return {
             "gravado": corpo.aplicar,
+            **saida,
             "mapeados": m.mapeados,
             "sem_origem": m.sem_origem,
-            "avisos": avisos,
-            "exemplo": exemplo,
+            "avisos": avisos[: modelos.MAX_AVISOS],
+            "exemplo": prontas[0] if prontas else None,
+            "outros_exemplos": prontas[1:],
         }
 
     @app.delete("/v1/modelo", tags=["consumo"])

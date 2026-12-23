@@ -9,7 +9,6 @@ from datalake.radar import Sanitizador
 from datalake.schema import limpos
 
 from .conftest import Cliente
-from .test_agente import CASO, CODIGO
 from .test_esteira import CAPA, CNJ, HTML, HTML_NOVO, SCRIPT_NOVO
 from .test_mcp import OUTRO, _base, _ferramenta, _rpc
 
@@ -118,35 +117,7 @@ def test_fluxo_proveniencia(cliente: Cliente) -> None:
     ]
 
 
-def test_adaptador_estavel(cliente: Cliente) -> None:
-    _base(cliente)
-    p = dict(cliente="a", nome="extrato", codigo=CODIGO)
-    teste = json.loads(_ferramenta(cliente, "ia", "testar_adaptador", entrada=CASO["entrada"], **p))
-    assert (
-        teste["saida"] == CASO["esperado"]
-        and not cliente.get("/v1/adaptadores").json()["adaptadores"]
-    )
-    for versao in [1, 2]:
-        pid = cliente.post(
-            "/v1/adaptadores", "ia", json=dict(p, versao=versao, casos=[CASO])
-        ).json()["id"]
-        assert "ativa" in _ferramenta(
-            cliente, "curador", "decidir_adaptador", id=pid, acao="aprovar", motivo="ok"
-        )
-        r = cliente.get(
-            "/v1/adaptadores/extrato/ficha", "leitor_a", params={"entidade": CNJ}
-        ).json()
-        assert r["id"] == pid and r["versao"] == versao
-    assert not json.loads(_ferramenta(cliente, "ia", "testar_adaptador", entidade=CNJ, **p))[
-        "diff"
-    ]["caminhos"]
-    url = "/v1/adaptadores/extrato:lote"
-    assert cliente.post(url, "leitor_b", json={"entidades": [CNJ]}).status_code == 404
-    assert cliente.post(url, "leitor_a", json={"entidades": [CNJ, OUTRO]}).status_code == 404
-    assert (
-        cliente.post(url, "leitor_a", json={"entidades": [CNJ]}).json()["itens"][0]["dados"]
-        == r["dados"]
-    )
+def test_recurso_da_ficha(cliente: Cliente) -> None:
     recurso = _rpc(cliente, "ia", "resources/read", {"uri": "datalake://schemas/ficha"}).json()[
         "result"
     ]
@@ -214,15 +185,6 @@ def test_ensaio_rejeita_e_nao_publica(cliente: Cliente) -> None:
     r = cliente.post(rota, "ia", json=dict(corpo, codigo=invalido)).json()
     assert not r["valido"] and r["erro"]
     assert not cliente.get("/v1/propostas").json()["propostas"]
-    assert (
-        cliente.post(
-            "/v1/testes/adaptador",
-            "ia",
-            json={"nome": "teste", "codigo": "import os", "entrada": {}},
-        ).status_code
-        == 409
-    )
-    assert not cliente.get("/v1/adaptadores").json()["adaptadores"]
 
 
 def test_publicacao_separada_da_fila(cliente: Cliente) -> None:

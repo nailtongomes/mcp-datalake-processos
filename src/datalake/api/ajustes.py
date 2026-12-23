@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import regras
+from .. import aprendizado, regras
 from ..servicos import Servicos
 from .auth import Identidade, exigir
 
@@ -33,7 +33,10 @@ class RegraIn(BaseModel):
 
 class DefinicaoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    regras: list[RegraIn] = Field(min_length=1, max_length=regras.MAX_REGRAS)
+    regras: list[RegraIn] = Field(default_factory=list, max_length=regras.MAX_REGRAS)
+    da_ia: bool = Field(
+        default=False, description="usa a regra que o serviço tirou das leituras repetidas da IA"
+    )
     escolha: Literal["recente", "ordem"] | None = Field(
         default=None, description="entre vários achados: o mais recente ou a regra de cima"
     )
@@ -48,7 +51,9 @@ class TesteIn(DefinicaoIn):
 
 
 class PropostaIn(DefinicaoIn):
-    motivo: str = Field(min_length=5, max_length=2000)
+    motivo: str | None = Field(
+        default=None, min_length=5, max_length=2000, description="obrigatório, menos com da_ia"
+    )
     ultimas: int = Field(default=300, ge=1, le=regras.MAX_FICHAS)
 
 
@@ -71,12 +76,44 @@ def registrar(
     db = servicos.db
     ia = Depends(exigir("ia"))
 
-    def _definicao(corpo: DefinicaoIn, indicador: str) -> dict[str, Any]:
+    async def _definicao(
+        corpo: DefinicaoIn, indicador: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """``(definição, o que juntar à medição)``: as leituras da IA servem de teste para qualquer
+        mudança neste indicador, não só para a que nasceu delas."""
+        bib = servicos.biblioteca
+        async with db.leitura() as conn:
+            lidos = await aprendizado.casos(conn, bib, indicador)
+            if corpo.da_ia:
+                if corpo.regras:
+                    raise regras.RegraInvalida("mande as regras ou da_ia, não os dois")
+                achadas = await aprendizado.sugestoes(
+                    conn, servicos.executor, bib, indicador, lidos
+                )
+                s = next((x for x in achadas if x["regra"]), None)
+                if s is None:
+                    por_que = achadas[0]["por_que"] if achadas else "não há leituras repetidas"
+                    raise regras.RegraInvalida(f"não há regra pronta para {indicador}: {por_que}")
+                sim = "sim" if s["valor"] is True else s["valor"]
+                motivo = f"a IA leu {sim} do mesmo jeito em {s['processos']} processos"
+                return s["definicao"], {"casos": s["teste"], "da_ia": s["valor"], "motivo": motivo}
         dados = {
             "regras": [r.model_dump(exclude_none=True) for r in corpo.regras],
             "escolha": corpo.escolha,
         }
-        return regras.conferir(servicos.biblioteca, indicador, dados)
+        definicao = regras.conferir(bib, indicador, dados)
+        teste = await aprendizado.nos_casos(servicos.executor, bib, indicador, definicao, lidos)
+        return definicao, {"casos": teste} if teste else {}
+
+    @app.get("/v1/indicadores/sugestoes", tags=["biblioteca"])
+    async def sugestoes_de_regra(_: Identidade = ia) -> dict[str, Any]:
+        """O que a IA leu do mesmo jeito em vários processos e pode virar regra (D-169).
+
+        Cada item traz os casos e, quando a frase em comum serve, a ``regra`` já testada neles.
+        Para propor, ``POST /v1/indicadores/regras/{indicador}`` com ``da_ia: true``."""
+        async with db.leitura() as conn:
+            achadas = await aprendizado.sugestoes(conn, servicos.executor, servicos.biblioteca)
+        return {"sugestoes": [{k: v for k, v in s.items() if k != "definicao"} for s in achadas]}
 
     @app.get("/v1/indicadores/regras", tags=["biblioteca"])
     async def listar_regras(_: Identidade = ia) -> dict[str, Any]:
@@ -93,8 +130,10 @@ def registrar(
     @app.post("/v1/indicadores/regras/{indicador}/testar", tags=["biblioteca"])
     async def testar_regras(indicador: str, corpo: TesteIn, _: Identidade = ia) -> dict[str, Any]:
         """O que mudaria num texto e nas últimas fichas da base. Não grava nada."""
-        definicao = _definicao(corpo, indicador)
-        saida: dict[str, Any] = {"indicador": indicador}
+        definicao, extra = await _definicao(corpo, indicador)
+        saida: dict[str, Any] = {"indicador": indicador, **extra}
+        if corpo.da_ia:
+            saida["regras"] = definicao["regras"]
         bib = servicos.biblioteca
         if corpo.texto:
             saida["texto"] = await regras.no_texto(
@@ -118,16 +157,20 @@ def registrar(
     async def propor_regras(
         indicador: str, corpo: PropostaIn, ident: Identidade = ia
     ) -> dict[str, Any]:
-        """Guarda a proposta com a medição na base. Só vale depois que o curador aprovar."""
-        definicao = _definicao(corpo, indicador)
+        """Guarda a proposta com a medição na base e nos casos que a IA leu. Só vale depois que o
+        curador aprovar."""
+        definicao, extra = await _definicao(corpo, indicador)
+        motivo = corpo.motivo or extra.pop("motivo", None)
+        if not motivo:
+            raise regras.RegraInvalida("falta o motivo")
         bib = servicos.biblioteca
         async with db.leitura() as conn:
             medida = await regras.medir(
                 conn, servicos.executor, bib, indicador, definicao, corpo.ultimas
-            )
+            ) | {k: v for k, v in extra.items() if k != "motivo"}
         async with db.escrita() as conn:
             r = await regras.propor(
-                conn, bib, indicador, definicao, corpo.motivo, medida, ident.impressao
+                conn, bib, indicador, definicao, motivo, medida, ident.impressao
             )
         await auditar(servicos, ident, "propor_regra", f"{indicador}@{r['versao']}", r)
         return {**r, "avaliacao": medida}

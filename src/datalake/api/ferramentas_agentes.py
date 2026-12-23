@@ -18,7 +18,7 @@ from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, suspeito
 from .classificador import Leitura
-from .declaracao import com_dados, declarar, objeto
+from .declaracao import com_dados, declarar, objeto, onde_esta
 from .servidor_mcp import Api, Limite, cnj_no_caminho, como_pedir, erro, falha
 
 MAX_NUMEROS = 500
@@ -478,6 +478,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             quem = " (só curador decide)" if i["quem_decide"] == "curador" else ""
             linhas.append(
                 f"{n}. {i['titulo']}: {i['total']}{quem} → {i['ferramenta']}({argumentos})"
+                f"{onde_esta(i['ferramenta'])}"
             )
             if i["exemplos"]:
                 linhas.append(f"   ex.: {json.dumps(i['exemplos'], ensure_ascii=False)[:400]}")
@@ -605,13 +606,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         por: Literal["conflito", "falta", "nunca_lido", "sugestao"] | None = None,
         etiqueta: str | None = None,
         depois_de: str | None = None,
-        limite: Limite = 10,
+        limite: Limite = 5,
     ) -> str | CallToolResult:
-        """(ia ou curador) Em que processos ler o texto ajuda, onde as regras não chegam: fontes
-        em ``conflito``, campo em ``falta``, processo que nenhuma IA leu. Cada item traz o que
-        está em aberto e onde ler; ``aceitos``, os campos e valores que a ficha entende. Leia e
-        devolva com classificar_processos. ``por="sugestao"``: o que espera o curador, que decide
-        com resolver_conflitos."""
+        """(ia ou curador) Processos em que ler o texto ajuda, onde as regras não chegam: fontes
+        em ``conflito``, campo em ``falta``, processo que nenhuma IA leu. Cada pergunta já vem com
+        os valores aceitos e os trechos do processo que falam dela: responda por eles, com
+        classificar_processos, copiando a frase. Nada a dizer? Devolva sem_achados=true, e o
+        processo sai da fila. ``por="sugestao"``: o que o curador decide com resolver_conflitos."""
         r = await ler(
             ctx,
             "/v1/classificacoes/pendentes",
@@ -619,6 +620,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             etiqueta=etiqueta,
             depois_de=depois_de,
             limite=max(1, min(limite, 50)),
+            trechos=True,
         )
         return r.text if r.status_code == 200 else erro(r)
 

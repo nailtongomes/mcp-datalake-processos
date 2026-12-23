@@ -374,7 +374,7 @@ def test_fila_do_dia_aponta_ferramentas_que_existem(cliente: Cliente) -> None:
     assert [i["prioridade"] for i in itens] == sorted(i["prioridade"] for i in itens)
     esquemas = {
         t["name"]: t["inputSchema"]
-        for t in _rpc(cliente, "curador", "tools/list", {}).json()["result"]["tools"]
+        for t in _rpc(cliente, "curador", "tools/list", {}, "completo").json()["result"]["tools"]
     }
     for i in itens:
         esquema = esquemas[i["ferramenta"]]

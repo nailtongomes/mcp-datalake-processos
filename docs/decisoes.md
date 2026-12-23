@@ -966,6 +966,7 @@ comparável após uma troca de parser. A chave identifica o período e o grupo p
 evitar notificações repetidas no consumidor. [Semântica e limites](supervisao.md).
 
 **D-87. Operação assistida e saídas por cliente (#27).**
+*Os adaptadores por cliente saíram em D-165.*
 O radar compara publicações limpas para detectar campos que deixam de ser extraídos.
 Boletins internos são opcionais, persistidos por destino e janela. As amostras de
 reparo são pseudonimizadas por pacote. Não se modifica o corpo original.
@@ -1166,6 +1167,7 @@ etiqueta, emitir, explicar a conexão, decidir cada pedido e etiquetar à mão.
 Tokens da 0.5.0 seguem iguais: `solicitar` guarda 0 e 1 com o mesmo sentido, e 2 é o direto.
 
 **D-105. Um formato próprio por cliente, declarado em JSON Schema.**
+*Completado por D-165: basta um exemplo preenchido; o JSON Schema continua aceito.*
 O cliente cadastra o schema que o sistema dele já usa e recebe a ficha nele com
 `?formato=modelo`, uma a uma ou em lote. Cada propriedade acha a origem pelo nome
 (`numeroProcesso`, `vara`, `autores`) ou por `x-origem`/`x-filtro`. Nada de código nem de
@@ -1193,7 +1195,8 @@ para essa peça, um `arquivo` de nome "Petição inicial" (`por_tipo`), além do
 ## Ninguém fica sem saída: agentes e clientes (0.7.0)
 
 **D-107. O MCP anuncia e explica só o que o token pode; erro diz o próximo passo.**
-*Completado por D-142: lista curta para o cliente, e argumento que não existe é erro.*
+*Completado por D-142: lista curta para o cliente, e argumento que não existe é erro. D-167: a equipe também começa por
+uma lista menor.*
 Substitui, em D-49, a lista única de ferramentas e, em D-104, "é a única escrita". Um cliente lia
 instruções de curadoria e um robô recebia 68 ferramentas para usar 9. Lista longa custa contexto e
 faz o agente tentar o que dá 403.
@@ -1897,3 +1900,70 @@ Completa D-45. O parser que falha já virava alerta; o que lê, mas traz menos, 
   o serviço.
 - O painel fica em `api/ui/`. O servidor junta as partes numa página só: sem etapa de build e sem pedido a mais do
   navegador (D-77).
+
+## Formato do cliente e menos trabalho para a IA (0.20.0)
+
+**D-164. O preparo dos testes é feito uma vez; a cobertura é a mesma.**
+Completa D-83. A suíte passava de quatro minutos em quatro máquinas, quase tudo preparo repetido.
+
+- O banco vazio é migrado uma vez por processo de teste e copiado. Banco que já existe continua passando pela
+  migração de verdade, e a cadeia inteira tem teste próprio.
+- A conferência do JSON Schema de um mesmo texto não é repetida, nem em produção.
+- `PROCESSOS=4 ./verificar.sh testes 1/4` usa os núcleos da máquina, e o estresse roda em três partes. Nenhum teste
+  saiu nem ficou opcional.
+
+**D-165. O formato do cliente nasce de um exemplo, e o adaptador em Python sai.**
+Completa D-105. Substitui, em D-87, os adaptadores por cliente, e retira a menção a eles em D-90. Nenhum estava em uso.
+
+- O cliente manda **um processo preenchido do jeito dele**: objeto JSON, ou cabeçalho e linha de planilha. O serviço
+  compara com a ficha do mesmo processo e monta o de para: nomes, troca de códigos (`ativo` → `A`), datas e valores à
+  brasileira, listas aninhadas.
+- O exemplo só é comparado com processo da carteira dele. Fora dela, a tradução sai só dos nomes, com aviso.
+- O que tem mais de uma origem possível vem em `confira`, e o que sairia diferente do exemplo, em `diferencas`. Nada é
+  adivinhado em silêncio.
+- A tabela de para corrige campo a campo e pode ser mandada sozinha. Tudo vira o mesmo JSON Schema de D-105: continua
+  sendo dado, nunca código do cliente (D-08).
+- O formato vale na ficha, na carteira e em planilha (`formato=modelo_csv`). O arquivo que a equipe baixa para um
+  cliente leva só a carteira dele.
+- Troca que não estava no exemplo sai com o valor original e um aviso.
+
+**D-166. Andamento repetido que sai não é perda.**
+Completa D-149. O Jus.br traz o mesmo ato por duas tramitações; o parser novo junta as duas, e a ficha ficava esperando o
+curador por um dado que continuava lá.
+
+- É repetição quando o mesmo segundo tem outro andamento com o mesmo texto, ou com ele no fim (`Juntado(a) - Expedição de
+  Certidão.`), **e esse outro ficou**.
+- Só com o dia, ou à meia-noite, dois atos iguais podem ser dois atos: continua sendo perda.
+- O que só o repetido trazia (o id de um documento) continua contando como perda.
+
+**D-167. A IA da equipe começa pela curadoria.**
+Substitui, em D-107 e D-142, "a equipe vê tudo". Eram 13 mil tokens por conversa antes da primeira pergunta.
+
+- Sem perfil no endereço, IA e curador veem a curadoria. `?perfil=parsers` e `?perfil=completo` trazem o resto.
+- A curadoria passou a incluir a captura na máquina de quem pede: `capturas_pendentes`, `coletores` e `roteiros`.
+- Esconder continua não sendo autorizar: a ferramenta fora da lista responde a quem tem permissão. A fila do dia diz em
+  que endereço aparece a que falta.
+- O esquema anunciado perde os limites de tamanho. Quem confere é o servidor, e o erro diz o limite.
+- Um teste segura o tamanho da lista.
+
+**D-168. A IA de fora recebe a pergunta com os trechos.**
+Completa D-152. Ela recebia o que faltava e os endereços dos textos, e gastava chamadas para achar uma frase.
+
+- Cada pergunta vai com os valores aceitos e os pedaços do processo que falam dela, copiados como estão: o trecho que
+  volta confere. O que nenhum texto menciona vai em `sem_trecho`.
+- O que procurar fica no schema (`x-perguntas`), não no código. Trocar uma pista não refaz ficha.
+- `sem_achados=true` registra que o processo foi lido e não havia o que dizer. Ele sai da fila até chegar captura nova.
+- Os endereços dos textos completos continuam na resposta.
+
+**D-169. Leitura repetida da IA vira sugestão de regra.**
+Completa D-125 e D-152. A leitura custa uma chamada por processo; a regra, nenhuma.
+
+- Três ou mais processos com o mesmo indicador, o mesmo valor, confiança alta e o trecho achado no texto formam um grupo.
+  Não se exige que o trecho repita o valor: o que a regra não conhece é justamente o jeito novo de dizer.
+- O serviço procura a frase em comum, monta a regra e a testa nos próprios casos. Frase que também aparece onde o valor é
+  outro, ou em metade da base, é descartada. Sem frase que sirva, vão só os trechos, e a IA escreve a regra.
+- A negação antes da frase impede a regra ("não faz jus à benesse").
+- **Quem aprova é o curador**, vendo os casos e o efeito na base. Recusada, a mesma sugestão não volta.
+- As leituras da IA passam a testar qualquer mudança de regra do indicador, inclusive a escrita à mão.
+- Vale para indicador. Conflito de campo que se repete entre as mesmas fontes segue em `padroes`, de
+  `listar_conflitos`: ali o que muda é a prioridade das fontes, no pacote.

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert
 
 from .. import (
+    aprendizado,
     conhecimento,
     consultas,
     curadoria,
@@ -403,6 +404,7 @@ def registrar(
                     x["script"] for x in servicos.biblioteca.locais if x["situacao"] == "ignorado"
                 ],
                 piorando=piorando,
+                repetidas=await aprendizado.repetidas(conn, servicos.biblioteca),
             )
 
 

@@ -55,7 +55,6 @@ FORA = (
     "conexoes",
     "solicitacoes",
     "modelos",
-    "adaptadores",
     "acompanhamentos",
     "vigias",
     "sinais",

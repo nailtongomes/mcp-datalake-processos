@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from ... import analises, conhecimento, modelos
+from ... import analises, conhecimento, depara, modelos
 from ...analises import Colunas
 from ...ficha import ficha_markdown
 from .. import consumo
@@ -70,16 +70,22 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/analises/fichas", tags=["análises"], response_model=None)
     async def exportar_fichas(
         filtro: FiltroQuery,
-        formato: Literal["jsonl", "md", "modelo"] = Query(
+        formato: Literal["jsonl", "md", "modelo", "modelo_csv"] = Query(
             "jsonl",
             description="jsonl: consolidado inteiro por linha; md: fichas para IA; modelo: uma "
-            "linha por processo no JSON Schema do cliente (D-105)",
+            "linha por processo no formato do cliente (D-105); modelo_csv: o mesmo em planilha",
         ),
         depois_de: str | None = Query(None, description="retomar após esta entidade"),
         limite_entidades: int | None = Query(
             None, ge=1, le=1_000_000, description="md: padrão 50, até 500"
         ),
         gzip: bool = Query(False, description="comprimir (vale a pena acima de mil processos)"),
+        separador: Literal[";", ",", "tab"] = Query(";", description="só no modelo_csv"),
+        cliente: str | None = Query(
+            None,
+            pattern=consumo.CLIENTE,
+            description="ia e curador: o formato e a carteira de qual cliente",
+        ),
         ident: Identidade = leitor,
     ) -> StreamingResponse:
         """O processo inteiro, um por vez, do que o filtro alcança (D-60).
@@ -91,19 +97,28 @@ def registrar(app: FastAPI, c: Contexto) -> None:
           até 30 mil caracteres, D-54). Use filtro estreito: 50 fichas já são muitos tokens."""
         filtro.validar()
         pronto = None
-        if formato == "modelo":
+        escopo = ident.escopo
+        if formato in ("modelo", "modelo_csv"):
             async with servicos.db.leitura() as conn:
-                pronto = await consumo.modelo_de(conn, servicos.biblioteca, ident, None)
+                pronto = await consumo.modelo_de(conn, servicos.biblioteca, ident, cliente)
+                if escopo is None and cliente:
+                    # O arquivo que a equipe baixa para um cliente leva só o que ele pode ver.
+                    escopo = await conhecimento.carteira_de(conn, cliente)
+        sep = "\t" if separador == "tab" else separador
+        planilha = formato == "modelo_csv" and pronto is not None
+        nomes = modelos.colunas(pronto.raiz) if pronto is not None else []
         if formato == "md":
             if limite_entidades is not None and limite_entidades > 500:
                 raise ValueError("md: até 500 fichas por chamada (retome com depois_de)")
             limite_entidades = limite_entidades or 50
-        fluxo = analises.fichas(servicos.db, filtro, depois_de, limite_entidades, ident.escopo)
+        fluxo = analises.fichas(servicos.db, filtro, depois_de, limite_entidades, escopo)
         await auditar(servicos, ident, "fichas", formato, {"filtro": sem_vazios(filtro)})
 
         def linha(item: dict[str, Any]) -> str:
             if pronto is not None:
                 dados, _ = modelos.aplicar(pronto, item["entidade"], item["consolidado"] or {})
+                if planilha:
+                    return analises.csv_linhas([depara.achatar(dados)], nomes, sep)
                 return json.dumps(dados, ensure_ascii=False) + "\n"
             if formato == "jsonl":
                 return json.dumps(item, ensure_ascii=False) + "\n"
@@ -113,6 +128,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         async def corpo() -> AsyncIterator[bytes]:
             z = analises.Gzip() if gzip else None
             ultimo = None
+            if planilha:
+                topo = analises.csv_cabecalho(nomes, sep).encode()
+                yield z.parte(topo) if z else topo
             async for item in fluxo:
                 ultimo = item["entidade"]
                 dados = linha(item).encode()
@@ -123,9 +141,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             if z:
                 yield z.fim()
 
-        extensao = "md" if formato == "md" else "jsonl"
+        extensao = {"md": "md", "modelo_csv": "csv"}.get(formato, "jsonl")
         nome = f"fichas-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.{extensao}"
-        tipo_midia = "text/markdown" if formato == "md" else "application/x-ndjson"
+        tipo_midia = {"md": "text/markdown", "csv": "text/csv; charset=utf-8"}.get(
+            extensao, "application/x-ndjson"
+        )
         return StreamingResponse(
             corpo(),
             media_type="application/gzip" if gzip else tipo_midia,

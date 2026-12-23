@@ -252,27 +252,12 @@ Rode `.venv/bin/pytest tests/test_agente.py tests/test_migrations.py`.
 
 ### Formato do cliente
 
-- Com ia, use propor_adaptador (POST /v1/adaptadores) com cliente que tenha visão,
-  nome, versao, codigo Python e casos sintéticos. Cada caso exige entrada e esperado.
-  Exemplo de código e caso para transformar a seção consolidado da ficha em JSON
-
-```json
-{"cliente":"a","nome":"extrato","versao":1,
- "codigo":"def transformar(ficha): return {'origens': ficha['fontes']}",
- "casos":[{"entrada":{"fontes":["pje"]},"esperado":{"origens":["pje"]}}]}
-```
-
-- Revise consultar_adaptadores com pid para ver o código e os casos persistidos.
-  A aprovação repete a avaliação isolada com as fixtures da proposta e da linhagem
-  ativa. O curador usa decidir_adaptador com pid, acao (aprovar, recusar ou reverter)
-  e motivo. A reversão restaura a versão anterior ou desativa a primeira versão.
-  Mantenha um único publicador, como na etapa 4.
-- O leitor consulta as versões ativas em GET /v1/adaptadores e chama exportar_ficha
-  com pid e entidade (GET /v1/adaptadores/{pid}/ficha?entidade=...). Somente fichas
-  das visões do cliente são aceitas. Acesso direto a uma chave não basta. A saída
-  é objeto ou lista JSON em dados. Cada transformação usa um novo filho isolado.
-- Para suspender, desative o agendamento, reverta as versões ativas e, se necessário,
-  volte à imagem anterior mantendo o banco e o histórico.
+- O cliente recebe a ficha com os nomes e códigos do sistema dele. Peça a ele **um processo
+  preenchido do jeito dele**, que já esteja na carteira, e mande em definir_formato
+  (PUT /v1/modelo) com o cliente. A resposta traz a tabela de para montada.
+- Revise confira (campo com mais de uma origem possível) e diferencas (o que sairia
+  diferente do exemplo). Corrija em de_para só o que precisar. Sem aplicar=true, nada é gravado.
+- O próprio cliente faz o mesmo pelo MCP, pela API ou na tela Formato (D-165).
 
 ## Próximas entregas
 
@@ -345,7 +330,7 @@ sobre a 0005. Valide com `.venv/bin/pytest -q tests/test_plantao.py`.
   /v1/operacao/plantao. Repetir o fechamento não recria sinais já resolvidos.
 - Para desativar, desligue DATALAKE_PLANTAO_DIARIO e a rotina do cliente MCP.
   Reinicie o serviço. Os sinais existentes continuam disponíveis para tratamento.
-  Nenhum parser, adaptador ou dado histórico é alterado pela triagem.
+  Nenhum parser, formato ou dado histórico é alterado pela triagem.
 
 ### Roteiro do agente e resumo executivo
 
@@ -372,8 +357,7 @@ sem escrever. Nunca entregue ao agente de plantão uma credencial de curador.
    O vínculo e a proposta são gravados juntos. Um sinal inexistente ou resolvido
    impede a gravação. Propostas bloqueadas voltam para diagnóstico.
 5. Apresente ao curador impacto, hipótese, evidências, IDs das propostas e bloqueios.
-   Consulte propostas_de_script com proposta_id para os resultados e
-   consultar_adaptadores com pid para revisar saídas. A lista de decisões inclui
+   Consulte propostas_de_script com proposta_id para os resultados. A lista de decisões inclui
    propostas sem sinal. Após aprovação confira a ficha e valide a correção
    antes de encerrar. O agente não deve tomar a decisão pelo curador.
 

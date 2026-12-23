@@ -17,7 +17,7 @@ from .test_mcp import OUTRO, _base, _ferramenta, _rpc
 
 
 def _ferramentas(cliente: Cliente, papel: str = "curador") -> dict[str, dict[str, Any]]:
-    lista = _rpc(cliente, papel, "tools/list", {}).json()["result"]["tools"]
+    lista = _rpc(cliente, papel, "tools/list", {}, "completo").json()["result"]["tools"]
     return {t["name"]: t for t in lista}
 
 
@@ -38,8 +38,14 @@ def test_nome_antigo_ensina_o_novo(cliente: Cliente) -> None:
 
 def test_a_equipe_ve_menos_ferramentas(cliente: Cliente) -> None:
     """Eram 100. Passar daqui pede juntar com alguma que já existe, não aumentar o número."""
-    assert len(FERRAMENTAS) <= 81
-    assert len(_ferramentas(cliente, "ia")) <= 72
+    assert len(FERRAMENTAS) <= 76
+    assert len(_ferramentas(cliente, "ia")) <= 68
+
+
+def test_o_que_a_equipe_carrega_por_conversa(cliente: Cliente) -> None:
+    """Sem perfil vem a curadoria (D-167). Passou do teto? Encurte ou mude de perfil, não o teto."""
+    lista = _rpc(cliente, "curador", "tools/list", {}).json()["result"]["tools"]
+    assert len(json.dumps(lista, ensure_ascii=False)) // 4 <= 9_800
 
 
 def test_visoes_batem_com_a_ferramenta(cliente: Cliente) -> None:

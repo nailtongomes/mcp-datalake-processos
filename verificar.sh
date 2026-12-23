@@ -4,6 +4,9 @@
 #   ./verificar.sh              qualidade e testes; sai com erro se algo falhar
 #   ./verificar.sh qualidade    formatação, lint, tipos e biblioteca
 #   ./verificar.sh testes 2/4   uma das quatro partes da suíte (é o que cada máquina do CI roda)
+#   ./verificar.sh estresse 1/3 parte dos cenários de carga, no tamanho de DATALAKE_ESTRESSE_ESCALA
+#
+# PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164).
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -16,17 +19,48 @@ qualidade() {
 
 # Os arquivos vão do maior para o menor, um para cada parte: ficam com tempo parecido, e um
 # arquivo de teste novo entra sozinho.
-testes() {
+parte_da_suite() {
   local parte=${1%/*} total=${1#*/} arquivos
   arquivos=$(find tests -name 'test_*.py' -printf '%s %p\n' | sort -k1,1nr -k2 |
     awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1 {print $2}')
   # shellcheck disable=SC2086
-  uv run pytest -q -p no:cacheprovider $arquivos
+  uv run --no-sync pytest -q -p no:cacheprovider $arquivos
+}
+
+testes() {
+  local parte=${1%/*} total=${1#*/} n=${PROCESSOS:-1} pasta k erro=0
+  local -a filhos=()
+  if [ "$n" -le 1 ]; then
+    parte_da_suite "$1"
+    return
+  fi
+  pasta=$(mktemp -d)
+  for ((k = 0; k < n; k++)); do
+    parte_da_suite "$((parte + k * total))/$((total * n))" >"$pasta/$k" 2>&1 &
+    filhos[k]=$!
+  done
+  for ((k = 0; k < n; k++)); do
+    wait "${filhos[$k]}" || erro=1
+    cat "$pasta/$k"
+  done
+  rm -rf "$pasta"
+  return $erro
+}
+
+# Um cenário de cada vez na máquina: aqui o que se mede é o tempo de resposta.
+estresse() {
+  local parte=${1%/*} total=${1#*/} casos
+  casos=$(uv run pytest --collect-only -q tests/test_estresse.py | grep '::' |
+    awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1')
+  [ -n "$casos" ] || return 1
+  # shellcheck disable=SC2086
+  uv run pytest -s $casos
 }
 
 case "${1:-tudo}" in
   qualidade) qualidade ;;
   testes) testes "${2:-1/1}" ;;
+  estresse) estresse "${2:-1/1}" ;;
   tudo)
     saida=$(mktemp -d)
     trap 'rm -rf "$saida"' EXIT
@@ -35,7 +69,7 @@ case "${1:-tudo}" in
     qualidade >"$saida/qualidade" 2>&1 &
     processo[qualidade]=$!
     for i in 1 2 3 4; do
-      testes "$i/4" >"$saida/testes-$i" 2>&1 &
+      PROCESSOS=1 testes "$i/4" >"$saida/testes-$i" 2>&1 &
       processo[testes-$i]=$!
     done
     erro=0
@@ -51,7 +85,7 @@ case "${1:-tudo}" in
     exit $erro
     ;;
   *)
-    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL]" >&2
+    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL | estresse PARTE/TOTAL]" >&2
     exit 2
     ;;
 esac

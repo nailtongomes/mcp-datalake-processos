@@ -6,7 +6,6 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from . import (
-    adaptadores,
     administracao,
     analises,
     biblioteca,
@@ -24,6 +23,7 @@ from . import (
     saude,
     sql,
     telemetria,
+    testes,
 )
 from .apoio import Contexto
 
@@ -44,7 +44,7 @@ ASSUNTOS = (
     pendencias,
     propostas,
     operacao,
-    adaptadores,
+    testes,
     administracao,
     ficha,
 )

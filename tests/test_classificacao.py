@@ -267,3 +267,86 @@ def test_pelo_mcp(cliente: Cliente) -> None:
     feito = _ferramenta(cliente, "ia", "classificar_processos", itens=itens, aplicar=True)
     assert json.loads(feito)["gravado"] is True
     assert ficha(cliente, CNJ)["consolidado"]["conflitos"] == []
+
+
+# --- O pacote pronto (D-168) ------------------------------------------------------------------
+
+
+def _pacote(cliente: Cliente, **filtros: Any) -> dict[str, Any]:
+    r = cliente.get("/v1/classificacoes/pendentes", "ia", params={"trechos": True, **filtros})
+    assert r.status_code == 200, r.text
+    saida: dict[str, Any] = r.json()
+    return saida
+
+
+def test_pacote_traz_pergunta_opcoes_e_trecho(cliente: Cliente) -> None:
+    em_disputa(cliente)
+    caso = _pacote(cliente, por="conflito")["itens"][0]
+    por_nome = {p.get("campo") or p.get("indicador"): p for p in caso["perguntas"]}
+    vara = por_nome["orgao_julgador"]
+    assert vara["por_que"] == "conflito"
+    assert {o["valor"] for o in vara["opcoes"]} == {
+        "1ª Vara Cível de Serra",
+        "3ª Vara Cível de Serra",
+    }
+    assert "tramitam na 3ª Vara Cível de Serra" in vara["trechos"][0]["texto"]
+    assert vara["trechos"][0]["onde"] == "publicacao"
+    assert vara["trechos"][0]["data"] == "2024-05-01"
+    assert por_nome["valor_causa"]["formato"].startswith("número")
+    assert por_nome["desfecho"]["valor"] == "procedente em parte"
+    assert "improcedente" in por_nome["desfecho"]["aceitos"]
+    # O que nenhum texto menciona é dito, em vez de a IA ler tudo para descobrir.
+    assert "data_distribuicao" in caso["sem_trecho"]
+    assert "aceitos" not in _pacote(cliente)
+
+
+def test_trecho_do_pacote_confere_quando_volta(cliente: Cliente) -> None:
+    """A IA responde só com o que recebeu, e a resposta é aplicada sem nenhuma outra leitura."""
+    em_disputa(cliente)
+    perguntas = {p.get("campo"): p for p in _pacote(cliente)["itens"][0]["perguntas"]}
+    campos = [
+        {"campo": c, "valor": v, "trecho": perguntas[c]["trechos"][0]["texto"]}
+        | {"confianca": "alta"}
+        for c, v in (("orgao_julgador", "3ª Vara Cível de Serra"), ("valor_causa", 20090.0))
+    ]
+    r = ler(cliente, campos=campos)
+    assert situacao(r, "orgao_julgador") == "desempatou" and situacao(r, "valor_causa") == (
+        "completou"
+    )
+
+
+def test_sem_achados_tira_da_fila_ate_a_proxima_captura(cliente: Cliente) -> None:
+    em_disputa(cliente)
+    antes = ficha(cliente, CNJ)["consolidado"]
+    r = ler(cliente, sem_achados=True)
+    assert r["itens"][0]["status"] == "ok" and r["itens"][0]["leitura"] == []
+    assert _pacote(cliente)["itens"] == []
+    depois = ficha(cliente, CNJ)["consolidado"]
+    assert depois["campos"] == antes["campos"] and depois["conflitos"] == antes["conflitos"]
+    novo = {"publicacoes": publicacoes([("2024-06-01", "Vista às partes.")], "")}
+    gravar(cliente, [("djen", CNJ, "publicacao", novo)])
+    assert [i["numero"] for i in _pacote(cliente)["itens"]] == [CNJ]
+
+
+def test_pacote_em_texto_longo_e_curto(cliente: Cliente) -> None:
+    """Um texto de 80 mil letras vira trechos curtos, e em bem menos de um segundo."""
+    enchimento = "Discorre-se longamente sobre a doutrina aplicável ao caso concreto. " * 600
+    texto = f"{enchimento} Dá-se à causa o valor de R$ 12.345,67. {enchimento}"
+    dados = {"publicacoes": publicacoes([("2024-05-01", texto)], "")}
+    gravar(cliente, [("pje", CNJ, "capa", capa("1ª Vara")), ("djen", CNJ, "publicacao", dados)])
+    caso = _pacote(cliente)["itens"][0]
+    pergunta = next(p for p in caso["perguntas"] if p.get("campo") == "valor_causa")
+    assert "R$ 12.345,67" in pergunta["trechos"][0]["texto"]
+    assert len(json.dumps(caso)) < 4_000
+
+
+def test_pistas_do_schema_sao_validas(cliente: Cliente) -> None:
+    """Pista errada no pacote apareceria só na hora de montar a fila."""
+    import re
+
+    bib = cliente.servicos.biblioteca
+    perguntas = bib.schemas["classificacao"].documento["x-perguntas"]
+    assert {"valor_causa", "orgao_julgador", "classe", "data_distribuicao"} <= perguntas.keys()
+    for nome, p in perguntas.items():
+        re.compile(p["pista"])
+        assert p["pista"] == p["pista"].lower() or "\\" in p["pista"], nome

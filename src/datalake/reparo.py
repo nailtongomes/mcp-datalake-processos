@@ -7,12 +7,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import adaptadores, conhecimento, consultas, propostas, radar, reanalise, referencias
+from . import consultas, propostas, radar, reanalise, referencias
 from .biblioteca import Biblioteca, script_de_codigo
 from .chaves import normalizar_entidade
 from .isolamento import AvaliacaoInterrompida, Isolado
 from .pipeline import Conflito, NaoEncontrado, carregar_corpo, validar
-from .schema import adaptadores as tabela
 from .schema import brutos, entidades, limpos, scripts
 
 
@@ -25,16 +24,6 @@ class Parser(Ensaio):
     referencia_id: int | None = Field(None, gt=0)
     bruto_id: int | None = Field(None, gt=0)
     entrada: str | None = Field(None, min_length=1, max_length=2000000)
-
-
-class Saida(Ensaio):
-    cliente: str | None = None
-    entidade: str | None = None
-    entrada: dict[str, Any] | None = None
-
-
-class Lote(BaseModel):
-    entidades: list[str] = Field(min_length=1, max_length=25)
 
 
 async def inspecionar(
@@ -247,37 +236,3 @@ async def testar_parser(
         saida=depois.get("dados"),
         diff=reanalise.comparar_campos(antes.get("dados"), depois.get("dados")),
     )
-
-
-async def fichas(conn: AsyncConnection, cliente: str, nomes: list[str]) -> dict[str, Any]:
-    e = entidades.c
-    cliente = await conhecimento.carteira_de(conn, cliente)
-    q = select(e.entidade, e.consolidado).where(
-        e.entidade.in_(nomes), e.entidade.in_(conhecimento.entidades_da_visao(cliente))
-    )
-    dados = {k: v for k, v in await conn.execute(q) if v}
-    if set(dados) != set(nomes):
-        raise NaoEncontrado("ficha não encontrada na carteira")
-    return dados
-
-
-async def testar_saida(conn: AsyncConnection, corpo: Saida, limite: float) -> dict[str, Any]:
-    conferir(corpo.codigo)
-    entrada = corpo.entrada
-    if (entrada is None) == (corpo.entidade is None):
-        raise ValueError("informe entrada ou entidade")
-    if corpo.entidade is not None:
-        if not corpo.cliente:
-            raise ValueError("informe o cliente")
-        nome = normalizar_entidade(corpo.entidade)
-        entrada = (await fichas(conn, corpo.cliente, [nome]))[nome]
-    assert entrada is not None
-    a = tabela.c
-    vigente = await conn.scalar(
-        select(a.codigo).where(
-            a.cliente == corpo.cliente, a.nome == corpo.nome, a.estado == "ativa"
-        )
-    )
-    antes = await adaptadores.transformar(vigente, entrada, limite) if vigente else None
-    saida = await adaptadores.transformar(corpo.codigo, entrada, limite)
-    return dict(isolamento="seccomp-v1", saida=saida, diff=reanalise.comparar_campos(antes, saida))

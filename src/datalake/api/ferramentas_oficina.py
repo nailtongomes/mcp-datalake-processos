@@ -3,6 +3,7 @@ pronto e regras de indicador (D-121, D-125 a D-133). Cada uma só chama a rota d
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -79,6 +80,18 @@ def _achado(a: dict[str, Any] | None) -> str:
     return f"{a['valor']} em {a.get('data')}: {a['evidencia'][:200]}" if a else "nada"
 
 
+def _nos_casos(d: dict[str, Any]) -> list[str]:
+    if not (c := d.get("casos")):
+        return []
+    linhas = [f"Nos processos que a IA já leu: acerta {c['acertou']} de {c['total']}."]
+    for e in c["erros"][:5]:
+        linhas.append(
+            f"- {e['entidade']}: a IA leu {e['a_ia_leu']}, a regra diria "
+            f"{e['a_regra_diria'] or 'nada'}: {e['trecho']}"
+        )
+    return linhas
+
+
 def _medida(b: dict[str, Any]) -> str:
     linhas = [
         f"Em {b['fichas']} ficha(s): {b['com_indicador_hoje']} têm o indicador hoje, "
@@ -104,7 +117,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Coletores ------------------------------------------------------------------------
 
-    @declarar(servidor, "leitura", "listar_coletores", "ver_coletor", perfis="parsers")
+    @declarar(servidor, "leitura", "listar_coletores", "ver_coletor", perfis="curadoria parsers")
     async def coletores(
         ctx: Context,
         nome: str | None = None,
@@ -268,7 +281,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         r = await mandar(ctx, "POST", "/v1/testes/captura", corpo)
         return _ensaio(r.json()) if r.status_code == 200 else erro(r)
 
-    @declarar(servidor, "leitura", "o_que_capturar", perfis="parsers")
+    @declarar(servidor, "leitura", "o_que_capturar", perfis="curadoria parsers")
     async def capturas_pendentes(
         ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
     ) -> str | CallToolResult:
@@ -312,7 +325,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Roteiros -------------------------------------------------------------------------
 
-    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="parsers")
+    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="curadoria parsers")
     async def roteiros(
         ctx: Context,
         nome: str | None = None,
@@ -384,13 +397,19 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Ajustes em produção --------------------------------------------------------------
 
-    @declarar(servidor, "leitura", "listar_regras", "ver_regras", perfis="parsers")
+    @declarar(
+        servidor, "leitura", "listar_regras", "ver_regras", "sugestoes_de_regra", perfis="parsers"
+    )
     async def regras_de_indicador(
-        ctx: Context, indicador: str | None = None
+        ctx: Context, indicador: str | None = None, da_ia: bool = False
     ) -> str | CallToolResult:
         """(ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos
         textos. Sem ``indicador``, a lista; com ele, as regras em uso, as do pacote e o histórico
-        com o código de cada proposta."""
+        com o código de cada proposta. ``da_ia=true``: o que a IA já leu do mesmo jeito em vários
+        processos e pode virar regra, com os casos."""
+        if da_ia:
+            r = await ler(ctx, "/v1/indicadores/sugestoes")
+            return r.text if r.status_code == 200 else erro(r)
         if indicador is None:
             r = await ler(ctx, "/v1/indicadores/regras")
             if r.status_code != 200:
@@ -409,7 +428,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def propor_regra_de_indicador(
         ctx: Context,
         indicador: str,
-        regras: list[Regra],
+        regras: list[Regra] | None = None,
+        da_ia: bool = False,
         motivo: str = "",
         escolha: Literal["recente", "ordem"] | None = None,
         texto: str | None = None,
@@ -420,10 +440,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     ) -> str | CallToolResult:
         """(ia ou curador) Testa e propõe as regras de um indicador. As ``regras`` substituem todas
         as dele: comece pelas que regras_de_indicador mostra. Por padrão só mede, sem gravar, em
-        ``texto`` e nas ``ultimas`` fichas: quem ganha, perde ou muda. Com ``gravar=true`` e
-        ``motivo``, vira proposta para o curador. Limite as repetições: .{0,120}, nunca .*"""
+        ``texto`` e nas ``ultimas`` fichas: quem ganha, perde ou muda, e quantos casos lidos pela
+        IA ela acerta. ``da_ia=true`` usa a regra que o serviço montou desses casos. Com
+        ``gravar=true`` e ``motivo``, vira proposta para o curador. Limite as repetições:
+        .{0,120}, nunca .*"""
         corpo: dict[str, Any] = {
-            "regras": [x.model_dump(exclude_none=True) for x in regras],
+            "regras": [x.model_dump(exclude_none=True) for x in regras or []],
+            "da_ia": da_ia,
             "escolha": escolha,
             "ultimas": ultimas,
         }
@@ -435,18 +458,22 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 return erro(r)
             d = r.json()
             partes = ["Teste, nada foi gravado."]
+            if montadas := d.get("regras"):
+                partes.append(f"Regras: {json.dumps(montadas, ensure_ascii=False)}")
+            partes += _nos_casos(d)
             if t := d.get("texto"):
                 partes.append(f"No texto: {_achado(t['antes'])} -> {_achado(t['depois'])}")
             if b := d.get("base"):
                 partes.append(_medida(b))
             return "\n".join(partes)
-        r = await mandar(ctx, "POST", caminho, {**corpo, "motivo": motivo})
+        r = await mandar(ctx, "POST", caminho, {**corpo, "motivo": motivo or None})
         if r.status_code != 201:
             return erro(r)
         d = r.json()
         return (
             f"Proposta {d['id']} ({indicador} v{d['versao']}) gravada: falta o curador decidir "
-            f"com decidir_regra_de_indicador.\n{_medida(d['avaliacao'])}"
+            f"com decidir_regra_de_indicador.\n"
+            + "\n".join([*_nos_casos(d["avaliacao"]), _medida(d["avaliacao"])])
         )
 
     @declarar(servidor, "decisao", "decidir_regras", "voltar_ao_pacote", perfis="parsers")

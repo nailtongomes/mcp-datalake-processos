@@ -245,6 +245,7 @@ async def hoje(
     scripts_locais: Sequence[str] = (),
     parados: Sequence[str] = (),
     piorando: Sequence[dict[str, Any]] = (),
+    repetidas: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -378,15 +379,13 @@ async def hoje(
 
     decisoes = (await plantao.resumo(conn, EXEMPLOS))["decisoes"]
     # Aponta a leitura, não a aprovação: decidir sem ver os testes é o que se quer evitar.
-    for tipo, titulo, ferramenta, argumento in (
-        ("parsers", "Scripts testados esperando aprovação", "propostas_de_script", "proposta_id"),
-        ("adaptadores", "Adaptadores esperando aprovação", "consultar_adaptadores", "pid"),
-    ):
-        if total := decisoes[tipo]["total"]:
-            ids = decisoes[tipo]["ids"]
-            itens.append(
-                _item(tipo, 2, titulo, total, ids, ferramenta, {argumento: ids[0]}, "curador")
-            )
+    if total := decisoes["parsers"]["total"]:
+        ids = decisoes["parsers"]["ids"]
+        titulo = "Scripts testados esperando aprovação"
+        lido = {"proposta_id": ids[0]}
+        itens.append(
+            _item("parsers", 2, titulo, total, ids, "propostas_de_script", lido, "curador")
+        )
 
     espera = await releitura.pendentes(conn, EXEMPLOS)
     if espera["total"]:
@@ -479,6 +478,19 @@ async def hoje(
                 "regras_de_indicador",
                 {"indicador": propostas_regra[0]["indicador"]},
                 decide="curador",
+            )
+        )
+
+    if repetidas:
+        itens.append(
+            _item(
+                "regra_da_ia",
+                2,
+                "Leituras que a IA repete do mesmo jeito: dá para virar regra e parar de gastar IA",
+                len(repetidas),
+                list(repetidas),
+                "propor_regra_de_indicador",
+                {"indicador": repetidas[0]["indicador"], "da_ia": True},
             )
         )
 

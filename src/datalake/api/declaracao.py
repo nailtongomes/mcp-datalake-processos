@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
 
@@ -18,7 +19,7 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 Tipo = Literal["leitura", "registro", "decisao"]
 F = TypeVar("F", bound=Callable[..., Any])
 
-ESSENCIAL, COMPLETO = "essencial", "completo"
+ESSENCIAL, CURADORIA, COMPLETO = "essencial", "curadoria", "completo"
 # ``/mcp?perfil=`` (D-107): o mesmo token, só as ferramentas do trabalho da vez. Vale para o que
 # é anunciado; a permissão continua sendo a do token.
 PERFIS = {
@@ -53,15 +54,19 @@ SUBSTITUIDAS = {
     "acompanhar_sinal": "listar_sinais(sinal_id=...)",
     "arquivos_processo": "documentos_processo(numero=...): os PDFs vêm em arquivos",
     "colunas_disponiveis": "contar_processos() sem argumentos",
+    "consultar_adaptadores": "meu_formato(cliente=...)",
     "consultar_referencia": "listar_referencias(id=...)",
+    "decidir_adaptador": "definir_formato(exemplo={...}, aplicar=true)",
     "diagnostico_operacional": 'ver_operacao(visao="diagnostico")',
     "esquema_sql": "consultar_sql() sem argumentos",
+    "exportar_ficha": 'ficha_processo(numero=..., formato="modelo")',
     "falhas_similares": 'ver_operacao(visao="formatos_parecidos")',
     "fichas_processos": "ficha_processo(numero=[...])",
     "historico_script": "consultar_script(nome=..., versoes=true)",
     "listar_falhas": 'ver_operacao(visao="falhas")',
     "monitorar_falhas": 'ver_operacao(visao="comparacao")',
     "pacote_reparo": "preparar_reparo(script=...)",
+    "propor_adaptador": "definir_formato(exemplo={...}), sem código",
     "radar_parsers": 'ver_operacao(visao="radar")',
     "reanalisar_defasadas": "reanalisar(defasadas=true)",
     "reanalisar_processo": "reanalisar(numero=...)",
@@ -72,6 +77,7 @@ SUBSTITUIDAS = {
     "resumo_plantao": 'ver_operacao(visao="plantao")',
     "reverter_parser": 'decidir_proposta(id=..., acao="reverter", motivo=...)',
     "revogar_compartilhamento": "alterar_compartilhamento(codigo=..., revogar=true)",
+    "testar_adaptador": "definir_formato(exemplo={...}): ensaia por padrão",
 }
 
 
@@ -103,6 +109,27 @@ def declarar(
         return funcao
 
     return registrar
+
+
+# Do token (e do perfil) desta conexão: o que anunciar e o que dizer. Só esconde; quem autoriza
+# continua sendo a rota da API que cada ferramenta chama.
+VISIVEIS: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_visiveis", default=None)
+
+
+def onde_esta(nome: str) -> str:
+    """Muito agente só chama o que está na lista dele: diz em que endereço a ferramenta aparece."""
+    vistas = VISIVEIS.get()
+    if vistas is None or nome in vistas or nome not in FERRAMENTAS:
+        return ""
+    perfis = FERRAMENTAS[nome].perfis
+    return f" (aparece em /mcp?perfil={next((p for p in PERFIS if p in perfis), COMPLETO)})"
+
+
+def perfil_padrao(cliente: bool, papel: str) -> str:
+    """O que aparece para quem conecta em ``/mcp`` sem dizer o perfil (D-142, D-167)."""
+    if cliente:
+        return ESSENCIAL
+    return CURADORIA if papel in ("ia", "curador") else COMPLETO
 
 
 def do_perfil(perfil: str) -> frozenset[str]:
@@ -141,8 +168,8 @@ def em_markdown() -> str:
         "| --- | --- |",
         *(f"| `/mcp?perfil={nome}` | {texto} |" for nome, texto in PERFIS.items()),
         "",
-        "Sem perfil, o cliente recebe o essencial e a equipe recebe tudo. Uma ferramenta que não",
-        "aparece continua respondendo a quem tem permissão.",
+        "Sem perfil, o cliente recebe o essencial, e a IA da equipe e o curador, a curadoria. Uma",
+        "ferramenta que não aparece continua respondendo a quem tem permissão.",
         "",
         "| Ferramenta | Faz | Perfis | O que é |",
         "| --- | --- | --- | --- |",

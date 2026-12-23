@@ -43,7 +43,6 @@ _SEM_TEMPO = (
     "/v1/pendencias/exportar",
     "/v1/testes/",
     "/v1/propostas",
-    "/v1/adaptadores",
     "/v1/reanalises",
     "/v1/biblioteca/",
     "/v1/consultas",
