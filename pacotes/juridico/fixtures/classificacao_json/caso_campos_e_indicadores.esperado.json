@@ -1,0 +1,24 @@
+{
+  "gerado_em": "2026-12-01",
+  "modelo": "classificador-exemplo",
+  "valor_condenacao_sentenca": 3000.0,
+  "confianca": "media",
+  "campos": [
+    {
+      "campo": "orgao_julgador",
+      "valor": "3ª Vara Cível de Campinas",
+      "trecho": "os autos passam a tramitar na 3ª Vara Cível de Campinas",
+      "confianca": "alta"
+    }
+  ],
+  "indicadores": [
+    {
+      "indicador": "gratuidade",
+      "valor": "concedida",
+      "trecho": "faz jus à benesse pretendida",
+      "motivo": "o juiz não usa a palavra gratuidade",
+      "data": "2026-11-20",
+      "confianca": "alta"
+    }
+  ]
+}

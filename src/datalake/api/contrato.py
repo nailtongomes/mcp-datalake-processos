@@ -101,7 +101,9 @@ class Arquivo(BaseModel):
     id: str
     nome: str | None = None
     paginas: int | None = None
-    baixar: str = Field(description="caminho do PDF, com o mesmo token")
+    baixar: str = Field(description="caminho do arquivo, com o mesmo token")
+    tem_texto: bool = False
+    ler: str | None = Field(default=None, description="caminho do texto, quando a base tem")
 
 
 class Origem(BaseModel):
@@ -142,6 +144,9 @@ class FichaSimples(BaseModel):
     discordam: list[Discordancia] = Field(description="o que cada fonte disse, quando difere")
     falta: list[Falta]
     confianca: Confianca | None
+    lido_por_ia: list[str] = Field(
+        default=[], description="itens de dados e indicadores que vieram da leitura de uma IA"
+    )
 
 
 class ProcessoPedido(BaseModel):
@@ -206,6 +211,43 @@ class Andamentos(BaseModel):
 class Arquivos(BaseModel):
     entidade: str
     arquivos: list[dict[str, Any]]
+
+
+class TextoDoArquivo(BaseModel):
+    entidade: str
+    id: str
+    peca: str
+    nome: str | None
+    fonte: str
+    paginas: int | None
+    truncado: bool = Field(description="o texto já chegou cortado de quem capturou")
+    caracteres_originais: int
+    caracteres: int
+    recortado: bool = Field(description="ficou texto de fora desta resposta")
+    proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+    texto: str
+
+
+class LinhaDoDia(BaseModel):
+    alvo: str = Field(description="número do processo; ou a pessoa, em busca e contato")
+    quando: float
+    o_que: list[str]
+
+
+class GrupoDoDia(BaseModel):
+    grupo: str
+    titulo: str
+    total: int
+    itens: list[LinhaDoDia]
+
+
+class ResumoDoDia(BaseModel):
+    desde: float
+    ate: float
+    total: int
+    cortado: bool = Field(description="período grande demais: o mais antigo ficou de fora")
+    grupos: list[GrupoDoDia] = Field(description="do mais importante para o menos")
+    proximo: int = Field(description="mande em desde de /v1/eventos para seguir daqui")
 
 
 class Evento(BaseModel):
@@ -302,7 +344,9 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "varias_fichas": Fichas,
     "andamentos": Andamentos,
     "listar_arquivos": Arquivos,
+    "ler_arquivo": TextoDoArquivo,
     "baixar_arquivo": None,
+    "resumo_do_dia": ResumoDoDia,
     "ver_eventos": Eventos,
     "solicitar_captura": Protocolo,
     "listar_solicitacoes": Pedidos,

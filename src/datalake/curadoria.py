@@ -52,6 +52,14 @@ def sugestao(conflito: dict[str, Any]) -> dict[str, Any]:
     if len(por_fontes) > 1 and len(por_fontes[0]["fontes"]) > len(por_fontes[1]["fontes"]):
         v = por_fontes[0]
         return saida(v, "alta", f"{len(v['fontes'])} fontes concordam ({', '.join(v['fontes'])})")
+    if (ia := conflito.get("sugestao_ia")) and (
+        lido := next(
+            (v for v in valores if comparavel(v["valor"]) == comparavel(ia["valor"])), None
+        )
+    ):
+        certeza = "media" if ia.get("confere") and ia.get("confianca") != "baixa" else "baixa"
+        trecho = f": “{ia['trecho'][:200]}”" if ia.get("trecho") else ""
+        return saida(lido, certeza, f"a IA {ia['fonte']} leu isto{trecho}")
     textos = [v for v in valores if isinstance(v["valor"], str)]
     if len(textos) == len(valores):
         maior = max(textos, key=lambda v: len(normalizar(v["valor"])))
@@ -456,6 +464,23 @@ async def hoje(
                 propostas_regra,
                 "regras_de_indicador",
                 {"indicador": propostas_regra[0]["indicador"]},
+                decide="curador",
+            )
+        )
+
+    abertas = select(entidades.c.entidade).where(
+        func.json_array_length(entidades.c.resumo, "$.sugestoes") > 0
+    )
+    if n := await conn.scalar(select(func.count()).select_from(abertas.subquery())):
+        itens.append(
+            _item(
+                "sugestoes_ia",
+                2,
+                "Processos em que uma IA leu outro valor e não pôde trocar sozinha",
+                n,
+                list((await conn.execute(abertas.limit(EXEMPLOS))).scalars()),
+                "casos_para_ia",
+                {"por": "sugestao"},
                 decide="curador",
             )
         )

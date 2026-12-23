@@ -33,9 +33,10 @@ Você consulta os processos do acesso de quem conectou você.
 3. Para trazer o que falta, solicitar_captura; pecas=["peticao_inicial"] ou ["copia_integral"]
    pede o PDF. Peça só o que a pessoa quer: há limite por dia, e o excedente espera o curador
    aprovar. Leva de minutos a horas: não consulte em laço. listar_solicitacoes mostra em que pé
-   está, e documentos_processo, onde baixar.
+   está, e documentos_processo, onde baixar. ler_documento traz o texto da petição inicial.
 4. andamentos_processo traz todos os andamentos ou publicações de um processo.
-5. Rotina: o_que_mudou(desde_data=...) mostra as novidades sem reler nada. vigiar acompanha uma OAB,
+5. Rotina: o_que_mudou(resumo=true) conta o dia, uma linha por processo, do mais importante para o
+   menos; com desde_data, desde quando quiser. vigiar acompanha uma OAB,
    CPF, CNPJ ou nome e traz os processos novos; confirme com a pessoa antes de criar uma vigia.
 formato="json" devolve dados para um programa. Quando uma chamada falhar, siga a linha next_action.
 """
@@ -62,6 +63,8 @@ _CURAR = """\
 Curadoria do dia: comece por o_que_fazer_hoje, uma fila só com a ferramenta de cada item.
 Conflitos: listar_conflitos mostra valores, fontes e sugestão; resolver_conflitos_em_lote simula e
 o curador aplica. Certeza baixa pede leitura da ficha; padrão repetido pede regra, não decisão.
+Onde a regra não chega: casos_para_ia traz os processos em que ler o texto ajuda; leia e devolva
+com classificar_processos (ensaia antes), copiando o trecho que sustenta cada valor.
 Capturas: conferir_base diz o que falta ou está velho; pedir_capturas conta antes e só grava com
 aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a etiqueta
 abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com evidência.
@@ -88,7 +91,8 @@ Já tem o número? obter_processos lê o que há e diz o que falta capturar. Par
 6. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
 7. receitas mostra como fazer cada tarefa pela API (enviar, cadastrar lote, exportar, devolver).
 8. o_que_mudou para acompanhar sem reler fichas: o que mudou desde uma data, por processo,
-   pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...).
+   pessoa ou etiqueta (campo antes -> depois, andamentos novos, pessoa que entrou...). Com
+   resumo=true, o dia numa resposta: uma linha por processo, do mais importante para o menos.
 9. consultar_sql (se o token tiver permissão) para perguntas que os filtros não cobrem:
    SELECT sobre as visões de esquema_sql, já limitadas ao que o token enxerga.
 """

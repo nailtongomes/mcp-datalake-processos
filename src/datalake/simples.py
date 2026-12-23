@@ -63,7 +63,9 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "arquivos": [
             {
                 **_so(a, id="id", nome="nome", paginas="paginas"),
-                "baixar": base + quote(str(a["id"]), safe=":"),
+                "baixar": (aqui := base + quote(str(a["id"]), safe=":")),
+                "tem_texto": bool(a.get("tem_texto")),
+                **({"ler": aqui + "/texto"} if a.get("tem_texto") else {}),
             }
             for a in listas.get("arquivos", [])
         ],
@@ -80,4 +82,10 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "discordam": [{"campo": x["campo"], "valores": _valores(x)} for x in c["conflitos"]],
         "falta": nota.get("falta", []),
         "confianca": nota.get("confianca"),
+        "lido_por_ia": sorted(
+            nome
+            for grupo in (campos, c.get("indicadores", {}))
+            for nome, i in grupo.items()
+            if i.get("origem") == "ia" or i.get("desempate")
+        ),
     }

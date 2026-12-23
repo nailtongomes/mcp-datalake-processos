@@ -38,11 +38,20 @@
       "padrao": "(?:evolu[ií]da a classe|classe processual alterada) de #?(?P<de>[^#(]+?)#?(?: \\(\\d+\\))? para #?(?P<para>[^#(]+?)#?(?: \\(\\d+\\))?\\.?$"
     }
   ],
+  "mudancas": {
+    "orgao_julgador": [
+      "redistribuição"
+    ]
+  },
   "marcos": {
     "lista": "movimentos",
     "texto": "descricao",
     "data": "data_hora",
     "regras": [
+      {
+        "marco": "redistribuição",
+        "padrao": "^redistribui(?:d[oa]|cao)|\\bprocesso redistribuido"
+      },
       {
         "marco": "distribuição",
         "padrao": "^distribui(d[oa]|cao)"
@@ -500,8 +509,66 @@
         "em": [
           "publicacoes"
         ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "indeferida",
+        "padrao": "(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?) (?:nao concedida|indeferida|negada)|(?:nao concedid|\\bindeferid|\\bnegad)[oa]s? (?:[ao]s? )?(?:pedido (?:de |da )?)?(?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "revogada",
+        "padrao": "(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?) (?:revogada|cassada)|\\brevogad[oa]s? (?:[ao]s? )?(?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "concedida",
+        "padrao": "(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?) (?:concedida|deferida)|(?:(?<!nao )\\bconcedid|\\bdeferid)[oa]s? (?:[ao]s? )?(?:pedido (?:de |da )?)?(?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "revogada",
+        "padrao": "\\brevogo\\b(?![^.;]{0,80}?\\b(?:defiro|concedo|indefiro)\\b[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?))[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "indeferida",
+        "padrao": "\\b(?:indefiro|nego|nao (?:defiro|concedo))\\b(?![^.;]{0,80}?\\b(?:defiro|concedo|recurso|provimento|seguimento|prazo|juntada|comprov[a-z]*)\\b[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?))[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)|\\b(?:fica|foi|restou) (?:indeferid|negad)[oa]s? (?:[ao]s? )?(?:pedido (?:de |da )?)?(?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "gratuidade",
+        "valor": "concedida",
+        "padrao": "(?<!nao )\\b(?:defiro|concedo)\\b(?![^.;]{0,80}?\\b(?:indefiro|nego|nao|prazo|juntada|comprov[a-z]*)\\b[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?))[^.;]{0,80}?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)|\\banote-se\\b[^.;]{0,40}\\bconcessao d[aeo]s? (?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)|\\b(?:fica|foi|restou) (?:deferid|concedid)[oa]s? (?:[ao]s? )?(?:pedido (?:de |da )?)?(?:beneficios? (?:de |da )?)?(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?)(?![^.;]{0,12}\\b(?:demandad[oa]s?|reus?|res?|requerid[oa]s?|executad[oa]s?|embargad[oa]s?)\\b)|(?:gratuidade(?: d[aeo] justica| judiciaria| processual)?|justica gratuita|assistencia judiciaria(?: gratuita)?) (?:ja |ora |anteriormente )?(?:deferida|concedida)\\b(?! (?:se|caso))",
+        "em": [
+          "publicacoes"
+        ]
       }
     ]
+  },
+  "decididos": {
+    "justica_gratuita": {
+      "indicador": "gratuidade",
+      "valores": {
+        "concedida": true,
+        "indeferida": false,
+        "revogada": false
+      }
+    }
   },
   "fase": {
     "indicador": "fase",

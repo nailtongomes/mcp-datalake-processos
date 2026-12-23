@@ -21,8 +21,9 @@ aparece continua respondendo a quem tem permissão.
 | `andamentos_processo` | lê | essencial, consulta, curadoria | Todos os andamentos (ou as publicações, com o texto) de um processo, do mais novo para o mais antigo. |
 | `buscar_processos` | lê | essencial, consulta, curadoria, parsers | Acha processos. |
 | `documentos_processo` | lê | essencial, consulta, curadoria | Índice de documentos do processo (mais recente primeiro), com ids e links em cada sistema. |
+| `ler_documento` | lê | essencial, consulta, curadoria | O texto de um arquivo do processo: a petição inicial ou o `id` que veio em documentos_processo. |
 | `listar_solicitacoes` | lê | essencial, consulta, curadoria | Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que ficou pronto. |
-| `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, em linhas curtas (sem baixar fichas): processo novo, ficha que enriqueceu, campo que mudou (antes -> depois), marco novo, andamentos/publicações novos, conflito, pessoa que entrou/saiu, contato novo, varredura por CPF/CNPJ/OAB e, para o cliente, pedido_concluido (o pedido dele terminou: veja listar_solicitacoes). |
+| `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes -> depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu, busca feita e pedido_concluido (veja listar_solicitacoes). |
 | `obter_processos` | lê | essencial, consulta, curadoria | Lê até 100 processos pelo CNJ: comece por aqui quando já tiver o número. |
 | `processos_da_pessoa` | lê | essencial, consulta, curadoria | Processos de uma pessoa ou advogado: CPF ou CNPJ (com ou sem máscara) ou OAB com UF (RN12345, 12.345/RN). |
 | `solicitar_captura` | grava | essencial, consulta, curadoria | Pede a captura de até 100 processos pelo CNJ (`numeros`; o errado volta como invalido e os outros seguem) ou de uma `publicacao` do DJEN. |
@@ -39,9 +40,11 @@ aparece continua respondendo a quem tem permissão.
 | `arquivos_processo` | lê | consulta, curadoria | PDFs anexados à ficha (cópia integral, petição inicial, documentos) e o caminho `baixar` de cada um, para abrir na API com o mesmo token. |
 | `buscar_pessoa` | lê | consulta, curadoria | Pessoas e advogados com este nome (aceita omitir S.A. |
 | `capturas_pendentes` | lê | parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando para rodar na sua máquina. |
+| `casos_para_ia` | lê | curadoria | (ia ou curador) Em que processos ler o texto ajuda, onde as regras não chegam: fontes em `conflito`, campo em `falta`, processo que nenhuma IA leu. |
+| `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
 | `coletores` | lê | parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |
 | `colunas_disponiveis` | lê | consulta, curadoria | Colunas e indicadores que contar_processos aceita. |
-| `conferir_base` | lê | curadoria | (robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais a base não tem, só tem o número (minima), tem com captura mais velha que `dias` ou tem em dia, e quais já têm pedido em aberto. |
+| `conferir_base` | lê | curadoria | (robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais a base não tem, só tem o número (minima), tem sem a capa ou os andamentos (incompleta), tem com captura mais velha que `dias` ou tem em dia, e quais já têm pedido em aberto. |
 | `consultar_adaptadores` | lê | completo | Lista versões. |
 | `consultar_auditoria` | lê | curadoria | Últimos 30 registros de auditoria, opcionalmente filtrados por ação. |
 | `consultar_referencia` | lê | parsers | Lê o par mascarado. |

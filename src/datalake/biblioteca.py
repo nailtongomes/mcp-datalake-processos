@@ -74,6 +74,13 @@ Uma regra está ativa se o último evento de ``entra`` é posterior ao último d
 ``depois_de``, só contam as entradas a partir do primeiro desses eventos. ``campo`` é uma entrada
 sem data. O nome de um indicador vai com o prefixo ``indicador:``.
 
+Mudança de lugar (D-154): ``"mudancas": {"orgao_julgador": ["redistribuição"]}``. Depois do marco, o
+valor visto só antes dele é o anterior, e não um conflito.
+
+Marca e decisão (D-153): ``"decididos": {"justica_gratuita": {"indicador": "gratuidade", "valores":
+{"concedida": true, "indeferida": false}}}``. O campo da capa é a marca do sistema; com decisão
+lida, vale a decisão.
+
 Pedidos (D-35): o que se pode pedir a um robô e em que sistemas procurar cada tribunal::
 
     "pedidos": {
@@ -199,6 +206,14 @@ class Fase:
 
 CRITERIOS = ("prioridade", "recente", "afirmativo")
 ESCOLHAS = ("recente", "ordem")
+
+
+@dataclass(frozen=True)
+class Decidido:
+    """O campo é só a marca do sistema; quem decide é este indicador (D-153)."""
+
+    indicador: str
+    valores: dict[str, bool]
 
 
 @dataclass(frozen=True)
@@ -332,7 +347,7 @@ class Candidato:
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 3
+PROJECAO = 4
 
 
 @dataclass
@@ -352,6 +367,8 @@ class Biblioteca:
     # Completa o que falta sem disputar com a captura do tribunal (D-135).
     complementares: set[str] = field(default_factory=set)
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> CRITERIOS
+    mudancas: dict[str, tuple[str, ...]] = field(default_factory=dict)  # campo -> marcos (D-154)
+    decididos: dict[str, Decidido] = field(default_factory=dict)  # campo -> decisão (D-153)
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
     indicadores: Indicadores | None = None
@@ -392,6 +409,7 @@ class Biblioteca:
                         "x-instancia",
                         "x-por-instancia",
                         "x-vincular",
+                        "x-classificacao",
                     )
                 }
                 for t, s in sorted(self.schemas.items())
@@ -644,13 +662,27 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     for nome, eventos in (bib.indicadores.encerra if bib.indicadores else {}).items():
         _conferir_eventos(config, f"indicadores.encerra.{nome}", eventos, bib)
 
+    for campo, eventos in dados.get("mudancas", {}).items():
+        _conferir_eventos(config, f"mudancas.{campo}", eventos, bib)
+        bib.mudancas[campo] = tuple(eventos)
+    for campo, regra in dados.get("decididos", {}).items():
+        nome = _textos(config, f"decididos.{campo}", regra, ("indicador",))["indicador"]
+        _conferir_eventos(config, f"decididos.{campo}", [f"indicador:{nome}"], bib)
+        valores = regra.get("valores")
+        if not isinstance(valores, dict) or not all(isinstance(v, bool) for v in valores.values()):
+            raise BibliotecaInvalida(f"{config}: decididos.{campo}.valores: valor -> true | false")
+        bib.decididos[campo] = Decidido(nome, valores)
+
     if (pedidos := dados.get("pedidos")) is not None:
         _ler_pedidos(bib, config, pedidos)
 
     bib.regras_pacote.append(
         {
             k: dados.get(k)
-            for k in ("criterios", "transicoes", "marcos", "indicadores", "fase")
+            for k in (
+                *("criterios", "transicoes", "marcos", "indicadores", "fase"),
+                *("mudancas", "decididos"),
+            )
             if k in dados
         }
     )

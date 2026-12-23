@@ -71,6 +71,8 @@ def _situacao(
 def _campo(campos: dict[str, Any], nome: str) -> str:
     info = campos[nome]
     provisorio = " (em disputa, veja abaixo)" if info.get("conflito") else ""
+    if info.get("origem") == "ia":
+        provisorio = " (lido por IA, nenhuma fonte informa)"
     valor = _curto(_valor(nome, info["valor"]), TEXTO)
     return f"{ROTULOS[nome]}: {valor}{provisorio}{_fontes(info)}"
 
@@ -148,7 +150,8 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
             valor = "" if i["valor"] is True else f" {_celula(i['valor'])}"
             linhas.append(
                 f"- {_dia(i.get('data'))}: {nome.replace('_', ' ')}{valor}: "
-                f"“{_texto(i.get('evidencia'))}” [{i.get('lista', 'texto')}]"
+                f"“{_texto(i.get('evidencia'))}” "
+                f"[{'IA ' + i['fonte'] if i.get('origem') == 'ia' else i.get('lista', 'texto')}]"
             )
     if c["conflitos"]:
         linhas += ["", "## As fontes discordam", "", *_discordam(c["conflitos"])]

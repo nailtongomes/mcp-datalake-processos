@@ -1,0 +1,12 @@
+{
+  "numero_processo": "2008350-17.2026.8.26.0200",
+  "produto": "Cartao Consignado INSS",
+  "fonte_produto": "peticao_inicial",
+  "valor_causa_referencia": 20090.0,
+  "valor_condenacao_sentenca": null,
+  "valor_peticao_execucao": null,
+  "valor_pedido_restituicao": 10090.0,
+  "trecho_fonte": "titular do benefício previdenciário NB 111.222.333-4 (pensão por morte, espécie 21)... registra, no quadro CARTÃO DE CRÉDITO – RMC, o contrato nº 900100200",
+  "confianca": "alta",
+  "motivo_flag": null
+}

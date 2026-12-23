@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados
+from . import classificacao, estados
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -62,6 +62,18 @@ _COLS_LIMPO = (
     brutos.c.historico,
     brutos.c.corpo_descartado_em,
 )
+
+
+def _sem_texto(dados: Any) -> Any:
+    """O texto de uma peça inteira não vai junto da ficha: quem quer ler pede o arquivo (D-151)."""
+    if not isinstance(dados, dict) or not isinstance(dados.get("arquivos"), list):
+        return dados
+    fora = {k: v for k, v in dados.items() if k != "texto"}
+    fora["arquivos"] = [
+        {k: v for k, v in a.items() if k != "texto"} if isinstance(a, dict) else a
+        for a in dados["arquivos"]
+    ]
+    return fora
 
 
 def _limpo(linha: Any) -> dict[str, Any]:
@@ -146,9 +158,13 @@ async def nota_entidade(
     if (escopo := _escopo(cliente)) is not None:
         q = q.where(escopo)
     registros = [_limpo(linha) for linha in (await conn.execute(q)).all()]
+    for r in registros:
+        r["dados"] = _sem_texto(r["dados"])
+    leituras = classificacao.tipos(bib)
     nota: dict[str, Any] = {
         "entidade": entidade,
-        "fontes": sorted({r["fonte"] for r in registros}),
+        # Quem leu a ficha com IA não é fonte do processo: aparece em cada valor que deu (D-152).
+        "fontes": sorted({r["fonte"] for r in registros if r["tipo"] not in leituras}),
         "tipos": sorted({r["tipo"] for r in registros}),
         "consolidado": None,
         "registros": registros,
@@ -457,7 +473,21 @@ def filtrar_documentos(
     ate: str | None = None,
     limite: int = 200,
 ) -> dict[str, Any]:
-    docs = c.get("listas", {}).get("documentos", [])
+    listas = c.get("listas", {})
+    docs = listas.get("documentos", [])
+    # Arquivo que não é de um documento do índice (a petição inicial enviada à parte) também é
+    # documento do processo: quem procura por ele aqui precisa achar.
+    ligados = {a.get("id") for d in docs for a in d.get("arquivos", [])}
+    docs = docs + [
+        {
+            **{k: a[k] for k in ("id", "nome", "paginas", "tem_texto") if a.get(k) is not None},
+            "tipo": a.get("nome") or a.get("documento"),
+            "fontes": a.get("fontes", []),
+            "arquivos": [a],
+        }
+        for a in listas.get("arquivos", [])
+        if a.get("escopo") == "documento" and a.get("id") not in ligados
+    ]
     total = len(docs)
     if tipo:
         alvo = normalizar(tipo)
@@ -493,10 +523,11 @@ def filtrar_documentos(
 async def frescor(
     conn: AsyncConnection, nomes: list[str], dias: float, agora: float
 ) -> list[dict[str, Any]]:
-    """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``velha`` (última captura
-    há mais de ``dias``) ou ``fresca``; e se já há pedido em aberto (D-70). Só existência e
-    idade: o conteúdo continua na carteira de quem enxerga (D-64)."""
-    from .leitura import ultimas_capturas
+    """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``incompleta`` (sem a capa ou
+    sem os andamentos, D-155), ``velha`` (última captura há mais de ``dias``) ou ``fresca``; e se
+    já há pedido em aberto (D-70). Só existência e idade: o conteúdo continua na carteira de quem
+    enxerga (D-64)."""
+    from .leitura import faltam, ultimas_capturas
     from .pedidos import EM_ABERTO
     from .schema import pedidos
 
@@ -509,6 +540,7 @@ async def frescor(
             select(
                 entidades.c.entidade,
                 entidades.c.fontes,
+                entidades.c.tipos,
                 entidades.c.ultimo_evento,
             ).where(entidades.c.entidade.in_(parte))
         ):
@@ -532,6 +564,8 @@ async def frescor(
             # Idade da última captura recebida (reenvio idêntico também confirma), não da
             # consolidação: regra nova reconsolida tudo sem nada ter sido capturado.
             estado = "velha"
+        elif faltam(nome, e.tipos or []):
+            estado = "incompleta"
         else:
             estado = "fresca"
         item: dict[str, Any] = {"entidade": nome, "estado": estado}

@@ -411,7 +411,7 @@ def test_documento_e_copia_integral_com_pdf_fora_da_api(cliente: Cliente) -> Non
     limpo = cliente.get(f"/v1/chaves/robo-x:{CNJ}:arquivo/versoes", "ia").json()
     assert "texto sintético" in json.dumps(limpo, ensure_ascii=False)
     md = cliente.get(f"/v1/entidades/{CNJ}?formato=md").text
-    assert "## Arquivos (fora da API)" in md
+    assert "## Arquivos" in md
     assert "| cópia integral | 312 | `s3://autos/2025/1000004-41.2025.8.19.0001.pdf` |" in md
     assert "X-Amz" not in md
 

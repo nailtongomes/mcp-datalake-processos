@@ -17,7 +17,9 @@
       "paginas": 312,
       "documentos": 41,
       "mime": "application/pdf",
-      "texto": "Cópia integral   dos autos (texto sintético)."
+      "texto": "Cópia integral   dos autos (texto sintético).",
+      "tem_texto": true,
+      "caracteres": 45
     }
   ]
 }

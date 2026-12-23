@@ -36,6 +36,9 @@ texto UTF-8 gravado como GBK por algum dump (``"C铆vel"`` volta a ser ``"Cível
 prefixa o texto do antigo (PJe migrado para o eproc); fica a descrição mais completa. Advogado
 listado entre os destinatários do DJEN não vira parte.
 
+(v11) O texto da petição inicial sai sem o ruído do OCR, com início e fim quando é longo, e a peça
+aparece na lista de arquivos da ficha (D-151).
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -49,7 +52,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 10
+VERSAO = 11
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -68,10 +71,7 @@ _POLOS = {"ATIVO": "ativo", "PASSIVO": "passivo"}
 _DOC = re.compile(r"^\s*(CPF|CNPJ)?\s*([\d./-]+)\s*$", re.I)
 _DATA = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 _DATA_BR = re.compile(r"^(\d{2})/(\d{2})/(\d{4})")
-_VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
-_CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
 _OAB = re.compile(r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(\d[\d.]{2,9}\d)")
-_TRUNCADO = "[TRUNCADO PELO PIPELINE"
 _BLOCOS = re.compile(r"<(style|script|head|title)\b[^>]*>.*?</\1\s*>|<!--.*?-->", re.I | re.S)
 _TAGS = re.compile(r"<[^<>]+>")
 _MIMES = {
@@ -436,6 +436,107 @@ def _publicacoes(numero, itens, tribunal=None):
     return {"numero_processo": numero, "publicacoes": lista}
 
 
+# --- Texto da petição inicial (igual em autos_peticao_inicial e captura_jusbr_json) ---
+_GUARDADO = (30_000, 20_000)  # início e fim: 50 mil caracteres bastam para ler a peça (D-151)
+_VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
+_CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
+_OAB_TEXTO = re.compile(
+    r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)"
+    r"|OAB\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)\s*[/-]\s*([A-Z]{2})\b"
+)
+_GRATUIDADE = re.compile(
+    r"gratuidade\s+(?:d[aeo]\s+)?(?:justi[cç]a|judici[aá]ria)|justi[cç]a\s+gratuita"
+    r"|assist[eê]ncia\s+judici[aá]ria\s+gratuita",
+    re.I,
+)
+_URGENCIA = re.compile(
+    r"tutela\s+(?:provis[oó]ria\s+)?(?:de\s+)?(?:urg[eê]ncia|antecipada)"
+    r"|antecipa[cç][aã]o\s+d[aeo]s?\s+(?:efeitos\s+d[ae]\s+)?tutela|\bliminar(?:mente)?\b",
+    re.I,
+)
+_PAGINA = re.compile(
+    r"\s*(?:[-–—|•]\s*)?\bp[aá]g(?:ina|\.)?\s*(\d{1,4})(?:\s*(?:de|/)\s*(\d{1,4}))?\s*[-–—|•]?\s*$",
+    re.I,
+)
+_ENFEITE = re.compile(r"^[\s_\-=*.·•—–~|]{5,}$")
+_CONTATO = re.compile(
+    r"@|www\.|https?:|\btel(?:efone)?s?\b|\bfone\b|\bcep\b|\(\d{2}\)\s*\d{4,5}-?\d{4}|^endere[cç]o\b",
+    re.I,
+)
+_SO_NUMERO = re.compile(r"R\$|^[\W\d]+$")
+_TRUNCADO = "[TRUNCADO PELO PIPELINE"
+
+
+def _chave_linha(linha):
+    sem = unicodedata.normalize("NFKD", linha.casefold())
+    return "".join(c for c in sem if c.isalnum())
+
+
+def _maiuscula(linha):
+    letras = [c for c in linha if c.isalpha()]
+    return bool(letras) and sum(c.isupper() for c in letras) > 0.7 * len(letras)
+
+
+def _continua(anterior, linha):
+    """A quebra entre as duas é do papel, não do texto."""
+    if not anterior or not linha or anterior[-1] in ".:;!?" or _maiuscula(anterior):
+        return False
+    if linha[0].islower():
+        return True
+    return len(anterior) >= 60 and not _maiuscula(linha) and linha[0].isalnum()
+
+
+def _cabecalhos(linhas, marcadas):
+    """Índices do cabeçalho e do rodapé que voltam a cada página (3 vezes ou mais), menos o
+    primeiro. Frase que se repete no corpo do texto fica: só sai a linha de contato, de logotipo
+    (em maiúsculas), com a paginação, ou colada numa dessas e sem cara de frase."""
+    onde = {}
+    for i, linha in enumerate(linhas):
+        if (chave := _chave_linha(linha)) and not _SO_NUMERO.search(linha):
+            onde.setdefault(chave, []).append(i)
+    # "Sim" numa tabela volta na linha seguinte; o cabeçalho, só na outra página.
+    vezes = [v for v in onde.values() if len(v) >= 3 and v[-1] - v[0] >= 5 * (len(v) - 1)]
+    repetidas = {i for v in vezes for i in v}
+    certas = {
+        i for i in repetidas if i in marcadas or _CONTATO.search(linhas[i]) or _maiuscula(linhas[i])
+    }
+    frase = {i for i in repetidas if linhas[i][-1] in ".,;:" or linhas[i][0].islower()}
+    fila = list(certas)
+    while fila:
+        i = fila.pop()
+        for j in (i - 1, i + 1):
+            if j in repetidas and j not in certas and j not in frase:
+                certas.add(j)
+                fila.append(j)
+    return {i for v in vezes if set(v) & certas for i in v[1:] if i in certas}
+
+
+def _sem_ruido(texto):
+    """Tira do OCR o cabeçalho e o rodapé repetidos, a paginação, os traços e as quebras de linha
+    do papel. O que se repete fica uma vez: nada some do texto. Devolve também a última página."""
+    paginas, linhas, marcadas = 0, [], set()
+    for crua in texto.replace("\r", "").replace("\f", "\n").split("\n"):
+        linha = " ".join(crua.split())
+        if m := _PAGINA.search(linha):
+            paginas = max(paginas, int(m.group(1)), int(m.group(2) or 0))
+            linha = linha[: m.start()].rstrip(" -–—|•")
+            if not linha:
+                continue  # o marcador sozinho não separa parágrafos
+            marcadas.add(len(linhas))
+        if not _ENFEITE.match(linha):
+            linhas.append(linha)
+    fora = _cabecalhos(linhas, marcadas)
+    saida = []
+    for i, linha in enumerate(linhas):
+        if i in fora:
+            continue
+        if saida and _continua(saida[-1], linha):
+            saida[-1] += linha if saida[-1].endswith("-") else " " + linha
+        elif linha or (saida and saida[-1]):
+            saida.append(linha)
+    return "\n".join(saida).strip(), paginas or None
+
+
 def _valor_causa(texto):
     corrido = " ".join(texto.split())
     achado = None
@@ -449,24 +550,56 @@ def _valor_causa(texto):
 
 def _oabs(texto):
     corrido = " ".join(texto.upper().split())
-    return sorted({uf + num.replace(".", "") for uf, num in _OAB.findall(corrido)})
+    achadas = _OAB_TEXTO.findall(corrido)
+    return sorted({(a or d) + (b or c).replace(".", "") for a, b, c, d in achadas})
+
+
+def _pedido(padrao, texto, truncado):
+    """Num texto cortado ou curto demais, não achar o pedido não prova que ele não foi feito."""
+    return True if padrao.search(texto) else None if truncado or len(texto) < 500 else False
+
+
+def _inicial(texto, paginas=None, originais=None, truncado=False):
+    texto = texto.strip()
+    originais = originais if isinstance(originais, int) else len(texto)
+    truncado = bool(truncado) or _TRUNCADO in texto
+    texto, lidas = _sem_ruido(texto)
+    saida = {
+        "paginas": paginas if isinstance(paginas, int) else lidas,
+        "caracteres_originais": originais,
+        "valor_causa": _valor_causa(texto),
+        "oabs": _oabs(texto),
+        "pedido_gratuidade": _pedido(_GRATUIDADE, texto, truncado),
+        "pedido_tutela_urgencia": _pedido(_URGENCIA, texto, truncado),
+    }
+    comeco, fim = _GUARDADO
+    if len(texto) > comeco + fim:
+        fora = len(texto) - comeco - fim
+        texto = f"{texto[:comeco]}\n\n[… {fora} caracteres do meio omitidos …]\n\n{texto[-fim:]}"
+        truncado = True
+    return {"texto": texto, "truncado": truncado, **saida}
+
+
+def _arquivo_inicial(d):
+    """A peça na lista de arquivos da ficha: o mesmo ``id`` de quem anexa só o link."""
+    paginas, texto = d.get("paginas"), d.get("texto")
+    item = {"id": "doc:peticao_inicial", "escopo": "documento", "nome": "Petição inicial"}
+    if isinstance(paginas, int):
+        item["paginas"] = paginas
+    return {**item, "tem_texto": bool(texto), **({"caracteres": len(texto)} if texto else {})}
+
+
+# --- fim do texto da petição inicial ---
 
 
 def _peticao(numero, pi, meta):
     texto = str(pi.get("texto") or "").strip()
     if pi.get("status") not in (None, "ok") or len(texto) < 50:
         return None
-    paginas = pi.get("paginas")
-    originais = meta.get("pdf_chars_originais")
-    return {
-        "numero_processo": numero,
-        "texto": texto,
-        "paginas": paginas if isinstance(paginas, int) else None,
-        "truncado": bool(meta.get("pdf_truncado")) or _TRUNCADO in texto,
-        "caracteres_originais": originais if isinstance(originais, int) else None,
-        "valor_causa": _valor_causa(texto),
-        "oabs": _oabs(texto),
-    }
+    saida = _inicial(
+        texto, pi.get("paginas"), meta.get("pdf_chars_originais"), meta.get("pdf_truncado")
+    )
+    return {"numero_processo": numero, **saida, "arquivos": [_arquivo_inicial(saida)]}
 
 
 _SESSAO = re.compile(

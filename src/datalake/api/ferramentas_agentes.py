@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, suspeito
+from .classificador import Leitura
 from .declaracao import com_dados, declarar, objeto
 from .servidor_mcp import Api, Limite, cnj_no_caminho, como_pedir, erro, falha
 
@@ -526,13 +527,60 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['sem_mudanca']} já estava(m) assim."
         )
 
+    @declarar(servidor, "leitura", "pendentes", perfis="curadoria")
+    async def casos_para_ia(
+        ctx: Context,
+        por: Literal["conflito", "falta", "nunca_lido", "sugestao"] | None = None,
+        etiqueta: str | None = None,
+        depois_de: str | None = None,
+        limite: Limite = 10,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Em que processos ler o texto ajuda, onde as regras não chegam: fontes
+        em ``conflito``, campo em ``falta``, processo que nenhuma IA leu. Cada item traz o que
+        está em aberto e onde ler; ``aceitos``, os campos e valores que a ficha entende. Leia e
+        devolva com classificar_processos. ``por="sugestao"``: o que espera o curador, que decide
+        com resolver_conflito."""
+        r = await ler(
+            ctx,
+            "/v1/classificacoes/pendentes",
+            por=por,
+            etiqueta=etiqueta,
+            depois_de=depois_de,
+            limite=max(1, min(limite, 50)),
+        )
+        return r.text if r.status_code == 200 else erro(r)
+
+    @declarar(servidor, "registro", "classificar", perfis="curadoria")
+    async def classificar_processos(
+        ctx: Context,
+        itens: list[Leitura],
+        fonte: str = "classificador",
+        aplicar: bool = False,
+        substituir: bool = False,
+    ) -> str | CallToolResult:
+        """(ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar
+        um conflito ou corrigir um indicador. Copie em ``trecho`` a frase que sustenta cada valor:
+        sem trecho que confere e confiança alta, vira sugestão. Por padrão só ensaia: veja a
+        ``situacao`` de cada item e repita com aplicar=true. Dado de tribunal nunca é trocado."""
+        r = await postar(
+            ctx,
+            "/v1/classificacoes",
+            {
+                "itens": [i.model_dump(exclude_none=True) for i in itens],
+                "fonte": fonte,
+                "aplicar": aplicar,
+                "substituir": substituir,
+            },
+        )
+        return r.text if r.status_code == 200 else erro(r)
+
     @declarar(servidor, "leitura", "frescor", perfis="curadoria")
     async def conferir_base(
         ctx: Context, numeros: list[str], dias: float = 30
     ) -> str | CallToolResult:
         """(robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais
-        a base não tem, só tem o número (minima), tem com captura mais velha que ``dias`` ou tem
-        em dia, e quais já têm pedido em aberto."""
+        a base não tem, só tem o número (minima), tem sem a capa ou os andamentos (incompleta),
+        tem com captura mais velha que ``dias`` ou tem em dia, e quais já têm pedido em aberto."""
         if not 1 <= len(numeros) <= 5000:
             return falha("Informe de 1 a 5000 números.", "Divida a lista.")
         r = await postar(ctx, "/v1/entidades:frescor", {"entidades": numeros, "dias": dias})
@@ -546,7 +594,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             if i.get("pedidos_abertos"):
                 pedidos.append(i["entidade"])
         linhas = ["; ".join(f"{estado}: {n}" for estado, n in sorted(d["contagem"].items()))]
-        for estado in ("inexistente", "minima", "velha", "invalido"):
+        for estado in ("inexistente", "minima", "incompleta", "velha", "invalido"):
             if nomes := grupos.get(estado):
                 resto = f" (+{len(nomes) - 100})" if len(nomes) > 100 else ""
                 linhas.append(f"{estado}: {', '.join(nomes[:100])}{resto}")

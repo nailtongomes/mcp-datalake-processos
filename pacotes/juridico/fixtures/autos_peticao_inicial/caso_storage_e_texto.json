@@ -1,0 +1,11 @@
+{
+  "numero_processo": "1004210-63.2026.8.26.0100",
+  "peca": "peticao_inicial",
+  "origem": "ocr",
+  "local": "s3://processos-bucket/1004210-63.2026.8.26.0100/peticao_inicial.pdf",
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "mime": "application/pdf",
+  "tamanho": 482310,
+  "paginas": 8,
+  "texto": "Texto OCR extraído da petição inicial..."
+}

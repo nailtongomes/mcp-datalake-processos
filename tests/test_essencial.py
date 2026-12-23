@@ -30,6 +30,7 @@ ESSENCIAIS = {
     "processos_da_pessoa",
     "andamentos_processo",
     "documentos_processo",
+    "ler_documento",
     "o_que_mudou",
     "solicitar_captura",
     "listar_solicitacoes",

@@ -572,6 +572,8 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
     h = headers(emitir(cliente, pedidos="direto"))
     pdf = {"link": "https://exemplo.test/a.pdf", "peca": "copia_integral", "paginas": 3}
     cliente.post(f"/v1/entidades/{CNJ}/arquivos", "robo", json=pdf).raise_for_status()
+    inicial = {"texto": "Vem propor a presente ação.", "peca": "peticao_inicial"}
+    cliente.post(f"/v1/entidades/{CNJ}/arquivos", "robo", json=inicial).raise_for_status()
     cliente.processar()
     f = f"/v1/entidades/{CNJ}"
     respostas = {
@@ -586,6 +588,8 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         "andamentos": cliente.http.get(f + "/andamentos", headers=h),
         "listar_arquivos": cliente.http.get(f + "/arquivos", headers=h),
         "ver_eventos": cliente.http.get("/v1/eventos", headers=h),
+        "resumo_do_dia": cliente.http.get("/v1/eventos/resumo", headers=h),
+        "ler_arquivo": cliente.http.get(f + "/arquivos/peticao_inicial/texto", headers=h),
         "listar_solicitacoes": cliente.http.get(FILA, headers=h),
         "vigiar": cliente.http.put("/v1/vigias", headers=h, json={"alvo": "RN1234"}),
         "listar_vigias": cliente.http.get("/v1/vigias", headers=h),
@@ -601,7 +605,7 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         modelo.model_validate(r.json())
         esquema = {"$ref": "#/" + modelo.__name__}
         assert not _fora_do_contrato(r.json(), esquema, doc["components"]["schemas"]), nome
-    assert respostas["entidade"].json()["arquivos"][0]["paginas"] == 3
+    assert 3 in [a.get("paginas") for a in respostas["entidade"].json()["arquivos"]]
     sem = cliente.http.get(f"/v1/entidades/{FORA}", headers=h)
     contrato.SemFicha.model_validate(sem.json())
     assert not _fora_do_contrato(sem.json(), {"$ref": "#/SemFicha"}, doc["components"]["schemas"])

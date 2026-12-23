@@ -1,0 +1,26 @@
+{
+  "numero_processo": "1004210-63.2026.8.26.0100",
+  "texto": "Texto OCR extraído da petição inicial...",
+  "truncado": false,
+  "paginas": 8,
+  "caracteres_originais": 40,
+  "valor_causa": null,
+  "oabs": [],
+  "pedido_gratuidade": null,
+  "pedido_tutela_urgencia": null,
+  "arquivos": [
+    {
+      "id": "doc:peticao_inicial",
+      "escopo": "documento",
+      "nome": "Petição inicial",
+      "paginas": 8,
+      "tem_texto": true,
+      "caracteres": 40,
+      "local": "s3://processos-bucket/1004210-63.2026.8.26.0100/peticao_inicial.pdf",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tamanho": 482310,
+      "mime": "application/pdf",
+      "origem": "ocr"
+    }
+  ]
+}

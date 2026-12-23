@@ -285,6 +285,28 @@ curl -X POST $URL/v1/classificados:lote -H "$AUTH" -H 'Content-Type: application
 Pendências da esteira (formato sem script) também são trabalho para a IA:
 `GET /v1/pendencias/exportar` → classificar → `POST /v1/pendencias/devolver` (D-48).
 
+## `classificar` — IA de fora completa a ficha e resolve conflito
+
+Papel `ia`. O motor roda onde você quiser; o serviço diz onde ler e confere a resposta (D-152).
+
+```bash
+# 1. onde a leitura ajuda (por=conflito, falta, nunca_lido ou sugestao)
+curl "$URL/v1/classificacoes/pendentes?por=conflito" -H "$AUTH"
+# 2. leia os textos em "ler" e responda; sem "aplicar", só ensaia
+curl -X POST $URL/v1/classificacoes -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "fonte": "meu-classificador",
+  "itens": [{"numero": "0801234-56.2024.8.20.0001", "produto": "Cartão consignado",
+    "campos": [{"campo": "orgao_julgador", "valor": "3ª Vara Cível de Natal", "confianca": "alta",
+      "trecho": "os autos tramitam na 3ª Vara Cível de Natal"}],
+    "indicadores": [{"indicador": "gratuidade", "valor": "concedida", "data": "2026-05-01",
+      "trecho": "faz jus à benesse pretendida", "confianca": "alta"}]}]}'
+```
+
+Cada valor volta com a `situacao`: `completou`, `desempatou`, `corrigiu`, `confirma`, `sugestao` (o
+curador decide), `decidida` ou `ignorada`. Copie o `trecho` como está no texto: sem ele, ou se ele
+não for achado, nada é desempatado nem corrigido. No MCP: `casos_para_ia` e `classificar_processos`.
+Também dá para mandar pela esteira, com a chave `<fonte>:<cnj>:classificacao`.
+
 ## `links` — Guardar links de documentos baixados ou dos dados completos
 
 O arquivo fica no seu armazenamento (S3/MinIO, Drive, servidor); o datalake guarda o endereço
@@ -296,6 +318,9 @@ curl -X POST $URL/v1/entidades/0801234-56.2024.8.20.0001/arquivos -H "$AUTH" \
   -H 'Content-Type: application/json' \
   -d '{"peca": "copia_integral", "link": "https://arquivos.exemplo/0801234.pdf", "paginas": 312}'
 ```
+
+No lugar do `link`, ou junto dele, pode ir o `texto` (D-151): a petição inicial fica legível em
+`/arquivos/peticao_inicial/texto`.
 
 `peca`: `copia_integral`, `peticao_inicial` ou `documento` (com `nome` ou `documento`). Vários de
 uma vez:
@@ -365,6 +390,8 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
   cliente que pediu, `pedido_concluido` (`resultado` diz como terminou).
 - Integração contínua: guarde `proximo` e chame com `desde=proximo` (cursor que não volta).
 - Leitor vê os eventos da carteira dele. No MCP: `o_que_mudou`.
+- Para uma pessoa ler: `GET /v1/eventos/resumo` (últimas 24 h, ou `desde_data`), um processo por
+  linha, do mais importante para o menos. No MCP: `o_que_mudou(resumo=true)`.
 - Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo),
   `?alterado_desde=` (ficha mudou) e a fila de versões `GET /v1/limpos?desde=0`.
 
@@ -378,7 +405,7 @@ curl -X POST $URL/v1/entidades:frescor -H "$AUTH" -H 'Content-Type: application/
 ```
 
 Cada número volta como `inexistente`, `minima` (só descoberta), `velha` (última captura há mais
-de `dias`), `fresca` ou `invalido`, com `pedidos_abertos` quando já há pedido. Capture só o que
+de `dias`), `incompleta` (sem capa ou andamentos), `fresca` ou `invalido`, com `pedidos_abertos` quando já há pedido. Capture só o que
 não está `fresca` e não tem pedido aberto. Diz só existência e idade, nunca o conteúdo.
 
 ## `formato-novo` — Fonte ou formato que nenhum script entende

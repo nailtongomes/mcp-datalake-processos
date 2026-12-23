@@ -379,7 +379,7 @@ async def reanalisar(
     if a_gravar:
         async with db.leitura() as conn:
             regs = {r.chave: r for r in await conhecimento.registros_atuais(conn, entidade)}
-            decisoes = await conhecimento._resolucoes(conn, entidade)
+            decisoes = await conhecimento.resolucoes_de(conn, entidade)
             notas = await conhecimento.anotacoes_atuais(conn, entidade)
             antes = consolidar(list(regs.values()), bib, decisoes, notas)
             for chave, acc, _ in a_gravar:
