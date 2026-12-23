@@ -6,7 +6,8 @@
 #   ./verificar.sh testes 2/4   uma das quatro partes da suíte (é o que cada máquina do CI roda)
 #   ./verificar.sh estresse 1/3 parte dos cenários de carga, no tamanho de DATALAKE_ESTRESSE_ESCALA
 #
-# PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164).
+# PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164). Os cenários de
+# carga medem tempo de resposta: rodam depois, um de cada vez, com a máquina só para eles (D-175).
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -21,7 +22,7 @@ qualidade() {
 # arquivo de teste novo entra sozinho.
 parte_da_suite() {
   local parte=${1%/*} total=${1#*/} arquivos
-  arquivos=$(find tests -name 'test_*.py' -printf '%s %p\n' | sort -k1,1nr -k2 |
+  arquivos=$(find tests -name 'test_*.py' ! -name test_estresse.py -printf '%s %p\n' | sort -k1,1nr -k2 |
     awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1 {print $2}')
   # shellcheck disable=SC2086
   uv run --no-sync pytest -q -p no:cacheprovider $arquivos
@@ -31,8 +32,9 @@ testes() {
   local parte=${1%/*} total=${1#*/} n=${PROCESSOS:-1} pasta k erro=0
   local -a filhos=()
   if [ "$n" -le 1 ]; then
-    parte_da_suite "$1"
-    return
+    parte_da_suite "$1" || erro=1
+    estresse "$1" || erro=1
+    return $erro
   fi
   pasta=$(mktemp -d)
   for ((k = 0; k < n; k++)); do
@@ -44,17 +46,18 @@ testes() {
     cat "$pasta/$k"
   done
   rm -rf "$pasta"
+  estresse "$1" || erro=1
   return $erro
 }
 
 # Um cenário de cada vez na máquina: aqui o que se mede é o tempo de resposta.
 estresse() {
-  local parte=${1%/*} total=${1#*/} casos
-  casos=$(uv run pytest --collect-only -q tests/test_estresse.py | grep '::' |
-    awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1')
-  [ -n "$casos" ] || return 1
+  local parte=${1%/*} total=${1#*/} todos casos
+  todos=$(uv run --no-sync pytest --collect-only -q tests/test_estresse.py | grep '::') || return 1
+  casos=$(awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1' <<<"$todos")
+  [ -n "$casos" ] || return 0 # mais partes que cenários
   # shellcheck disable=SC2086
-  uv run pytest -s $casos
+  uv run --no-sync pytest -s -p no:cacheprovider $casos
 }
 
 case "${1:-tudo}" in
@@ -69,7 +72,7 @@ case "${1:-tudo}" in
     qualidade >"$saida/qualidade" 2>&1 &
     processo[qualidade]=$!
     for i in 1 2 3 4; do
-      PROCESSOS=1 testes "$i/4" >"$saida/testes-$i" 2>&1 &
+      parte_da_suite "$i/4" >"$saida/testes-$i" 2>&1 &
       processo[testes-$i]=$!
     done
     erro=0
@@ -82,6 +85,13 @@ case "${1:-tudo}" in
         tail -n 60 "$saida/$nome"
       fi
     done
+    if estresse 1/1 >"$saida/estresse" 2>&1; then
+      echo "ok     estresse: $(tail -n 1 "$saida/estresse")"
+    else
+      erro=1
+      echo "FALHOU estresse"
+      tail -n 60 "$saida/estresse"
+    fi
     exit $erro
     ;;
   *)

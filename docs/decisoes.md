@@ -2017,3 +2017,13 @@ Substitui em D-119 a origem das notas da release.
   os arquivos daquela versão.
 - Um teste recusa versão sem notas e link quebrado entre os documentos.
 - O guia do curador ensina a atualizar à mão. Atualizar sozinho não é o caminho recomendado.
+
+## Medir sem barulho (depois da 0.21.0)
+
+**D-175. O teste de carga roda com a máquina só para ele.**
+Completa D-113 e D-164. Desde a D-164, os cenários de carga dividiam a máquina com outras três partes da suíte, e o CI da
+`main` falhou por uma chamada de 2,2 s. Medido lado a lado, sob a mesma disputa, a versão anterior falhava igual; com a
+máquina livre, as duas respondiam em menos de um segundo.
+
+- Primeiro a suíte em paralelo, depois os cenários de carga, um de cada vez. Vale no CI e no `./verificar.sh`.
+- O limite continua em 2 segundos, e nenhum cenário saiu.
