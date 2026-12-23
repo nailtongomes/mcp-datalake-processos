@@ -119,13 +119,13 @@ async def varrer(
                     vencidos = await pedidos.vencidos(conn, bib, bloco, desde)
                 if not vencidos:
                     continue
-                async with db.escrita() as conn:
+                async with db.escrita(fundo=True) as conn:
                     r = await pedidos.criar(
                         conn, bib, vencidos[:restam], AUTOR, f"acompanhar-{regra['id']}"
                     )
                 criados += r["criados"]
                 restam -= r["criados"]
-        async with db.escrita() as conn:
+        async with db.escrita(fundo=True) as conn:
             await conn.execute(
                 update(acompanhamentos)
                 .where(acompanhamentos.c.id == regra["id"])

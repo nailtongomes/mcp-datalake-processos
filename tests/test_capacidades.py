@@ -62,9 +62,7 @@ def test_condicoes(cliente: Cliente) -> None:
     assert a["restricoes"]["consultar_script"] == {"nome": None}
     assert cliente.get("/v1/operacao/scripts/teste", "leitor_a").status_code == 403
     assert cliente.get(URL, "ia").json()["restricoes"]["reanalisar"] == {"aplicar": False}
-    assert cliente.get(URL, "supervisor").json()["restricoes"]["amostra_pendencia"] == {
-        "sanitizar": True
-    }
+    assert cliente.get(URL, "supervisor").json()["restricoes"]["pendencias"] == {"sanitizar": True}
     settings.telemetria_publica = True
     assert "situacao_do_servico" in cliente.get(URL, "leitor_b").json()["ferramentas"]
 

@@ -253,7 +253,7 @@ async def diagnostico(conn: AsyncConnection, limite: int) -> dict[str, Any]:
                 causa_provavel=causa,
                 acao=acao,
                 proxima_chamada=dict(
-                    ferramenta="amostra_pendencia",
+                    ferramenta="pendencias",
                     argumentos=dict(grupo_id=r.id, n=2, sanitizar=True),
                 ),
             )

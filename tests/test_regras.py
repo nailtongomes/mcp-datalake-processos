@@ -231,14 +231,17 @@ def test_regras_pelo_mcp(cliente: Cliente) -> None:
         cliente, "ia", "propor_regra_de_indicador", gravar=True, motivo="concerto no TJRN", **args
     )
     assert "Proposta 1" in p
-    r = _ferramenta(cliente, "curador", "decidir_regra_de_indicador", acao="aprovar", codigo=1)
+    r = _ferramenta(cliente, "curador", "decidir_versao", tipo="regra", nome="desfecho", versao=9)
+    assert "Versão desconhecida" in r
+    r = _ferramenta(cliente, "curador", "decidir_versao", tipo="regra", nome="desfecho", versao=1)
     assert "1 ficha(s) refeita(s)" in r and _desfecho(cliente) == "acordo"
     r = _ferramenta(
         cliente,
         "curador",
-        "decidir_regra_de_indicador",
+        "decidir_versao",
+        tipo="regra",
+        nome="desfecho",
         acao="voltar_ao_pacote",
-        indicador="desfecho",
     )
     assert "do pacote" in r
 
@@ -263,7 +266,7 @@ def test_arquivar_o_que_a_imagem_superou(cliente: Cliente) -> None:
     _local(cliente, "djen_publicacao_json", 1)
     fila = cliente.get("/v1/curadoria/hoje").json()["itens"]
     item = next(i for i in fila if i["tipo"] == "scripts_locais_superados")
-    assert item["argumentos"] == {"nome": "djen_publicacao_json"}
+    assert item["argumentos"] == {"script": "djen_publicacao_json", "acao": "arquivar"}
     [s] = cliente.get("/v1/biblioteca/locais", "ia").json()["scripts"]
     assert s["situacao"] == "ignorado" and s["passa_a_valer"] == f"{vigente.nome}@{vigente.versao}"
     rota = "/v1/biblioteca/locais/djen_publicacao_json/arquivar"
@@ -285,11 +288,12 @@ def test_arquivar_o_que_substitui_volta_ao_da_imagem(cliente: Cliente) -> None:
     vigente = cliente.servicos.biblioteca.scripts["djen_publicacao_json"].versao
     _local(cliente, "djen_publicacao_json", 99)
     assert cliente.servicos.biblioteca.scripts["djen_publicacao_json"].versao == 99
-    texto = _ferramenta(cliente, "ia", "arquivar_script_local")
+    texto = _ferramenta(cliente, "ia", "consultar_script", locais=True)
     assert "em uso no lugar de" in texto
-    texto = _ferramenta(
-        cliente, "curador", "arquivar_script_local", nome="djen_publicacao_json", aplicar=True
-    )
+    args = {"script": "djen_publicacao_json", "acao": "arquivar"}
+    texto = _ferramenta(cliente, "curador", "decidir_proposta", **args)
+    assert "Nada mudou" in texto and "em uso no lugar de" in texto
+    texto = _ferramenta(cliente, "curador", "decidir_proposta", aplicar=True, **args)
     assert "Arquivado" in texto
     assert cliente.servicos.biblioteca.scripts["djen_publicacao_json"].versao == vigente
 

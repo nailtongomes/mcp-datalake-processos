@@ -324,8 +324,6 @@ class Servicos:
                     await propostas.decidir(
                         conn, pid, propostas.APROVADA, quem, motivo, reavaliacao=revisao
                     )
-                    if reprocessar:
-                        n = await self.pipeline.enfileirar_pendentes(conn)
                 else:
                     avaliacao["reversao"] = {"quando": time.time(), "quem": quem, "motivo": motivo}
                     await conn.execute(
@@ -333,6 +331,8 @@ class Servicos:
                         .where(tabela_propostas.c.id == pid)
                         .values(avaliacao=avaliacao)
                     )
+                if reprocessar:  # também ao voltar: o que só o anterior lia sai da pendência
+                    n = await self.pipeline.enfileirar_pendentes(conn)
                 await conn.execute(
                     insert(auditoria).values(
                         quando=time.time(),

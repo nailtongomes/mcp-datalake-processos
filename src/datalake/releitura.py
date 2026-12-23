@@ -42,7 +42,7 @@ async def reler(db: Database, bib: Biblioteca, executor: Executor) -> dict[str, 
     """Relê todas as defasadas, uma por vez, para não disputar os processos com o que chega."""
     feito = Counter[str]()
     leitura = assinatura(bib)
-    async with db.escrita() as conn:
+    async with db.escrita(fundo=True) as conn:
         # O que esperava por outra versão dos scripts é relido com a de agora.
         await conn.execute(delete(releituras).where(releituras.c.leitura != leitura))
     cursor: str | None = None
@@ -63,7 +63,7 @@ async def reler(db: Database, bib: Biblioteca, executor: Executor) -> dict[str, 
         if cursor is None:
             break
     if feito:
-        async with db.escrita() as conn:
+        async with db.escrita(fundo=True) as conn:
             await conn.execute(
                 insert(auditoria).values(
                     quando=time.time(),
@@ -90,7 +90,7 @@ async def _anotar(db: Database, leitura: str, r: dict[str, Any]) -> int:
         for c in chaves
         if c["situacao"] == "sem_dados_validos"
     ]
-    async with db.escrita() as conn:
+    async with db.escrita(fundo=True) as conn:
         await conn.execute(delete(releituras).where(releituras.c.entidade == r["entidade"]))
         await conn.execute(
             insert(releituras).values(

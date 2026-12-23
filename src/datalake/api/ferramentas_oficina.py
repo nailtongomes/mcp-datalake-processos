@@ -117,17 +117,29 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     # --- Coletores ------------------------------------------------------------------------
 
-    @declarar(servidor, "leitura", "listar_coletores", "ver_coletor", perfis="curadoria parsers")
+    @declarar(
+        servidor,
+        "leitura",
+        "listar_coletores",
+        "ver_coletor",
+        "listar_roteiros",
+        "ver_roteiro",
+        perfis="curadoria parsers",
+    )
     async def coletores(
         ctx: Context,
         nome: str | None = None,
         versao: int | None = None,
         comparar_com: int | None = None,
+        roteiro: str | None = None,
     ) -> str | CallToolResult:
         """(robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e
         nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. Sem
         ``nome``, a lista; com ``nome``, o código, o comando, as variáveis que ele lê, as versões
-        guardadas e os roteiros de uso. Com ``versao`` e ``comparar_com``, só o que mudou."""
+        guardadas e os roteiros de uso. Com ``versao`` e ``comparar_com``, só o que mudou.
+        ``roteiro``: o texto de um; ``"todos"``, a lista."""
+        if roteiro is not None:
+            return await _roteiros(ctx, None if roteiro == "todos" else roteiro, nome, versao)
         if nome is None:
             r = await ler(ctx, "/v1/coletores")
             if r.status_code != 200:
@@ -182,8 +194,35 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             if sobra >= 0:
                 partes += ["", f"## Roteiro {t['nome']}: {t['titulo']}", "", t["texto"].strip()]
             else:
-                partes.append(f"Há também o roteiro {t['nome']} ({t['titulo']}): peça em roteiros.")
+                partes.append(f"Há também o roteiro {t['nome']} ({t['titulo']}): peça com roteiro.")
         return "\n".join(partes)
+
+    async def _roteiros(
+        ctx: Context, nome: str | None, coletor: str | None, versao: int | None
+    ) -> str | CallToolResult:
+        """Como capturar na prática: exemplos, filtros que funcionam e cuidados de cada fonte."""
+        if nome is not None:
+            r = await ler(ctx, f"/v1/roteiros/{quote(nome, safe='')}", versao=versao)
+            if r.status_code != 200:
+                return erro(r)
+            t = r.json()
+            serve = f"Coletores: {', '.join(t['coletores'])}. " if t["coletores"] else ""
+            aviso = "RASCUNHO, sem revisão do curador. " if t["situacao"] == "rascunho" else ""
+            return (
+                f"# {t['titulo']}\n{aviso}{serve}Versões: {_versoes(t['versoes'])}.\n\n{t['texto']}"
+            )
+        r = await ler(ctx, "/v1/roteiros", coletor=coletor)
+        if r.status_code != 200:
+            return erro(r)
+        itens = r.json()["roteiros"]
+        if not itens:
+            return "Nenhum roteiro ainda. Guarde o que aprendeu com salvar_roteiro."
+        return "\n".join(
+            f"- {t['nome']} v{t['versao']}: {t['titulo']}"
+            + (f" (coletores: {', '.join(t['coletores'])})" if t["coletores"] else "")
+            + (" [só rascunho]" if t["situacao"] == "rascunho" else "")
+            for t in itens
+        )
 
     @declarar(servidor, "registro", "salvar_coletor", perfis="parsers")
     async def salvar_coletor(
@@ -250,18 +289,26 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "recusar_coletor",
         "usar_roteiro",
         "recusar_roteiro",
+        "decidir_regras",
+        "voltar_ao_pacote",
         perfis="parsers",
     )
     async def decidir_versao(
         ctx: Context,
-        tipo: Literal["coletor", "roteiro"],
+        tipo: Literal["coletor", "roteiro", "regra"],
         nome: str,
-        versao: int,
-        acao: Literal["usar", "recusar"] = "usar",
+        versao: int | None = None,
+        acao: Literal["usar", "recusar", "voltar_ao_pacote"] = "usar",
     ) -> str | CallToolResult:
-        """(curador) Põe em uso uma versão de coletor ou roteiro: aprova o rascunho ou volta a uma
-        anterior (as cinco últimas aprovadas ficam guardadas). ``recusar`` tira o rascunho da fila.
-        Antes, veja o que mudou em coletores(nome, versao, comparar_com)."""
+        """(curador) Põe em uso uma versão de coletor, roteiro ou regra de indicador: aprova o
+        rascunho ou a proposta, ou volta a uma versão anterior. ``recusar`` tira da fila. Regra:
+        ``nome`` é o indicador (desfecho), e ``voltar_ao_pacote`` desfaz a troca; as fichas são
+        refeitas. Antes, veja o que mudou em coletores(nome, versao, comparar_com) ou em
+        regras_de_indicador."""
+        if tipo == "regra":
+            return await _decidir_regra(ctx, nome, versao, acao)
+        if acao == "voltar_ao_pacote" or versao is None:
+            return falha("Falta a versão.", "Mande versao; voltar_ao_pacote é só de regra.")
         colecao = "coletores" if tipo == "coletor" else "roteiros"
         caminho = f"/v1/{colecao}/{quote(nome, safe='')}/{acao}"
         r = await mandar(ctx, "POST", caminho, {"versao": versao})
@@ -272,6 +319,31 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         antes = r.json()["antes"]
         fim = f" Para desfazer: versao={antes}." if antes and antes != versao else ""
         return f"{nome} v{versao} está em uso.{fim}"
+
+    async def _decidir_regra(
+        ctx: Context, indicador: str, versao: int | None, acao: str
+    ) -> str | CallToolResult:
+        nome = quote(indicador, safe="")
+        if acao == "voltar_ao_pacote":
+            r = await mandar(ctx, "POST", f"/v1/indicadores/regras/{nome}/voltar-ao-pacote", {})
+        else:
+            r = await ler(ctx, f"/v1/indicadores/regras/{nome}")
+            if r.status_code != 200:
+                return erro(r)
+            codigo = next((v["id"] for v in r.json()["versoes"] if v["versao"] == versao), None)
+            if codigo is None:
+                return falha("Versão desconhecida.", "Veja as versões em regras_de_indicador.")
+            decisao = {"acao": "aprovar" if acao == "usar" else "recusar"}
+            r = await mandar(ctx, "POST", f"/v1/indicadores/propostas/{codigo}/decidir", decisao)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        if d["estado"] == "recusada":
+            return f"{indicador} v{versao} recusada."
+        n = d["fichas_refeitas"]
+        fichas = "as fichas ainda estão sendo refeitas" if n is None else f"{n} ficha(s) refeita(s)"
+        onde = "do pacote" if d["estado"] == "pacote" else f"da v{d['versao']}"
+        return f"{d['indicador']}: em uso as regras {onde}; {fichas}."
 
     @declarar(servidor, "leitura", "testar_captura", perfis="parsers")
     async def testar_captura(ctx: Context, itens: list[Captura]) -> str | CallToolResult:
@@ -324,40 +396,6 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         return "\n".join(linhas)
 
     # --- Roteiros -------------------------------------------------------------------------
-
-    @declarar(servidor, "leitura", "listar_roteiros", "ver_roteiro", perfis="parsers")
-    async def roteiros(
-        ctx: Context,
-        nome: str | None = None,
-        coletor: str | None = None,
-        fonte: str | None = None,
-        versao: int | None = None,
-    ) -> str | CallToolResult:
-        """(robô, ia ou curador) Como capturar na prática: exemplos para terminal e Jupyter,
-        filtros que funcionam e cuidados de cada fonte. Sem ``nome``, a lista (filtre por
-        ``coletor`` ou ``fonte``); com ``nome``, o texto."""
-        if nome is not None:
-            r = await ler(ctx, f"/v1/roteiros/{quote(nome, safe='')}", versao=versao)
-            if r.status_code != 200:
-                return erro(r)
-            t = r.json()
-            serve = f"Coletores: {', '.join(t['coletores'])}. " if t["coletores"] else ""
-            aviso = "RASCUNHO, sem revisão do curador. " if t["situacao"] == "rascunho" else ""
-            return (
-                f"# {t['titulo']}\n{aviso}{serve}Versões: {_versoes(t['versoes'])}.\n\n{t['texto']}"
-            )
-        r = await ler(ctx, "/v1/roteiros", coletor=coletor, fonte=fonte)
-        if r.status_code != 200:
-            return erro(r)
-        itens = r.json()["roteiros"]
-        if not itens:
-            return "Nenhum roteiro ainda. Guarde o que aprendeu com salvar_roteiro."
-        return "\n".join(
-            f"- {t['nome']} v{t['versao']}: {t['titulo']}"
-            + (f" (coletores: {', '.join(t['coletores'])})" if t["coletores"] else "")
-            + (" [só rascunho]" if t["situacao"] == "rascunho" else "")
-            for t in itens
-        )
 
     @declarar(servidor, "registro", "salvar_roteiro", perfis="parsers")
     async def salvar_roteiro(
@@ -472,72 +510,6 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         d = r.json()
         return (
             f"Proposta {d['id']} ({indicador} v{d['versao']}) gravada: falta o curador decidir "
-            f"com decidir_regra_de_indicador.\n"
+            f'com decidir_versao(tipo="regra").\n'
             + "\n".join([*_nos_casos(d["avaliacao"]), _medida(d["avaliacao"])])
         )
-
-    @declarar(servidor, "decisao", "decidir_regras", "voltar_ao_pacote", perfis="parsers")
-    async def decidir_regra_de_indicador(
-        ctx: Context,
-        acao: Literal["aprovar", "recusar", "voltar_ao_pacote"],
-        codigo: int | None = None,
-        indicador: str | None = None,
-    ) -> str | CallToolResult:
-        """(curador) Decide a proposta ``codigo``: aprovar põe em uso e refaz as fichas. Aprovar
-        uma versão antiga volta a ela; ``voltar_ao_pacote`` (com ``indicador``) desfaz a troca."""
-        if acao == "voltar_ao_pacote":
-            if not indicador:
-                return falha("Falta o indicador.", "Mande indicador, ex.: desfecho.")
-            caminho = f"/v1/indicadores/regras/{quote(indicador, safe='')}/voltar-ao-pacote"
-            r = await mandar(ctx, "POST", caminho, {})
-        else:
-            if codigo is None:
-                return falha("Falta o código.", "Veja as propostas em regras_de_indicador.")
-            r = await mandar(
-                ctx, "POST", f"/v1/indicadores/propostas/{codigo}/decidir", {"acao": acao}
-            )
-        if r.status_code != 200:
-            return erro(r)
-        d = r.json()
-        if d["estado"] == "recusada":
-            return f"Proposta {codigo} recusada."
-        n = d["fichas_refeitas"]
-        fichas = "as fichas ainda estão sendo refeitas" if n is None else f"{n} ficha(s) refeita(s)"
-        onde = "do pacote" if d["estado"] == "pacote" else f"da v{d['versao']}"
-        return f"{d['indicador']}: em uso as regras {onde}; {fichas}."
-
-    @declarar(servidor, "decisao", "scripts_locais", "arquivar_script_local", perfis="parsers")
-    async def arquivar_script_local(
-        ctx: Context, nome: str | None = None, aplicar: bool = False
-    ) -> str | CallToolResult:
-        """(ia vê, curador arquiva) Parsers que só existem nesta instalação. Sem ``nome``, a lista
-        e o que a imagem já supera; com ``nome``, o efeito de tirar de uso, e ``aplicar=true``
-        faz. O arquivo não é apagado."""
-        if nome is None:
-            r = await ler(ctx, "/v1/biblioteca/locais")
-            if r.status_code != 200:
-                return erro(r)
-            itens = r.json()["scripts"]
-        else:
-            caminho = f"/v1/biblioteca/locais/{quote(nome, safe='')}/arquivar"
-            r = await mandar(ctx, "POST", caminho, {"aplicar": aplicar})
-            if r.status_code != 200:
-                return erro(r)
-            itens = [r.json()]
-        if not itens:
-            return "Nenhum script local."
-        linhas = []
-        for s in itens:
-            depois = s["passa_a_valer"]
-            if s["situacao"] == "ignorado":
-                texto = f"parado: a imagem já usa {depois}. Pode arquivar"
-            elif s["situacao"] == "substitui":
-                texto = f"em uso no lugar de {depois}. Arquivar volta ao da imagem"
-            else:
-                texto = "só existe aqui. Arquivar deixa este formato sem ele"
-            if s["disputa"]:
-                texto += f"; disputa o layout com {', '.join(s['disputa'])}"
-            linhas.append(f"- {s['script']}@{s['versao']}: {texto}")
-        if nome:
-            linhas.append("Arquivado." if aplicar else "Nada mudou: repita com aplicar=true.")
-        return "\n".join(linhas)

@@ -435,7 +435,7 @@ não está `fresca` e não tem pedido aberto. Diz só existência e idade, nunca
 
 ## `curadoria` — Agente de IA resolvendo pendências com script novo
 
-Pelo MCP (D-74), com token `ia`: `pendencias` → `amostra_pendencia(grupo_id)` (conteúdo e
+Pelo MCP (D-74), com token `ia`: `pendencias` → `pendencias(grupo_id=7)` (conteúdo e
 schema) → escreva o script → `propor_script(nome, codigo, exemplos, grupo_id)`. Pela API:
 
 ```bash
@@ -572,7 +572,8 @@ curl -X PUT "$URL/v1/roteiros/djen_por_oab" -H "$AUTH" -H 'Content-Type: applica
   "texto": "## Terminal\n\n    uv run djen.py --oab RN1234 --enviar\n\nSó responde no Brasil."}'
 ```
 
-No MCP, `roteiros` e `salvar_roteiro`. Um roteiro pode servir a mais de um coletor. Salvo por `ia`,
+No MCP, `coletores(roteiro="todos")` lista, `coletores(roteiro="djen_por_oab")` traz o texto e
+`salvar_roteiro` guarda. Um roteiro pode servir a mais de um coletor. Salvo por `ia`,
 espera o curador. Nunca escreva senha ou token: diga só o nome da variável.
 
 ## `indicadores` — Corrigir desfecho, liminar ou acordo lido errado
@@ -581,15 +582,15 @@ espera o curador. Nunca escreva senha ou token: diga só o nome da variável.
 2. `propor_regra_de_indicador` com as regras novas e o `texto` que deu errado: diz o que mudaria nele e
    nas últimas fichas, sem gravar. Olhe quem **perde** antes de seguir.
 3. Repita com `gravar=true` e `motivo`. O curador decide em **Scripts › Parsers › Regras** ou com
-   `decidir_regra_de_indicador`; as fichas são refeitas na hora.
+   `decidir_versao(tipo="regra", nome="desfecho", versao=...)`; as fichas são refeitas na hora.
 4. Padrão é escrito sem acento e em minúsculas, com repetição limitada (`.{0,120}`). `trecho:
    "dispositivo"` lê só a parte que decide.
 
 ## `scripts-locais` — Arquivar parser que a imagem já superou
 
-`arquivar_script_local` lista os parsers que só existem nesta instalação e diz quais estão parados
-porque a imagem traz versão igual ou mais nova. Com `nome`, mostra o que passa a valer; com
-`aplicar=true` (curador), tira de uso. O arquivo vai para `pacote-local/arquivados`. Depois, use
+`consultar_script(locais=true)` lista os parsers que só existem nesta instalação e diz quais estão
+parados porque a imagem traz versão igual ou mais nova. `decidir_proposta(script=..., acao="arquivar")`
+(curador) mostra o que passa a valer; com `aplicar=true`, tira de uso. O arquivo vai para `pacote-local/arquivados`. Depois, use
 `reanalisar(defasadas=true)` para ver se alguma ficha muda.
 
 ## `amostras` — Programar e testar com dados reais da produção

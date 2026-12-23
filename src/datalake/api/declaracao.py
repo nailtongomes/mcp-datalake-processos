@@ -51,6 +51,14 @@ FERRAMENTAS: dict[str, Ferramenta] = {}
 # Nome antigo -> como se chama agora (D-161). Quem guardou o nome recebe o caminho certo em vez
 # de "ferramenta desconhecida"; um teste confere se cada caminho existe.
 SUBSTITUIDAS = {
+    "amostra_pendencia": "pendencias(grupo_id=...)",
+    "arquivar_script_local": 'decidir_proposta(script=..., acao="arquivar"); a lista: '
+    "consultar_script(locais=true)",
+    "decidir_regra_de_indicador": 'decidir_versao(tipo="regra", nome=..., versao=...)',
+    "descartar_pendencia": 'decidir_pendencia(acao="descartar", motivo=...)',
+    "exportar_ab2l": 'ficha_processo(numero=..., formato="ab2l")',
+    "reprocessar_grupo": 'decidir_pendencia(acao="reprocessar", grupo_id=...)',
+    "roteiros": 'coletores(roteiro="todos")',
     "intimacoes_com_prazo": 'agenda(ver="prazos")',
     "acompanhar_sinal": "listar_sinais(sinal_id=...)",
     "arquivos_processo": "documentos_processo(numero=...): os PDFs vêm em arquivos",
@@ -155,6 +163,23 @@ def com_dados(texto: str, conteudo: Any) -> CallToolResult:
         content=[TextContent(type="text", text=texto)],
         structured_content=conteudo if isinstance(conteudo, dict) else {"itens": conteudo},
     )
+
+
+def scripts_locais(itens: list[dict[str, Any]]) -> str:
+    """Os parsers que só existem nesta instalação e o que acontece ao arquivar cada um (D-134)."""
+    linhas = []
+    for s in itens:
+        depois = s["passa_a_valer"]
+        if s["situacao"] == "ignorado":
+            texto = f"parado: a imagem já usa {depois}. Pode arquivar"
+        elif s["situacao"] == "substitui":
+            texto = f"em uso no lugar de {depois}. Arquivar volta ao da imagem"
+        else:
+            texto = "só existe aqui. Arquivar deixa este formato sem ele"
+        if s["disputa"]:
+            texto += f"; disputa o layout com {', '.join(s['disputa'])}"
+        linhas.append(f"- {s['script']}@{s['versao']}: {texto}")
+    return "\n".join(linhas) or "Nenhum script local."
 
 
 def em_markdown() -> str:

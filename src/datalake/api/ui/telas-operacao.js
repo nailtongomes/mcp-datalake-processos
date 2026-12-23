@@ -5,11 +5,12 @@ Object.assign(OPERACAO, {
     const h = await api("/v1/curadoria/hoje");
     contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1));
     const curador = eu.papel === "curador";
-    const exemplo = (e) => typeof e === "string" ? `<button class="mini" data-processo="${esc(e)}">${esc(e)}</button>` : `<span class="chip">${esc(typeof e === "object" ? Object.values(e).filter((v) => v != null).join(" · ") : "#" + e)}</span>`;
+    const exemplo = (e) => typeof e === "string" && !/^\w*[a-z]\w*$/i.test(e) ? `<button class="mini" data-processo="${esc(e)}">${esc(e)}</button>` : `<span class="chip">${esc(e?.script ? `${e.script} v${e.versao}` : typeof e === "object" ? Object.values(e).filter((v) => v != null).join(" · ") : typeof e === "number" ? "#" + e : e)}</span>`;
     const acao = (i) => i.tipo === "conflitos" ? '<button class="mini" data-conflitos="1">ver e decidir</button>'
       : i.tipo === "releituras" || i.tipo === "sem_captura" ? '<button class="mini" data-releituras="1">ver o que sai</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
+      : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
     op(`<div class="cartao"><h2>${BOLA[h.eficiencia.situacao]} ${esc(h.eficiencia.frase)}</h2>
         <table><tbody>${h.eficiencia.sinais.map((s) => `<tr title="Meta: ${esc(s.meta)}"><td>${BOLA[s.situacao]}</td><td><b>${esc(s.pergunta)}</b><br><span class="apagado">${esc(s.texto)}</span></td></tr>`).join("")}</tbody></table></div>
@@ -26,6 +27,7 @@ Object.assign(OPERACAO, {
       try {
         if (b.dataset.processo) await abrir(b.dataset.processo);
         if (b.dataset.reabrir) { await enviar("/v1/tarefas:devolver", {reabrir: JSON.parse(b.dataset.reabrir)}); return await OPERACAO.hoje(); }
+        if (b.dataset.troca) await verProposta(+b.dataset.troca);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
         if (b.dataset.parciais) {

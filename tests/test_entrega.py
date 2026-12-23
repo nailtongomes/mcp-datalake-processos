@@ -28,6 +28,7 @@ from datalake.api.robo import (
     capturar,
 )
 from datalake.api.robo import main as robo_main
+from datalake.atendimento import Presenca
 from datalake.config import Settings
 from datalake.schema import brutos
 from datalake.schema import pedidos as fila
@@ -103,7 +104,13 @@ def test_do_pedido_a_ficha_com_a_mesma_chamada(cliente: Cliente) -> None:
     r = um(cliente, h, FORA, pecas=["capa"])
     assert r["situacao"] == "capturando" and "ficha" not in r
     assert r["pedidos"] == [
-        {"peca": "capa", "situacao": "capturando", "previsao": None, "motivo": "na fila dos robôs"}
+        {
+            "peca": "capa",
+            "situacao": "capturando",
+            "previsao": None,
+            "parada": True,
+            "motivo": "na fila, mas nenhum robô está atendendo este tribunal agora",
+        }
     ]
     assert abertos(cliente) == [(FORA, "capa")]
     # Repetir acompanha: nem pedido novo, nem protocolo novo.
@@ -254,12 +261,18 @@ def test_segredo_sem_captura_nao_gasta_robo(cliente: Cliente) -> None:
 
 
 def test_previsao_so_com_amostra() -> None:
-    d = entrega.descrever("capa", "encaminhada", "aberto", 0, {}, agora=2 * DIA)
+    com_robo = Presenca([("pje", 2 * DIA, frozenset())], 2 * DIA)
+    f = entrega.Fila(presenca=com_robo)
+    d = entrega.descrever("capa", "encaminhada", "aberto", 0, f, sistema="pje", agora=2 * DIA)
     assert d["previsao"] is None and "mais tempo que o normal" in d["motivo"]
-    medidos = {"capa": {"tipico_minutos": 4, "ate_minutos": 30}}
-    d = entrega.descrever("capa", "encaminhada", "reservado", 0, medidos, agora=20 * 60)
+    assert "parada" not in d
+    f = entrega.Fila({("pje", "capa"): {"tipico_minutos": 4, "ate_minutos": 30}})
+    d = entrega.descrever("capa", "encaminhada", "reservado", 0, f, sistema="pje", agora=20 * 60)
     assert d["previsao"]["tipico_minutos"] == 4 and "normal" not in d["motivo"]
-    d = entrega.descrever("capa", "encaminhada", "atendido", 0, medidos, liberado=False)
+    # O tempo de um tribunal não vale para outro.
+    d = entrega.descrever("capa", "encaminhada", "reservado", 0, f, sistema="eproc", agora=60)
+    assert d["previsao"] is None
+    d = entrega.descrever("capa", "encaminhada", "atendido", 0, f, liberado=False)
     assert d["situacao"] == "em_analise" and "previsao" not in d
     assert entrega.do_conjunto(["pronto", "nao_deu", "capturando"]) == "capturando"
     assert entrega.do_conjunto([]) == "pronto"

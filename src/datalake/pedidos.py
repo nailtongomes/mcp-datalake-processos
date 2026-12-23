@@ -35,7 +35,7 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, estados, eventos, pausas
+from . import atendimento, coletores, estados, eventos, pausas
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
@@ -249,7 +249,9 @@ async def atender(
                 pedidos.c.id.in_(ids)
             )
         )
-        await pausas.retomar(conn, [s for s in fontes if s])
+        no_ar = {s for s in fontes if s}
+        await pausas.retomar(conn, sorted(no_ar))
+        await atendimento.marcar(conn, sorted(no_ar), "entrega", agora=agora)
         await conn.execute(
             update(pedidos)
             .where(pedidos.c.id.in_(ids))
@@ -642,9 +644,10 @@ async def reservar(
     (D-177)."""
     agora = time.time()
     await varrer(conn, agora, max_tentativas)
+    tw = tribunais_do_sistema(bib, sistema) | set(tribunais or [])
+    await atendimento.marcar(conn, [sistema], worker, tw, agora)
     if any(p["sistema"] == sistema for p in await pausas.atuais(conn, agora)):
         return []
-    tw = tribunais_do_sistema(bib, sistema) | set(tribunais or [])
     destino = pedidos.c.sistema == sistema
     if tw:
         nao_descartou = text(

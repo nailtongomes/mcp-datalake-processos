@@ -85,12 +85,11 @@ def catalogo(
             "expira_em": ident.expira_em,
         }
     if papel == "supervisor":
-        limites["amostra_pendencia"] = {"sanitizar": True}
+        limites["pendencias"] = {"sanitizar": True}
         limites["inspecionar_captura"] = {"sanitizar": True}
     if papel == "ia":
         limites["reanalisar"] = {"aplicar": False}
         limites["resolver_conflitos"] = {"aplicar": False}
-        limites["arquivar_script_local"] = {"nome": None}
     if ident.escopo is not None:
         # O cliente pede com solicitar_captura; duas ferramentas para o mesmo fim confundem.
         permitidas -= {"frescor", "pedir"}

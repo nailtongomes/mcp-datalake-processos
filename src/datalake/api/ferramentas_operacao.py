@@ -12,7 +12,7 @@ import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult
 
-from .declaracao import declarar
+from .declaracao import declarar, scripts_locais
 from .servidor_mcp import Api, Limite, cnj_no_caminho, erro, falha
 
 # visão -> rota e os argumentos que ela aceita, com o nome de cada um na rota.
@@ -151,7 +151,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         return _notas(r.json()) if visao == "notas" else r.text
 
     @declarar(
-        servidor, "leitura", "biblioteca", "script_atual", "historico_script", perfis="parsers"
+        servidor,
+        "leitura",
+        "biblioteca",
+        "script_atual",
+        "historico_script",
+        "scripts_locais",
+        perfis="parsers",
     )
     async def consultar_script(
         ctx: Context,
@@ -159,10 +165,17 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         versoes: bool = False,
         versao: int | None = None,
         comparar_com: int | None = None,
+        locais: bool = False,
     ) -> str | CallToolResult:
         """Os parsers. Sem ``nome``, a biblioteca; com ``nome``, o código em uso, a versão e o
         schema. ``versoes=true`` lista as versões guardadas; ``versao`` traz o código de uma, e
-        ``comparar_com`` mostra o que mudou entre as duas."""
+        ``comparar_com`` mostra o que mudou entre as duas. ``locais=true``: os que só existem nesta
+        instalação e os que a imagem já superou."""
+        if locais:
+            if nome or versoes or versao is not None or comparar_com is not None:
+                return falha("locais vai sozinho.", "Mande só locais=true.")
+            r = await ler(ctx, "/v1/biblioteca/locais")
+            return scripts_locais(r.json()["scripts"]) if r.status_code == 200 else erro(r)
         if not nome:
             if versoes or versao is not None or comparar_com is not None:
                 return falha("Falta o nome do script.", "Sem nome, consultar_script lista todos.")

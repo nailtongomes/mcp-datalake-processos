@@ -530,7 +530,8 @@ async def defasadas(
     fonte: str | None = None,
     depois_de: str | None = None,
 ) -> dict[str, Any]:
-    """Entidades cuja versão vigente de alguma chave veio de um script mais velho que o atual.
+    """Entidades cuja versão vigente de alguma chave veio de outra versão do script: a mais velha
+    ou a que foi desfeita (D-183).
 
     Em ordem de número; um lote grande avança por ``proximo`` (D-109). A que já foi relida e
     espera decisão, ou não tem mais a captura, sai da conta e vai em ``esperando`` (D-149)."""
@@ -552,7 +553,7 @@ async def defasadas(
                 vigentes,
                 and_(limpos.c.chave == vigentes.c.chave, limpos.c.versao == vigentes.c.versao),
             )
-            filtro = filtro.where(limpos.c.script == nome, limpos.c.script_versao < s.versao)
+            filtro = filtro.where(limpos.c.script == nome, limpos.c.script_versao != s.versao)
             if fonte:
                 filtro = filtro.where(limpos.c.fonte == fonte)
             achadas = (await conn.execute(filtro.distinct().order_by(limpos.c.entidade))).scalars()
@@ -660,6 +661,17 @@ def comparar_campos(antes: Any, depois: Any) -> dict[str, Any]:
     return {"totais": totais, "caminhos": caminhos}
 
 
+def trocou_valor(antes: Any, depois: Any) -> bool:
+    """Algum valor que já existia ficou diferente? Preencher o vazio e acrescentar não contam."""
+    if isinstance(antes, dict) and isinstance(depois, dict):
+        return any(trocou_valor(v, depois.get(k)) for k, v in antes.items())
+    if isinstance(antes, list) and isinstance(depois, list):
+        return len(depois) < len(antes) or any(
+            trocou_valor(a, b) for a, b in zip(antes, depois, strict=False)
+        )
+    return antes not in (None, "", [], {}) and (antes != depois or type(antes) is not type(depois))
+
+
 async def backtest(
     db: Database,
     bib: Biblioteca,
@@ -670,12 +682,14 @@ async def backtest(
     *,
     referencia: Isolado | None = None,
     proposta: Biblioteca | None = None,
+    desde: float | None = None,
 ) -> dict[str, Any]:
     """Compara o script candidato com a versão em produção, sobre capturas reais guardadas.
 
     ``base``: o retrato da versão em produção (tabela ``scripts``, D-08); sem ele, compara com o
     script da biblioteca carregada. Nada é gravado. A CLI compara scripts individuais.
-    Na API usamos as duas bibliotecas com o formato e motor reais.
+    Na API usamos as duas bibliotecas com o formato e motor reais. ``desde``: só as capturas que
+    chegaram depois (o vigia da troca, D-183).
     """
     cand = _candidato(candidato)
     base_c = _candidato(base) if base else None
@@ -688,6 +702,8 @@ async def backtest(
     ]
     if candidato.formatos and proposta is None:
         condicoes.append(brutos.c.formato.in_(candidato.formatos))
+    if desde is not None:
+        condicoes.append(brutos.c.recebido_em >= desde)
     async with db.leitura() as conn:
         linhas = (
             await conn.execute(
@@ -703,7 +719,7 @@ async def backtest(
                 .limit(amostra)
             )
         ).all()
-    com_perda = trocas = 0
+    com_perda = trocas = valores = 0
     saindo: Counter[str] = Counter()  # o que sai -> em quantas capturas
     contagem: dict[str, int] = {}
     exemplos: dict[str, list[dict[str, Any]]] = {}
@@ -742,6 +758,7 @@ async def backtest(
                 saindo.update({p.split("[")[0] for p in saem})
             if diferencas["caminhos"]:
                 situacao = "mudou"
+                valores += trocou_valor(r_base.dados, r_cand.dados)
         contagem[situacao] = contagem.get(situacao, 0) + 1
         if situacao in ("igual", "ignorado") or len(exemplos.get(situacao, [])) >= 5:
             continue
@@ -770,6 +787,7 @@ async def backtest(
         "contagem": contagem,
         "exemplos": exemplos,
         "trocas": trocas,
+        "valores_trocados": valores,
         "perdas": com_perda,
         "perde": dict(saindo.most_common()),
         "piorou": contagem.get("piorou", 0),

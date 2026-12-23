@@ -619,7 +619,7 @@ class Pipeline:
             return res.rowcount or 0
 
     async def _reservar(self, limite: int) -> list[Any]:
-        async with self.db.escrita() as conn:
+        async with self.db.escrita(fundo=True) as conn:
             linhas = (
                 await conn.execute(
                     select(*_COLUNAS_BRUTO)
@@ -672,7 +672,7 @@ class Pipeline:
             candidatos = self.biblioteca.candidatos(bruto.tipo, bruto.formato, bruto.motor)
             saida = await self.executor.executar(texto, candidatos)
             if saida["status"] == "interrompido":
-                async with self.db.escrita() as conn:
+                async with self.db.escrita(fundo=True) as conn:
                     await conn.execute(
                         update(brutos)
                         .where(brutos.c.id == bruto.id)
@@ -683,7 +683,7 @@ class Pipeline:
         agora = time.time()
         ruido = self._ruido(bruto, texto, r.motivo)
         atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": tentativas})
-        async with self.db.escrita() as conn:
+        async with self.db.escrita(fundo=True) as conn:
             if ruido:
                 await conn.execute(
                     update(brutos)

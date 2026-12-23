@@ -2081,3 +2081,49 @@ Completa D-08, D-48 e D-168. Cada tentativa era uma ida e volta ao serviço, com
   A máscara evita espalhar dado sem querer; não é barreira: quem testa um parser numa captura vê o que ele extrai.
 - A pasta nasce com um `.gitignore` que recusa tudo, porque os casos são dados reais.
 - O código baixado roda sem isolamento na máquina de quem baixou. O programa avisa: leia antes.
+
+## Você decide menos, com menos risco (0.23.0)
+
+**D-180. Quem espera resposta passa na frente do trabalho de fundo.**
+Completa D-105. O SQLite tem um escritor por vez. Por ordem de chegada, quem enviava uma captura esperava o lote inteiro
+do worker ser publicado.
+
+- A fila de escrita tem frente (API e MCP) e fundo (publicar capturas, reler e reconsolidar fichas, manutenção).
+- A cada quatro escritas da frente, uma do fundo entra. O fundo nunca para.
+- Nada muda no que é gravado nem na garantia de cada transação. Só a ordem.
+
+**D-181. Previsão só com a fila andando.**
+Completa D-35 e D-177. O cliente lia “na fila dos robôs”, com um prazo, mesmo sem robô nenhum ligado.
+
+- Quem consulta a fila de uma fonte deixa um rastro, mesmo com a fila vazia. Entregar também conta.
+- Duas horas sem rastro: a peça vem com `parada: true`, sem previsão, e o motivo diz que ninguém atende aquele tribunal
+  agora e quando o último passou. O curador é avisado no mesmo prazo, não mais em um dia.
+- A previsão é a mediana daquela fonte e daquela peça, não a da base toda.
+
+**D-182. A correção que só acrescenta pode valer sem esperar o curador.**
+Muda D-48, D-73 e D-176 onde diziam que toda aprovação é do curador. Nasce **desligada** e é ligada por parser, só pelo curador.
+
+- Vale a proposta que: passa em todos os testes de hoje, sem exceção; corrige um parser que já existe; foi comparada em pelo
+  menos cinco capturas guardadas; não tira nem **muda** o valor de nenhum campo; e lê algo a mais.
+- Parser novo, valor trocado e perda de dado continuam esperando. A resposta à IA diz por que espera.
+- Enquanto a troca anterior do mesmo parser está em observação, a próxima espera o curador.
+- Fica na auditoria como “aprovação automática”, aparece em Hoje por três dias e se desfaz com um clique.
+
+**D-183. Toda troca de parser é observada.**
+Completa D-82 e D-149. Os testes olham o passado; o layout que quebra pode chegar amanhã.
+
+- Nas primeiras 20 capturas, ou por sete dias, o serviço compara o que o parser novo leu com o que o anterior leria **da
+  mesma captura**. Assim, uma mudança do site não é confundida com defeito da troca.
+- Piora é captura que deixou de ser lida ou campo que deixou de vir. Perda que o curador aceitou não conta.
+- A que entrou sozinha é desfeita sozinha, e a aprovação automática daquele parser para até alguém religar. A que o curador
+  aprovou só avisa.
+- Desfazer relê as fichas que o parser desfeito leu e devolve à fila o que ele não entendeu.
+
+**D-184. Uma ferramenta por assunto, também para decidir.**
+Completa D-161 e D-178. Eram 76 ferramentas e são 70. O teto do teste desceu junto.
+
+- `pendencias(grupo_id)` traz as amostras; `decidir_pendencia` reprocessa ou descarta.
+- `decidir_versao` decide coletor, roteiro e regra de indicador. `decidir_proposta` também liga a aprovação automática e
+  arquiva parser local; a lista deles está em `consultar_script(locais=true)`.
+- `coletores(roteiro)` lê os roteiros. `ficha_processo(formato="ab2l")` exporta.
+- Os nomes antigos ensinam o novo. A permissão continua sendo a da rota: quem não decide não vê a ferramenta de decidir.

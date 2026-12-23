@@ -87,11 +87,13 @@ def hora(instante: float) -> str:
     return f"{d:%d/%m} às {relogio}"
 
 
-def para_o_cliente(motivo: str, ate: float | None) -> str:
+def quando(instante: float) -> str:
+    """ "às 14h30", ou, noutro dia, "em 24/12 às 14h30"."""
+    texto = hora(instante)
+    return f"em {texto}" if "/" in texto else f"às {texto}"
+
+
+def para_o_cliente(motivo: str, ate: float | None = None) -> str:
     if motivo == FORA_DO_AR and ate:
-        quando = hora(ate)
-        return (
-            "o site do tribunal está fora do ar; tentamos de novo "
-            f"{'em' if '/' in quando else 'às'} {quando}"
-        )
+        return f"o site do tribunal está fora do ar; tentamos de novo {quando(ate)}"
     return "estamos renovando o nosso acesso a este tribunal"

@@ -2,6 +2,58 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.23.0 • Você decide menos, com menos risco
+
+Decisões: D-180 a D-184.
+
+### Correção segura entra sozinha, se você quiser
+
+Em **Scripts › Parsers**, abra um parser e marque “Aprovar sozinho o que é seguro”. Vem desligado.
+
+| A proposta | O que acontece |
+| --- | --- |
+| Lê mais, sem tirar nem mudar nada, em pelo menos cinco capturas guardadas | Vale na hora e aparece em **Hoje**, com o botão de desfazer |
+| Muda um valor, tira um dado ou é um parser novo | Espera você, como antes, e a IA lê o motivo |
+
+### Toda troca de parser é observada
+
+Nas primeiras 20 capturas depois da troca, o serviço compara o parser novo com o anterior na mesma captura. Se piorou, a que
+entrou sozinha é desfeita e as fichas são relidas. A que você aprovou vira aviso no topo de **Hoje**.
+
+### O cliente sabe quando a fila está parada
+
+Antes, o pedido dizia “na fila dos robôs”, com um prazo, mesmo sem robô ligado. Agora diz que ninguém está atendendo aquele
+tribunal e quando o último passou, com `parada: true` e sem prazo inventado. A previsão usa o tempo real de cada tribunal.
+Você é avisado em duas horas, não mais em um dia.
+
+### Resposta mais rápida com a base ocupada
+
+Quem envia, pede ou etiqueta passa na frente do trabalho de fundo. No teste de carga do CI, 95% das respostas caíram de cerca
+de 1,3 segundo para cerca de meio segundo.
+
+### Correção
+
+Desfazer uma troca de parser não relia as fichas que o parser desfeito tinha lido. Agora relê.
+
+### O que mudou de nome no MCP
+
+| Antes | Agora |
+| --- | --- |
+| `amostra_pendencia` | `pendencias(grupo_id=...)` |
+| `reprocessar_grupo`, `descartar_pendencia` | `decidir_pendencia(acao=...)` |
+| `decidir_regra_de_indicador` | `decidir_versao(tipo="regra", ...)` |
+| `arquivar_script_local` | `decidir_proposta(script=..., acao="arquivar")`; a lista está em `consultar_script(locais=true)` |
+| `roteiros` | `coletores(roteiro="todos")` |
+| `exportar_ab2l` | `ficha_processo(formato="ab2l")` |
+
+São 70 ferramentas, contra 76. Quem chamar os nomes antigos recebe o novo na resposta. As rotas da API não mudaram.
+
+### Atualização
+
+- A migração 0022 cria duas tabelas pequenas. Faça o backup antes: a versão anterior não abre o banco migrado.
+- Nada passa a valer sozinho: a aprovação automática começa desligada em todos os parsers.
+- Logo depois de subir, um pedido pode aparecer como parado até o robô passar pela fonte pela primeira vez.
+
 ## 0.22.0 • Um agente de IA que trabalha sozinho
 
 Decisões: D-176 a D-179.

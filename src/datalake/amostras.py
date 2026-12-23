@@ -73,6 +73,8 @@ FORA = (
     "agentes_dia",
     "pausas",
     "tarefas",
+    "atendimentos",
+    "aprovacoes_automaticas",
 )
 
 

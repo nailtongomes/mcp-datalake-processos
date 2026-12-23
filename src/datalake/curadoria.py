@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import (
+    atendimento,
     coletores,
     conhecimento,
     consultas,
@@ -26,6 +27,7 @@ from . import (
     regras,
     releitura,
     tarefas,
+    trocas,
     versionados,
     vigias,
 )
@@ -249,6 +251,53 @@ def _item(
     }
 
 
+def _das_trocas(feitas: list[dict[str, Any]], agora: float) -> list[dict[str, Any]]:
+    """O que o vigia achou nas trocas de parser (D-183) e o que entrou sem esperar ninguém."""
+    itens = []
+    for t in feitas:
+        if t["situacao"] == trocas.PIOROU and t["em_uso"]:
+            itens.append(
+                _item(
+                    "troca_piorou",
+                    1,
+                    f"{t['script']}@{t['versao']} lê pior que o anterior: {t['piora']}",
+                    1,
+                    [t],
+                    "decidir_proposta",
+                    {"proposta_id": t["id"], "acao": "reverter", "motivo": "lê pior"},
+                    decide="curador",
+                )
+            )
+    novas = [t for t in feitas if t["em"] > agora - 3 * DIA and t["automatica"]]
+    if voltaram := [t for t in novas if t["situacao"] == trocas.DESFEITA]:
+        nomes = ", ".join(f"{t['script']}@{t['versao']}" for t in voltaram)
+        itens.append(
+            _item(
+                "trocas_desfeitas",
+                2,
+                f"Entrou sozinho, piorou e foi desfeito: {nomes}. A aprovação automática parou",
+                len(voltaram),
+                voltaram,
+                "propostas_de_script",
+                {"proposta_id": voltaram[0]["id"]},
+            )
+        )
+    if ficaram := [t for t in novas if t["em_uso"]]:
+        nomes = ", ".join(f"{t['script']}@{t['versao']}" for t in ficaram[:3])
+        itens.append(
+            _item(
+                "trocas_automaticas",
+                3,
+                f"Correções que entraram sem esperar você, nos últimos 3 dias: {nomes}",
+                len(ficaram),
+                ficaram,
+                "propostas_de_script",
+                {"proposta_id": ficaram[0]["id"]},
+            )
+        )
+    return itens
+
+
 async def hoje(
     conn: AsyncConnection,
     retrato: dict[str, Any],
@@ -313,29 +362,50 @@ async def hoje(
         )
 
     f = pedidos.c
-    parado = (f.estado.in_(EM_ABERTO)) & (f.criado_em < agora - DIA)
-    filas = (
-        await conn.execute(
-            select(func.coalesce(f.sistema, "(sem sistema)").label("sistema"), func.count())
-            .where(parado)
-            .group_by(f.sistema)
-            .order_by(func.count().desc())
+    velho = f.criado_em < agora - DIA
+    na_fila = await conn.execute(
+        select(
+            f.sistema,
+            f.tribunal,
+            func.count().label("n"),
+            func.count().filter(velho).label("velhos"),
         )
-    ).all()
+        .where(f.estado.in_(EM_ABERTO), f.criado_em < agora - atendimento.PRESENTE)
+        .group_by(f.sistema, f.tribunal)
+    )
+    paradas = await pausas.atuais(conn, agora)
+    com_motivo = {p["sistema"] for p in paradas}
+    presenca = await atendimento.ler(conn, agora)
+    filas: dict[str, dict[str, Any]] = {}
+    for r in na_fila:
+        # Com robô passando, um dia ainda é fila; sem ninguém, duas horas já é problema (D-181).
+        sozinha = r.sistema not in com_motivo and not presenca.atende(r.sistema, r.tribunal)
+        n = r.n if sozinha else r.velhos
+        if not n:
+            continue
+        x = filas.setdefault(r.sistema or "(sem sistema)", {"pedidos": 0, "sem_robo": False})
+        x["pedidos"] += n
+        x["sem_robo"] |= sozinha
     if filas:
+        maiores = sorted(filas.items(), key=lambda kv: -kv[1]["pedidos"])
+        orfas = [nome for nome, x in maiores if x["sem_robo"]]
+        titulo = "Pedidos de captura há mais de um dia na fila"
+        if orfas:
+            titulo = f"Pedidos parados: nenhum robô atende {', '.join(orfas[:3])}" + (
+                f" e mais {len(orfas) - 3}" if len(orfas) > 3 else ""
+            )
         itens.append(
             _item(
                 "pedidos_parados",
                 2,
-                "Pedidos de captura há mais de 24 h na fila: nenhum robô pegou",
-                sum(r[1] for r in filas),
-                [{"sistema": r[0], "pedidos": r[1]} for r in filas],
+                titulo,
+                sum(x["pedidos"] for x in filas.values()),
+                [{"sistema": nome, **x} for nome, x in maiores],
                 "situacao_do_servico",
                 {},
             )
         )
 
-    paradas = await pausas.atuais(conn, agora)
     if sem_login := [p for p in paradas if p["motivo"] == pausas.LOGIN_VENCIDO]:
         nomes = ", ".join(p["sistema"] for p in sem_login)
         itens.append(
@@ -442,6 +512,8 @@ async def hoje(
             _item("parsers", 2, titulo, total, ids, "propostas_de_script", lido, "curador")
         )
 
+    itens += _das_trocas(await trocas.recentes(conn), agora)
+
     espera = await releitura.pendentes(conn, EXEMPLOS)
     if espera["total"]:
         sai = ", ".join(f"{campo} ({n})" for campo, n in list(espera["sai"].items())[:4])
@@ -504,9 +576,9 @@ async def hoje(
             )
         )
 
-    for tipo, tabela, titulo in (
-        ("coletores", tabelas.coletores, "Coletores salvos pela IA esperando aprovação"),
-        ("roteiros", tabelas.roteiros, "Roteiros salvos pela IA esperando aprovação"),
+    for tipo, tabela, argumento, titulo in (
+        ("coletores", tabelas.coletores, "nome", "Coletores salvos pela IA esperando aprovação"),
+        ("roteiros", tabelas.roteiros, "roteiro", "Roteiros salvos pela IA esperando aprovação"),
     ):
         if novos := await versionados.rascunhos(conn, tabela):
             itens.append(
@@ -516,8 +588,8 @@ async def hoje(
                     titulo,
                     len(novos),
                     novos,
-                    tipo,
-                    {"nome": novos[0]["nome"], "versao": novos[0]["versao"]},
+                    "coletores",
+                    {argumento: novos[0]["nome"], "versao": novos[0]["versao"]},
                     decide="curador",
                 )
             )
@@ -574,8 +646,8 @@ async def hoje(
                 "Scripts locais que a imagem já superou: dá para arquivar",
                 len(parados),
                 list(parados),
-                "arquivar_script_local",
-                {"nome": parados[0]},
+                "decidir_proposta",
+                {"script": parados[0], "acao": "arquivar"},
                 decide="curador",
             )
         )

@@ -25,6 +25,9 @@ curl -X POST "$URL/v1/processos" -H "Authorization: Bearer $TOKEN" \
 Também dá para pedir a petição inicial ou a cópia integral em PDF. Se o seu acesso pede aprovação, o pedido espera a equipe,
 e a resposta diz isso.
 
+Enquanto espera, cada peça traz a `situacao`, o `motivo` em português e, quando a fila anda, a `previsao` pelo tempo real
+daquele tribunal. Com `parada: true` não há previsão: o tribunal está fora do ar ou ninguém o está atendendo agora.
+
 Ao agente, peça em português: “pegue o processo 0801234-56.2024.8.20.0001 e resuma”, “o que mudou na minha carteira desde
 segunda?”, “quais audiências tenho nos próximos 15 dias?”.
 

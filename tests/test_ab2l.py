@@ -166,7 +166,7 @@ def test_mcp_e_painel(cliente: Cliente) -> None:
     _base(cliente)
     prompt = _rpc(cliente, "ia", "prompts/get", {"name": "diagnosticar_ab2l"}).json()
     assert "inspecionar_captura" in prompt["result"]["messages"][0]["content"]["text"]
-    assert CNJ in _ferramenta(cliente, "leitor_a", "exportar_ab2l", entidade=CNJ)
+    assert CNJ in _ferramenta(cliente, "leitor_a", "ficha_processo", numero=CNJ, formato="ab2l")
     assert cliente.get(f"/v1/entidades/{CNJ}/ab2l", "leitor_b").status_code == 404
     html = cliente.http.get("/ui").text
     assert "data-ab2l" in html and "data-inspecao" in html and "sanitizar=true" in html

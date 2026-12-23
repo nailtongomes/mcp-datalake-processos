@@ -217,6 +217,10 @@ class DecisaoIn(BaseModel):
     )
 
 
+class AutomaticaIn(BaseModel):
+    ligada: bool
+
+
 class ReleituraIn(BaseModel):
     acao: Literal["aceitar", "manter"]
     motivo: str = Field(min_length=3, max_length=500)

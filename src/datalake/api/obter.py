@@ -99,7 +99,7 @@ def registrar(
         """(visível, peça -> situação). Peça com ``None`` ainda precisa ser pedida."""
         visivel = ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo)
         feitos = (await entrega.ultimos(conn, [nome], ident.escopo)).get(nome, {})
-        medidos: dict[str, dict[str, int]] | None = None
+        andamento: entrega.Fila | None = None
         saida: dict[str, dict[str, Any] | None] = {}
         for peca in pecas:
             ultimo = feitos.get(peca)
@@ -124,16 +124,17 @@ def registrar(
             if s == entrega.PRONTO or (s == entrega.NAO_DEU and not recente):
                 saida[peca] = None
                 continue
-            if medidos is None:
-                medidos = await entrega.tempos(conn)
+            if andamento is None:
+                andamento = await entrega.fila_agora(conn)
             saida[peca] = entrega.descrever(
                 peca,
                 ultimo["estado"],
                 ultimo["captura"],
                 ultimo["criado_em"],
-                medidos,
+                andamento,
+                sistema=ultimo["sistema"],
+                tribunal=ultimo["tribunal"],
                 liberado=visivel,
-                pausa=ultimo["pausa"],
             )
         return visivel, saida
 

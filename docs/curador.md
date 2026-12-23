@@ -15,6 +15,8 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 | Tarefa que um agente devolveu | Ele não conseguiu, e diz por quê | Resolver ou oferecer de novo |
 | Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta |
 | Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
+| Fila sem robô | Há pedido esperando e ninguém passa por aquela fonte há duas horas | Ligar o robô ou capturar na sua máquina |
+| Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
 
@@ -42,7 +44,7 @@ Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o 
 ou ler os textos. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
 Ele pergunta qual é a próxima tarefa, faz e repete até não haver mais nada. O que não conseguir volta para **Hoje**, com o
-motivo. Aprovar parser, aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
+motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
 entregou e acertou em 30 dias.
 
 Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você.
@@ -67,6 +69,14 @@ O controle depende de um robô que atenda aquela fonte. Sem captura por um dia e
 
 A IA propõe, o serviço testa em todos os casos e em capturas reais, sem mudar nada. Em **Parsers › Propostas** você vê o que
 melhora e o que se perde, e decide. Ficam guardadas as versões anteriores, para voltar.
+
+**Para não decidir o óbvio**, abra o parser em **Scripts › Parsers** e marque “Aprovar sozinho o que é seguro”. Vale só a
+correção que lê mais e não tira nem muda nada em nenhuma captura guardada, com pelo menos cinco para comparar. O resto
+continua esperando você. O que entrou assim aparece em **Hoje** por três dias, com o botão de desfazer.
+
+**Depois de toda troca**, o serviço compara as primeiras capturas que chegam com o que o parser anterior leria delas. Piorou?
+A que entrou sozinha é desfeita sozinha, e aquele parser para de aprovar até você religar. A que você aprovou vira aviso.
+
 [Roteiro de reparo](reparo-local.md) · [diagnóstico de uma ficha](diagnostico-ab2l.md) ·
 [carga histórica](operacao-mcp.md) · [supervisão](supervisao.md)
 
