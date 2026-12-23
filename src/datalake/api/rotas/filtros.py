@@ -1,0 +1,99 @@
+"""Os filtros da base, iguais em toda rota que lista, conta, exporta ou etiqueta."""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated, Any, Literal
+
+from fastapi import Depends, Query
+
+from ... import analises, faltas
+from ...analises import Filtro
+
+
+def _filtro_query(
+    q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
+    etiqueta: str | None = Query(None, max_length=800),
+    sem_etiqueta: bool = False,
+    conflitos: bool = Query(False, description="só entidades com conflito aberto"),
+    fonte: str | None = Query(None, max_length=80),
+    novidades_desde: str | None = Query(
+        None, max_length=25, description="andamento ou publicação a partir de (AAAA-MM-DD)"
+    ),
+    alterado_desde: str | None = Query(
+        None, max_length=25, description="consolidado mudou a partir de (AAAA-MM-DD)"
+    ),
+    tem: list[str] = Query([], max_length=10, description="indicadores presentes (todos)"),
+    minima: bool = Query(False, description="só ficha mínima: nada capturado além da descoberta"),
+    apenas_parciais: bool = Query(
+        False, description="só captura incompleta: a fonte avisou que faltam páginas"
+    ),
+    documento: str | None = Query(None, max_length=20, description="CPF ou CNPJ de uma parte"),
+    oab: str | None = Query(None, max_length=20, description="OAB de um advogado: RN12345"),
+    polo: Literal["ativo", "passivo", "outros"] | None = Query(
+        None, description="com documento ou oab: só nesse polo"
+    ),
+    tribunal: str | None = Query(None, max_length=20, description="TJRN, TRF5..."),
+    classe: str | None = Query(None, max_length=120, description="trecho da classe"),
+    fase: str | None = Query(None, max_length=40, description=" | ".join(analises.FASES)),
+    distribuido_desde: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
+    distribuido_ate: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
+    valor_min: float | None = Query(None, description="valor da causa a partir de"),
+    valor_max: float | None = Query(None, description="valor da causa até"),
+    parado_ha_dias: int | None = Query(
+        None, ge=0, le=36500, description="último andamento ou publicação há N dias ou mais"
+    ),
+    sem_atualizacao_dias: int | None = Query(
+        None, ge=0, le=36500, description="ficha não atualizada há N dias ou mais"
+    ),
+    falta: str | None = Query(
+        None, max_length=40, description=f"processos sem este dado: {', '.join(faltas.FALTAS)}"
+    ),
+) -> Filtro:
+    return Filtro(
+        q=q,
+        etiqueta=etiqueta,
+        sem_etiqueta=sem_etiqueta,
+        conflitos=conflitos,
+        fonte=fonte,
+        novidades_desde=novidades_desde,
+        alterado_desde=alterado_desde,
+        tem=tem,
+        minima=minima,
+        apenas_parciais=apenas_parciais,
+        documento=documento,
+        oab=oab,
+        polo=polo,
+        tribunal=tribunal,
+        classe=classe,
+        fase=fase,
+        distribuido_desde=distribuido_desde,
+        distribuido_ate=distribuido_ate,
+        valor_min=valor_min,
+        valor_max=valor_max,
+        parado_ha_dias=parado_ha_dias,
+        sem_atualizacao_dias=sem_atualizacao_dias,
+        falta=falta,
+    )
+
+
+FiltroQuery = Annotated[Filtro, Depends(_filtro_query)]
+
+
+def lista_param(valor: str | None) -> list[str] | None:
+    itens = [x.strip() for x in (valor or "").split(",") if x.strip()]
+    return itens or None
+
+
+def sem_vazios(filtro: Filtro) -> dict[str, Any]:
+    return {k: v for k, v in vars(filtro).items() if v not in (None, False, [], "")}
+
+
+def e_numero(valor: Any) -> bool:
+    return isinstance(valor, int | float) and not isinstance(valor, bool)
+
+
+def serializar(itens: list[dict[str, Any]], nomes: list[str], formato: str, sep: str) -> bytes:
+    if formato == "csv":
+        return analises.csv_linhas(itens, nomes, sep).encode()
+    return "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in itens).encode()

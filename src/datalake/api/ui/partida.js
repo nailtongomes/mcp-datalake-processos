@@ -1,0 +1,108 @@
+// Detalhe de proposta, entrada do cliente, e os botões da página; roda por último.
+$("lista").addEventListener("click", (ev) => {
+  const cb = ev.target.closest("input.sel");
+  if (cb) { cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); contar(); return; }
+  const tr = ev.target.closest("tr.linha"); if (tr) abrir(tr.dataset.e);
+});
+$("todos").addEventListener("change", (ev) => {
+  document.querySelectorAll("input.sel").forEach((cb) => { cb.checked = ev.target.checked; cb.checked ? selecionadas.add(cb.dataset.e) : selecionadas.delete(cb.dataset.e); }); contar();
+});
+$("ePedidos").addEventListener("click", verPedidos);
+document.querySelectorAll(".etapa[data-painel]").forEach((el) => el.addEventListener("click", () => trocar(el.dataset.painel)));
+$("eBase").addEventListener("dblclick", () => { $("conflitos").checked = true; trocar("base"); });
+$("entrar").onclick = async () => {
+  token = $("token").value.trim();
+  if (!token) return;
+  $("entrar").disabled = true;
+  try { await iniciar(); } finally { $("entrar").disabled = false; }
+};
+$("token").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("entrar").click(); });
+$("sair").onclick = () => { sessionStorage.removeItem("datalake-token"); token = ""; location.reload(); };
+$("buscar").onclick = () => buscar(true);
+$("q").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
+$("etiqueta").addEventListener("keydown", (ev) => { if (ev.key === "Enter") buscar(true); });
+$("mais").onclick = () => buscar(false);
+$("nosTextos").onchange = () => { if ($("q").value.trim()) buscar(true); };
+$("aplicar").onclick = () => etiquetar(false);
+$("remover").onclick = () => etiquetar(true);
+$("apagarEtiqueta").onclick = apagarEtiqueta;
+$("relacao").onclick = relacao;
+$("csv").onclick = baixarCsv;
+$("tem").onchange = () => buscar(true);
+$("fase").onchange = () => buscar(true);
+$("falta").onchange = () => buscar(true);
+
+async function verProposta(id) {
+  const [p, codigo] = await Promise.all([api(`/v1/propostas/${id}`), api(`/v1/propostas/${id}/codigo`, {}, true)]);
+  const a = p.avaliacao || {};
+  const lista = (titulo, itens, classe) => itens && itens.length ? `<div class="cartao"><h3>${titulo}</h3><ul>${itens.map((x) => `<li class="${classe || ""}">${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul></div>` : "";
+  const aberta = p.estado === "avaliada";
+  const podeAprovar = a.aprovavel && (!aberta || a.isolamento);
+  const teste = a.backtest || {};
+  det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
+      <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
+      <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
+      ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
+        <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""} ${a.so_perda ? "hidden" : ""}>Aprovar</button>
+        ${!podeAprovar && a.so_perda && a.isolamento ? '<button class="primario" id="pAceitar">Aprovar aceitando a perda</button>' : ""}
+        <button id="pRecusar">Recusar</button></div>` : ""}</div>
+    ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
+    ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
+    ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
+      ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
+    ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
+      ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
+    ${lista("Campos alterados", teste.exemplos?.mudou)}
+    <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
+    <div class="cartao"><h3>código</h3>${codigoHtml(codigo)}</div>`);
+  if (!aberta) return;
+  const decidir = async (caminho, corpo, pergunta) => {
+    if (!confirm(pergunta)) return;
+    try { await enviar(caminho, {motivo: $("pMotivo").value.trim() || null, ...corpo}); await OPERACAO.propostas(); await verProposta(id); contadores(); } catch (e) { erro(e); }
+  };
+  if ($("pAceitar")) $("pAceitar").onclick = () => { if ($("pMotivo").value.trim().length < 3) return erro("Informe o motivo de aceitar a perda."); decidir(`/v1/propostas/${id}/aprovar`, {aceitar_perdas: true}, `Aprovar ${p.nome}@${p.versao} mesmo deixando de trazer o que está na lista?`); };
+  document.querySelectorAll("#detalhe [data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
+  $("pAprovar").onclick = () => decidir(`/v1/propostas/${id}/aprovar`, {}, `Aprovar ${p.nome}@${p.versao}? Vale na hora e as pendências do formato voltam à fila.`);
+  $("pRecusar").onclick = () => decidir(`/v1/propostas/${id}/recusar`, {}, `Recusar ${p.nome}@${p.versao}?`);
+}
+
+async function iniciarCliente() {
+  // Token leitor@cliente (D-78): sem áreas, esteira nem curadoria.
+  try {
+    const k = await api("/v1/carteira");
+    $("resumo").textContent = k.geral ? `${k.cliente}: visão geral, ${k.processos} processo(s)` : `Carteira de ${k.cliente}: ${k.processos} processo(s) em ${k.etiquetas.length} etiqueta(s)`;
+    $("etiquetasConhecidas").innerHTML = k.etiquetas.map((e) => `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.processos})</option>`).join("");
+    semSql = !k.consulta_sql || eu.solicitar !== undefined; // SQL é do token de papel, não do compartilhado
+  } catch (e) { erro(e); }
+  if (eu.aviso) $("resumo").textContent += ` · ${eu.aviso}`;
+  try {
+    const { indicadores } = await api("/v1/analises/colunas");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+  } catch (e) { /* sem análises */ }
+  trocar("inicio");
+}
+
+// Uma caixa só: número abre (ou oferece pedir); o resto é busca.
+async function procurar(texto) {
+  if (!texto) return;
+  erro();
+  if (!/^[\d.\-\/\s]{15,}$/.test(texto) || [11, 14].includes(texto.replace(/\D/g, "").length)) { $("q").value = texto; $("etiqueta").value = ""; return trocar("base"); }
+  try { const nota = await api("/v1/entidades/" + encodeURIComponent(texto)); atual = nota.entidade; desenhar(nota); if (innerWidth <= 900) $("detalhe").scrollIntoView(); return; }
+  catch (e) { if (e.status === 422) return det(`<h2>Confira o número</h2><p>${esc(e.message)}</p>`); if (e.status !== 404) throw e;
+    if (e.corpo.situacao) return det(`<h2>${esc(texto)}</h2><p>Você já pediu este processo.</p>${emPe(e.corpo.pedidos)}`); }
+  det(`<h2>${esc(texto)}</h2><p>Não está na sua carteira, ou ainda não foi capturado.</p>${podePedir() ? '<button class="primario" id="pedirEste">Pedir este processo</button>' : "<p>Este acesso não faz pedidos: fale com quem o forneceu.</p>"}`);
+  if ($("pedirEste")) $("pedirEste").onclick = async () => {
+    $("pedirEste").disabled = true;
+    try {
+      const {itens: [i]} = await enviar("/v1/processos", {numeros: [texto], formato: "nenhum"});
+      if (i.situacao === "pronto") return abrir(i.numero);
+      det(`<h2>${esc(i.numero)}</h2><p>Pedido feito. Quando chegar, aparece aqui e em Meus pedidos.</p>${emPe(i.pedidos)}${i.aviso ? `<p class="aviso alerta">${esc(i.aviso)}</p>` : ""}`);
+    } catch (e) { erro(e); }
+  };
+}
+
+$("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
+$("areas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-area]"); if (b) trocar(ultimaAba[b.dataset.area] || daArea(b.dataset.area)[0].dataset.aba); });
+$("topo").onclick = () => scrollTo({top: 0, behavior: "smooth"});
+addEventListener("scroll", () => $("topo").classList.toggle("visivel", scrollY > 500), {passive: true});
+if (token) $("token").value = token;

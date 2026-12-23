@@ -44,7 +44,9 @@ def test_reparo_ponta_a_ponta(cliente: Cliente, tmp_path: Path) -> None:
     arquivo.write_text(json.dumps({"chave": CAPA, "conteudo": HTML_NOVO, "clientes": ["a"]}))
     bid = integrar.executar(http, "enviar", str(arquivo), TOKENS["robo"])["id"]
     cliente.processar()
-    [grupo] = json.loads(_ferramenta(cliente, "supervisor", "diagnostico_operacional"))["grupos"]
+    [grupo] = json.loads(_ferramenta(cliente, "supervisor", "ver_operacao", visao="diagnostico"))[
+        "grupos"
+    ]
     assert grupo["ultimo_motivo"] == "sem_script"
     gid = grupo["grupo_id"]
     url = f"/v1/operacao/grupos/{gid}/reparo"

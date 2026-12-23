@@ -27,7 +27,7 @@ def test_diagnostico_prioriza_identidade(cliente: Cliente) -> None:
     bid = cliente.enviar(f"n8n:{CNJ_SOLTO}:captura", CONSOLIDADO)["id"]
     cliente.processar()
     cliente.post("/v1/sinais", "leitor_a", json={"categoria": "erro", "texto": "texto privado"})
-    texto = _ferramenta(cliente, "supervisor", "diagnostico_operacional", limite=1)
+    texto = _ferramenta(cliente, "supervisor", "ver_operacao", visao="diagnostico", limite=1)
     assert all(x not in texto for x in (CNJ, CNJ_SOLTO, "texto privado", "MARIA"))
     d = json.loads(texto)
     assert d["plantao"]["abertos"] == 1
@@ -40,6 +40,6 @@ def test_diagnostico_prioriza_identidade(cliente: Cliente) -> None:
     assert chamada["ferramenta"] == "amostra_pendencia"
     assert d == cliente.get(URL + "?limite=1", "ia").json()
     cliente.post(f"/v1/brutos/{bid}/descartar", json={"motivo": "chave incorreta"})
-    atual = json.loads(_ferramenta(cliente, "ia", "diagnostico_operacional"))
+    atual = json.loads(_ferramenta(cliente, "ia", "ver_operacao", visao="diagnostico"))
     [restante] = atual["grupos"]
     assert restante["ultimo_motivo"] == "sem_script" and restante["itens"] == 2

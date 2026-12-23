@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     )
 
     # Parser novo: as fichas já publicadas são relidas em segundo plano, e o que tiraria dado
-    # espera o curador (D-149). false: só com reanalisar_defasadas.
+    # espera o curador (D-149). false: só com reanalisar(defasadas=true).
     reler_fichas: bool = True
 
     # --- Acesso ---------------------------------------------------------

@@ -16,7 +16,7 @@ O comando por grupo pula itens reservados. Enfileirar não confirma a conclusão
 
 1. **IA** — “Use `inspecionar_captura` com o CNJ. Explique a origem do campo contestado, o critério e os conflitos atuais. Salve o bruto e o parser histórico localmente.” A consulta traz até dez capturas. Para selecionar uma versão, informe também o bruto_id da ficha.
 2. **IA** — “Teste este código corrigido com `testar_script` na captura indicada. Compare com a publicação anterior e proponha a correção com exemplos.” Para testar uma entrada local, troque bruto_id por entrada.
-3. **Após aprovação** — “Simule com `reanalisar_processo` usando o número e aplicar falso. Mostre a diferença.” Somente o curador pode aplicar com `aplicar=true`. A simulação usa scripts ativos. Na API, envie aplicar no corpo JSON, inclusive em lote.
+3. **Após aprovação** — “Simule com `reanalisar` usando o número e aplicar falso. Mostre a diferença.” Somente o curador pode aplicar com `aplicar=true`. A simulação usa scripts ativos. Na API, envie aplicar no corpo JSON, inclusive em lote.
 
 ## Dados e limites
 

@@ -560,7 +560,7 @@ espera o curador. Nunca escreva senha ou token: diga só o nome da variável.
 `arquivar_script_local` lista os parsers que só existem nesta instalação e diz quais estão parados
 porque a imagem traz versão igual ou mais nova. Com `nome`, mostra o que passa a valer; com
 `aplicar=true` (curador), tira de uso. O arquivo vai para `pacote-local/arquivados`. Depois, use
-`reanalisar_defasadas` para ver se alguma ficha muda.
+`reanalisar(defasadas=true)` para ver se alguma ficha muda.
 
 ## `amostras` — Programar e testar com dados reais da produção
 
@@ -725,7 +725,7 @@ curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application
   `json_extract(ficha, '$.campos.classe.valor')` ou `->>`.
 - `"formato": "csv"` devolve CSV com cabeçalho (`;`). Um comando por vez, 5 s e 5 mil linhas
   por padrão; `truncado: true` avisa o corte. Tudo fica na auditoria.
-- Pelo MCP: `esquema_sql` e `consultar_sql`.
+- Pelo MCP: `consultar_sql`; sem argumentos, ele mostra as colunas.
 
 ## `replay` — Script corrigido: refazer o que já foi publicado
 
@@ -750,7 +750,7 @@ curl -X POST $URL/v1/sinais -H "$AUTH" -H 'Content-Type: application/json' -d '{
 ```
 
 Qualquer papel. Vira tarefa da equipe; `GET /v1/sinais/{id}` mostra a resposta. No MCP:
-`reportar_problema` e `acompanhar_sinal`. A fila (`GET /v1/sinais`) é do papel `ia`.
+`reportar_problema` e `listar_sinais(sinal_id)`. A fila (`GET /v1/sinais`) é do papel `ia`.
 
 ## `saude` — O serviço está bem?
 

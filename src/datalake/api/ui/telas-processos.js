@@ -1,0 +1,174 @@
+// Abas de Processos: início do cliente, o que falta, manter atualizado, vigiar, novidades e SQL.
+Object.assign(OPERACAO, {
+  // A porta de entrada do cliente: uma busca, os pedidos dele e o que mudou.
+  async inicio() {
+    const k = await api("/v1/carteira");
+    op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
+      <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
+      <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Intimações com prazo em 15 dias</h3><div id="iPrazos" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>O que mudou em 7 dias</h3><div id="iMudou" class="apagado">Carregando…</div></div>
+      ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
+      <p><a href="/conectar" target="_blank"><b>Conectar meu agente de IA</b></a> <span class="apagado">Claude, ChatGPT, Grok, Muse, n8n e outros, ou o seu sistema.</span></p>`);
+    det('<p class="apagado">Busque um processo ou escolha um da lista.</p>');
+    $("busca").onsubmit = (ev) => { ev.preventDefault(); procurar($("buscaTexto").value.trim()).catch(erro); };
+    $("painelOp").onclick = (ev) => {
+      const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); return abrir(a.dataset.abrir); }
+      const ir = ev.target.closest("[data-ir]"); if (ir) { $("etiqueta").value = ir.dataset.ir; trocar("base"); }
+      if (ev.target.dataset.aba) trocar(ev.target.dataset.aba);
+    };
+    const [pedidos, mudou, prazos] = await Promise.all([api("/v1/solicitacoes?recentes=true"), api("/v1/eventos/resumo?horas=168&limite=5"), api("/v1/intimacoes?limite=5")]);
+    if (!$("iPedidos")) return;
+    const porNumero = new Map();
+    for (const i of pedidos.itens) porNumero.set(i.numero, [...(porNumero.get(i.numero) || []), i]);
+    $("iPedidos").innerHTML = [...porNumero].slice(0, 6).map(([n, itens]) => `<div class="campo"><a href="#" data-abrir="${esc(n)}">${esc(n)}</a><div>${itens.map((i) => `<span class="chip ${COR[i.situacao] || ""}" title="${esc((i.motivo || "") + costuma(i))}">${esc(PECAS[i.peca] || i.peca || "captura")}: ${SITUACAO[i.situacao]}</span>`).join("")}</div></div>`).join("") + (porNumero.size > 6 ? '<button class="mini" data-aba="solicitacoes">ver todos</button>' : "")
+      || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
+    $("iMudou").innerHTML = diaEmGrupos(mudou, 5);
+    $("iMudou").classList.remove("apagado");
+    $("iPrazos").innerHTML = listaDeIntimacoes(prazos); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
+  },
+
+  async faltas() {
+    op(`<h2>O que falta</h2><p class="apagado">Dados essenciais ausentes, e em quantos processos ainda há uma fonte não consultada que pode trazê-los.</p>
+      <div class="filtros"><input id="ftEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta (vazio: a base toda)" size="28"><button id="ftVer">Ver</button></div><div id="ftLista"></div>`);
+    const carregar = async () => {
+      const etiqueta = $("ftEtiqueta").value.trim();
+      const f = await api("/v1/faltas" + (etiqueta ? "?etiqueta=" + encodeURIComponent(etiqueta) : ""));
+      $("ftLista").innerHTML = `<p>${f.processos} processo(s) · ${f.minimas} só com o número ou pouco mais</p>
+        <table><thead><tr><th>Dado</th><th>Sem ele</th><th>Vale pedir</th><th></th></tr></thead><tbody>${f.itens.map((i) => `<tr><td>${esc(i.o_que)}</td><td>${i.processos}</td><td>${i.da_para_pedir}</td>
+          <td>${i.processos ? `<button class="mini" data-ver="${i.codigo}">ver</button> ` : ""}${i.da_para_pedir ? `<button class="mini" data-pedir="${i.codigo}">pedir</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+    };
+    $("ftVer").onclick = () => carregar().catch(erro);
+    $("painelOp").onclick = async (ev) => {
+      const { ver, pedir } = ev.target.dataset; const etiqueta = $("ftEtiqueta").value.trim();
+      if (ver) { $("falta").value = ver; $("maisFiltros").open = true; $("etiqueta").value = etiqueta; return trocar("base"); }
+      if (!pedir) return;
+      erro();
+      try {
+        const corpo = {falta: pedir, etiqueta: etiqueta || null, lote: "falta-" + pedir.replaceAll("_", "-")};
+        const s = await enviar("/v1/pedidos:lote", {...corpo, simular: true});
+        if (!s.criados) return det(`<p>Nada a pedir: ${s.ja_abertos} já estão na fila.</p>`);
+        if (!confirm(`Pedir aos robôs ${s.criados} captura(s)?`)) return;
+        const r = await enviar("/v1/pedidos:lote", corpo);
+        det(`<p>${r.criados} pedido(s) na fila; ${r.ja_abertos} já estavam.</p>`);
+      } catch (e) { erro(e); }
+    };
+    await carregar();
+  },
+
+  async manter() {
+    const { itens } = await api("/v1/acompanhamentos");
+    op(`<h2>Manter atualizado</h2><p class="apagado">Nova captura a cada tantos dias. O que já está em dia não é pedido de novo, e o que alguém pedir passa na frente.</p>
+      <form class="bloco" id="mnForm"><input id="mnAlvo" list="etiquetasConhecidas" placeholder="etiqueta ou número do processo" size="30" required>
+        <label>a cada <input id="mnDias" type="number" min="1" max="365" value="30" style="width:70px"> dias</label>
+        <label><input type="checkbox" id="mnPeticao"> petição inicial também</label><button class="primario">Ativar</button></form>
+      ${itens.length ? `<table><thead><tr><th>Alvo</th><th>A cada</th><th>Processos</th><th>Pedidos por dia</th><th>Última volta</th><th></th></tr></thead><tbody>${itens.map((i) => `<tr><td>${esc(i.etiqueta || i.numero)}<div class="apagado">${i.pecas.map((p) => esc(PECAS[p] || p)).join(", ")}</div></td><td>${i.dias} dias</td><td>${i.processos}</td><td>${fmt(i.pedidos_por_dia)}</td>
+        <td class="apagado">${i.ultima_em ? `${data(i.ultima_em)} · ${i.ultimos_pedidos} pedido(s)` : "ainda não"}</td><td><button class="mini" data-parar="${i.id}">parar</button></td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Nenhuma regra ainda.</p>'}`);
+    $("mnForm").onsubmit = async (ev) => {
+      ev.preventDefault(); erro();
+      const alvo = $("mnAlvo").value.trim();
+      const corpo = {[/^[\d.\-\s]+$/.test(alvo) ? "numero" : "etiqueta"]: alvo, dias: Number($("mnDias").value), pecas: ["dados", ...($("mnPeticao").checked ? ["peticao_inicial"] : [])]};
+      try {
+        const s = await enviar("/v1/acompanhamentos", {...corpo, simular: true}, "PUT");
+        if (!confirm(`${s.processos} processo(s) a cada ${s.dias} dias: cerca de ${fmt(s.pedidos_por_dia)} pedidos por dia aos robôs. Ativar?`)) return;
+        await enviar("/v1/acompanhamentos", corpo, "PUT"); trocar("manter");
+      } catch (e) { erro(e); }
+    };
+    $("painelOp").onclick = async (ev) => {
+      const id = ev.target.dataset.parar; if (!id || !confirm("Parar de atualizar? O que já está na fila continua.")) return;
+      try { await api("/v1/acompanhamentos/" + id, {method: "DELETE"}); trocar("manter"); } catch (e) { erro(e); }
+    };
+  },
+
+  async vigias() {
+    const { itens } = await api("/v1/vigias");
+    const cliente = eu.papel === "leitor", curador = eu.papel === "curador";
+    const rotulo = !cliente || new Set(itens.map((v) => v.etiqueta)).size > 1; // uma só: não ocupa a tela do celular
+    const feitas = (v) => cliente ? `${v.ultima_em ? data(v.ultima_em) : "ainda não"}<br>${v.trazidos} processo(s) trazidos` : Object.entries(v.buscas).map(([c, b]) => `${esc(c)} · ${data(b.em)}: ${b.achados} processo(s), ${b.novos} novo(s)`).join("<br>") || "ainda não";
+    op(`<h2>Vigiar</h2><p class="apagado">Acompanhe uma OAB, CPF, CNPJ ou nome. ${cliente ? "Processo novo entra na sua carteira e aparece em Novidades. Há um limite de vigias: as que passarem esperam a aprovação de quem forneceu o acesso." : "A busca entra no que falta capturar, e todo processo achado ganha a etiqueta. Quem busca é o script na sua máquina."}</p>
+      <form class="bloco" id="vgForm" ${cliente && eu.solicitar === false ? "hidden" : ""}><input id="vgAlvo" placeholder="RN1234, CPF, CNPJ ou nome" size="30" required>
+        <input id="vgEtiqueta" list="etiquetasConhecidas" placeholder="${cliente ? "etiqueta, se tiver mais de uma" : "etiqueta"}" ${cliente ? "" : "required"}>
+        <label>a cada <input id="vgDias" type="number" min="1" max="90" value="1" style="width:60px"> dia(s)</label>
+        <label>desde <input id="vgDesde" type="date"></label><button class="primario">Vigiar</button></form>
+      ${itens.length ? `<table><thead><tr><th>Quem</th>${rotulo ? "<th>Etiqueta</th>" : ""}<th>A cada</th><th>Última busca</th><th></th></tr></thead><tbody>${itens.map((v) => `<tr><td>${esc(v.valor)}<div class="apagado">${esc(v.por.toUpperCase().replace("NOME", "nome"))}</div></td>${rotulo ? `<td>${esc(v.etiqueta)}${v.cliente ? `<div class="apagado">cliente ${esc(v.cliente)}</div>` : ""}</td>` : ""}<td>${v.dias} dia(s)</td>
+        <td class="apagado">${v.estado === "em_analise" ? `<span class="chip conflito">espera aprovação</span> ${esc(v.motivo || "")}<br>` : v.estado === "recusada" ? `<span class="chip conflito">recusada</span> ${esc(v.motivo || "")}<br>` : ""}${feitas(v)}${v.atrasada && !cliente ? "<br><b>atrasada</b>" : ""}${(cliente ? v.busca_automatica : v.coletores.length) ? "" : `<br><b>${cliente ? "sem busca automática ainda: pode demorar" : "nenhum coletor sabe buscar isto"}</b>`}</td>
+        <td>${v.cliente && curador && v.estado !== "ativa" ? `<button class="mini primario" data-aprovar="${v.id}">aprovar</button> ` : ""}${v.cliente && curador && v.estado === "em_analise" ? `<button class="mini" data-recusar="${v.id}">recusar</button> ` : ""}${v.estado === "recusada" && cliente ? "" : `<button class="mini" data-parar="${v.id}">parar</button>`}</td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém vigiado ainda.</p>'}`);
+    $("vgForm").onsubmit = async (ev) => {
+      ev.preventDefault(); erro();
+      try {
+        await enviar("/v1/vigias", {alvo: $("vgAlvo").value.trim(), etiqueta: $("vgEtiqueta").value.trim() || null, dias: Number($("vgDias").value), desde: $("vgDesde").value || null}, "PUT");
+        trocar("vigias");
+      } catch (e) { erro(e); }
+    };
+    $("painelOp").onclick = async (ev) => {
+      const { aprovar, recusar } = ev.target.dataset;
+      if (aprovar || recusar) {
+        const motivo = recusar ? prompt("Motivo, que o cliente vai ler (opcional):", "") : null;
+        if (recusar && motivo === null) return;
+        try { await enviar(`/v1/vigias/${aprovar || recusar}/decidir`, {acao: aprovar ? "aprovar" : "recusar", motivo: motivo || null}); trocar("vigias"); } catch (e) { erro(e); }
+        return;
+      }
+      const id = ev.target.dataset.parar; if (!id || !confirm("Parar de vigiar? Os processos achados continuam, com a etiqueta.")) return;
+      try { await api("/v1/vigias/" + id, {method: "DELETE"}); trocar("vigias"); } catch (e) { erro(e); }
+    };
+  },
+
+  async eventos() {
+    op(`<div class="cartao"><h3>Resumo <select id="evPeriodo" aria-label="Período"><option value="24">das últimas 24 horas</option><option value="168">dos últimos 7 dias</option><option value="720">dos últimos 30 dias</option></select></h3><div id="evResumo" class="apagado">Carregando…</div></div>
+      <div class="cartao"><h3>Intimações com prazo <select id="evDias" aria-label="Período"><option value="15">dos últimos 15 dias</option><option value="30">dos últimos 30 dias</option><option value="90">dos últimos 90 dias</option></select></h3><p class="apagado">${AVISO_PRAZO}</p><div id="evPrazos">Carregando…</div></div>
+      <h3>Tudo, em ordem</h3><div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
+      <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
+    let itens = [];
+    const carregar = async () => {
+      const p = new URLSearchParams({recentes: "true", limite: "100"});
+      for (const [id, k] of [["evTipo", "tipo"], ["evEntidade", "entidade"], ["evEtiqueta", "etiqueta"]]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
+      itens = (await api("/v1/eventos?" + p)).itens;
+      $("evLista").innerHTML = itens.map((e, i) => `<tr class="linha" data-ev="${i}"><td>${e.id}</td><td class="apagado">${data(e.quando)}</td><td><span class="chip" title="${esc(e.tipo)}">${esc(EVENTO[e.tipo] || e.tipo)}</span></td><td>${esc(e.entidade || e.pessoa || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nada novo.</td></tr>`;
+    };
+    $("evBuscar").onclick = () => carregar().catch(erro);
+    $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>${esc(EVENTO[e.tipo] || e.tipo)} · ${data(e.quando)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
+    const resumir = async () => { const alvo = $("evResumo"); const dia = await api("/v1/eventos/resumo?limite=20&horas=" + $("evPeriodo").value); alvo.innerHTML = diaEmGrupos(dia, 20); alvo.classList.remove("apagado"); };
+    $("evPeriodo").onchange = () => resumir().catch(erro);
+    const intimar = async () => { const alvo = $("evPrazos"); const r = await api("/v1/intimacoes?limite=20&dias=" + $("evDias").value); alvo.innerHTML = listaDeIntimacoes(r); };
+    $("evDias").onchange = () => intimar().catch(erro);
+    $("evResumo").onclick = $("evPrazos").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
+    await Promise.all([carregar(), resumir(), intimar()]);
+  },
+
+  async sql() {
+    const e = await api("/v1/consultas/esquema");
+    op(`${e.permitido ? "" : `<p id="erro">Este token não tem permissão de consulta SQL (DATALAKE_CONSULTA_SQL).</p>`}
+      <div class="filtros"><select id="sqlExemplo"><option value="">exemplos…</option>${e.exemplos.map((x, i) => `<option value="${i}">${esc(x.slice(0, 70))}</option>`).join("")}</select>
+        <span class="apagado">limite ${e.limites.linhas} linhas · ${e.limites.segundos}s · só SELECT nas visões</span></div>
+      <textarea id="sqlTexto" class="sql" spellcheck="false" placeholder="SELECT tribunal, count(*) FROM processos GROUP BY 1 ORDER BY 2 DESC">${esc(localStorage.getItem("datalake-sql") || "")}</textarea>
+      <div class="filtros" style="margin-top:6px"><button class="primario" id="sqlRodar">Executar (Ctrl+Enter)</button><button id="sqlCsv">Baixar CSV</button><span class="apagado" id="sqlInfo"></span></div>
+      <div style="overflow:auto"><table class="resultado"><thead id="sqlCab"></thead><tbody id="sqlLinhas"></tbody></table></div>`);
+    det(`<div class="cartao"><h3>visões</h3>${Object.entries(e.visoes).map(([nome, v]) => `<details><summary><b>${esc(nome)}</b> <span class="apagado">${esc(v.descricao)}</span></summary><table>${Object.entries(v.colunas).map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td class="apagado">${esc(d)}</td></tr>`).join("")}</table></details>`).join("")}</div>
+      <div class="cartao"><h3>funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div><div id="sqlLentas"></div>`);
+    api("/v1/consultas/lentas").then((l) => {
+      $("sqlLentas").innerHTML = `<div class="cartao"><h3>mais lentas (7 dias) · p95 ${l.p95_ms ?? "–"} ms · ${l.estouradas} estouraram o tempo</h3>${l.itens.map((i) =>
+        `<div class="campo"><span>${i.ms} ms · ${esc(i.quem)}</span><code class="apagado" title="clique para usar" data-sql="${esc(i.sql)}" style="cursor:pointer">${esc(i.sql.slice(0, 160))}</code></div>`).join("") || `<p class="apagado">nenhuma consulta ainda</p>`}</div>`;
+      $("sqlLentas").onclick = (ev) => { const c = ev.target.closest("[data-sql]"); if (c) $("sqlTexto").value = c.dataset.sql; };
+    }).catch(() => { /* só curador */ });
+    $("sqlExemplo").onchange = (ev) => { if (ev.target.value !== "") $("sqlTexto").value = e.exemplos[+ev.target.value]; };
+    const rodar = async () => {
+      const sql = $("sqlTexto").value.trim(); if (!sql) return; localStorage.setItem("datalake-sql", sql); erro(); $("sqlInfo").textContent = "executando…";
+      try {
+        const r = await enviar("/v1/consultas:sql", {sql, limite: 1000});
+        $("sqlCab").innerHTML = `<tr>${r.colunas.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>`;
+        $("sqlLinhas").innerHTML = r.linhas.map((l) => `<tr>${l.map((v) => `<td title="${esc(fmt(v))}">${esc(fmt(v))}</td>`).join("")}</tr>`).join("");
+        $("sqlInfo").textContent = `${r.total} linha(s)${r.truncado ? " (cortado: use o CSV ou LIMIT)" : ""} · ${r.ms} ms`;
+      } catch (err) { $("sqlInfo").textContent = ""; erro(err); }
+    };
+    $("sqlRodar").onclick = rodar;
+    $("sqlTexto").onkeydown = (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) rodar(); };
+    $("sqlCsv").onclick = async () => {
+      const sql = $("sqlTexto").value.trim(); if (!sql) return;
+      try {
+        const r = await fetch("/v1/consultas:sql", {method: "POST", headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, body: JSON.stringify({sql, formato: "csv", limite: 100000})});
+        if (!r.ok) { const c = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${c.detail || r.statusText}`); }
+        const url = URL.createObjectURL(await r.blob()); const a = document.createElement("a"); a.href = url; a.download = "consulta.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } catch (err) { erro(err); }
+    };
+  },
+});

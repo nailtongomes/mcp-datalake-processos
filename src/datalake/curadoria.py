@@ -167,7 +167,7 @@ async def conferir_decisao(
         if not achados:
             raise ValueError(
                 "nenhuma fonte informou este valor; para um valor novo, decida um por um em "
-                "POST /v1/entidades/{e}/resolucoes (resolver_conflito)"
+                "POST /v1/entidades/{e}/resolucoes (resolver_conflitos com valor_novo=true)"
             )
     escolha = achados[0]
     return {
@@ -244,6 +244,7 @@ async def hoje(
     agora: float | None = None,
     scripts_locais: Sequence[str] = (),
     parados: Sequence[str] = (),
+    piorando: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -342,6 +343,19 @@ async def hoje(
             )
         )
 
+    if piorando:
+        itens.append(
+            _item(
+                "fontes_piorando",
+                2,
+                "Fontes que passaram a preencher menos da ficha",
+                len(piorando),
+                [{k: i[k] for k in ("fonte", "nota", "antes", "por_que")} for i in piorando],
+                "ver_operacao",
+                {"visao": "notas"},
+            )
+        )
+
     avisos = (
         await conn.execute(
             select(sinais.c.id, sinais.c.categoria, sinais.c.entidade)
@@ -357,7 +371,7 @@ async def hoje(
                 "Avisos de problema sem resposta",
                 len(avisos),
                 [dict(r._mapping) for r in avisos],
-                "acompanhar_sinal",
+                "listar_sinais",
                 {"sinal_id": avisos[0].id},
             )
         )

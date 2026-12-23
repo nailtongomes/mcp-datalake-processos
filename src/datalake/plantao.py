@@ -142,9 +142,11 @@ async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
     async for r in await conn.stream(q):
         ctx = r.contexto if r.autor == AUTOR else {}
         alta = ctx.get("urgente") or r.categoria in ("dado_errado", "dado_faltando")
-        acao = "acompanhar_sinal"
+        acao = "listar_sinais"
         if ctx:
-            acao = "pacote_reparo" if any(i["script"] for i in ctx["indicios"]) else "listar_falhas"
+            acao = (
+                "preparar_reparo" if any(i["script"] for i in ctx["indicios"]) else "ver_operacao"
+            )
         if r.estado == "avaliada" and r.ok:
             acao = "revisao_curador"
         elif r.estado == "aprovada" and not r.reversao:

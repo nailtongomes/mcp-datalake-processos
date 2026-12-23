@@ -1,0 +1,165 @@
+"""Telemetria, eficiência e sinais (D-41, D-42)."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+from ... import sinais, telemetria
+from ...chaves import normalizar_entidade
+from .. import agentes
+from ..auth import Autenticador, Identidade, bearer, exigir
+from ..entradas import (
+    SINAIS_CLIENTE_POR_DIA,
+    SINAL_CONTEXTO_MAX,
+    AndamentoSinalIn,
+    ResolucaoSinalIn,
+    SinalIn,
+)
+from .apoio import Contexto, auditar
+
+
+def registrar(app: FastAPI, c: Contexto) -> None:
+    servicos = c.servicos
+    settings = c.settings
+    medidor = c.medidor
+    cache_telemetria = c.cache_telemetria
+    leitura_operacional = c.leitura_operacional
+    operacao = c.operacao
+    ia = c.ia
+
+    async def _publico_ou_ia(request: Request, _credencial: object = bearer) -> None:
+        if not settings.telemetria_publica:
+            await exigir("ia", "supervisor")(request)
+
+    def _cabecalhos_telemetria() -> dict[str, str]:
+        if settings.telemetria_publica:
+            return {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=30"}
+        return {"Cache-Control": "private, no-store", "Vary": "Authorization"}
+
+    @app.get("/v1/telemetria", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_telemetria(
+        falhar: bool = Query(False, description="503 quando o estado for crítico (monitor)"),
+    ) -> JSONResponse:
+        """Retrato agregado e público do serviço com a lista de melhorias sugeridas.
+
+        Sem conteúdo de processo: contagens, tempos, nomes de fonte/tipo/script e motivos.
+        Para alertas, aponte um monitor (Uptime Kuma, n8n) para ``?falhar=true``.
+        """
+        retrato = await c.retrato()
+        status = 503 if falhar and retrato["estado"] == "critico" else 200
+        return JSONResponse(retrato, status_code=status, headers=_cabecalhos_telemetria())
+
+    @app.get("/v1/telemetria/consumo", tags=["telemetria"])
+    async def ver_consumo(_: Identidade = ia) -> dict[str, Any]:
+        """Uso por token (impressão, nunca o token), IPs e tokens inválidos (D-55).
+
+        Fora da telemetria pública: identifica clientes e endereços.
+        """
+        autenticador: Autenticador = app.state.autenticador
+        return {
+            **medidor.consumo_detalhado(),
+            "limite_por_minuto": settings.limite_por_minuto,
+            "arquivo_tokens": {
+                "configurado": settings.tokens_arquivo is not None,
+                "erro": autenticador.erro_arquivo,
+            },
+        }
+
+    @app.get("/v1/eficiencia", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_eficiencia() -> JSONResponse:
+        """O serviço está sendo eficiente? Um semáforo (``situacao``), uma ``frase`` e seis sinais
+        com a meta de cada um: resposta da API, autonomia, prontidão, aproveitamento das capturas,
+        pedidos atendidos e fichas em dia (D-113)."""
+        retrato = await c.retrato()
+        corpo = {"quando": retrato["servico"]["agora"], **retrato["eficiencia"]}
+        return JSONResponse(corpo, headers=_cabecalhos_telemetria())
+
+    @app.get("/v1/telemetria.md", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
+    async def ver_telemetria_md(
+        resumida: bool = Query(False, description="só a eficiência e o que é urgente"),
+    ) -> PlainTextResponse:
+        """O mesmo retrato em Markdown curto: o formato para um agente ler de uma vez."""
+        retrato = await c.retrato()
+        texto = agentes.resumo_eficiencia(retrato) if resumida else telemetria.markdown(retrato)
+        return PlainTextResponse(
+            texto, media_type="text/markdown; charset=utf-8", headers=_cabecalhos_telemetria()
+        )
+
+    @app.post("/v1/sinais", status_code=201, tags=["telemetria"])
+    async def registrar_sinal(
+        corpo: SinalIn, ident: Identidade = Depends(exigir("robo", "leitor", "ia"))
+    ) -> dict[str, Any]:
+        """Algo errado ou faltando numa ficha, na API ou no MCP: vira item de melhoria."""
+        entidade = normalizar_entidade(corpo.entidade) if corpo.entidade else None
+        if ident.compartilhado and len(json.dumps(corpo.contexto)) > SINAL_CONTEXTO_MAX:
+            raise HTTPException(413, "contexto grande demais: descreva em texto")
+        async with servicos.db.escrita() as conn:
+            if ident.compartilhado and (
+                await sinais.recentes(conn, ident.impressao, time.time() - 86_400)
+                >= SINAIS_CLIENTE_POR_DIA
+            ):
+                raise HTTPException(429, "limite diário de avisos atingido: tente amanhã")
+            sinal_id = await sinais.registrar(
+                conn,
+                corpo.categoria,
+                corpo.texto,
+                ident.impressao,
+                ident.papel,
+                entidade=entidade,
+                chave=corpo.chave,
+                contexto=corpo.contexto,
+            )
+            await sinais.registrar_evento(
+                conn, sinal_id, ident.impressao, sinais.ABERTO, dono=ident.dono_sinais
+            )
+        cache_telemetria.clear()
+        return {"id": sinal_id, "estado": sinais.ABERTO}
+
+    @app.get("/v1/sinais", tags=["telemetria"])
+    async def listar_sinais(
+        estado: Literal["aberto", "resolvido"] | None = "aberto",
+        limite: int = Query(100, ge=1, le=1000),
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        async with servicos.db.leitura() as conn:
+            return {"sinais": await sinais.listar(conn, estado, limite)}
+
+    @app.get("/v1/sinais/{sinal_id}")
+    async def historico_sinal(
+        sinal_id: int, ident: Identidade = leitura_operacional("ia", "leitor", "robo")
+    ) -> dict[str, Any]:
+        dono = ident.dono_sinais if ident.papel in ("leitor", "robo") else None
+        async with servicos.db.leitura() as conn:
+            return await sinais.acompanhar(conn, sinal_id, dono)
+
+    @app.post("/v1/sinais/{sinal_id}/andamentos")
+    async def andamento_sinal(
+        sinal_id: int, corpo: AndamentoSinalIn, ident: Identidade = ia
+    ) -> dict[str, str]:
+        async with servicos.db.escrita() as conn:
+            await sinais.atualizar(conn, sinal_id, ident.impressao, **corpo.model_dump())
+        cache_telemetria.clear()
+        return {"estado": sinais.ABERTO, "fase": corpo.fase}
+
+    @app.post("/v1/sinais/{sinal_id}/resolver", tags=["telemetria"])
+    async def resolver_sinal(
+        sinal_id: int, corpo: ResolucaoSinalIn, ident: Identidade = ia
+    ) -> dict[str, str]:
+        async with servicos.db.escrita() as conn:
+            await sinais.resolver(conn, sinal_id, corpo.resolucao)
+            await sinais.registrar_evento(
+                conn,
+                sinal_id,
+                ident.impressao,
+                sinais.RESOLVIDO,
+                corpo.resolucao,
+                corpo.resposta_cliente,
+            )
+        await auditar(servicos, ident, "resolver_sinal", f"sinal:{sinal_id}")
+        cache_telemetria.clear()
+        return {"estado": sinais.RESOLVIDO}

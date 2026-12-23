@@ -47,6 +47,33 @@ class Ferramenta:
 
 FERRAMENTAS: dict[str, Ferramenta] = {}
 
+# Nome antigo -> como se chama agora (D-161). Quem guardou o nome recebe o caminho certo em vez
+# de "ferramenta desconhecida"; um teste confere se cada caminho existe.
+SUBSTITUIDAS = {
+    "acompanhar_sinal": "listar_sinais(sinal_id=...)",
+    "arquivos_processo": "documentos_processo(numero=...): os PDFs vêm em arquivos",
+    "colunas_disponiveis": "contar_processos() sem argumentos",
+    "consultar_referencia": "listar_referencias(id=...)",
+    "diagnostico_operacional": 'ver_operacao(visao="diagnostico")',
+    "esquema_sql": "consultar_sql() sem argumentos",
+    "falhas_similares": 'ver_operacao(visao="formatos_parecidos")',
+    "fichas_processos": "ficha_processo(numero=[...])",
+    "historico_script": "consultar_script(nome=..., versoes=true)",
+    "listar_falhas": 'ver_operacao(visao="falhas")',
+    "monitorar_falhas": 'ver_operacao(visao="comparacao")',
+    "pacote_reparo": "preparar_reparo(script=...)",
+    "radar_parsers": 'ver_operacao(visao="radar")',
+    "reanalisar_defasadas": "reanalisar(defasadas=true)",
+    "reanalisar_processo": "reanalisar(numero=...)",
+    "relatorios_radar": 'ver_operacao(visao="boletins")',
+    "resolver_conflito": "resolver_conflitos(itens=[...], motivo=..., valor_novo=true)",
+    "resolver_conflitos_em_lote": "resolver_conflitos(itens=[...], motivo=...)",
+    "resumo_operacional": 'ver_operacao(visao="resumo")',
+    "resumo_plantao": 'ver_operacao(visao="plantao")',
+    "reverter_parser": 'decidir_proposta(id=..., acao="reverter", motivo=...)',
+    "revogar_compartilhamento": "alterar_compartilhamento(codigo=..., revogar=true)",
+}
+
 
 def declarar(
     servidor: MCPServer,

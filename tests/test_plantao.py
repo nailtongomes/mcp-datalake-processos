@@ -40,14 +40,14 @@ def test_plantao_mcp(cliente: Cliente, monkeypatch) -> None:
     assert json.loads(_ferramenta(cliente, "ia", "abrir_plantao"))["repetido"]
 
     def resumo():
-        texto = _ferramenta(cliente, "supervisor", "resumo_plantao")
+        texto = _ferramenta(cliente, "supervisor", "ver_operacao", visao="plantao")
         assert "texto privado" not in texto and HTML_NOVO not in texto
         return json.loads(texto)
 
     r = resumo()
     assert r["alta"] == 1 and r["abertos"] == 2
     caso = r["fila"][0]
-    assert caso["acao"] == "pacote_reparo" and caso["radar"]["impacto"] == 55
+    assert caso["acao"] == "preparar_reparo" and caso["radar"]["impacto"] == 55
     assert caso["radar"]["indicios"][1]["ids"] == [7]
     sid = caso["sinal_id"]
     _ferramenta(cliente, "ia", "registrar_diagnostico", sinal_id=sid, nota="layout mudou")

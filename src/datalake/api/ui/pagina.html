@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>datalake · painel</title>
+<style>
+__ESTILO__
+</style>
+</head>
+<body>
+<header>
+  <h1>datalake</h1>
+  <span class="papel" id="papel" hidden></span>
+  <span class="resumo" id="resumo">Informe seu token para acessar o painel.</span>
+  <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
+  <input id="token" type="password" placeholder="código de acesso" size="22" autocomplete="off">
+  <button id="entrar" class="primario">Entrar</button>
+  <button id="sair" hidden title="apaga o token desta aba">Sair</button>
+</header>
+<section id="supervisao" hidden>
+  <button id="reler">Atualizar</button>
+  <h2>Supervisão · somente leitura</h2>
+  <div id="relatorio" aria-live="polite"></div>
+</section>
+<nav class="areas" id="areas" aria-label="Áreas">
+  <button data-area="hoje">Hoje <span class="cont" id="cHoje">–</span></button>
+  <button data-area="processos">Processos</button>
+  <button data-area="clientes">Clientes</button>
+  <button data-area="scripts">Scripts <span class="cont" id="cScripts">–</span></button>
+  <button data-area="operacao">Operação <span class="cont" id="cOperacao">–</span></button>
+</nav>
+<div class="esteira so-admin" id="esteira" hidden>
+  <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">2 · Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="eLimpos"><div class="titulo">3 · Limpos (24h)</div><div class="numero">–</div><div class="sub">versões publicadas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa ativa" id="eBase" data-painel="base"><div class="titulo">4 · Base consolidada</div><div class="numero">–</div><div class="sub">processos</div></div>
+  <div class="seta">·</div>
+  <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
+</div>
+<nav class="abas" id="abas" aria-label="Abas da área">
+  <button data-aba="inicio" data-area="cliente">Início</button>
+  <button data-aba="hoje" data-area="hoje">O que fazer</button>
+  <button data-aba="base" data-area="processos cliente">Processos</button>
+  <button data-aba="solicitacoes" data-area="hoje cliente" id="abaSolicitar">Pedidos</button>
+  <button data-aba="faltas" data-area="processos">O que falta</button>
+  <button data-aba="manter" data-area="processos">Manter atualizado</button>
+  <button data-aba="vigias" data-area="processos cliente" id="abaVigias">Vigiar</button>
+  <button data-aba="eventos" data-area="processos cliente">Novidades</button>
+  <button data-aba="visoes" data-area="clientes">Acessos</button>
+  <button data-aba="carteira" data-area="clientes">Ver como cliente</button>
+  <button data-aba="formato" data-area="clientes cliente">Formato</button>
+  <button data-aba="sql" data-area="processos cliente" id="abaSql">Consulta SQL</button>
+  <button data-aba="pendencias" data-area="operacao">Pendências</button>
+  <button data-aba="parsers" data-area="scripts">Parsers</button>
+  <button data-aba="coletores" data-area="scripts">Coletores <span class="cont" id="cColetores">–</span></button>
+  <button data-aba="roteiros" data-area="scripts">Roteiros <span class="cont" id="cRoteiros">–</span></button>
+  <button data-aba="regras" data-area="scripts">Regras <span class="cont" id="cRegras">–</span></button>
+  <button data-aba="amostras" data-area="scripts">Amostras</button>
+  <button data-aba="propostas" data-area="scripts">Propostas <span class="cont" id="cPropostas">–</span></button>
+  <button data-aba="sinais" data-area="operacao">Avisos <span class="cont" id="cSinais">–</span></button>
+  <button data-aba="saude" data-area="operacao">Saúde <span class="cont" id="cSaude">–</span></button>
+  <button data-aba="manutencao" data-area="operacao">Manutenção</button>
+  <button data-aba="auditoria" data-area="operacao">Auditoria</button>
+</nav>
+
+<main>
+  <section id="esquerda">
+    <div id="painelBase">
+      <div class="filtros">
+        <input id="q" placeholder="CNJ, parte, documento, classe" size="28">
+        <input id="etiqueta" list="etiquetasConhecidas" size="28" placeholder="etiquetas: a;b (todas), !c (sem)" title="uma ou várias: cliente_x;servico_y; !arquivado exclui"><datalist id="etiquetasConhecidas"></datalist>
+        <button id="buscar" class="primario">Buscar</button>
+        <label title="publicações, andamentos e petições; &quot;entre aspas&quot; é a expressão exata"><input type="checkbox" id="nosTextos"> procurar dentro dos textos</label>
+      </div>
+      <details class="recolhido" id="maisFiltros"><summary>Mais filtros</summary><div class="filtros">
+        <label><input type="checkbox" id="conflitos"> com conflito</label>
+        <label class="so-admin"><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
+        <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
+        <select id="fase" title="em que ponto o processo está"><option value="">qualquer fase</option><option>Conhecimento</option><option>Recursal</option><option>Cumprimento de Sentença</option><option>Acordo</option><option>Arquivado</option></select>
+        <select id="falta" title="só processos sem este dado"><option value="">completos ou não</option><option value="classe">sem classe</option><option value="orgao_julgador">sem órgão julgador</option><option value="data_distribuicao">sem data de distribuição</option><option value="valor_causa">sem valor da causa</option><option value="partes">sem partes</option><option value="documento_partes">sem CPF ou CNPJ de parte</option><option value="movimentos">sem andamentos</option></select>
+        <label class="apagado">novidade desde <input type="date" id="novidades"></label>
+      </div></details>
+      <details class="recolhido" id="emLote"><summary>Etiquetar, cadastrar relação, baixar CSV</summary>
+      <div class="bloco so-admin">
+        <label><input type="checkbox" id="todos"> página</label>
+        <span id="selecionadas" class="apagado">0 selecionadas</span>
+        <select id="alcance" title="o que recebe a etiqueta">
+          <option value="selecao">nas selecionadas</option>
+          <option value="filtro">em tudo o que o filtro mostra</option>
+        </select>
+        <input id="novaEtiqueta" placeholder="etiquetas (ex.: cliente_acme;novo_processo)" size="22">
+        <button class="primario" id="aplicar">Etiquetar</button>
+        <button id="remover">Remover etiqueta</button>
+        <button id="apagarEtiqueta" title="tira a etiqueta de todos os processos da base">Apagar etiqueta da base</button>
+      </div>
+      <div class="bloco">
+        <button id="relacao" class="so-admin">Colar relação de processos</button>
+        <input id="parte" placeholder="cliente (regex): banco x|empresa y" size="26" title="quem é o cliente: preenche parte_polo e <indicador>_parte na tabela">
+        <label><input type="checkbox" id="evidencias"> com evidências</label>
+        <button id="csv">Baixar CSV do filtro</button>
+      </div></details>
+      <table id="tabelaBase"><thead><tr><th></th><th>Processo</th><th>Partes</th><th>Último evento</th><th>Fontes</th><th>Etiquetas</th></tr></thead><tbody id="lista"></tbody></table>
+      <p><button id="mais" hidden>Carregar mais</button></p>
+    </div>
+    <div id="painelPendencias" hidden>
+      <p class="apagado">Capturas que nenhum script reconheceu (ou cuja saída não passou no schema), agrupadas pela forma do conteúdo.
+        Um grupo é um formato: um script novo resolve todos os itens dele. Para a IA trabalhar o grupo por fora:
+        <code>POST /v1/grupos/{id}/reservar</code>, testar um script nas amostras, abrir o PR na biblioteca e recarregar.</p>
+      <div id="grupos"></div>
+    </div>
+    <div id="painelOp" hidden></div>
+    <div id="erro"></div>
+  </section>
+  <section id="detalhe"><p class="apagado">Escolha um processo para ver a ficha consolidada, os conflitos e as fontes; ou um grupo pendente para ver a amostra.</p></section>
+</main>
+<button id="topo">↑ Topo</button>
+<script>
+__SCRIPT__
+</script>
+</body>
+</html>

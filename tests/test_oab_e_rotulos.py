@@ -329,11 +329,13 @@ def test_reanalise_em_lote_por_fonte_e_cursor(cliente: Cliente) -> None:
 def test_reanalisar_defasadas_no_mcp(cliente: Cliente) -> None:
     _defasar(cliente, B)
     args = {"script": "captura_jusbr_json"}
-    r = json.loads(_ferramenta(cliente, "ia", "reanalisar_defasadas", **args))
+    r = json.loads(_ferramenta(cliente, "ia", "reanalisar", defasadas=True, **args))
     assert r["aplicado"] is False and [i["entidade"] for i in r["itens"]] == [B]
-    recusa = _ferramenta(cliente, "ia", "reanalisar_defasadas", aplicar=True, **args)
+    recusa = _ferramenta(cliente, "ia", "reanalisar", defasadas=True, aplicar=True, **args)
     assert "Sem permissão" in recusa
-    r = json.loads(_ferramenta(cliente, "curador", "reanalisar_defasadas", aplicar=True, **args))
+    r = json.loads(
+        _ferramenta(cliente, "curador", "reanalisar", defasadas=True, aplicar=True, **args)
+    )
     assert r["aplicado"] is True
 
 

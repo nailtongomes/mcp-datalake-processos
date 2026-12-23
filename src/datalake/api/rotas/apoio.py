@@ -1,0 +1,154 @@
+"""O que as rotas dividem: o contexto, a auditoria e a versão no ar."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import insert
+
+from ... import __version__, notas, telemetria
+from ...chaves import chave_pessoa
+from ...schema import auditoria
+from ...servicos import Servicos
+from ..auth import Identidade, exigir
+
+
+def versao() -> dict[str, str]:
+    """Versão do pacote e, na imagem do GHCR, a tag e o commit do build (Dockerfile)."""
+    commit = os.environ.get("DATALAKE_IMAGEM_COMMIT", "") or "local"
+    return {
+        "versao": __version__,
+        "imagem": os.environ.get("DATALAKE_IMAGEM_VERSAO", "") or "local",
+        "commit": commit[:12],
+    }
+
+
+def versao_em_texto() -> str:
+    v = versao()
+    return f"v{v['versao']} · {v['imagem']} · {v['commit']}"
+
+
+def rota_de(request: Request) -> str:
+    """O caminho declarado da rota, sem os valores: pode ter CNJ."""
+    rota = request.scope.get("route")
+    return getattr(rota, "path", None) or "(sem rota)"
+
+
+def chave_da_pessoa(texto: str) -> str:
+    chave = chave_pessoa(texto)
+    if chave is None:
+        raise ValueError(
+            "use CPF ou CNPJ com dígito verificador válido, ou OAB com UF (RN12345); "
+            "pode vir com prefixo: cpf:, cnpj:, oab:"
+        )
+    return chave
+
+
+async def auditar(
+    servicos: Servicos, quem: Identidade, acao: str, alvo: str | None, detalhes: Any = None
+) -> None:
+    async with servicos.db.escrita() as conn:
+        await conn.execute(
+            insert(auditoria).values(
+                quando=time.time(), quem=quem.impressao, acao=acao, alvo=alvo, detalhes=detalhes
+            )
+        )
+
+
+class Contexto:
+    """Serviços, configuração e as permissões prontas (``ia``, ``curador``...), num lugar só."""
+
+    def __init__(self, servicos: Servicos, medidor: telemetria.Medidor) -> None:
+        self.servicos = servicos
+        self.settings = servicos.settings
+        self.medidor = medidor
+        self.indice_perfis: dict[str, Any] = {}  # preenchido depois das rotas
+        self.cache_telemetria: dict[str, Any] = {}
+        self._cache_atualidade: dict[str, Any] = {}
+        self._cache_notas: dict[str, Any] = {}
+        self._trava_publicacao = asyncio.Lock()
+        self.vaga_avaliacao = asyncio.Lock()  # um script de fora por vez
+
+        self.operacao = self.leitura_operacional("ia")
+        self.consulta = self.leitura_operacional("ia", "leitor")
+        self.robo = Depends(exigir("robo"))
+        self.navegador = Depends(exigir("robo", "ia"))  # o robô consulta onde ir (D-31)
+        self.leitor = Depends(exigir("leitor", "ia"))
+        self.ia = Depends(exigir("ia"))
+        self.curador = Depends(exigir())
+        self.todos = Depends(exigir("robo", "leitor", "ia"))
+
+        async def publicar(ident: Identidade = self.curador) -> AsyncIterator[Identidade]:
+            async with self._trava_publicacao:
+                yield ident
+
+        self.publicador = Depends(publicar)
+
+    def leitura_operacional(self, *papeis: str) -> Any:
+        """Os papéis dados e o supervisor, que só lê e deixa rastro na auditoria."""
+        autenticar = exigir(*papeis, "supervisor")
+
+        async def verificar(
+            request: Request, ident: Identidade = Depends(autenticar)
+        ) -> Identidade:
+            if ident.papel == "supervisor":
+                if request.method != "GET":
+                    raise HTTPException(403, "somente leitura")
+                grupo = request.query_params.get("grupo_id", "")
+                await auditar(
+                    self.servicos,
+                    ident,
+                    "leitura_supervisor",
+                    rota_de(request),
+                    {
+                        "operador": ident.rotulo,
+                        "grupo_id": grupo if grupo.isdecimal() else None,
+                        "script": request.path_params.get("nome", "")[:120],
+                    },
+                )
+            return ident
+
+        return Depends(verificar)
+
+    async def notas(self, dias: int = 30, fonte: str | None = None) -> dict[str, Any]:
+        async with self.servicos.db.leitura() as conn:
+            r = await notas.por_fonte(conn, dias, fonte)
+        if dias == 30 and fonte is None:
+            self._cache_notas = r
+        return r
+
+    async def fontes_piorando(self) -> list[dict[str, Any]]:
+        """Para a fila do dia, que o painel pede a toda hora: vale por 10 minutos."""
+        r = self._cache_notas
+        if not r or time.time() - r["consultado_em"] > 600:
+            r = await self.notas()
+        return [i for i in r["itens"] if i["piorou"]]
+
+    async def retrato(self) -> dict[str, Any]:
+        """A telemetria do momento, com cache curto."""
+        agora, cache = time.time(), self.cache_telemetria
+        if cache and agora - cache["em"] < self.settings.telemetria_cache_seconds:
+            return dict(cache["retrato"])
+        async with self.servicos.db.leitura() as conn:
+            # Lê a tabela de brutos inteira e muda devagar: vale por 10 minutos.
+            if not self._cache_atualidade or agora - self._cache_atualidade["em"] > 600:
+                self._cache_atualidade.update(
+                    em=agora, dados=await telemetria.atualidade(conn, agora)
+                )
+            retrato = await telemetria.coletar(
+                conn,
+                self.settings,
+                self.servicos.biblioteca,
+                self.medidor,
+                agora,
+                self._cache_atualidade["dados"],
+            )
+        retrato["melhorias"] = telemetria.melhorias(retrato, agora)
+        retrato["estado"] = telemetria.estado_geral(retrato["melhorias"])
+        cache.update(em=agora, retrato=retrato)
+        return dict(retrato)

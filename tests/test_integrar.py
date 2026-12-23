@@ -24,7 +24,7 @@ def test_descoberta_e_mcp(cliente: Cliente) -> None:
     assert arquivo.text == Path(integrar.__file__).read_text()
     assert integrar.executar(http, "identidade", None, TOKENS["ia"]) == {"papel": "ia"}
     ferramentas = integrar.executar(http, "ferramentas", None, TOKENS["ia"])["ferramentas"]
-    assert {"diagnostico_operacional", "preparar_reparo"} <= set(ferramentas)
+    assert {"ver_operacao", "preparar_reparo"} <= set(ferramentas)
 
 
 def test_ingestao_consulta(cliente: Cliente, tmp_path: Path) -> None:

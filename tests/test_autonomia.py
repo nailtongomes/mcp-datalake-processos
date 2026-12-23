@@ -13,9 +13,9 @@ import pytest
 from sqlalchemy import insert, text
 
 from datalake import receitas
-from datalake.api.app import SINAIS_CLIENTE_POR_DIA
 from datalake.api.compartilhar import MAX_LOTE
 from datalake.api.declaracao import FERRAMENTAS, PERFIS, do_perfil
+from datalake.api.entradas import SINAIS_CLIENTE_POR_DIA
 from datalake.api.instrucoes import guia
 from datalake.config import Settings
 from datalake.db import current_revision, make_sync_engine, migrate
@@ -535,9 +535,9 @@ def test_cliente_reporta_e_acompanha(cliente: Cliente) -> None:
         json={"resolucao": "nota interna", "resposta_cliente": "Corrigido"},
     )
     assert r.status_code == 200
-    visto = chamar(cliente, a, "acompanhar_sinal", sinal_id=codigo)
+    visto = chamar(cliente, a, "listar_sinais", sinal_id=codigo)
     assert "Corrigido" in visto and "nota interna" not in visto
-    assert "Não encontrado" in chamar(cliente, b, "acompanhar_sinal", sinal_id=codigo)
+    assert "Não encontrado" in chamar(cliente, b, "listar_sinais", sinal_id=codigo)
     # Reportar não abre a fila nem o andamento da equipe.
     for metodo, url in (
         ("GET", "/v1/sinais"),

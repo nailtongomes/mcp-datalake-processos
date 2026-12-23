@@ -199,7 +199,9 @@ def test_reparo_paginado_preserva_original(cliente: Cliente) -> None:
     cliente.processar()
     bruto = cliente.get(f"/v1/brutos/{bid}?conteudo=true", "ia").json()
     assert bruto["conteudo"] == html
-    [grupo] = json.loads(_ferramenta(cliente, "supervisor", "diagnostico_operacional"))["grupos"]
+    [grupo] = json.loads(_ferramenta(cliente, "supervisor", "ver_operacao", visao="diagnostico"))[
+        "grupos"
+    ]
     gid = grupo["grupo_id"]
 
     def pagina(inicio: int) -> dict:

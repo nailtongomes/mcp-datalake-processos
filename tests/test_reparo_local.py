@@ -84,7 +84,9 @@ def test_fluxo_proveniencia(cliente: Cliente) -> None:
         cliente, "curador", "consultar_auditoria", acao="inspecionar_original"
     )
     script = c["scripts"][0]
-    pacote = json.loads(_ferramenta(cliente, "ia", "pacote_reparo", nome=script["nome"], **args))
+    pacote = json.loads(
+        _ferramenta(cliente, "ia", "preparar_reparo", script=script["nome"], **args)
+    )
     assert [a["id"] for a in pacote["amostras"]] == [bid]
     assert not cliente.get(
         "/v1/operacao/reparo/" + script["nome"], params={"bruto_id": 9999}
@@ -102,10 +104,8 @@ def test_fluxo_proveniencia(cliente: Cliente) -> None:
     assert json.loads(_ferramenta(cliente, "ia", "inspecionar_captura", **args))["capturas"][0][
         "scripts"
     ] == [script]
-    assert not json.loads(_ferramenta(cliente, "ia", "reanalisar_processo", numero=CNJ))["aplicado"]
-    assert "Sem permissão" in _ferramenta(
-        cliente, "ia", "reanalisar_processo", numero=CNJ, aplicar=True
-    )
+    assert not json.loads(_ferramenta(cliente, "ia", "reanalisar", numero=CNJ))["aplicado"]
+    assert "Sem permissão" in _ferramenta(cliente, "ia", "reanalisar", numero=CNJ, aplicar=True)
     assert (
         cliente.post(
             "/v1/reanalises:lote", "ia", json={"entidades": [CNJ], "aplicar": True}
@@ -113,9 +113,9 @@ def test_fluxo_proveniencia(cliente: Cliente) -> None:
         == 403
     )
     assert cliente.post(f"/v1/entidades/{CNJ}/reanalisar?aplicar=true").status_code == 422
-    assert json.loads(
-        _ferramenta(cliente, "curador", "reanalisar_processo", numero=CNJ, aplicar=True)
-    )["aplicado"]
+    assert json.loads(_ferramenta(cliente, "curador", "reanalisar", numero=CNJ, aplicar=True))[
+        "aplicado"
+    ]
 
 
 def test_adaptador_estavel(cliente: Cliente) -> None:
@@ -190,7 +190,9 @@ def test_fragmento_ausente(cliente: Cliente) -> None:
             )
 
     cliente.http.portal.call(preparar)
-    alertas = json.loads(_ferramenta(cliente, "supervisor", "radar_parsers", minimo=1))["alertas"]
+    alertas = json.loads(
+        _ferramenta(cliente, "supervisor", "ver_operacao", visao="radar", minimo=1)
+    )["alertas"]
     assert any(
         a["motivo"] == "cobertura_fragmento"
         and a["tipo"] == "capa"

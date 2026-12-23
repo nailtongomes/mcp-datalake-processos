@@ -170,13 +170,13 @@ def test_fichas_que_nao_cabem_ficam_para_a_proxima(cliente: Cliente, monkeypatch
     r = cliente.get("/v1/fichas", "ia", params={"numeros": f"{CNJ},{OUTRO}", "formato": "md"})
     assert [i["numero"] for i in r.json()["itens"]] == [CNJ]  # a primeira sempre vem
     assert r.json()["faltam"] == [OUTRO]
-    texto = _ferramenta(cliente, "ia", "fichas_processos", numeros=[CNJ, OUTRO], formato="completa")
-    assert f'numeros=["{OUTRO}"]' in texto
+    texto = _ferramenta(cliente, "ia", "ficha_processo", numero=[CNJ, OUTRO], formato="md")
+    assert f'numero=["{OUTRO}"]' in texto
 
 
 def test_resumo_no_mcp_diz_se_da_para_confiar(cliente: Cliente) -> None:
     _conflito(cliente)
-    texto = _ferramenta(cliente, "ia", "fichas_processos", numeros=[CNJ, "123", OUTRO])
+    texto = _ferramenta(cliente, "ia", "ficha_processo", numero=[CNJ, "123", OUTRO])
     assert "conferir conflitos" in texto and "número inválido" in texto and "sem ficha" in texto
 
 
@@ -438,19 +438,17 @@ def test_conflitos_pelo_mcp(cliente: Cliente) -> None:
     _conflito(cliente)
     c = json.loads(_ferramenta(cliente, "ia", "listar_conflitos"))["itens"][0]
     item = {"entidade": CNJ, "campo": c["campo"], "valor": c["sugestao"]["valor"]}
-    r = json.loads(
-        _ferramenta(cliente, "ia", "resolver_conflitos_em_lote", itens=[item], motivo="ensaio")
-    )
+    r = json.loads(_ferramenta(cliente, "ia", "resolver_conflitos", itens=[item], motivo="ensaio"))
     assert r["aplicado"] is False and len(r["itens"]) == 1
     negado = _ferramenta(
-        cliente, "ia", "resolver_conflitos_em_lote", itens=[item], motivo="conferido", aplicar=True
+        cliente, "ia", "resolver_conflitos", itens=[item], motivo="conferido", aplicar=True
     )
     assert "curador" in negado
     r = json.loads(
         _ferramenta(
             cliente,
             "curador",
-            "resolver_conflitos_em_lote",
+            "resolver_conflitos",
             itens=[item],
             motivo="ok!",
             aplicar=True,
@@ -575,7 +573,7 @@ def test_quem_nao_cura_nao_ve_as_ferramentas(cliente: Cliente, papel: str) -> No
     assert not nomes & {
         "o_que_fazer_hoje",
         "listar_conflitos",
-        "resolver_conflitos_em_lote",
+        "resolver_conflitos",
         "etiquetar_processos",
         "anotar_processos",
         "pedir_capturas",

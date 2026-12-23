@@ -166,7 +166,9 @@ def test_contar_sem_etiqueta_e_coluna_inexistente(cliente: Cliente) -> None:
     r = cliente.get("/v1/analises/contagem?por=tribunall", "ia")
     assert r.status_code == 422 and "quis dizer tribunal" in r.json()["detail"]
     texto = _ferramenta(cliente, "ia", "contar_processos", por="inexistente")
-    assert "coluna desconhecida: inexistente" in texto and "colunas_disponiveis" in texto
+    assert (
+        "coluna desconhecida: inexistente" in texto and "contar_processos sem argumentos" in texto
+    )
     assert cliente.get("/v1/analises/contagem?por=qtd_nada", "ia").status_code == 422
 
 

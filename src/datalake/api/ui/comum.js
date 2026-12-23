@@ -1,0 +1,107 @@
+// O que as telas das abas dividem.
+// --- Operação: acompanhar e agir (D-76) ----------------------------------------------------
+// Cada aba desenha a lista à esquerda e o detalhe à direita. O que o token não pode ver
+// (ex.: leitor) aparece como erro 403 na própria aba; nada é escondido por papel aqui.
+const op = (html) => { $("painelOp").innerHTML = html; };
+const det = (html) => {
+  $("detalhe").innerHTML = html;
+  if (!trocando && html && innerWidth <= 900) $("detalhe").scrollIntoView(); // no celular o detalhe fica embaixo
+};
+const data = (s) => s ? new Date(s * 1000).toLocaleString("pt-BR") : "";
+const json = (v) => `<pre class="texto">${esc(JSON.stringify(v, null, 2))}</pre>`;
+// O que o cliente precisa para se conectar, pronto para copiar e colar.
+const conexao = (segredo) => `Endereço para o seu agente de IA: ${location.origin}/mcp
+Código de acesso: ${segredo}
+
+Passo a passo de cada agente (Claude, ChatGPT, Grok, Muse, Nod, Hermes, n8n):
+${location.origin}/conectar
+
+Para ver pelo navegador, entre com o mesmo código: ${location.origin}/ui
+Para o seu sistema, as rotas estão em: ${location.origin}/docs/cliente
+O código vale como senha: não cole na conversa com o agente.`;
+const copiarDe = async (botao, area) => {
+  area.select();
+  const antes = botao.textContent;
+  try { await navigator.clipboard.writeText(area.value); botao.textContent = "Copiado"; setTimeout(() => { botao.textContent = antes; }, 1500); } catch { erro("Use Ctrl+C para copiar."); }
+};
+const enviar = (caminho, corpo, metodo = "POST") => api(caminho, {method: metodo, body: JSON.stringify(corpo ?? {})});
+
+// Código com número de linha e cores básicas; tudo passa por esc().
+const FICHAS = /("""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(#[^\n]*|\/\/[^\n]*)|\b(def|class|return|import|from|for|while|if|elif|else|try|except|finally|raise|with|as|in|is|not|and|or|None|True|False|lambda|yield|async|await|const|let|var|function|new|null|true|false|export)\b/g;
+function codigoHtml(texto) {
+  let html = "", fim = 0;
+  const marca = (t, c) => t.split("\n").map((l) => `<span class="${c}">${esc(l)}</span>`).join("\n");
+  for (const m of texto.matchAll(FICHAS)) { html += esc(texto.slice(fim, m.index)) + marca(m[0], m[1] ? "s" : m[2] ? "c" : "k"); fim = m.index + m[0].length; }
+  const linhas = (html + esc(texto.slice(fim))).replace(/\n$/, "").split("\n"); const largura = String(linhas.length).length;
+  return `<pre class="codigo" style="max-height:70vh">${linhas.map((l, i) => `<span class="n">${String(i + 1).padStart(largura)}  </span>${l}`).join("\n")}</pre>`;
+}
+// O que mudou entre duas versões (D-128): antes à esquerda, depois à direita.
+function ladoHtml(d) {
+  const ficha = d.ficha.map((c) => `<div class="campo"><span>${esc(c.campo)}</span><span>${esc(JSON.stringify(c.antes))} → <b>${esc(JSON.stringify(c.depois))}</b></span></div>`).join("");
+  const linhas = d.linhas.map((l) => l.tipo === "pulo" ? `<tr class="pulo"><td colspan="4">… ${l.linhas} linha(s) igual(is) …</td></tr>`
+    : `<tr><td class="n">${l.n_antes ?? ""}</td><td class="${["muda", "sai"].includes(l.tipo) ? "sai" : ""}">${esc(l.antes ?? "")}</td><td class="n">${l.n_depois ?? ""}</td><td class="${["muda", "entra"].includes(l.tipo) ? "entra" : ""}">${esc(l.depois ?? "")}</td></tr>`).join("");
+  return `<div class="cartao"><h3>O que mudou da v${d.de} para a v${d.para}</h3>${ficha}${linhas ? `<div class="rola"><table class="lado"><colgroup><col style="width:44px"><col><col style="width:44px"><col></colgroup><tbody>${linhas}</tbody></table></div>` : '<p class="apagado">O texto é o mesmo.</p>'}</div>`;
+}
+const saudeHtml = (s) => s ? `<span class="chip ${s.taxa_de_falha >= 0.2 && s.nao_entendidas >= 3 ? "conflito" : "confirmado"}">${s.capturas} capturas em 7 dias${s.nao_entendidas ? `, ${s.nao_entendidas} não entendida(s)` : ""}</span>` : '<span class="apagado">sem capturas em 7 dias</span>';
+// Versões guardadas de um coletor ou roteiro: ver, comparar com a em uso e pôr em uso.
+function versoesHtml(c, curador, comSaude) {
+  return c.versoes.map((v) => `<div class="filtros" style="margin:2px 0"><button class="mini" data-versao="${v.versao}">v${v.versao}</button>${v.em_uso ? '<span class="chip confirmado">em uso</span>' : v.recusado ? '<span class="chip">recusada</span>' : v.situacao === "rascunho" ? '<span class="chip conflito">rascunho</span>' : ""}
+    <span class="apagado">${data(v.criado_em)}</span>${comSaude && v.saude ? saudeHtml(v.saude) : ""}
+    ${!v.em_uso && c.versao_em_uso ? `<button class="mini" data-comparar="${v.versao}">Comparar com a em uso</button>` : ""}${!v.em_uso && curador && v.situacao === "aprovado" ? `<button class="mini" data-usar="${v.versao}">Voltar a esta</button>` : ""}</div>`).join("");
+}
+// Botões comuns a coletores e roteiros. ``tela(nome)`` recarrega a lista e reabre o item.
+function ligarVersoes(caminho, c, ver, tela) {
+  const base = `${caminho}/${encodeURIComponent(c.nome)}`;
+  const fazer = async (acao, corpo) => { erro(); try { await enviar(`${base}/${acao}`, corpo); await tela(acao === "arquivar" ? null : c.nome); contadores(); } catch (e) { erro(e); } };
+  if ($("vAprovar")) $("vAprovar").onclick = () => fazer("usar", {versao: c.versao});
+  if ($("vRecusar")) $("vRecusar").onclick = () => fazer("recusar", {versao: c.versao});
+  if ($("vArquivar")) $("vArquivar").onclick = () => { if (confirm(`Tirar ${c.nome} da lista? As versões ficam guardadas.`)) fazer("arquivar"); };
+  $("detalhe").onclick = async (ev) => {
+    const b = ev.target.closest("[data-versao],[data-comparar],[data-usar]"); if (!b) return; erro();
+    if (b.dataset.versao) return ver(c.nome, b.dataset.versao).catch(erro);
+    if (b.dataset.usar) return confirm(`Pôr a v${b.dataset.usar} de ${c.nome} em uso?`) && fazer("usar", {versao: Number(b.dataset.usar)});
+    try { $("mudancas").innerHTML = ladoHtml(await api(`${base}/diferencas?versao=${b.dataset.comparar}`)); $("mudancas").scrollIntoView({block: "nearest"}); } catch (e) { erro(e); }
+  };
+}
+
+function salvarArquivo(texto, nome) {
+  const url = URL.createObjectURL(new Blob([texto], {type: "text/plain"}));
+  const a = document.createElement("a"); a.href = url; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
+const BOLA = {verde: "🟢", amarelo: "🟡", vermelho: "🔴", sem_dados: "⚪"};
+const CONFIA = {em_dia: ["confirmado", "Sim, está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
+function confianca(c) {
+  if (!c) return "";
+  const [cor, texto] = CONFIA[c.situacao];
+  const d = Math.floor(c.idade_dias ?? -1);
+  const idade = c.ultima_captura == null ? "" : ` Última captura ${d === 0 ? "hoje" : d === 1 ? "há 1 dia" : `há ${d} dias`}.`;
+  return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
+}
+// Onde cada item da fila do dia se resolve no painel.
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", adaptadores: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base"};
+
+async function contadores() {
+  try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
+  const contar = async (id, ler) => { try { const [n, a] = await ler(); contador(id, n, a); return [n, a]; } catch (e) { contador(id, null); return [0, false]; } };
+  const [nSaude, aSaude] = await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
+  const [nPropostas, aPropostas] = await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });
+  const [nColetores] = await contar("cColetores", async () => { const n = (await api("/v1/coletores")).coletores.filter((c) => c.rascunho).length; return [n, n > 0]; });
+  const [nRoteiros] = await contar("cRoteiros", async () => { const n = (await api("/v1/roteiros")).roteiros.filter((c) => c.rascunho).length; return [n, n > 0]; });
+  const [nRegras] = await contar("cRegras", async () => { const n = (await api("/v1/indicadores/regras")).indicadores.reduce((t, i) => t + i.rascunhos.length, 0); return [n, n > 0]; });
+  const [nSinais, aSinais] = await contar("cSinais", async () => { const { sinais } = await api("/v1/sinais?estado=aberto"); return [sinais.length, sinais.length > 0]; });
+  const nOficina = nColetores + nRoteiros + nRegras; contador("cScripts", nPropostas + nOficina, aPropostas || nOficina > 0);
+  contador("cOperacao", nSaude + nSinais, aSaude || aSinais);
+}
+
+const EVENTO = {processo_novo: "processo novo", processo_removido: "saiu da base", ficha_enriquecida: "ficha completada", campo_mudou: "dado mudou", marco_novo: "marco novo", itens_novos: "andamentos ou publicações", conflito_novo: "fontes discordam", pessoa_entrou: "parte ou advogado entrou", pessoa_saiu: "parte ou advogado saiu", contato_novo: "contato novo", varredura: "busca feita", pedido_concluido: "pedido concluído"};
+const novidade = (e) => `<div class="campo"><span class="apagado">${data(e.quando)}</span><span><span class="chip">${esc(EVENTO[e.tipo] || e.tipo)}</span> ${e.entidade ? `<a href="#" data-abrir="${esc(e.entidade)}">${esc(e.entidade)}</a>` : esc(e.pessoa || "")}</span></div>`;
+
+// O dia, um processo por linha, no grupo da novidade mais importante dele (D-156).
+const diaEmGrupos = (dia, porGrupo) => dia.grupos.map((g) => `<h4>${esc(g.titulo)} <span class="chip">${g.total}</span></h4>${g.itens.slice(0, porGrupo).map((i) =>
+  `<div class="campo">${/^\d{7}-/.test(i.alvo) ? `<a href="#" data-abrir="${esc(i.alvo)}">${esc(i.alvo)}</a>` : `<span>${esc(i.alvo)}</span>`}<div>${i.o_que.map((t) => `<div>${esc(t)}</div>`).join("")}<span class="apagado">${data(i.quando)}</span></div></div>`).join("")}${g.total > porGrupo ? `<p class="apagado">e mais ${g.total - Math.min(porGrupo, g.itens.length)}</p>` : ""}`).join("") || '<p class="apagado">Nada mudou neste período.</p>';
+
+
+// Uma tela por aba: cada arquivo telas-*.js acrescenta as suas.
+const OPERACAO = {};

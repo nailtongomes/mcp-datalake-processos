@@ -95,7 +95,10 @@ class RelacaoIn(BaseModel):
 
 
 def registrar(
-    app: FastAPI, servicos: Servicos, retrato: Callable[[], Awaitable[dict[str, Any]]]
+    app: FastAPI,
+    servicos: Servicos,
+    retrato: Callable[[], Awaitable[dict[str, Any]]],
+    fontes_piorando: Callable[[], Awaitable[list[dict[str, Any]]]],
 ) -> None:
     db = servicos.db
     consumidor = Depends(exigir("ia", "leitor"))
@@ -385,6 +388,7 @@ def registrar(
         """A fila única: o que espera decisão, do mais urgente ao que pode esperar, com a
         ferramenta (ou rota) que resolve cada item e quem pode decidir."""
         atual = await retrato()
+        piorando = await fontes_piorando()
         async with db.leitura() as conn:
             return await curadoria.hoje(
                 conn,
@@ -398,6 +402,7 @@ def registrar(
                 parados=[
                     x["script"] for x in servicos.biblioteca.locais if x["situacao"] == "ignorado"
                 ],
+                piorando=piorando,
             )
 
 
