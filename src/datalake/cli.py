@@ -305,6 +305,19 @@ def _restaurar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ensaiar(args: argparse.Namespace) -> int:
+    from .backup import BackupInvalido
+    from .copia import SemEnsaio, ensaiar
+
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        pode = ensaiar(get_settings(), args.arquivo, args.porta, args.ficar, args.minutos)
+    except (SemEnsaio, BackupInvalido) as exc:
+        print(f"ensaio não feito: {exc}", file=sys.stderr)
+        return 2
+    return 0 if pode else 1
+
+
 def _backup_remoto(args: argparse.Namespace) -> int:
     from . import remoto
     from .backup import BackupInvalido
@@ -525,6 +538,12 @@ def main(argv: list[str] | None = None) -> int:
     rs = sub.add_parser("restaurar", help="põe um backup no lugar do banco (serviço parado)")
     rs.add_argument("arquivo")
     rs.set_defaults(func=_restaurar)
+    en = sub.add_parser("ensaiar", help="sobe esta versão sobre uma cópia do último backup (D-202)")
+    en.add_argument("arquivo", nargs="?", type=Path, help="outro backup que não o mais novo")
+    en.add_argument("--porta", type=int, default=8090)
+    en.add_argument("--ficar", action="store_true", help="deixa a cópia no ar para você olhar")
+    en.add_argument("--minutos", type=float, default=30, help="espera máxima pela releitura")
+    en.set_defaults(func=_ensaiar)
     sub.add_parser("openapi", help="imprime o OpenAPI (site)").set_defaults(func=_openapi)
     fe = sub.add_parser("ferramentas", help="imprime docs/ferramentas.md, tirado do código (D-142)")
     fe.set_defaults(func=_ferramentas)

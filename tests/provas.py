@@ -35,6 +35,8 @@ from typing import Any
 
 import httpx
 
+from datalake.copia import comparar
+
 from . import base_grande
 from .conftest import RAIZ, TOKENS
 from .test_descoberta import _capa
@@ -608,29 +610,20 @@ def ultima_versao() -> str:
 
 @prova("Atualizar por cima da versão anterior não tira nenhum campo de nenhuma ficha", contra=True)
 def atualizacao(pasta: Path) -> str:
-    def campos(s: Servico) -> dict[str, set[str]]:
-        linhas = s.ler("SELECT entidade, consolidado FROM entidades WHERE consolidado IS NOT NULL")
-        fichas = {}
-        for n, texto in linhas:
-            c = json.loads(texto)
-            listas = {f"lista {k}: {len(v)}" for k, v in c.get("listas", {}).items() if v}
-            fichas[n] = {k for k, v in c.get("campos", {}).items() if v} | listas
-        return fichas
-
     s = Anterior.servico(pasta / "a", anterior=False)
-    antes = campos(s)
-    exigir(len(antes) >= PROCESSOS, f"a base anterior tem só {len(antes)} fichas")
+    antes = pasta / "antes.db"
+    shutil.copy2(s.banco, antes)
     s.subir()
     try:
         esvaziar(s)
-        depois = campos(s)
-        perdas = {n: c - depois.get(n, set()) for n, c in antes.items()}
-        perdas = {n: c for n, c in perdas.items() if c}
+        d = comparar(antes, s.banco)
+        exigir(d.fichas >= PROCESSOS, f"a base anterior tem só {d.fichas} fichas")
+        perdas = d.perdidos | d.menores
         exigir(not perdas, f"{len(perdas)} fichas perderam algo: {list(perdas.items())[:3]}")
         s.conferir()
     finally:
         s.parar()
-    return f"{len(antes)} fichas da {Anterior.rotulo} conferidas"
+    return f"{d.fichas} fichas da {Anterior.rotulo} conferidas"
 
 
 @prova("Cair no meio da atualização: na subida seguinte ela termina e a base abre", contra=True)

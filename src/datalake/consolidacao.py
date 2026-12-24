@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -66,9 +67,7 @@ def normalizar(valor: Any) -> str:
     if isinstance(valor, int | float):
         return f"{float(valor):.2f}"
     if isinstance(valor, str):
-        sem_acento = unicodedata.normalize("NFKD", valor)
-        sem_acento = "".join(c for c in sem_acento if not unicodedata.combining(c))
-        return _NAO_ALNUM.sub(" ", sem_acento.casefold()).strip()
+        return _NAO_ALNUM.sub(" ", valor.translate(_DE_COMPARAR)).strip()
     return repr(valor)
 
 
@@ -527,19 +526,36 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
     return saida
 
 
-def _sem_acento(texto: str) -> tuple[str, list[int]]:
+class _Tabela(dict[int, str]):
+    """Tabela para ``str.translate`` que aprende cada caractere na primeira vez que o vê."""
+
+    def __init__(self, forma: Callable[[str], str]) -> None:
+        self._forma = forma
+
+    def __missing__(self, codigo: int) -> str:
+        self[codigo] = forma = self._forma(chr(codigo))
+        return forma
+
+
+def _sem_marcas(texto: str) -> str:
+    return "".join(x for x in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(x))
+
+
+def _forma_de_regra(c: str) -> str:
+    return "".join(" " if x.isspace() else x for x in _sem_marcas(c.casefold()) or " ")
+
+
+_DE_REGRA = _Tabela(_forma_de_regra)
+_DE_COMPARAR = _Tabela(lambda c: _sem_marcas(c).casefold())
+
+
+def _sem_acento(texto: str) -> tuple[str, Sequence[int]]:
     """Minúsculo e sem acento, mas com a pontuação (``(``, ``-``) que as regras usam; devolve
     também, para cada caractere, a posição no original (para a evidência sair como veio)."""
-    saida: list[str] = []
-    origem: list[int] = []
-    for i, c in enumerate(texto):
-        base = "".join(
-            x for x in unicodedata.normalize("NFKD", c.casefold()) if not unicodedata.combining(x)
-        )
-        for x in base or " ":
-            saida.append(" " if x.isspace() else x)
-            origem.append(i)
-    return "".join(saida), origem
+    saida = texto.translate(_DE_REGRA)
+    if len(saida) == len(texto):  # cada caractere dá pelo menos um: iguais, a posição é a mesma
+        return saida, range(len(texto))
+    return saida, [i for i, c in enumerate(texto) for _ in _DE_REGRA[ord(c)]]
 
 
 def sem_acento(texto: str) -> str:

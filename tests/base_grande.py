@@ -183,7 +183,7 @@ def _familias(conn: sqlite3.Connection) -> list[list[str]]:
 
 
 # tabela -> como achar as linhas de um processo. ``conteudos`` e os índices de texto vão à parte.
-_TABELAS = ("entidades", "vinculos", "enderecos", "eventos", "ligacoes")
+_TABELAS = ("entidades", "vinculos", "enderecos", "eventos", "ligacoes", "lacunas")
 _TEMPOS = (
     "quando",
     "recebido_em",
@@ -212,9 +212,12 @@ class _Modelo:
             )
             for b in self.brutos
         }
+        # A base também é montada pela versão anterior (D-199), que pode não ter todas.
+        tem = {x["name"] for x in _linhas(conn, "SELECT name FROM sqlite_master")}
         self.resto = {
             t: _linhas(conn, f"SELECT * FROM {t} WHERE entidade IN ({marcas})", *familia)
             for t in _TABELAS
+            if t in tem
         }
 
 

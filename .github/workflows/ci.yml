@@ -148,6 +148,17 @@ jobs:
           assert conn.getresponse().status == 200 and conn.sock is sock
           conn.close()
           PYTHON
+          # A cópia de ensaio (D-202), como na VPS: outro contêiner da imagem, a pasta da produção
+          # ao lado e o serviço no ar.
+          curl -fsS -X POST localhost:8080/v1/classificados:lote \
+            -H 'Authorization: Bearer curador-de-teste-0123456789abcd' \
+            -H 'Content-Type: application/json' -d '{"itens":[{"fonte":"certidao","tipo":"capa",
+              "entidade":"0801234-12.2024.8.20.0001",
+              "dados":{"numero":"0801234-12.2024.8.20.0001","classe":"Execução"}}]}'
+          docker exec datalake-ci datalake backup
+          docker run --rm --volumes-from datalake-ci datalake:ci ensaiar | tee /tmp/ensaio.txt
+          grep -q '1 fichas conferidas' /tmp/ensaio.txt && grep -q 'Pode atualizar' /tmp/ensaio.txt
+          curl -fsS localhost:8080/ready
           # O mesmo smoke que o atualizar.sh roda na VPS (D-77), dentro do contêiner.
           docker exec datalake-ci datalake smoke
       - name: log do contêiner

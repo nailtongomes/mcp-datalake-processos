@@ -1,20 +1,19 @@
 """O que falta numa ficha e o que pedir para completá-la (D-116).
 
-A regra existe em Python (a ficha) e em SQL (a carteira inteira, sem abrir cada processo); o teste
-``test_faltas_da_ficha_e_da_carteira_concordam`` mantém as duas iguais.
+A regra é uma só, a da ficha. O resultado fica guardado em ``lacunas`` a cada consolidação, e a
+carteira inteira é contada dali, sem abrir cada processo (D-201).
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Select, and_, case, func, not_, or_, select, text
+from sqlalchemy import ColumnElement, delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA
-from .schema import entidades
+from .schema import entidades, lacunas
 
 if TYPE_CHECKING:
     from .analises import Filtro
@@ -82,91 +81,71 @@ def da_ficha(nota: dict[str, Any]) -> list[dict[str, Any]]:
     return saida
 
 
-# --- Em SQL, para a carteira ------------------------------------------------------------------
+# --- Guardado, para a carteira ----------------------------------------------------------------
+
+MINIMA = "minima"
 
 
-def _json(caminho: str) -> Any:
-    return func.json_extract(entidades.c.resumo, caminho)
+async def gravar(
+    conn: AsyncConnection, entidade: str, consolidado: dict[str, Any] | None, tipos: list[str]
+) -> None:
+    """Refaz as linhas deste processo. Chamado na mesma transação da consolidação (D-201)."""
+    linhas: list[dict[str, Any]] = []
+    if consolidado is not None:
+        nota = {"entidade": entidade, "consolidado": consolidado, "tipos": tipos}
+        linhas = [{"codigo": f["codigo"], "peca": f["peca"]} for f in da_ficha(nota)]
+        if consolidado["fontes"] == [FONTE_DESCOBERTA]:
+            linhas.append({"codigo": MINIMA, "peca": None})
+    guardadas = await conn.execute(
+        select(lacunas.c.codigo, lacunas.c.peca).where(lacunas.c.entidade == entidade)
+    )
+    if {(x.codigo, x.peca) for x in guardadas} == {(x["codigo"], x["peca"]) for x in linhas}:
+        return
+    await conn.execute(delete(lacunas).where(lacunas.c.entidade == entidade))
+    if linhas:
+        await conn.execute(insert(lacunas), [{"entidade": entidade, **x} for x in linhas])
+
+
+def _conferir(codigo: str) -> None:
+    if codigo not in FALTAS:
+        raise ValueError(f"falta: use {', '.join(FALTAS)}")
 
 
 def condicao(codigo: str) -> ColumnElement[bool]:
-    f = FALTAS.get(codigo)
-    if f is None:
-        raise ValueError(f"falta: use {', '.join(FALTAS)}")
-    aberta = func.coalesce(_json("$.campos.segredo_justica"), 0) != 1
-    if f.onde == "campo":
-        falta: Any = func.coalesce(_json(f"$.campos.{codigo}"), "") == ""
-    elif f.onde == "partes":
-        falta = func.coalesce(func.json_array_length(entidades.c.resumo, "$.partes"), 0) == 0
-    elif f.onde == "documento":
-        falta = text(
-            "EXISTS (SELECT 1 FROM json_each(entidades.resumo, '$.partes') AS p WHERE "
-            "json_extract(p.value, '$.polo') IN ('ativo', 'passivo') AND "
-            "coalesce(json_extract(p.value, '$.documento'), '') = '')"
-        )
-    else:
-        falta = func.coalesce(_json(f"$.contagens.{codigo}"), 0) == 0
-    processo = entidades.c.entidade.like("_______-__.____._.__.____")
-    return and_(processo, aberta, falta)
-
-
-def pedivel(codigo: str) -> ColumnElement[bool]:
-    """Ainda há uma peça não consultada que pode trazer o dado."""
-    parciais = func.coalesce(_json("$.parciais"), "")
-    tem = [
-        and_(
-            func.instr(func.json(entidades.c.tipos), f'"{TIPO_DA_PECA[p]}"') > 0,
-            func.instr(parciais, f'"{TIPO_DA_PECA[p]}"') == 0,
-        )
-        for p in FALTAS[codigo].pecas
-    ]
-    return or_(_json("$.campos.aviso_captura").is_not(None), not_(and_(*tem)))
+    """Falta este dado na ficha."""
+    _conferir(codigo)
+    return entidades.c.entidade.in_(select(lacunas.c.entidade).where(lacunas.c.codigo == codigo))
 
 
 async def pedidos_de(conn: AsyncConnection, codigo: str, filtro: Filtro) -> list[tuple[str, str]]:
     """(processo, peça) que ainda podem trazer o dado que falta."""
-    e = entidades.c
-    aviso = _json("$.campos.aviso_captura").is_not(None)
+    _conferir(codigo)
     q = filtro.aplicar(
-        select(e.entidade, e.tipos, _json("$.parciais").label("parciais"), aviso.label("parcial"))
-    )
-    linhas = await conn.execute(q.where(condicao(codigo), pedivel(codigo)))
-    escolhas = [
-        (
-            r.entidade,
-            _a_pedir(
-                FALTAS[codigo],
-                [t for t in r.tipos if t not in json.loads(r.parciais or "[]")],
-                bool(r.parcial),
-            ),
+        select(entidades.c.entidade, lacunas.c.peca).join(
+            lacunas, lacunas.c.entidade == entidades.c.entidade
         )
-        for r in linhas
-    ]
-    return [(nome, peca) for nome, peca in escolhas if peca]
+    )
+    q = q.where(lacunas.c.codigo == codigo, lacunas.c.peca.is_not(None))
+    return [(r.entidade, r.peca) for r in await conn.execute(q)]
 
 
 async def da_carteira(conn: AsyncConnection, filtro: Filtro, cliente: str | None) -> dict[str, Any]:
     """Quantos processos do recorte estão sem cada dado, e em quantos dá para pedir."""
-    colunas: list[Any] = [func.count().label("processos")]
-    for codigo in FALTAS:
-        falta = condicao(codigo)
-        colunas.append(func.sum(case((falta, 1), else_=0)).label(codigo))
-        colunas.append(
-            func.sum(case((and_(falta, pedivel(codigo)), 1), else_=0)).label(f"{codigo}_pedir")
-        )
-    minima = func.json(entidades.c.fontes) == json.dumps([FONTE_DESCOBERTA])
-    colunas.append(func.sum(case((minima, 1), else_=0)).label("minimas"))
-    q: Select[Any] = filtro.aplicar(select(*colunas).select_from(entidades), cliente)
-    r = (await conn.execute(q)).mappings().one()
+    recorte = filtro.aplicar(select(entidades.c.entidade), cliente)
+    q = select(lacunas.c.codigo, func.count(), func.count(lacunas.c.peca))
+    if recorte.whereclause is not None:  # a base inteira não precisa cruzar com as fichas
+        q = q.where(lacunas.c.entidade.in_(recorte))
+    contas = {c: (n, pedir) for c, n, pedir in await conn.execute(q.group_by(lacunas.c.codigo))}
+    total = await conn.scalar(select(func.count()).select_from(recorte.subquery()))
     itens = [
         {
             "codigo": f.codigo,
             "o_que": f.texto,
-            "processos": r[f.codigo] or 0,
-            "da_para_pedir": r[f"{f.codigo}_pedir"] or 0,
+            "processos": contas.get(f.codigo, (0, 0))[0],
+            "da_para_pedir": contas.get(f.codigo, (0, 0))[1],
             "pecas": list(f.pecas),
         }
         for f in FALTAS.values()
     ]
     itens.sort(key=lambda i: -int(str(i["processos"])))
-    return {"processos": r["processos"], "minimas": r["minimas"] or 0, "itens": itens}
+    return {"processos": total or 0, "minimas": contas.get(MINIMA, (0, 0))[0], "itens": itens}

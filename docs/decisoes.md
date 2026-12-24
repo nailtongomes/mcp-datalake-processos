@@ -2269,3 +2269,35 @@ Completa D-113.
 - As duas versões ficam no ar na mesma máquina e são medidas alternadas. Leitura abaixo de metade da velocidade anterior,
   confirmada numa segunda medida mais longa, reprova. Número absoluto não serve: cada máquina do CI é uma.
 - Prova que a máquina não deixa rodar aparece como pulada, nunca como aprovada.
+
+## Publicar rápido, contar na hora, ensaiar antes (0.27.0)
+
+**D-200. As capturas do mesmo processo são publicadas juntas.**
+Completa D-20 e D-190.
+
+- Um processo costuma chegar em várias capturas seguidas: capa, movimentos, petição. Cada uma refazia a ficha inteira. Agora
+  o lote junta as do mesmo processo, grava todas na ordem de chegada e monta a ficha uma vez. O consolidado é o mesmo.
+- O estado do meio, que ninguém chegou a ler, não vira novidade: o cliente recebe a mudança de antes para depois do lote.
+- Captura histórica não se mistura com a de hoje: ela grava datas do passado e não gera novidade.
+- Se uma captura quebra a publicação, o lote daquele processo é refeito uma por uma, e só ela fica para trás (D-194).
+- A gravação inteira vai numa ida só à thread do banco, com a mesma fila de escrita e tudo ou nada. O que a esteira lê não
+  entra na fila de quem espera resposta (D-198).
+
+**D-201. O que falta em cada ficha fica guardado.**
+Completa D-116, que tinha a mesma regra escrita em Python e em SQL.
+
+- A tabela `lacunas` tem uma linha por dado que falta, com a peça que ainda pode trazê-lo. Ela é refeita na mesma transação da
+  ficha. Contar a base inteira, filtrar por `falta` e pedir o que falta leem dela, sem abrir ficha nenhuma.
+- A regra existe num lugar só, o que a ficha usa. A migração `0026` enche a tabela uma vez, com SQL próprio; o teste compara as
+  duas contas.
+
+**D-202. Dá para ensaiar a atualização antes de trocar a imagem.**
+Completa D-44 e D-199.
+
+- `datalake ensaiar`, rodado pela imagem nova, sobe a versão nova sobre uma cópia do último backup, numa porta à parte. Espera a
+  releitura das fichas (D-149), roda o smoke e compara cada ficha com a do backup.
+- Reprova: a versão não sobe, o smoke falha, uma ficha perde campo ou lista, há erro no registro ou a cópia está vazia. Valor
+  diferente e lista menor só aparecem para você olhar: um repetido que saiu também encurta a lista.
+- Da produção só se lê. Nenhuma `DATALAKE_*` dela passa para a cópia: senão o ensaio mandaria o próprio banco para o backup de
+  fora. Sem folga de disco e de memória, ele nem começa.
+- Ele não troca nada. Quem atualiza continua sendo você.

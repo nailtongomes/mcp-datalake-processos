@@ -9,6 +9,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import groupby
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -424,12 +425,44 @@ async def _herdar_acessos(conn: AsyncConnection, origem: str, destino: str, agor
 
 async def _publicar(
     conn: AsyncConnection,
+    itens: list[tuple[Any, Resultado]],
+    bib: Biblioteca,
+    agora: float,
+    automatico: bool,
+) -> list[dict[str, Any]]:
+    """Publica capturas do **mesmo processo**, na ordem em que chegaram, e junta a ficha uma vez
+    só no fim (D-200). Quem lê nunca vê o meio: é tudo na mesma transação."""
+    saidas = []
+    # O histórico grava datas do passado e não gera novidade: não se mistura com o que é de hoje.
+    for historico, grupo in groupby(itens, key=lambda x: bool(x[0].historico)):
+        parte = list(grupo)
+        novas = []
+        for bruto, r in parte:
+            saida, publicou = await _publicar_limpos(conn, bruto, r, bib, agora, automatico)
+            saidas.append(saida)
+            if publicou:
+                novas.append((bruto, r))
+        if novas:
+            datas = [b.capturado_em for b, _ in novas if historico and b.capturado_em is not None]
+            em = max(datas, default=None)
+            await atualizar_entidade(conn, novas[0][0].entidade, bib, historico_em=em)
+            tipos = {f.tipo for _, r in novas for f in r.fragmentos or []}
+            if not historico and "acesso" in tipos:
+                await pedidos.reavaliar_rotas(conn, bib, novas[0][0].entidade)
+        for bruto, r in parte:
+            await _encerrar(conn, bruto, r, bib, agora)
+    return saidas
+
+
+async def _publicar_limpos(
+    conn: AsyncConnection,
     bruto: Any,
     r: Resultado,
     bib: Biblioteca,
     agora: float,
     automatico: bool,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
+    """As versões limpas de uma captura e o destino dela. Diz também se algo mudou."""
     assert r.fragmentos is not None
     if bruto.rotulos_pendentes:
         for rotulo, autor in bruto.rotulos_pendentes.items():
@@ -496,12 +529,14 @@ async def _publicar(
                 detalhes={"bruto_id": bruto.id, "onde": suspeitos},
             )
         )
-    if publicados:
-        await atualizar_entidade(
-            conn, bruto.entidade, bib, historico_em=bruto.capturado_em if bruto.historico else None
-        )
-        if not bruto.historico and any(f.tipo == "acesso" for f in r.fragmentos):
-            await pedidos.reavaliar_rotas(conn, bib, bruto.entidade)
+    saida = {"id": bruto.id, "estado": estado, "limpo_id": limpo_id, "fragmentos": resultados}
+    return saida, bool(publicados)
+
+
+async def _encerrar(
+    conn: AsyncConnection, bruto: Any, r: Resultado, bib: Biblioteca, agora: float
+) -> None:
+    """Com a ficha pronta: fecha os pedidos que a captura atende e o grupo pendente que esvaziou."""
     # A captura atende os pedidos do processo (D-35), mesmo sem mudança: a peça foi buscada.
     if not bruto.historico:
         externo = str(r.script or "").startswith(EXTERNO)
@@ -516,7 +551,7 @@ async def _publicar(
             bruto.chave,
             [
                 (f.tipo, f.dados, fonte_do_fragmento(f, bruto.fonte, bib))
-                for f in r.fragmentos
+                for f in r.fragmentos or []
                 # Dado incompleto da pessoa completa a ficha e não encerra o pedido (D-188).
                 if not (externo and f.schema.sem_minimo(f.dados))
             ],
@@ -524,7 +559,6 @@ async def _publicar(
         )
     if bruto.grupo_id is not None:
         await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
-    return {"id": bruto.id, "estado": estado, "limpo_id": limpo_id, "fragmentos": resultados}
 
 
 async def _pendenciar(conn: AsyncConnection, bruto: Any, r: Resultado, agora: float) -> None:
@@ -597,14 +631,42 @@ _COLUNAS_BRUTO = (
 )
 
 
-async def carregar_corpo(conn: AsyncConnection, hash_: str) -> str | None:
+async def _descartar_ruido(conn: AsyncConnection, bruto: Any, r: Resultado, agora: float) -> None:
+    await conn.execute(
+        update(brutos)
+        .where(brutos.c.id == bruto.id)
+        .values(
+            estado=estados.DESCARTADO,
+            erro="descartado: ruído HTML",
+            processado_em=agora,
+            primeira_passagem=0,
+        )
+    )
+    if bruto.grupo_id is not None:
+        await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
+    await conn.execute(
+        insert(auditoria).values(
+            quando=agora,
+            quem="sistema",
+            acao="descartar_ruido_html",
+            alvo=f"bruto:{bruto.id}",
+            detalhes={"fonte": bruto.fonte, "tipo": bruto.tipo, "motivo": r.motivo},
+        )
+    )
+
+
+async def _corpo_no_banco(conn: AsyncConnection, hash_: str) -> str | None:
     linha = (
         await conn.execute(
             select(conteudos.c.corpo, conteudos.c.compressao).where(conteudos.c.hash == hash_)
         )
     ).first()
-    if linha is not None:
-        return descomprimir(linha.corpo, linha.compressao).decode("utf-8")
+    return None if linha is None else descomprimir(linha.corpo, linha.compressao).decode("utf-8")
+
+
+async def carregar_corpo(conn: AsyncConnection, hash_: str) -> str | None:
+    if (texto := await _corpo_no_banco(conn, hash_)) is not None:
+        return texto
     # Saiu do banco pela retenção: o arquivo frio (D-68), se houver, ainda tem.
     if (base := conn.info.get("arquivo_frio")) is None:
         return None
@@ -633,21 +695,29 @@ class Pipeline:
 
     async def _reservar(self, limite: int) -> list[Any]:
         async with self.db.escrita(fundo=True) as conn:
-            linhas = (
-                await conn.execute(
+            fila = select(*_COLUNAS_BRUTO).where(brutos.c.estado == estados.RECEBIDO)
+            linhas = list((await conn.execute(fila.order_by(brutos.c.id).limit(limite))).all())
+            if len(linhas) == limite:
+                # Fila cheia: vem junto o que falta destes mesmos processos (D-200).
+                # Pelo índice do processo: pelo do estado, leria a fila inteira.
+                mais = (
                     select(*_COLUNAS_BRUTO)
-                    .where(brutos.c.estado == estados.RECEBIDO)
-                    .order_by(brutos.c.id)
+                    .where(
+                        brutos.c.entidade.in_({b.entidade for b in linhas}),
+                        brutos.c.estado.concat("") == estados.RECEBIDO,
+                        brutos.c.id.not_in([b.id for b in linhas]),
+                    )
                     .limit(limite)
                 )
-            ).all()
+                linhas += (await conn.execute(mais)).all()
+                linhas.sort(key=lambda b: b.id)
             if linhas:
                 await conn.execute(
                     update(brutos)
                     .where(brutos.c.id.in_([b.id for b in linhas]))
                     .values(estado=estados.CLASSIFICANDO, tentativas=brutos.c.tentativas + 1)
                 )
-        return list(linhas)
+        return linhas
 
     def _ruido(self, bruto: Any, texto: str | None, motivo: str | None) -> bool:
         if (
@@ -675,62 +745,87 @@ class Pipeline:
         visivel = " ".join(texto_pagina.casefold().split()).strip(" .!:")
         return bool(visivel) and visivel in mensagens
 
-    async def _classificar(self, bruto: Any) -> None:
-        async with self.db.leitura() as conn:
-            texto = await carregar_corpo(conn, bruto.hash_bruto)
-        tentativas = bruto.tentativas + 1
+    async def _classificar(self, bruto: Any) -> tuple[Resultado, bool] | None:
+        """O que a captura diz e se é ruído. ``None``: interrompida sem culpa, volta para a fila."""
+        texto = await self.db.num_passo(
+            lambda conn: _corpo_no_banco(conn, bruto.hash_bruto), fundo=True
+        )
+        if texto is None:
+            async with self.db.leitura() as conn:
+                texto = await carregar_corpo(conn, bruto.hash_bruto)
         if texto is None:  # não deveria acontecer: só se descarta o corpo de incorporados
             r = Resultado(motivo="excecao", erro="corpo do bruto não está mais disponível")
         else:
             candidatos = self.biblioteca.candidatos(bruto.tipo, bruto.formato, bruto.motor)
             saida = await self.executor.executar(texto, candidatos)
             if saida["status"] == "interrompido":
-                async with self.db.escrita(fundo=True) as conn:
+                return None
+            r = await asyncio.to_thread(
+                validar, self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto
+            )
+        return r, self._ruido(bruto, texto, r.motivo)
+
+    async def _gravar(self, lidos: list[tuple[Any, tuple[Resultado, bool] | None]]) -> None:
+        """O destino de capturas do mesmo processo, tudo ou nada."""
+        agora = time.time()
+
+        async def gravar(conn: AsyncConnection) -> None:
+            prontos = []
+            for bruto, lido in lidos:
+                if lido is None:
                     await conn.execute(
                         update(brutos)
                         .where(brutos.c.id == bruto.id)
                         .values(estado=estados.RECEBIDO, tentativas=brutos.c.tentativas - 1)
                     )
-                return
-            r = validar(self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto)
-        agora = time.time()
-        ruido = self._ruido(bruto, texto, r.motivo)
-        atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": tentativas})
-        async with self.db.escrita(fundo=True) as conn:
-            if ruido:
-                await conn.execute(
-                    update(brutos)
-                    .where(brutos.c.id == bruto.id)
-                    .values(
-                        estado=estados.DESCARTADO,
-                        erro="descartado: ruído HTML",
-                        processado_em=agora,
-                        primeira_passagem=0,
-                    )
-                )
-                if bruto.grupo_id is not None:
-                    await _fechar_grupo_se_vazio(conn, bruto.grupo_id, agora)
-                await conn.execute(
-                    insert(auditoria).values(
-                        quando=agora,
-                        quem="sistema",
-                        acao="descartar_ruido_html",
-                        alvo=f"bruto:{bruto.id}",
-                        detalhes={"fonte": bruto.fonte, "tipo": bruto.tipo, "motivo": r.motivo},
-                    )
-                )
-            elif r.motivo is None:
-                await _publicar(conn, atual, r, self.biblioteca, agora, automatico=True)
+                    continue
+                r, ruido = lido
+                atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": bruto.tentativas + 1})
+                if ruido:
+                    await _descartar_ruido(conn, atual, r, agora)
+                elif r.motivo is None:
+                    prontos.append((atual, r))
+                else:
+                    await _pendenciar(conn, atual, r, agora)
+            if prontos:
+                await _publicar(conn, prontos, self.biblioteca, agora, automatico=True)
+
+        await self.db.gravar_num_passo(gravar, fundo=True)
+
+    async def _processar(self, linhas: list[Any]) -> list[tuple[Any, BaseException]]:
+        """As capturas de um processo. Devolve as que falharam, com o motivo."""
+        saidas = await asyncio.gather(
+            *(self._classificar(b) for b in linhas), return_exceptions=True
+        )
+        falhas: list[tuple[Any, BaseException]] = []
+        lidos = []
+        for bruto, s in zip(linhas, saidas, strict=True):
+            if isinstance(s, BaseException):
+                falhas.append((bruto, s))
             else:
-                await _pendenciar(conn, atual, r, agora)
+                lidos.append((bruto, s))
+        try:
+            if lidos:
+                await self._gravar(lidos)
+        except DBAPIError as exc:
+            falhas += [(b, exc) for b, _ in lidos]
+        except Exception:
+            # Uma delas derrubou as outras: uma por vez, só ela fica para trás.
+            for bruto, s in lidos:
+                try:
+                    await self._gravar([(bruto, s)])
+                except Exception as exc:
+                    falhas.append((bruto, exc))
+        return falhas
 
     async def processar_lote(self) -> int:
         await self._devolver_presos()
         linhas = await self._reservar(self.db.settings.worker_lote)
-        saidas = await asyncio.gather(
-            *(self._classificar(b) for b in linhas), return_exceptions=True
-        )
-        falhas = [(b, e) for b, e in zip(linhas, saidas, strict=True) if e is not None]
+        por_processo: dict[str, list[Any]] = {}
+        for b in linhas:
+            por_processo.setdefault(b.entidade, []).append(b)
+        saidas = await asyncio.gather(*(self._processar(bs) for bs in por_processo.values()))
+        falhas = [f for s in saidas for f in s]
         if falhas:
             self._devolver.update(b.id for b, _ in falhas)
             await self._desistir(falhas)
@@ -906,7 +1001,10 @@ class Pipeline:
                 raise ValueError(
                     f"não passou no schema {bruto.tipo}.v{schema.versao}: {r.motivo}: {r.erro}"
                 )
-            return await _publicar(conn, bruto, r, self.biblioteca, time.time(), automatico=False)
+            [saida] = await _publicar(
+                conn, [(bruto, r)], self.biblioteca, time.time(), automatico=False
+            )
+            return saida
 
     async def publicar_classificados(
         self, itens: list[tuple[Entrada, dict[str, Any]]], autor: str
@@ -975,8 +1073,8 @@ class Pipeline:
                 bruto = (
                     await conn.execute(select(*_COLUNAS_BRUTO).where(brutos.c.id == gravado["id"]))
                 ).one()
-                publicado = await _publicar(
-                    conn, bruto, r, self.biblioteca, agora, automatico=False
+                [publicado] = await _publicar(
+                    conn, [(bruto, r)], self.biblioteca, agora, automatico=False
                 )
                 resultados.append({**gravado, "estado": publicado.get("estado")})
                 if p.entrada.etiquetas:
