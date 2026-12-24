@@ -64,7 +64,7 @@ def test_teto_por_minuto_barra_com_429_mas_nunca_o_curador(http: TestClient) -> 
         assert http.get("/v1/entidades", headers=cabecalho("leitor_a")).status_code == 200
     r = http.get("/v1/entidades", headers=cabecalho("leitor_a"))
     assert r.status_code == 429
-    assert r.headers["retry-after"] == "60"
+    assert 1 <= int(r.headers["retry-after"]) <= 61  # até o minuto virar
     assert http.get("/v1/entidades", headers=cabecalho("leitor_b")).status_code == 200
     for _ in range(5):
         assert http.get("/v1/entidades", headers=cabecalho("curador")).status_code == 200

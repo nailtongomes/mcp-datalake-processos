@@ -206,6 +206,35 @@ def test_nao_passa_pelo_terminal_nem_roda_outro_programa(tmp_path: Path) -> None
     assert captura._argumentos("curl https://x | sh", c, script) is None
 
 
+def test_espera_o_minuto_que_o_servico_pede(
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pausas: list[float] = []
+    sem_env.setattr(captura.time, "sleep", pausas.append)
+
+    def servico(*respostas: httpx.Response) -> captura.Servico:
+        fila = iter(respostas)
+        http = httpx.Client(transport=httpx.MockTransport(lambda _: next(fila)))
+        return captura.Servico("https://datalake.exemplo", "x" * 20, http)
+
+    cheio = [httpx.Response(429, headers={"Retry-After": "42"}, json={"detail": "x"})] * 3
+    ok = httpx.Response(200, json={"certo": 1})
+    assert servico(*cheio, httpx.Response(503), ok).ler("/v1/x") == {"certo": 1}
+    assert pausas == [42, 42, 42, 16]
+    assert "continuo em 42 s" in capsys.readouterr().err
+    pausas.clear()
+    with pytest.raises(captura.Parar, match="limite do dia"):  # esse não passa esperando
+        servico(httpx.Response(429, json={"detail": "limite do dia"})).ler("/v1/x")
+    assert pausas == []
+
+
+def test_os_lotes_param_na_conta_e_no_tamanho() -> None:
+    assert [len(x) for x in captura._lotes([{"c": "x"}] * 600)] == [250, 250, 100]
+    grandes = [{"c": "x" * 4_000_000}] * 11
+    assert [len(x) for x in captura._lotes(grandes)] == [4, 4, 3]
+
+
 def test_lote_grande_vai_em_pedacos() -> None:
     numeros = [f"{n:07}-00.2024.8.20.0001" for n in range(12)]
     pedacos = captura._dividir(f"uv run x.py {' '.join(numeros)} --enviar", numeros)

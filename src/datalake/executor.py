@@ -16,6 +16,8 @@ import asyncio
 import json
 import multiprocessing
 import os
+import select
+import signal
 import sys
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -89,7 +91,26 @@ def _auditar(evento: str, args: tuple[Any, ...]) -> None:
             raise ScriptProibido("script não pode gravar arquivo")
 
 
+def _morrer_com_o_pai() -> None:
+    """Se o serviço for morto sem aviso (``kill -9``, falta de memória), o filho não fica para trás.
+
+    O cano por onde o pai criou este processo fecha quando ele morre, por qualquer motivo. O
+    kernel avisa com SIGIO, que encerra o processo na hora, mesmo com um script em laço."""
+    pai = multiprocessing.parent_process()
+    if pai is None or not hasattr(signal, "SIGIO"):  # pragma: no cover - Windows
+        return
+    import fcntl
+
+    cano = pai.sentinel
+    signal.signal(signal.SIGIO, signal.SIG_DFL)
+    fcntl.fcntl(cano, fcntl.F_SETOWN, os.getpid())
+    fcntl.fcntl(cano, fcntl.F_SETFL, fcntl.fcntl(cano, fcntl.F_GETFL) | os.O_ASYNC)
+    if select.select([cano], [], [], 0)[0]:  # morreu antes, enquanto este processo abria
+        os._exit(1)
+
+
 def _iniciar_filho() -> None:
+    _morrer_com_o_pai()
     try:
         import resource
 

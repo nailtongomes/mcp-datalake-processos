@@ -320,7 +320,7 @@ def test_codigo_errado_em_serie_e_freado_sem_barrar_quem_ja_entrou(cliente: Clie
     assert cliente.get(rota, "leitor_a").status_code == 200  # o mesmo endereço, código bom
     errado = {"Authorization": "Bearer errado-0"}
     r = cliente.http.post("/mcp", headers=errado, json={})
-    assert r.status_code == 429 and r.headers["retry-after"] == "60"
+    assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= 61
     assert cliente.http.get("/v1/amostras/pacote", headers=errado).status_code in (404, 429)
     freio = cliente.http.app.state.autenticador.freio  # type: ignore[attr-defined]
     freio._minuto -= 1  # no minuto seguinte, tenta de novo

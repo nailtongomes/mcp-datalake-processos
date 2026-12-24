@@ -56,7 +56,7 @@ import httpx
 PASTA = Path("capturas")
 EXECUTOR = ["uv", "run", "--quiet", "--no-project"]
 TENTATIVAS = 5
-POR_LOTE = 10
+POR_LOTE = 250
 BYTES_POR_LOTE = 20_000_000
 POR_ARQUIVO = 50
 POR_COMANDO = 5  # processos por vez: o resultado chega ao disco aos poucos
@@ -134,6 +134,11 @@ class Servico:
                 if r.status_code != 429 and r.status_code < 500:
                     return r
                 motivo = str(r.status_code)
+                if r.status_code == 429 and tentativa < TENTATIVAS:
+                    pausa = _pausa(r, tentativa)
+                    avisar(f"  limite do serviço por minuto: continuo em {pausa} s")
+                    time.sleep(pausa)
+                    continue
             if tentativa < TENTATIVAS:
                 time.sleep(2**tentativa)
         raise ForaDoAr(f"o Datalake não respondeu ({motivo})")
@@ -141,6 +146,12 @@ class Servico:
     def ler(self, rota: str, **params: Any) -> Any:
         r = self.chamar("GET", rota, params={k: v for k, v in params.items() if v is not None})
         return _corpo(r)
+
+
+def _pausa(r: httpx.Response, tentativa: int) -> int:
+    """O tempo que o serviço pediu. Insistir antes disso só gasta as tentativas."""
+    pedida = r.headers.get("retry-after", "")
+    return min(int(pedida), 120) if pedida.isdigit() else 2**tentativa
 
 
 def _detalhe(r: httpx.Response) -> str:

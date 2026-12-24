@@ -2333,3 +2333,37 @@ Completa D-161 e D-184. Eram 70 e são 63. Os tetos do teste desceram junto.
 - O leitor deixa de ver a ferramenta de saúde na lista, porque as outras visões não são dele. Quem chama continua lendo.
 - Ficaram separadas as que gravam das que leem (`definir_formato` e `meu_formato`) e as que entregam coisas diferentes
   (`documentos_processo` e `ler_documento`).
+
+## Carga grande sem parar (0.29.0)
+
+A issue 88 mediu o serviço com 100 mil processos. O servidor aguentou; os programas que enviam, não.
+
+**D-206. Quem envia espera o que o serviço pede.**
+Completa D-77 e D-186.
+
+- O limite por minuto responde 429 com `Retry-After`, agora com o que falta para o minuto virar, e não sempre 60. Os programas
+  baixáveis e os coletores esperam esse tempo, avisam na tela e seguem. Antes esperavam 30 segundos no total e desistiam.
+- 429 sem `Retry-After` é limite do dia: para na hora e diz por quê.
+- O lote vai até 250 capturas ou 20 MB. Com 10 por vez, 100 mil arquivos eram 10 mil chamadas. Acima de 250 o ganho é pequeno, e
+  um lote seguraria por mais tempo quem espera para gravar.
+- Item malformado é achado dividindo o lote ao meio, e não reenviando um por um.
+- O trecho que repete a chamada continua copiado em cada programa: cada um é um arquivo só, que roda sem os outros (D-121).
+
+**D-207. O que já foi enviado é uma linha a mais, não o arquivo todo de novo.**
+Corrige D-186.
+
+- `.datalake/enviados.jsonl` ganha uma linha por captura aceita. O `estado.json` guardava isso e era regravado a cada lote: em 100
+  mil arquivos, dezenas de GB de disco. Pasta ligada numa versão anterior é convertida sozinha.
+- Caiu escrevendo? A linha pela metade é descartada, e aquele arquivo vai de novo. Captura igual não duplica.
+
+**D-208. O trabalho de fundo não ocupa quem grava, e morre com o serviço.**
+Completa D-48 e D-200.
+
+- A leitura da esteira saiu da thread que grava. Enquanto lia, ela segurava a gravação de quem esperava resposta.
+- O processo que roda os parsers termina junto com o serviço, mesmo num `kill -9`. O kernel avisa pelo cano que liga os dois.
+- O arquivo auxiliar do SQLite (WAL) volta a 64 MB depois de uma carga; antes ficava do tamanho do pico.
+- Não mudam: o cache do SQLite, porque 64 MB por conexão levaram a memória de 175 para 435 MB sem ganho claro; e os índices de
+  `eventos`, porque nenhuma rota faz a consulta que varria a tabela.
+
+**D-209. "Há quantos dias" conta no horário de Brasília.**
+O resumo do processo usava o fuso da máquina: depois das 21 horas, no servidor em UTC, tudo tinha um dia a mais.

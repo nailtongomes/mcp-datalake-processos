@@ -128,6 +128,10 @@ class Robo:
                 if (r.status_code != 429 and r.status_code < 500) or tentativa == TENTATIVAS:
                     r.raise_for_status()
                     return dict(r.json())
+                pausa = r.headers.get("retry-after", "")
+                if r.status_code == 429 and pausa.isdigit():  # antes disso não adianta insistir
+                    time.sleep(min(int(pausa), 120))
+                    continue
             time.sleep(2**tentativa)
         raise AssertionError
 

@@ -4,6 +4,7 @@ captura ruim não leva as outras, e a gravação num passo só é tudo ou nada."
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -157,6 +158,32 @@ def test_fila_cheia_traz_as_irmas(cliente: Cliente) -> None:
     assert portal.call(lote) == 3  # as duas da vez e a outra captura de A
     assert portal.call(lote) == 1
     assert portal.call(lote) == 0
+
+
+def test_leitura_da_esteira_nao_segura_quem_grava(settings: Settings, cliente: Cliente) -> None:
+    solta = threading.Event()
+
+    async def rodar() -> None:
+        db = Database(settings)
+
+        async def demorar(_: Any) -> bool:
+            return solta.wait(10)
+
+        async def gravar(conn: Any) -> None:
+            await conn.execute(insert(auditoria).values(quando=1.0, quem="teste", acao="x"))
+
+        try:
+            leitura = asyncio.create_task(db.num_passo(demorar, fundo=True))
+            await asyncio.sleep(0.05)
+            await asyncio.wait_for(db.gravar_num_passo(gravar), 5)
+            assert not leitura.done()
+            solta.set()
+            assert await leitura
+        finally:
+            solta.set()
+            await db.close()
+
+    asyncio.run(rodar())
 
 
 def test_gravar_num_passo_e_tudo_ou_nada(settings: Settings, cliente: Cliente) -> None:

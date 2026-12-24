@@ -25,6 +25,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -57,8 +58,9 @@ def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Respon
             if (r.status_code != 429 and r.status_code < 500) or tentativa == TENTATIVAS:
                 r.raise_for_status()
                 return r
-            if r.status_code == 429:
-                time.sleep(60)  # o DJEN libera de novo no minuto seguinte
+            if r.status_code == 429:  # o DJEN não diz quanto: libera no minuto seguinte
+                pausa = r.headers.get("retry-after", "")
+                time.sleep(min(int(pausa), 120) if pausa.isdigit() else 60)
                 continue
         time.sleep(2**tentativa)
     raise AssertionError
@@ -73,16 +75,31 @@ def identidade() -> str:
     return f"{COLETOR}#{hashlib.sha256(codigo.encode()).hexdigest()[:12]}"
 
 
+def lotes(itens: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+    """Até 250 capturas ou 20 MB por vez: pouca chamada, sem passar do teto do Datalake."""
+    lote: list[dict[str, Any]] = []
+    tamanho = 0
+    for item in itens:
+        peso = len(json.dumps(item))
+        if lote and (len(lote) == 250 or tamanho + peso > 20_000_000):
+            yield lote
+            lote, tamanho = [], 0
+        lote.append(item)
+        tamanho += peso
+    if lote:
+        yield lote
+
+
 def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
     url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
     if not url or not token:
         sys.exit("--enviar precisa de DATALAKE_URL e DATALAKE_TOKEN no ambiente ou no .env")
-    for i in range(0, len(itens), 10):
+    for lote in lotes(itens):
         r = chamar(
             http,
             "POST",
             url.rstrip("/") + "/v1/brutos:lote",
-            json={"itens": itens[i : i + 10]},
+            json={"itens": lote},
             headers={"Authorization": f"Bearer {token}"},
         )
         for x in r.json()["resultados"]:

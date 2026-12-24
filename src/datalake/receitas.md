@@ -488,6 +488,9 @@ Depois, na pasta: `uv run .datalake/datalake.py olhar`, corrija `.datalake/plano
 pessoa, `enviar --confirmado`. `situacao` diz o destino de cada arquivo e `desfazer` tira o que foi. As instruções
 completas ficam em `.datalake/LEIA.md`.
 
+Pasta grande demora: o programa respeita o limite por minuto e pode ser interrompido. Rode `enviar --confirmado` de novo, e ele
+segue de onde parou. O serviço mudou de versão? `ligar` outra vez baixa os programas novos.
+
 Sem terminal: `testar_captura` mostra como ficaria a ficha, com a página crua em `conteudo` ou já convertida em `dados`.
 Planilha é `enviar_relacao`, que só mostra até você mandar `aplicar=true`. Acertou? Mostre à pessoa e envie.
 
