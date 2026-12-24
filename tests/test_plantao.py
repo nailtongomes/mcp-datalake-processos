@@ -50,7 +50,7 @@ def test_plantao_mcp(cliente: Cliente, monkeypatch) -> None:
     assert caso["acao"] == "preparar_reparo" and caso["radar"]["impacto"] == 55
     assert caso["radar"]["indicios"][1]["ids"] == [7]
     sid = caso["sinal_id"]
-    _ferramenta(cliente, "ia", "registrar_diagnostico", sinal_id=sid, nota="layout mudou")
+    _ferramenta(cliente, "ia", "reportar_problema", sinal_id=sid, texto="layout mudou")
     fim += 86400
     assert json.loads(_ferramenta(cliente, "ia", "abrir_plantao"))["atualizados"] == 1
     assert resumo()["fila"][0]["fase"] == "diagnosticado"

@@ -176,9 +176,11 @@ def test_contar_sem_etiqueta_e_coluna_inexistente(cliente: Cliente) -> None:
 
 
 def test_argumentos_ruins_no_mcp_voltam_curtos(cliente: Cliente) -> None:
-    for ferramenta in ("processos_da_pessoa", "perfil_pessoa"):
+    for formato in ("texto", "perfil"):
         for vazio in ("", "   "):
-            texto = _ferramenta(cliente, "ia", ferramenta, documento_ou_oab=vazio)
+            texto = _ferramenta(
+                cliente, "ia", "processos_da_pessoa", documento_ou_oab=vazio, formato=formato
+            )
             assert "veio vazio" in texto and "CPF" in texto and "307" not in texto
     for limite in (0, -3):
         texto = _ferramenta(cliente, "ia", "buscar_processos", limite=limite)

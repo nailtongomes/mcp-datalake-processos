@@ -2,6 +2,45 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.28.0 • Vermelho é problema, menos ferramentas
+
+Decisões: D-203 a D-205.
+
+### A saúde sem alarme falso
+
+Captura antiga relida contava como demora de horas e deixava o serviço vermelho. Agora só a primeira leitura conta. Com menos
+de 10 capturas no dia, a demora não opina; fila parada continua aparecendo.
+
+### Configuração arriscada em Hoje
+
+O que só saía no log agora é um item de **Hoje**, com a linha a copiar para o `.env`: limite por minuto desligado, backup sem
+cópia externa, SQL aberto a todo cliente. Aceita o risco? Ponha o código em `DATALAKE_AVISOS_ACEITOS`, e ele sai da fila:
+
+```bash
+DATALAKE_AVISOS_ACEITOS=sem_backup_remoto
+```
+
+### Menos ferramentas no MCP
+
+De 70 para 63. A lista padrão do curador passou de 47 para 41 ferramentas, e a da IA da equipe, de 42 para 38.
+
+| Antes | Agora |
+| --- | --- |
+| `buscar_pessoa` | `processos_da_pessoa(nome=…)` |
+| `perfil_pessoa` | `processos_da_pessoa(documento_ou_oab=…, formato="perfil")` |
+| `conferir_base` | `o_que_falta(numeros=[…])` |
+| `situacao_do_servico` | `ver_operacao(visao="situacao")` |
+| `criar_compartilhamento`, `alterar_compartilhamento` | `compartilhar(cliente=…)`, `compartilhar(codigo=…)` |
+| `decidir_vigia` | `decidir_solicitacao(vigia=…, acao="aprovar")` |
+| `registrar_diagnostico` | `reportar_problema(sinal_id=…, texto=…)` |
+
+O nome antigo responde com o novo e não executa nada. As rotas da API não mudaram.
+
+### Atualização
+
+Faça o backup, baixe a imagem, ensaie se quiser e suba. Sem migração. Uma variável nova, opcional: `DATALAKE_AVISOS_ACEITOS`.
+Reconecte os agentes de IA que guardam a lista de ferramentas.
+
 ## 0.27.0 • Mais rápido para entrar, seguro para trocar
 
 Decisões: D-200 a D-202.

@@ -51,6 +51,14 @@ FERRAMENTAS: dict[str, Ferramenta] = {}
 # Nome antigo -> como se chama agora (D-161). Quem guardou o nome recebe o caminho certo em vez
 # de "ferramenta desconhecida"; um teste confere se cada caminho existe.
 SUBSTITUIDAS = {
+    "alterar_compartilhamento": "compartilhar(codigo=...)",
+    "buscar_pessoa": "processos_da_pessoa(nome=...)",
+    "conferir_base": "o_que_falta(numeros=[...])",
+    "criar_compartilhamento": "compartilhar(cliente=...)",
+    "decidir_vigia": 'decidir_solicitacao(vigia=..., acao="aprovar")',
+    "perfil_pessoa": 'processos_da_pessoa(documento_ou_oab=..., formato="perfil")',
+    "registrar_diagnostico": "reportar_problema(sinal_id=..., texto=...)",
+    "situacao_do_servico": 'ver_operacao(visao="situacao", resumida=true)',
     "amostra_pendencia": "pendencias(grupo_id=...)",
     "arquivar_script_local": 'decidir_proposta(script=..., acao="arquivar"); a lista: '
     "consultar_script(locais=true)",
@@ -87,7 +95,7 @@ SUBSTITUIDAS = {
     "resumo_operacional": 'ver_operacao(visao="resumo")',
     "resumo_plantao": 'ver_operacao(visao="plantao")',
     "reverter_parser": 'decidir_proposta(id=..., acao="reverter", motivo=...)',
-    "revogar_compartilhamento": "alterar_compartilhamento(codigo=..., revogar=true)",
+    "revogar_compartilhamento": "compartilhar(codigo=..., revogar=true)",
     "testar_adaptador": "definir_formato(exemplo={...}): ensaia por padrão",
 }
 

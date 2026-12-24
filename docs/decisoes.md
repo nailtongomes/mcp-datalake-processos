@@ -2301,3 +2301,35 @@ Completa D-44 e D-199.
 - Da produção só se lê. Nenhuma `DATALAKE_*` dela passa para a cópia: senão o ensaio mandaria o próprio banco para o backup de
   fora. Sem folga de disco e de memória, ele nem começa.
 - Ele não troca nada. Quem atualiza continua sendo você.
+
+## Vermelho é problema, menos ferramentas (0.28.0)
+
+**D-203. A demora mede a primeira leitura.**
+Corrige D-113.
+
+- A conta ia do recebimento ao último processamento. Uma captura de ontem relida hoje, porque o formato ganhou parser,
+  aparecia como 20 horas de demora e deixava o serviço vermelho por uma boa notícia.
+- Agora só entra a captura lida uma vez. Na fila, a espera é a da captura que ainda não teve nenhuma leitura.
+- Com menos de 10 capturas no dia, a demora não opina, como os outros sinais. Fila parada continua opinando com uma só.
+- O que uma queda interrompeu conta enquanto espera na fila, e não depois.
+
+**D-204. Configuração arriscada aparece em Hoje, com a correção.**
+Completa D-77.
+
+- O aviso saía só no log da subida, que ninguém relê. Agora erros e alertas do `verificar-config` são um item da fila, com a
+  linha a pôr no `.env`. O serviço não muda a própria configuração.
+- `DATALAKE_AVISOS_ACEITOS` recebe os códigos do que o dono aceita: saem de Hoje e do log, e continuam no `verificar-config`.
+  Erro não se aceita. Sem isto, a fila nunca ficaria vazia, e aviso que não sai deixa de ser lido.
+- Quando os tokens vêm de arquivo, a falta de curador no ambiente não é alerta.
+
+**D-205. Sete ferramentas a menos, pela mesma regra.**
+Completa D-161 e D-184. Eram 70 e são 63. Os tetos do teste desceram junto.
+
+- `processos_da_pessoa` também acha pelo nome e traz o retrato. `o_que_falta` também confere uma lista de números.
+  `ver_operacao(visao="situacao")` é a saúde do serviço.
+- `compartilhar` cria um acesso ou, com `codigo`, muda um. `decidir_solicitacao(vigia)` decide a vigia do cliente.
+  `reportar_problema(sinal_id)` anota o diagnóstico.
+- Argumento de um uso no outro é erro, e nada é feito: mudar um acesso nunca cria outro, e vigia não se aprova sem dizer.
+- O leitor deixa de ver a ferramenta de saúde na lista, porque as outras visões não são dele. Quem chama continua lendo.
+- Ficaram separadas as que gravam das que leem (`definir_formato` e `meu_formato`) e as que entregam coisas diferentes
+  (`documentos_processo` e `ler_documento`).

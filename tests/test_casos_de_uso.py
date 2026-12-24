@@ -164,10 +164,14 @@ def test_perfil_da_pessoa_e_do_advogado_para_acordo_e_litigancia(cliente: Client
     assert cliente.get("/v1/pessoas/39053344705/perfil", "leitor_a").status_code == 404
     assert cliente.get("/v1/pessoas/12345678900/perfil", "ia").status_code == 422
 
-    texto = _ferramenta(cliente, "ia", "perfil_pessoa", documento_ou_oab="529.982.247-25")
+    texto = _ferramenta(
+        cliente, "ia", "processos_da_pessoa", documento_ou_oab="529.982.247-25", formato="perfil"
+    )
     assert texto.startswith(f"# cpf:{CPF} — JOÃO DA SILVA SAURO")
     assert "## Contrapartes" in texto and "joao@exemplo.com" in texto
-    texto_leitor = _ferramenta(cliente, "leitor_a", "perfil_pessoa", documento_ou_oab=CPF)
+    texto_leitor = _ferramenta(
+        cliente, "leitor_a", "processos_da_pessoa", documento_ou_oab=CPF, formato="perfil"
+    )
     assert "joao@exemplo.com" in texto_leitor  # contato de quem está na carteira (D-64)
 
 

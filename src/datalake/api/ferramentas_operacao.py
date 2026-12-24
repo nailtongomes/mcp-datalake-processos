@@ -17,6 +17,7 @@ from .servidor_mcp import Api, Limite, cnj_no_caminho, erro, falha
 
 # visão -> rota e os argumentos que ela aceita, com o nome de cada um na rota.
 VISOES: dict[str, tuple[str, dict[str, str]]] = {
+    "situacao": ("/v1/telemetria.md", {"resumida": "resumida"}),
     "resumo": ("/v1/operacao/resumo", {"horas": "janela_horas"}),
     "diagnostico": ("/v1/operacao/diagnostico", {"limite": "limite"}),
     "plantao": ("/v1/operacao/plantao", {"limite": "limite"}),
@@ -79,6 +80,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     @declarar(
         servidor,
         "leitura",
+        "ver_telemetria_md",
         "resumo_operacional",
         "diagnostico_operacional",
         "resumo_plantao",
@@ -96,6 +98,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def ver_operacao(
         ctx: Context,
         visao: Literal[
+            "situacao",
             "resumo",
             "diagnostico",
             "plantao",
@@ -117,8 +120,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         minimo: int | None = None,
         queda_pp: int | None = None,
         limite: int | None = None,
+        resumida: bool | None = None,
     ) -> str | CallToolResult:
-        """Como vai a leitura das capturas. ``visao``: ``resumo`` da esteira (``horas``);
+        """Como vai o serviço e a leitura das capturas. ``visao``: ``situacao``, a saúde em seis
+        sinais, fila, robôs parados e melhorias (``resumida=true``: só o semáforo e o urgente);
+        ``resumo`` da esteira (``horas``);
         ``notas``, de 0 a 10 por fonte, com o que piorou (``dias``, ``fonte``);
         ``conferencia``, a fonte que veio cortada perto de outra (``fonte``); ``controles``, o
         processo conhecido de cada fonte e o que mudou nele; ``diagnostico``,
@@ -139,6 +145,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             "minimo": minimo,
             "queda_pp": queda_pp,
             "limite": limite,
+            "resumida": resumida,
         }
         if sobram := [k for k, v in dados.items() if v is not None and k not in aceitos]:
             return falha(

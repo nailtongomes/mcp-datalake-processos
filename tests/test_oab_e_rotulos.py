@@ -60,7 +60,7 @@ def test_um_registro_achado_por_qualquer_oab(cliente: Cliente) -> None:
         assert item["entidade"] == A and len(item["vinculos"]) == 1
         achados = cliente.get("/v1/entidades", "ia", params={"oab": oab}).json()["itens"]
         assert [e["entidade"] for e in achados] == [A]
-    texto = _ferramenta(cliente, "ia", "buscar_pessoa", nome_completo="Maria Oliveira")
+    texto = _ferramenta(cliente, "ia", "processos_da_pessoa", nome="Maria Oliveira")
     assert texto.startswith("1 registro(s)") and f"OABs: {RN}, {PB}" in texto
     assert PB in _ferramenta(cliente, "ia", "processos_da_pessoa", documento_ou_oab=PB)
 
@@ -259,7 +259,7 @@ def test_local_com_mesmo_layout_e_avisado(cliente: Cliente) -> None:
     assert x["tentado_primeiro"] in ("djen_captura_json", "djen_publicacao_json")
     aviso = cliente.http.get("/health").json()["aviso"]
     assert "1 disputa o mesmo layout" in aviso and "djen" not in aviso
-    texto = _ferramenta(cliente, "ia", "situacao_do_servico")
+    texto = _ferramenta(cliente, "ia", "ver_operacao", visao="situacao")
     assert "reconhecem o mesmo layout" in texto and "djen_captura_json" in texto
 
 

@@ -318,13 +318,17 @@ async def coletar(
     fila = await conn.scalar(select(func.count()).select_from(brutos).where(na_fila)) or 0
     mais_antigo = None
     if fila:
-        mais_antigo = await conn.scalar(select(func.min(brutos.c.recebido_em)).where(na_fila))
+        # Captura antiga que voltou para ser relida já teve o destino dela: não está esperando.
+        mais_antigo = await conn.scalar(
+            select(func.min(brutos.c.recebido_em)).where(na_fila, brutos.c.processado_em.is_(None))
+        )
     tempos = [
         float(t)
         for t in (
             await conn.execute(
                 select(brutos.c.processado_em - brutos.c.recebido_em)
-                .where(brutos.c.processado_em >= desde)
+                # Só a primeira leitura: na releitura, a conta daria a idade da captura (D-203).
+                .where(brutos.c.processado_em >= desde, brutos.c.tentativas <= 1)
                 .order_by(brutos.c.processado_em.desc())
                 .limit(5000)
             )
@@ -457,6 +461,7 @@ async def coletar(
             "mais_antigo_seconds": round(agora - mais_antigo) if mais_antigo else 0,
             "latencia_p50_seconds": _percentil(tempos, 0.5),
             "latencia_p95_seconds": _percentil(tempos, 0.95),
+            "latencia_de": len(tempos),
             "sem_intervencao_pct": (
                 round(100 * automaticos / processados_24h, 1) if processados_24h else None
             ),
@@ -920,7 +925,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "baixa",
                 f"{vencendo} token(s) de cliente vencem em até {VENCE_EM_DIAS} dias",
                 "Renovar sem trocar o segredo: PATCH /v1/compartilhamentos/{id} com dias, ou "
-                "alterar_compartilhamento no MCP.",
+                "compartilhar(codigo=...) no MCP.",
                 {"vencendo": vencendo},
                 "/v1/compartilhamentos",
             )

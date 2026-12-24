@@ -338,6 +338,8 @@ def test_fila_do_dia_aponta_ferramentas_que_existem(cliente: Cliente) -> None:
     # Sem backup recente, isso é o primeiro da fila; com ele, não sobra nada.
     assert _itens(cliente, "backup_atrasado")[0]["prioridade"] == 1
     cliente.servicos.settings.backup_diario = False
+    assert _itens(cliente, "configuracao")[0]["exemplos"][0]["codigo"] == "sem_backup"
+    cliente.servicos.settings.avisos_aceitos.append("sem_backup")
     vazia = cliente.get("/v1/curadoria/hoje").json()
     assert vazia["tudo_em_dia"] and "Nada esperando" in _ferramenta(
         cliente, "curador", "o_que_fazer_hoje"
@@ -522,7 +524,7 @@ def test_anotar_pelo_mcp_aparece_na_ficha_e_nao_duplica(cliente: Cliente) -> Non
 def test_conferir_a_base_e_pedir_o_que_falta(cliente: Cliente) -> None:
     _base(cliente)
     novo = _cnj("0805555", "2024.8.20.0001")
-    texto = _ferramenta(cliente, "ia", "conferir_base", numeros=[CNJ, novo, "123"])
+    texto = _ferramenta(cliente, "ia", "o_que_falta", numeros=[CNJ, novo, "123"])
     assert "inexistente: 1" in texto and novo in texto and "invalido: 1" in texto
 
     args: dict[str, Any] = {"numeros": [CNJ, novo], "pecas": ["dados"]}
@@ -535,9 +537,7 @@ def test_conferir_a_base_e_pedir_o_que_falta(cliente: Cliente) -> None:
     assert "3 pedido(s) na fila" in feito and _conta(cliente, pedidos) == 3
     de_novo = _ferramenta(cliente, "ia", "pedir_capturas", numeros=[novo], aplicar=True)
     assert "0 pedido(s)" in de_novo and "2 já em aberto" in de_novo
-    assert (
-        novo in _ferramenta(cliente, "ia", "conferir_base", numeros=[novo]).split("já pedidos")[1]
-    )
+    assert novo in _ferramenta(cliente, "ia", "o_que_falta", numeros=[novo]).split("já pedidos")[1]
     assert "não os dois" in _ferramenta(
         cliente, "ia", "pedir_capturas", numeros=[CNJ], parciais=True
     )

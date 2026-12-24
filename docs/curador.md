@@ -19,6 +19,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
+| Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou aceitar com `DATALAKE_AVISOS_ACEITOS` |
 
 ## Onde está cada coisa
 

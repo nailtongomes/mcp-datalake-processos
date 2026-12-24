@@ -74,10 +74,9 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     # Curador e cliente têm outras; a lista mostra só o que o token pode chamar (D-107).
     so_de_outros = {
-        "alterar_compartilhamento",
         "amostras_recentes",
+        "compartilhar",
         "consultar_sql",
-        "criar_compartilhamento",
         "decidir_proposta",
         "decidir_versao",
         "listar_compartilhamentos",
@@ -102,8 +101,7 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "vigiar",
         "obter_processos",
         "o_que_falta",
-        "criar_compartilhamento",
-        "alterar_compartilhamento",
+        "compartilhar",
         "anexar_arquivo",
         "meu_formato",
         "definir_formato",
@@ -129,15 +127,10 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "casos_para_ia",
         "classificar_processos",
         "contar_processos",
-        "registrar_diagnostico",
         "reportar_problema",
-        "situacao_do_servico",
         "processos_da_pessoa",
-        "buscar_pessoa",
-        "perfil_pessoa",
         "andamentos_processo",
         "anotar_processos",
-        "conferir_base",
         "enviar_relacao",
         "etiquetar_processos",
         "listar_conflitos",
@@ -205,7 +198,7 @@ def test_carteira_documentos_problema_e_saude(cliente: Cliente) -> None:
     assert ok.startswith("Registrado")
     sinais = cliente.get("/v1/sinais", "ia").json()["sinais"]
     assert sinais[0]["contexto"] == {"via": "mcp"}
-    assert "#" in _ferramenta(cliente, "ia", "situacao_do_servico")
+    assert "#" in _ferramenta(cliente, "ia", "ver_operacao", visao="situacao")
 
 
 def test_curadoria_e_sql_pelo_mcp(cliente: Cliente) -> None:
@@ -268,11 +261,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "etiquetar_processos",
             "manter_atualizado",
             "vigiar",
-            "decidir_vigia",
             "pedir_capturas",
             "resolver_conflitos",
-            "criar_compartilhamento",
-            "alterar_compartilhamento",
+            "compartilhar",
             "anexar_arquivo",
             "definir_formato",
             "proxima_tarefa",
@@ -283,7 +274,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "salvar_referencia",
             "propor_script",
             "decidir_proposta",
-            "registrar_diagnostico",
             "classificar_processos",
             "abrir_plantao",
             "reportar_problema",
@@ -296,11 +286,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             t["name"]
             in {
                 "decidir_versao",
-                "decidir_vigia",
                 "manter_atualizado",
                 "resolver_conflitos",
-                "criar_compartilhamento",
-                "alterar_compartilhamento",
+                "compartilhar",
                 "decidir_solicitacao",
                 "decidir_proposta",
                 "fichas_em_espera",

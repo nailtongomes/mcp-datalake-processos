@@ -12,6 +12,7 @@ Object.assign(OPERACAO, {
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
+    const config = (e) => `<div style="margin-top:8px">${esc(e.aviso)}.<br>${/^DATALAKE_\w+=/.test(e.correcao) ? `<code>${esc(e.correcao)}</code>` : esc(e.correcao)} <span class="chip">${esc(e.codigo)}</span></div>`;
     const v = h.atualizacao;
     op(`${v ? `<div class="cartao" id="avisoVersao"><b>${esc(v.texto)}</b>${v.exemplos.length ? `<div class="alt">${v.exemplos.map(exemplo).join(" ")}</div>` : ""}
         <div class="alt">${v.em_espera || v.sem_captura ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
@@ -19,7 +20,8 @@ Object.assign(OPERACAO, {
         <table><tbody>${h.eficiencia.sinais.map((s) => `<tr title="Meta: ${esc(s.meta)}"><td>${BOLA[s.situacao]}</td><td><b>${esc(s.pergunta)}</b><br><span class="apagado">${esc(s.texto)}</span></td></tr>`).join("")}</tbody></table></div>
       <h3>O que fazer hoje</h3>
       ${h.itens.length ? h.itens.map((i) => `<div class="grupo${i.prioridade === 1 ? " gravidade-alta" : ""}"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.quem_decide === "curador" && !curador ? ' <span class="chip">só curador decide</span>' : ""}</div>
-        <div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div></div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
+        ${i.tipo === "configuracao" ? `${i.exemplos.map(config).join("")}<div class="alt">Aceita o risco? Ponha o código em <code>DATALAKE_AVISOS_ACEITOS</code>, no mesmo <code>.env</code>, e ele sai daqui.</div>`
+          : `<div class="alt">${i.exemplos.map(exemplo).join(" ")}</div><div class="alt">${acao(i)}</div>`}</div>`).join("") : '<p class="apagado">Nada esperando decisão.</p>'}
       <details style="margin-top:12px"><summary>Ligar um agente de IA ou um robô</summary>
         <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o mesmo de sempre. Para um agente que trabalha sozinho, crie um acesso só dele em Clientes › Acessos › Agentes de IA.</p>
         <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia (é o que vem sem perfil)", "/mcp"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp?perfil=completo"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Consertar um parser, na sua máquina", "/reparo.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);

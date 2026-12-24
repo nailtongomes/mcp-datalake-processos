@@ -16,15 +16,15 @@ def test_acompanhamento(cliente: Cliente) -> None:
     assert r.status_code == 201
     protocolo = r.json()["id"]
     url = f"/v1/sinais/{protocolo}"
-    dados = {"sinal_id": protocolo, "nota": "evidência interna"}
-    assert "Sem permissão" in _ferramenta(cliente, "supervisor", "registrar_diagnostico", **dados)
+    dados = {"sinal_id": protocolo, "texto": "evidência interna"}
+    assert "Sem permissão" in _ferramenta(cliente, "supervisor", "reportar_problema", **dados)
     assert (
         cliente.post(
             url + "/andamentos", "ia", json={"fase": "validacao", "nota": "antes"}
         ).status_code
         == 409
     )
-    assert "diagnosticado" in _ferramenta(cliente, "ia", "registrar_diagnostico", **dados)
+    assert "diagnosticado" in _ferramenta(cliente, "ia", "reportar_problema", **dados)
     assert (
         cliente.post(
             url + "/andamentos", "ia", json={"fase": "validacao", "nota": "conferido"}

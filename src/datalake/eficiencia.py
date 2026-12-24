@@ -92,7 +92,8 @@ def _autonomia(t: dict[str, Any]) -> dict[str, Any]:
 
 def _prontidao(t: dict[str, Any]) -> dict[str, Any]:
     e = t["esteira"]
-    p95, parado = e["latencia_p95_seconds"], e["mais_antigo_seconds"] if e["na_fila"] else 0
+    p95 = e["latencia_p95_seconds"] if e["latencia_de"] >= MIN_CAPTURAS else None
+    parado = e["mais_antigo_seconds"] if e["na_fila"] else 0
     situacao, texto = SEM_DADOS, None
     if p95 is not None or parado:
         situacao = _menor_melhor(max(p95 or 0, parado), 60, 600)
@@ -110,6 +111,7 @@ def _prontidao(t: dict[str, Any]) -> dict[str, Any]:
         situacao,
         texto,
         p95_seconds=p95,
+        capturas=e["latencia_de"],
         na_fila=e["na_fila"],
         mais_antigo_seconds=parado,
     )

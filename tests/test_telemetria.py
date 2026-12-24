@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -114,6 +115,36 @@ def test_telemetria_publica_agrega_sem_conteudo(cliente: Cliente) -> None:
     for proibido in (CNJ, "0809990", "MARIA DE TESTE", "<html"):
         assert proibido not in texto
     assert any(rota["rota"].startswith("POST /v1/brutos") for rota in t["http"]["rotas"])
+
+
+def test_captura_antiga_relida_nao_conta_como_demora(cliente: Cliente) -> None:
+    """O formato ganha parser no dia seguinte: a releitura é notícia boa, não 20 h de atraso."""
+    ontem = time.time() - 72_000
+
+    def no_banco(sql: str) -> None:
+        with contextlib.closing(sqlite3.connect(cliente.servicos.settings.arquivo_banco)) as conn:
+            conn.execute(sql)
+            conn.commit()
+
+    def esteira() -> dict[str, Any]:
+        return _telemetria(cliente).json()["esteira"]
+
+    cliente.enviar(f"tjrn-pje-2g:{CNJ}:capa", HTML_NOVO)
+    cliente.processar()
+    no_banco(f"UPDATE brutos SET recebido_em = {ontem}, processado_em = {ontem + 2}")
+    assert cliente.post("/v1/grupos/1/reprocessar").status_code == 200
+    na_fila = esteira()
+    assert (na_fila["na_fila"], na_fila["mais_antigo_seconds"]) == (1, 0)
+    cliente.processar()
+    assert esteira()["latencia_de"] == 0
+
+    # A primeira leitura que demorou de verdade continua contando, na fila e depois dela.
+    cliente.enviar(f"tjrn-pje-1g:{CNJ}:capa", HTML)
+    no_banco(f"UPDATE brutos SET recebido_em = {ontem} WHERE processado_em IS NULL")
+    assert esteira()["mais_antigo_seconds"] >= 72_000
+    cliente.processar()
+    depois = esteira()
+    assert depois["latencia_de"] == 1 and depois["latencia_p95_seconds"] >= 72_000
 
 
 def test_telemetria_em_markdown(cliente: Cliente) -> None:
