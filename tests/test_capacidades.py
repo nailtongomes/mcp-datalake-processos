@@ -57,14 +57,15 @@ def test_condicoes(cliente: Cliente) -> None:
     settings.consulta_sql = ["leitor@a"]
     settings.telemetria_publica = False
     a = cliente.get(URL, "leitor_a").json()
-    assert "consultar_sql" in a["ferramentas"] and "situacao_do_servico" not in a["ferramentas"]
+    assert "consultar_sql" in a["ferramentas"] and "ver_operacao" not in a["ferramentas"]
     assert "consultar_sql" not in cliente.get(URL, "leitor_b").json()["ferramentas"]
     assert a["restricoes"]["consultar_script"] == {"nome": None}
     assert cliente.get("/v1/operacao/scripts/teste", "leitor_a").status_code == 403
     assert cliente.get(URL, "ia").json()["restricoes"]["reanalisar"] == {"aplicar": False}
     assert cliente.get(URL, "supervisor").json()["restricoes"]["pendencias"] == {"sanitizar": True}
     settings.telemetria_publica = True
-    assert "situacao_do_servico" in cliente.get(URL, "leitor_b").json()["ferramentas"]
+    # O leitor pode perguntar pela saúde, mas não carrega uma ferramenta de onze visões que não usa.
+    assert "ver_operacao" not in cliente.get(URL, "leitor_b").json()["ferramentas"]
 
 
 def test_token_temporario(settings, monkeypatch):

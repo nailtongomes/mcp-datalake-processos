@@ -238,5 +238,5 @@ def test_mcp_processos_da_pessoa_e_buscar_pessoa(cliente: Cliente) -> None:
     assert "Não encontrado" in _ferramenta(
         cliente, "leitor_a", "processos_da_pessoa", documento_ou_oab=CPF
     )
-    texto = _ferramenta(cliente, "ia", "buscar_pessoa", nome_completo="Maria Oliveira")
+    texto = _ferramenta(cliente, "ia", "processos_da_pessoa", nome="Maria Oliveira")
     assert "oab:RN12345 (advogado) — MARIA OLIVEIRA: 1 processo(s)" in texto

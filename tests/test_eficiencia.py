@@ -20,6 +20,7 @@ def _retrato(**mudar: Any) -> dict[str, Any]:
         "esteira": {
             "sem_intervencao_pct": 99.0,
             "latencia_p95_seconds": 3.0,
+            "latencia_de": 100,
             "mais_antigo_seconds": 0,
             "na_fila": 0,
         },
@@ -87,7 +88,8 @@ def test_sem_volume_nao_opina() -> None:
     t = _retrato(
         http__recentes={"n": 2, "p95_ms": 9000, "erros_pct": 50},
         esteira__sem_intervencao_pct=0.0,
-        esteira__latencia_p95_seconds=None,
+        esteira__latencia_p95_seconds=72_000.0,
+        esteira__latencia_de=1,
         fichas__atualidade={"total": 0, "em_dia": 0},
         pedidos__atendidos={"fechados": 1, "taxa": 0.0, "mediana_seconds": None},
     )
@@ -118,11 +120,11 @@ def test_rota_publica_e_mcp_resumido(cliente: Cliente) -> None:
     assert CNJ not in r.text and "cliente_a" not in r.text  # só agregados (D-41)
     md = cliente.http.get("/v1/telemetria.md").text
     assert "## Eficiência" in md and "A API responde rápido?" in md
-    curto = _ferramenta(cliente, "ia", "situacao_do_servico", resumida=True)
+    curto = _ferramenta(cliente, "ia", "ver_operacao", visao="situacao", resumida=True)
     assert "A API responde rápido?" in curto and len(curto) < len(md) / 2
     # O cliente também pode perguntar se o serviço está bem.
     assert "A esteira anda sozinha?" in _ferramenta(
-        cliente, "leitor_a", "situacao_do_servico", resumida=True
+        cliente, "leitor_a", "ver_operacao", visao="situacao", resumida=True
     )
 
 

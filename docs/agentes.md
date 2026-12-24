@@ -28,7 +28,7 @@ Na dúvida, `minhas_capacidades()` diz o que o token pode. Toda chamada é confe
 3. Não deu? `devolver_tarefa`, com o motivo.
 4. Repita até `tarefa` vir nula e pare.
 
-Para a fila inteira, `o_que_fazer_hoje`. Para o estado do serviço, `situacao_do_servico`, ou `GET /v1/telemetria.md`, que não
+Para a fila inteira, `o_que_fazer_hoje`. Para o estado do serviço, `ver_operacao(visao="situacao")`, ou `GET /v1/telemetria.md`, que não
 pede token: a lista `melhorias` vem por gravidade, com os números e o que fazer.
 
 ## Consertar um parser
@@ -113,7 +113,7 @@ um aviso para cada queda: fonte que passou a falhar ou a preencher menos. O serv
 agente.
 
 1. `ver_operacao(visao="plantao")` traz os avisos por gravidade. `visao="falhas"` e `visao="radar"` detalham.
-2. Investigue com `preparar_reparo` e anote com `registrar_diagnostico`.
+2. Investigue com `preparar_reparo` e anote com `reportar_problema(sinal_id=…)`.
 3. Reproduziu? `propor_script` com o `sinal_id` do aviso, para os dois ficarem ligados.
 4. Leve ao curador o alcance, a causa provável e o número da proposta. A decisão é dele.
 

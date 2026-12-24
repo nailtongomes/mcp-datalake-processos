@@ -17,7 +17,13 @@ FILA = "/v1/solicitacoes"
 
 def emitir(c: Cliente, nome: str = "a", solicitar: bool = False) -> dict[str, Any]:
     return json.loads(
-        _ferramenta(c, "curador", "criar_compartilhamento", cliente=nome, solicitar=solicitar)
+        _ferramenta(
+            c,
+            "curador",
+            "compartilhar",
+            cliente=nome,
+            pedidos="revisar" if solicitar else "nao",
+        )
     )
 
 

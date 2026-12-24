@@ -61,7 +61,7 @@ def test_html(cliente: Cliente) -> None:
     assert len(ficha["listas"]["documentos"]) == 1
     assert len(exportar(CNJ, ficha)[0]["processosVinculados"]) == 1
     assert "Ninguém" not in _ferramenta(
-        cliente, "ia", "buscar_pessoa", nome_completo="empresa exemplo"
+        cliente, "ia", "processos_da_pessoa", nome="empresa exemplo"
     )
 
 

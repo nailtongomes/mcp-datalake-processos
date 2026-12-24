@@ -192,6 +192,9 @@ class Settings(BaseSettings):
     # qual a chamada chegou, que atrás do Caddy já é o certo.
     url_publica: str = ""
 
+    # Riscos de configuração que o dono aceitou: o código sai de Hoje e do log (D-204).
+    avisos_aceitos: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
     # --- Consulta SQL (D-75) -------------------------------------------------
     # Quem pode: rótulos de token (``ia``, ``leitor@cliente``, ``leitor@*``); curador sempre.
     consulta_sql: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -199,7 +202,14 @@ class Settings(BaseSettings):
     consulta_sql_linhas: int = 5000
     consulta_sql_por_dia: int = 1000  # por token; 0 = sem teto; curador sem cota (D-77)
 
-    @field_validator("tokens", "pacotes", "consulta_sql", "descartar_ruido_html", mode="before")
+    @field_validator(
+        "tokens",
+        "pacotes",
+        "consulta_sql",
+        "descartar_ruido_html",
+        "avisos_aceitos",
+        mode="before",
+    )
     @classmethod
     def _csv(cls, value: object) -> object:
         return _split_csv(value)

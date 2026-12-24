@@ -232,11 +232,47 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             partes.append(f"A ficha não coube; peça à parte: {', '.join(d['faltam'])}.")
         return "\n\n".join(partes)
 
-    @declarar(servidor, "leitura", "o_que_falta", perfis="consulta")
-    async def o_que_falta(ctx: Context, etiqueta: str | None = None) -> str | CallToolResult:
+    async def _na_base(ctx: Context, numeros: list[str], dias: float) -> str | CallToolResult:
+        if not 1 <= len(numeros) <= 5000:
+            return falha("Informe de 1 a 5000 números.", "Divida a lista.")
+        r = await postar(ctx, "/v1/entidades:frescor", {"entidades": numeros, "dias": dias})
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        grupos: dict[str, list[str]] = {}
+        pedidos = []
+        for i in d["itens"]:
+            grupos.setdefault(i["estado"], []).append(i["entidade"])
+            if i.get("pedidos_abertos"):
+                pedidos.append(i["entidade"])
+        linhas = ["; ".join(f"{estado}: {n}" for estado, n in sorted(d["contagem"].items()))]
+        for estado in ("inexistente", "minima", "incompleta", "velha", "invalido"):
+            if nomes := grupos.get(estado):
+                resto = f" (+{len(nomes) - 100})" if len(nomes) > 100 else ""
+                linhas.append(f"{estado}: {', '.join(nomes[:100])}{resto}")
+        if pedidos:
+            linhas.append(f"já pedidos: {', '.join(pedidos[:100])}")
+        return "\n".join(linhas)
+
+    @declarar(servidor, "leitura", "o_que_falta", "frescor", perfis="consulta")
+    async def o_que_falta(
+        ctx: Context,
+        etiqueta: str | None = None,
+        numeros: list[str] | None = None,
+        dias: float | None = None,
+    ) -> str | CallToolResult:
         """Quantos processos da carteira (ou da ``etiqueta``) estão sem classe, valor da causa,
         partes, andamentos..., e em quantos vale pedir captura. A lista de cada um sai em
-        buscar_processos(falta="valor_causa"); pedir_capturas(falta="valor_causa") pede."""
+        buscar_processos(falta="valor_causa"); pedir_capturas(falta="valor_causa") pede.
+        (robô, ia ou curador) Com ``numeros`` (até 5 mil), antes de pedir: quais a base não tem, só
+        tem o número (minima), tem sem capa ou andamentos (incompleta), tem com captura mais velha
+        que ``dias`` (30) ou em dia, e quais já têm pedido em aberto."""
+        if numeros is not None:
+            if etiqueta:
+                return falha("etiqueta e numeros não se misturam.", "Mande um dos dois.")
+            return await _na_base(ctx, numeros, 30 if dias is None else dias)
+        if dias is not None:
+            return falha("dias é só com numeros.", "Mande numeros ou tire dias.")
         r = await ler(ctx, "/v1/faltas", etiqueta=etiqueta)
         if r.status_code != 200:
             return erro(r)
@@ -350,22 +386,6 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         v = r.json()
         aviso = f"\nAviso: {v['aviso']}." if v.get("aviso") else ""
         return com_dados(_vigia(v) + aviso, v)
-
-    @declarar(servidor, "decisao", "decidir_vigia", perfis="curadoria")
-    async def decidir_vigia(
-        ctx: Context,
-        codigo: int,
-        acao: Literal["aprovar", "recusar"],
-        motivo: str | None = None,
-    ) -> str | CallToolResult:
-        """Só o curador. Vigia de cliente que passou do limite: aprovar tira o limite dela e a busca
-        começa; recusar encerra, e o cliente lê o ``motivo``. As que esperam aparecem em vigiar()
-        e em o_que_fazer_hoje."""
-        corpo = {"acao": acao, "motivo": motivo}
-        r = await postar(ctx, f"/v1/vigias/{codigo}/decidir", corpo)
-        if r.status_code != 200:
-            return erro(r)
-        return f"Vigia {codigo} do cliente {r.json()['cliente']}: {r.json()['estado']}."
 
     @declarar(servidor, "leitura", "andamentos", perfis="essencial consulta")
     async def andamentos_processo(
@@ -498,8 +518,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     @declarar(servidor, "leitura", "fazer_hoje", perfis="curadoria parsers")
     async def o_que_fazer_hoje(ctx: Context) -> str | CallToolResult:
         """Comece o dia por aqui. Uma fila só com o que espera decisão (pedidos de clientes,
-        capturas sem script, avisos, propostas, tokens vencendo, parciais, conflitos), do mais
-        urgente ao que pode esperar, com a ferramenta que resolve cada item."""
+        capturas sem script, avisos, propostas, acessos vencendo, parciais, conflitos, configuração
+        arriscada), do mais urgente ao que pode esperar, com a ferramenta que resolve cada item."""
         r = await ler(ctx, "/v1/curadoria/hoje")
         if r.status_code != 200:
             return erro(r)
@@ -510,6 +530,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if d["tudo_em_dia"]:
             return "\n".join([*linhas, "Nada esperando decisão."])
         for n, i in enumerate(d["itens"], 1):
+            if i["tipo"] == "configuracao":
+                linhas.append(f"{n}. {i['titulo']} (só o dono do servidor)")
+                linhas += [f"   - {e['aviso']}. {e['correcao']}" for e in i["exemplos"]]
+                linhas.append("   Risco aceito sai daqui com DATALAKE_AVISOS_ACEITOS=<código>: ")
+                linhas[-1] += ", ".join(e["codigo"] for e in i["exemplos"])
+                continue
             argumentos = ", ".join(
                 f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in i["argumentos"].items()
             )
@@ -685,34 +711,6 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             },
         )
         return r.text if r.status_code == 200 else erro(r)
-
-    @declarar(servidor, "leitura", "frescor", perfis="curadoria")
-    async def conferir_base(
-        ctx: Context, numeros: list[str], dias: float = 30
-    ) -> str | CallToolResult:
-        """(robô, ia ou curador) Antes de pedir captura: dos números informados (até 5 mil), quais
-        a base não tem, só tem o número (minima), tem sem a capa ou os andamentos (incompleta),
-        tem com captura mais velha que ``dias`` ou tem em dia, e quais já têm pedido em aberto."""
-        if not 1 <= len(numeros) <= 5000:
-            return falha("Informe de 1 a 5000 números.", "Divida a lista.")
-        r = await postar(ctx, "/v1/entidades:frescor", {"entidades": numeros, "dias": dias})
-        if r.status_code != 200:
-            return erro(r)
-        d = r.json()
-        grupos: dict[str, list[str]] = {}
-        pedidos = []
-        for i in d["itens"]:
-            grupos.setdefault(i["estado"], []).append(i["entidade"])
-            if i.get("pedidos_abertos"):
-                pedidos.append(i["entidade"])
-        linhas = ["; ".join(f"{estado}: {n}" for estado, n in sorted(d["contagem"].items()))]
-        for estado in ("inexistente", "minima", "incompleta", "velha", "invalido"):
-            if nomes := grupos.get(estado):
-                resto = f" (+{len(nomes) - 100})" if len(nomes) > 100 else ""
-                linhas.append(f"{estado}: {', '.join(nomes[:100])}{resto}")
-        if pedidos:
-            linhas.append(f"já pedidos: {', '.join(pedidos[:100])}")
-        return "\n".join(linhas)
 
     @declarar(servidor, "registro", "enviar_relacao", perfis="curadoria")
     async def enviar_relacao(

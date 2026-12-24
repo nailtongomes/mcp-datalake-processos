@@ -25,45 +25,92 @@ class Aviso:
     nivel: str
     codigo: str
     mensagem: str
+    correcao: str = ""  # o que pôr no .env
+
+
+def _padrao(campo: str) -> str:
+    return f"DATALAKE_{campo.upper()}={Settings.model_fields[campo].default}"
+
+
+def a_avisar(s: Settings) -> list[Aviso]:
+    """O que pede ação (D-204). Alerta que o dono aceitou sai; erro não se aceita."""
+    return [
+        a
+        for a in verificar_config(s)
+        if a.nivel == ERRO or (a.nivel == ALERTA and a.codigo not in s.avisos_aceitos)
+    ]
 
 
 def verificar_config(s: Settings) -> list[Aviso]:
     avisos: list[Aviso] = []
 
-    def add(nivel: str, codigo: str, mensagem: str) -> None:
-        avisos.append(Aviso(nivel, codigo, mensagem))
+    def add(nivel: str, codigo: str, mensagem: str, correcao: str = "") -> None:
+        avisos.append(Aviso(nivel, codigo, mensagem, correcao))
 
     papeis = [t.partition(":")[0].split("@", 1)[0] for t in s.tokens]
     if not s.tokens and s.tokens_arquivo is None:
         add(ERRO, "sem_tokens", "nenhum token: defina DATALAKE_TOKENS")
-    if "curador" not in papeis:
-        add(ALERTA, "sem_curador", "nenhum token de curador no ambiente: ninguém aprova nada")
+    # Com arquivo de tokens, o curador pode estar lá.
+    if "curador" not in papeis and s.tokens_arquivo is None:
+        add(
+            ALERTA,
+            "sem_curador",
+            "nenhum token de curador no ambiente: ninguém aprova nada",
+            "acrescente curador:<token> em DATALAKE_TOKENS",
+        )
     for entrada in s.tokens:  # validar_tokens já barra na subida; aqui só por garantia
         papel, _, token = entrada.partition(":")
         if motivo := problema_token(token):
             add(ERRO, "token_fraco", f"{papel}: {motivo}")
     if s.tokens_arquivo is not None and not s.tokens_arquivo.exists():
-        add(ALERTA, "arquivo_tokens", "DATALAKE_TOKENS_ARQUIVO aponta para arquivo inexistente")
+        add(
+            ALERTA,
+            "arquivo_tokens",
+            "DATALAKE_TOKENS_ARQUIVO aponta para arquivo inexistente",
+            "crie o arquivo ou tire DATALAKE_TOKENS_ARQUIVO",
+        )
     if s.limite_por_minuto == 0:
-        add(ALERTA, "sem_teto", "DATALAKE_LIMITE_POR_MINUTO=0: um robô em laço enche a fila")
+        add(
+            ALERTA,
+            "sem_teto",
+            "DATALAKE_LIMITE_POR_MINUTO=0: um robô em laço enche a fila",
+            _padrao("limite_por_minuto"),
+        )
     if "leitor@*" in s.consulta_sql:
         add(
             ALERTA,
             "sql_todo_leitor",
             "DATALAKE_CONSULTA_SQL tem leitor@*: todo cliente consulta SQL (na carteira dele)",
+            "DATALAKE_CONSULTA_SQL=" + ",".join(x for x in s.consulta_sql if x != "leitor@*"),
         )
     if s.consulta_sql and s.consulta_sql_por_dia == 0:
-        add(ALERTA, "sql_sem_cota", "DATALAKE_CONSULTA_SQL_POR_DIA=0: consulta SQL sem teto")
+        add(
+            ALERTA,
+            "sql_sem_cota",
+            "DATALAKE_CONSULTA_SQL_POR_DIA=0: consulta SQL sem teto",
+            _padrao("consulta_sql_por_dia"),
+        )
     if not s.backup_diario:
-        add(ALERTA, "sem_backup", "DATALAKE_BACKUP_DIARIO=false: nenhuma cópia local do banco")
+        add(
+            ALERTA,
+            "sem_backup",
+            "DATALAKE_BACKUP_DIARIO=false: nenhuma cópia local do banco",
+            "DATALAKE_BACKUP_DIARIO=true",
+        )
     if not remoto.ligado(s):
         add(
             ALERTA,
             "sem_backup_remoto",
             "sem DATALAKE_BACKUP_S3_*: se o servidor se perder, o backup vai junto (D-138)",
+            "preencha as quatro DATALAKE_BACKUP_S3_* e DATALAKE_BACKUP_SENHA",
         )
     elif motivo := remoto.problema(s):
-        add(ERRO, "backup_remoto", f"a cópia fora do servidor não vai sair: {motivo}")
+        add(
+            ERRO,
+            "backup_remoto",
+            f"a cópia fora do servidor não vai sair: {motivo}",
+            "complete ou apague as DATALAKE_BACKUP_S3_*",
+        )
     if s.arquivo_frio is None:
         add(
             INFO,

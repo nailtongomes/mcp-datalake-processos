@@ -71,7 +71,8 @@ def catalogo(
     if ident.agente:
         return _do_agente(ident, indice)
     permitidas = {nome for nome, perfis in indice.items() if papel in perfis}
-    if settings.telemetria_publica or papel in ("curador", "supervisor", "ia"):
+    # Com a telemetria pública, o leitor também lê; mas a ferramenta tem outras onze visões que não.
+    if papel in ("curador", "supervisor", "ia"):
         permitidas.add("ver_telemetria_md")
     if papel != "amostras":
         permitidas.discard("amostras_recentes")

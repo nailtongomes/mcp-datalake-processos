@@ -8,6 +8,8 @@ sem gravar; consultas lentas; carteira do leitor e "ver como" do curador.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,10 +17,11 @@ from fastapi.testclient import TestClient
 from datalake.api.app import create_app
 from datalake.config import Settings, problema_token, validar_tokens
 from datalake.servicos import Servicos
-from datalake.verificacao import smoke, verificar_config
+from datalake.verificacao import a_avisar, smoke, verificar_config
 
 from .conftest import TOKENS, Cliente, cabecalho
 from .test_esteira import CAPA, CNJ, HTML
+from .test_mcp import _ferramenta
 
 OUTRO = "0807777-31.2024.8.20.0001"
 
@@ -48,6 +51,45 @@ def test_token_bom_e_padroes(settings: Settings) -> None:
     zerado = settings.model_copy(update={"limite_por_minuto": 0, "consulta_sql": ["leitor@*"]})
     avisos = {a.codigo for a in verificar_config(zerado)}
     assert {"sem_teto", "sql_todo_leitor"} <= avisos
+
+
+def test_configuracao_arriscada_aparece_em_hoje_com_a_correcao(cliente: Cliente) -> None:
+    s = cliente.servicos.settings
+    s.limite_por_minuto, s.consulta_sql = 0, ["ia", "leitor@*"]
+
+    def item() -> dict[str, Any] | None:
+        fila = cliente.get("/v1/curadoria/hoje").json()["itens"]
+        return next((i for i in fila if i["tipo"] == "configuracao"), None)
+
+    achado = item()
+    assert achado and achado["prioridade"] == 3 and achado["quem_decide"] == "curador"
+    correcoes = {e["codigo"]: e["correcao"] for e in achado["exemplos"]}
+    assert correcoes == {
+        "sem_teto": "DATALAKE_LIMITE_POR_MINUTO=600",
+        "sql_todo_leitor": "DATALAKE_CONSULTA_SQL=ia",
+    }
+    texto = _ferramenta(cliente, "ia", "o_que_fazer_hoje")
+    assert "DATALAKE_LIMITE_POR_MINUTO=600" in texto and "DATALAKE_AVISOS_ACEITOS" in texto
+    # Risco aceito sai da fila; a conferência completa continua mostrando.
+    s.avisos_aceitos = [*s.avisos_aceitos, *correcoes]
+    assert item() is None
+    assert "sem_teto" in {a.codigo for a in verificar_config(s)}
+
+
+def test_erro_de_configuracao_nao_se_aceita(settings: Settings) -> None:
+    pela_metade = settings.model_copy(
+        update={"backup_s3_bucket": "b", "avisos_aceitos": ["backup_remoto"]}
+    )
+    assert [a.codigo for a in a_avisar(pela_metade)] == ["backup_remoto"]
+
+
+def test_curador_no_arquivo_de_tokens_nao_e_alerta(settings: Settings, tmp_path: Path) -> None:
+    sem = settings.model_copy(update={"tokens": [f"ia:{TOKENS['ia']}"]})
+    assert "sem_curador" in {a.codigo for a in a_avisar(sem)}
+    arquivo = tmp_path / "tokens.txt"
+    arquivo.write_text("")
+    com = sem.model_copy(update={"tokens_arquivo": arquivo})
+    assert "sem_curador" not in {a.codigo for a in a_avisar(com)}
 
 
 def test_cabecalhos_csp_e_versao(cliente: Cliente) -> None:

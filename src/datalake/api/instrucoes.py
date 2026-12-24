@@ -30,8 +30,7 @@ _CLIENTE = """\
 Você consulta os processos do acesso de quem conectou você.
 1. Já tem o número? obter_processos lê até 100 (formato="sintese": meia página com a fonte de cada
    linha). Leia antes de concluir qualquer coisa. Ele só lê: o que não há volta "falta capturar".
-2. Sem o número: buscar_processos (nome de parte, classe, começo do CNJ) ou processos_da_pessoa
-   (CPF, CNPJ ou OAB).
+2. Sem o número: buscar_processos (nome de parte, classe, começo do CNJ) ou processos_da_pessoa.
 3. Para trazer o que falta, solicitar_captura; pecas=["peticao_inicial"] ou ["copia_integral"]
    pede o PDF. Peça só o que a pessoa quer: há limite por dia, e o excedente espera o curador
    aprovar. Leva de minutos a horas: não consulte em laço. listar_solicitacoes mostra em que pé
@@ -53,8 +52,8 @@ receitas traz o passo a passo pela API, e minhas_capacidades, tudo o que este to
 
 _COMPARTILHAR = """\
 Compartilhamento: o curador cria o acesso de um cliente numa chamada só, com
-criar_compartilhamento(cliente="acme"): só a etiqueta dele ou, com acesso="geral", a base toda.
-alterar_compartilhamento renova sem trocar o token, ou revoga. Nunca repita credenciais.
+compartilhar(cliente="acme"): só a etiqueta dele ou, com acesso="geral", a base toda.
+compartilhar(codigo=...) renova sem trocar o token, ou revoga. Nunca repita credenciais.
 O cliente pede com o token dele; listar_solicitacoes mostra os pedidos e decidir_solicitacao
 encaminha ou recusa (vários de uma vez com codigos). O que passou do limite do cliente só o curador
 aprova. liberar=true põe o processo na carteira.
@@ -68,18 +67,19 @@ Conflitos: listar_conflitos mostra valores, fontes e sugestão; resolver_conflit
 o curador aplica. Certeza baixa pede leitura da ficha; padrão repetido pede regra, não decisão.
 Onde a regra não chega: casos_para_ia traz as perguntas em aberto com os trechos do processo;
 responda com classificar_processos (ensaia antes), copiando a frase que sustenta cada valor.
-Capturas: conferir_base diz o que falta ou está velho; pedir_capturas conta antes e só grava com
-aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a etiqueta
-abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com evidência.
+Capturas: o_que_falta(numeros=[...]) diz o que falta ou está velho; pedir_capturas conta antes e
+só grava com aplicar=true (parciais=true refaz as incompletas). etiquetar_processos avisa quando a
+etiqueta abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com
+evidência.
 o_que_falta mostra os dados ausentes por carteira; manter_atualizado recaptura uma etiqueta a cada
 N dias (sempre simula antes). vigiar acompanha uma OAB, CPF, CNPJ ou nome: a busca entra na lista
 do que capturar, e o processo novo já vem com a etiqueta. O cliente também cria vigias: a que passa
-do limite dele espera decidir_vigia, que é só do curador.
+do limite dele espera decidir_solicitacao(vigia=...), que é só do curador.
 Vários processos de uma vez (planilha, CSV, resultado de busca): enviar_relacao, no formato que
 vier. Ela simula primeiro; não pede captura.
 proxima_tarefa entrega o trabalho mais útil, reservado, com tudo junto. Para um agente que trabalha
-sozinho, criar_compartilhamento(agente=..., permissoes=[...]) dá um acesso só dele.
-situacao_do_servico(resumida=true) diz em seis sinais se o serviço está eficiente.
+sozinho, compartilhar(agente=..., permissoes=[...]) dá um acesso só dele.
+ver_operacao(visao="situacao", resumida=true) diz em seis sinais se o serviço está eficiente.
 """
 
 _USO = """\
@@ -91,8 +91,8 @@ Já tem o número? obter_processos lê o que há e diz o que falta capturar. Par
    por data e palavras.
 3. contar_processos para visão de carteira (quantos por fase, tribunal, desfecho...).
 4. processos_da_pessoa com CPF, CNPJ ou OAB: em que processos a pessoa ou o advogado aparece;
-   buscar_pessoa pelo nome quando não houver documento (nome igual pode ser homônimo).
-5. perfil_pessoa para o retrato de um CPF, CNPJ ou OAB: polos, tribunais, classes, ritmo de
+   com nome=, quando não houver documento (nome igual pode ser homônimo).
+5. Com formato="perfil", o retrato de um CPF, CNPJ ou OAB: polos, tribunais, classes, ritmo de
    distribuição, contrapartes, sinais para análise de litigância e contatos.
 6. Se algo na ficha estiver errado, faltando ou velho, use reportar_problema: vira tarefa.
 7. receitas mostra como fazer cada tarefa pela API (enviar, cadastrar lote, exportar, devolver).

@@ -38,22 +38,22 @@ def test_nome_antigo_ensina_o_novo(cliente: Cliente) -> None:
 
 
 def test_a_equipe_ve_menos_ferramentas(cliente: Cliente) -> None:
-    """Eram 100. Passar daqui pede juntar com alguma que já existe, não aumentar o número."""
-    assert len(FERRAMENTAS) <= 70
-    assert len(_ferramentas(cliente, "ia")) <= 59
+    """Eram 100, depois 70. Nova ferramenta pede, antes, juntar com alguma que já existe."""
+    assert len(FERRAMENTAS) <= 63
+    assert len(_ferramentas(cliente, "ia")) <= 54
 
 
 def test_o_que_a_equipe_carrega_por_conversa(cliente: Cliente) -> None:
     """Sem perfil vem a curadoria (D-167). Passou do teto? Encurte ou mude de perfil, não o teto."""
     lista = _rpc(cliente, "curador", "tools/list", {}).json()["result"]["tools"]
-    assert len(json.dumps(lista, ensure_ascii=False)) // 4 <= 9_800
+    assert len(json.dumps(lista, ensure_ascii=False)) // 4 <= 9_300
 
 
 def test_visoes_batem_com_a_ferramenta(cliente: Cliente) -> None:
     esquema = _ferramentas(cliente, "ia")["ver_operacao"]["inputSchema"]["properties"]
     assert set(esquema["visao"]["enum"]) == VISOES.keys()
     valores = {"horas": 24, "dias": 7, "fonte": "x", "script": "x", "motivo": "x"}
-    valores |= {"minimo": 1, "queda_pp": 5, "limite": 5}
+    valores |= {"minimo": 1, "queda_pp": 5, "limite": 5, "resumida": True}
     assert valores.keys() == esquema.keys() - {"visao"}
     for visao, (_, aceitos) in VISOES.items():
         certos = {k: v for k, v in valores.items() if k in aceitos}
@@ -82,13 +82,13 @@ def test_ficha_de_um_ou_de_varios(cliente: Cliente) -> None:
 
 
 def test_revogar_vai_sozinho(cliente: Cliente) -> None:
-    r = json.loads(_ferramenta(cliente, "curador", "criar_compartilhamento", cliente="acme"))
+    r = json.loads(_ferramenta(cliente, "curador", "compartilhar", cliente="acme"))
     args = {"codigo": r["id"], "revogar": True}
-    misturado = _ferramenta(cliente, "curador", "alterar_compartilhamento", dias=90, **args)
+    misturado = _ferramenta(cliente, "curador", "compartilhar", dias=90, **args)
     assert "Nada mudou" in misturado
     ativos = _ferramenta(cliente, "curador", "listar_compartilhamentos")
     assert "acme" in ativos
-    _ferramenta(cliente, "curador", "alterar_compartilhamento", **args)
+    _ferramenta(cliente, "curador", "compartilhar", **args)
     assert cliente.get("/v1/auditoria?acao=revogar_compartilhamento").json()
 
 
@@ -159,6 +159,82 @@ def test_versao_so_falta_na_regra(cliente: Cliente) -> None:
     for args in ({"acao": "usar"}, {"acao": "voltar_ao_pacote", "versao": 1}):
         r = _ferramenta(cliente, "curador", "decidir_versao", tipo="coletor", nome="djen", **args)
         assert "Falta a versão" in r
+
+
+def test_pessoa_pelo_nome_pelo_documento_e_o_retrato(cliente: Cliente) -> None:
+    _base(cliente)
+
+    def pessoa(**args: Any) -> str:
+        return _ferramenta(cliente, "ia", "processos_da_pessoa", **args)
+
+    achadas = pessoa(nome="maria de teste")
+    assert "registro(s)" in achadas and "não é a mesma pessoa" in achadas
+    assert pessoa(documento_ou_oab="maria de teste") == achadas  # nome no lugar do documento
+    assert pessoa(nome="ninguém com este nome").startswith("Ninguém")
+    for sobra in ({"formato": "perfil"}, {"polo": "ativo"}, {"documento_ou_oab": "RN1"}):
+        assert "nome vai sozinho" in pessoa(nome="maria", **sobra)
+    assert "só do perfil" in pessoa(documento_ou_oab="RN12345", finalidade="acordo")
+    assert "não usa polo" in pessoa(documento_ou_oab="RN12345", formato="perfil", polo="ativo")
+
+
+def test_o_que_falta_na_carteira_ou_numa_lista(cliente: Cliente) -> None:
+    _base(cliente)
+    lista = _ferramenta(cliente, "ia", "o_que_falta", numeros=[CNJ, "123"])
+    assert "invalido: 123" in lista
+    assert "processo(s)" in _ferramenta(cliente, "ia", "o_que_falta")
+    for args, falta in (
+        ({"numeros": [CNJ], "etiqueta": "x"}, "não se misturam"),
+        ({"dias": 5}, "só com numeros"),
+        ({"numeros": []}, "1 a 5000"),
+    ):
+        assert falta in _ferramenta(cliente, "ia", "o_que_falta", **args)
+
+
+def test_compartilhar_nao_confunde_criar_com_mudar(cliente: Cliente) -> None:
+    def c(**args: Any) -> str:
+        return _ferramenta(cliente, "curador", "compartilhar", **args)
+
+    def acessos() -> list[Any]:
+        return cliente.get("/v1/compartilhamentos").json()["ativos"]
+
+    assert "Diga de quem" in c(dias=90) and "Diga de quem" in c(cliente="acme", revogar=True)
+    assert not acessos()
+    codigo = json.loads(c(cliente="acme"))["id"]
+    antes = acessos()
+    for args in ({"cliente": "outro"}, {"acesso": "geral"}, {"etiqueta": "x"}, {"agente": "y"}):
+        assert "Nada mudou" in c(codigo=codigo, **args)
+    assert acessos() == antes
+    # Renovar não mexe no que não foi dito.
+    c(codigo=codigo, nome="celular")
+    [depois] = acessos()
+    assert depois["nome"] == "celular" and depois["expira"] == antes[0]["expira"]
+    assert "Sem permissão" in _ferramenta(cliente, "ia", "compartilhar", cliente="x")
+
+
+@pytest.mark.parametrize(
+    ("args", "falta"),
+    [
+        ({"vigia": 1}, "Diga acao"),
+        ({"vigia": 1, "acao": "encaminhar"}, "aprova ou recusa"),
+        ({"vigia": 1, "codigo": 1, "acao": "aprovar"}, "vigia vai sozinha"),
+        ({"codigo": 1, "acao": "aprovar"}, "são de vigia"),
+        ({"codigo": 1, "acao": "recusar", "motivo": "x"}, "são de vigia"),
+        ({}, "codigo ou codigos"),
+    ],
+)
+def test_pedido_e_vigia_nao_se_misturam(cliente: Cliente, args: dict[str, Any], falta: str) -> None:
+    assert falta in _ferramenta(cliente, "curador", "decidir_solicitacao", **args)
+    sem = _ferramenta(cliente, "ia", "decidir_solicitacao", vigia=1, acao="aprovar")
+    assert "Sem permissão" in sem
+
+
+def test_aviso_novo_ou_diagnostico(cliente: Cliente) -> None:
+    def r(**args: Any) -> str:
+        return _ferramenta(cliente, "ia", "reportar_problema", texto="x", **args)
+
+    assert "pede categoria" in r() and "pede categoria" in r(categoria="erro", grupo_id=1)
+    assert "aviso novo" in r(sinal_id=1, categoria="erro")
+    assert not cliente.get("/v1/sinais", "ia").json()["sinais"]
 
 
 def test_ninguem_cita_o_nome_antigo() -> None:

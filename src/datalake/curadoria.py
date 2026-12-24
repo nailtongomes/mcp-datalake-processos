@@ -47,10 +47,12 @@ from .schema import (
     visoes,
 )
 from .telemetria import VENCE_EM_DIAS
+from .verificacao import ERRO, Aviso
 
 DIA = 86_400
 PADROES = 2_000  # processos lidos para achar o que se repete
 EXEMPLOS = 5
+SITUACAO = {"visao": "situacao"}
 
 
 # --- Conflitos ------------------------------------------------------------------------------
@@ -237,7 +239,7 @@ def _item(
     titulo: str,
     total: int,
     exemplos: list[Any],
-    ferramenta: str,
+    ferramenta: str | None,
     argumentos: dict[str, Any],
     decide: str = "ia",
 ) -> dict[str, Any]:
@@ -309,6 +311,7 @@ async def hoje(
     parados: Sequence[str] = (),
     piorando: Sequence[dict[str, Any]] = (),
     repetidas: Sequence[dict[str, Any]] = (),
+    configuracao: Sequence[Aviso] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -321,7 +324,7 @@ async def hoje(
             "formato_sem_script",
             "script_falhando",
         ):
-            itens.append(_item(m["codigo"], 1, m["titulo"], 1, [], "situacao_do_servico", {}))
+            itens.append(_item(m["codigo"], 1, m["titulo"], 1, [], "ver_operacao", SITUACAO))
 
     s = solicitacoes.c
     linhas = (
@@ -357,8 +360,8 @@ async def hoje(
                 "Vigias de clientes acima do limite, esperando a sua aprovação",
                 len(esperando),
                 [{k: v[k] for k in ("id", "cliente", "por", "motivo")} for v in esperando],
-                "decidir_vigia",
-                {"codigo": esperando[0]["id"], "acao": "aprovar"},
+                "decidir_solicitacao",
+                {"vigia": esperando[0]["id"], "acao": "aprovar"},
                 decide="curador",
             )
         )
@@ -403,8 +406,8 @@ async def hoje(
                 titulo,
                 sum(x["pedidos"] for x in filas.values()),
                 [{"sistema": nome, **x} for nome, x in maiores],
-                "situacao_do_servico",
-                {},
+                "ver_operacao",
+                SITUACAO,
             )
         )
 
@@ -674,7 +677,7 @@ async def hoje(
                 f"Acessos que vencem em até {VENCE_EM_DIAS} dias",
                 len(vencendo),
                 vencendo if curador else [],
-                "alterar_compartilhamento",
+                "compartilhar",
                 {"codigo": vencendo[0]["id"], "dias": 90} if curador else {},
                 decide="curador",
             )
@@ -743,6 +746,23 @@ async def hoje(
                 n,
                 exemplos,
                 "listar_conflitos",
+                {},
+                decide="curador",
+            )
+        )
+
+    if configuracao:
+        itens.append(
+            _item(
+                "configuracao",
+                2 if any(a.nivel == ERRO for a in configuracao) else 3,
+                "Configuração arriscada: ajuste no .env e suba de novo",
+                len(configuracao),
+                [
+                    {"codigo": a.codigo, "aviso": a.mensagem, "correcao": a.correcao}
+                    for a in configuracao
+                ],
+                None,  # quem corrige é o dono, no .env
                 {},
                 decide="curador",
             )

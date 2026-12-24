@@ -27,12 +27,11 @@ def _serve(_: argparse.Namespace) -> int:
     import uvicorn
 
     from .api.app import create_app
-    from .verificacao import ALERTA, ERRO, verificar_config
+    from .verificacao import a_avisar
 
     settings = get_settings()
-    for aviso in verificar_config(settings):  # D-77: o risco aparece no log da subida
-        if aviso.nivel in (ERRO, ALERTA):
-            logging.getLogger("datalake.config").warning("%s: %s", aviso.codigo, aviso.mensagem)
+    for aviso in a_avisar(settings):  # D-77: o risco aparece no log da subida
+        logging.getLogger("datalake.config").warning("%s: %s", aviso.codigo, aviso.mensagem)
     uvicorn.run(
         create_app(settings),
         host=settings.host,
@@ -371,6 +370,8 @@ def _verificar_config(args: argparse.Namespace) -> int:
     else:
         for a in avisos:
             print(f"{a.nivel:7} {a.codigo:20} {a.mensagem}")
+            if a.correcao:
+                print(f"{'':28} {a.correcao}")
         if not avisos:
             print("nada a apontar")
     return 1 if any(a.nivel == ERRO for a in avisos) else 0

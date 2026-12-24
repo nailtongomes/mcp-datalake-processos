@@ -51,7 +51,7 @@ def test_o_cliente_comeca_pelo_essencial(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, pedidos="direto")
     assert ferramentas(cliente, a["token"]) == ESSENCIAIS
-    assert len(ferramentas(cliente, a["token"], "completo")) > 20
+    assert len(ferramentas(cliente, a["token"], "completo")) == 20
     # O que não aparece continua respondendo: integração antiga não quebra.
     assert CNJ in chamar(cliente, a, "ficha_processo", numero=CNJ)
     # Quem não pede captura não vê o que não pode usar.
@@ -287,13 +287,13 @@ def test_acima_do_limite_espera_o_curador(cliente: Cliente) -> None:
     # Aparece no que fazer hoje, e só o curador decide: a IA não.
     codigo = v["RN3"]["id"]
     hoje = _ferramenta(cliente, "ia", "o_que_fazer_hoje")
-    assert "decidir_vigia" in hoje
+    assert "decidir_solicitacao(vigia=" in hoje
     assert _decidir(cliente, codigo, "aprovar", "ia").status_code == 403
     assert "Sem permissão" in _ferramenta(
-        cliente, "ia", "decidir_vigia", codigo=codigo, acao="aprovar"
+        cliente, "ia", "decidir_solicitacao", vigia=codigo, acao="aprovar"
     )
     assert "ativa" in _ferramenta(
-        cliente, "curador", "decidir_vigia", codigo=codigo, acao="aprovar"
+        cliente, "curador", "decidir_solicitacao", vigia=codigo, acao="aprovar"
     )
     assert "RN3" in comandos()
     # A aprovada não ocupa vaga; parar uma livre só abre a vaga no dia seguinte.

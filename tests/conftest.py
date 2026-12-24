@@ -109,6 +109,7 @@ def settings(tmp_path: Path, pacote: Path) -> Settings:
         executor_processos=1,
         script_timeout_seconds=5,
         sqlite_synchronous="NORMAL",
+        avisos_aceitos=["sem_backup_remoto"],
         reler_fichas=False,  # os testes que olham a releitura ligam (D-149)
     )
 

@@ -34,6 +34,7 @@ from ..schema import auditoria
 from ..servicos import Servicos
 from ..simples import ficha_simples
 from ..sintese import sintese
+from ..verificacao import a_avisar
 from .auth import Identidade, exigir
 from .entradas import Remessa
 from .rotas.apoio import conferir_entrega, usar_envio
@@ -426,6 +427,7 @@ def registrar(
                 parados=parados,
                 piorando=piorando,
                 repetidas=await aprendizado.repetidas(conn, bib),
+                configuracao=a_avisar(servicos.settings),
             )
             decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])
             return {**fila, "atualizacao": await atualizacao.aviso(conn, relendo, decisoes)}

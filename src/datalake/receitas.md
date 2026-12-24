@@ -28,7 +28,7 @@ Regras que valem sempre:
 ## `onboarding` — Ligar um software ou agente novo
 
 Todo acesso nasce no painel, em **Clientes › Acessos**, ou em `POST /v1/compartilhamentos` (MCP:
-`criar_compartilhamento`). A resposta traz o código, uma vez, e o texto pronto para configurar. Um
+`compartilhar`). A resposta traz o código, uma vez, e o texto pronto para configurar. Um
 acesso por software, para dar para limitar e revogar um sem mexer nos outros.
 
 1. **Cliente**, que só consome: `{"cliente": "acme"}`. Ele vê o que tiver a etiqueta `cliente_acme`;
@@ -205,7 +205,7 @@ curl "$URL/v1/pessoas/oab:RN12345/perfil" -H "$AUTH"
 ## `ia` — Filtrar dados para uma IA trabalhar
 
 1. **Pelo MCP** (melhor para conversa): `buscar_processos`, `ficha_processo`,
-   `contar_processos`, `perfil_pessoa`, `processos_da_pessoa`. O agente lê pouco e pede mais.
+   `contar_processos`, `processos_da_pessoa`. O agente lê pouco e pede mais.
 2. **Fichas em lote** (para colar num prompt ou num job):
    `GET /v1/analises/fichas?etiqueta=revisao_x&formato=md&limite_entidades=20` — as fichas em
    Markdown, uma atrás da outra, cada uma até 30 mil caracteres. Continue com `depois_de`
@@ -809,7 +809,7 @@ Qualquer papel. Vira tarefa da equipe; `GET /v1/sinais/{id}` mostra a resposta. 
 ## `saude` — O serviço está bem?
 
 Em uma linha: `curl -s $URL/v1/eficiencia` traz uma cor, uma frase e seis sinais com a meta de cada
-um. No MCP, `situacao_do_servico(resumida=true)`. O detalhe:
+um. No MCP, `ver_operacao(visao="situacao", resumida=true)`. O detalhe:
 
 `GET /v1/telemetria.md` (público): fila, pendências, robôs parados, fichas mínimas paradas e
 melhorias sugeridas. Antes de afirmar que um dado "não existe", confira se a fila não está
