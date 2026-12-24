@@ -164,6 +164,11 @@ Pedidos: capture na sua máquina e entregue com ingerir_bruto (a página como ve
 (PDF); o pedido fecha sozinho. O resultado de devolver_tarefa decide o que vem depois: segredo de
 justiça é sem_acesso; site caído é fora_do_ar; senha recusada é login_vencido.
 """,
+    "enviar": """\
+Dados da pessoa: com terminal e uma pasta, use o programa /datalake.py deste serviço, que lê,
+mostra a prévia, envia e desfaz. Sem terminal: testar_captura mostra como ficaria a ficha antes de
+ingerir_bruto; planilha é enviar_relacao. Mostre a prévia e só envie com o sim da pessoa.
+""",
     "propor": """\
 Parser: com terminal, baixe /reparo.py deste serviço e rode baixar, testar e enviar. Sem terminal,
 testar_script e propor_script com um exemplo. Corrija sem perder campo que o atual já tira.

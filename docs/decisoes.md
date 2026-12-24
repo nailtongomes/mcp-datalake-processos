@@ -2127,3 +2127,46 @@ Completa D-161 e D-178. Eram 76 ferramentas e são 70. O teto do teste desceu ju
   arquiva parser local; a lista deles está em `consultar_script(locais=true)`.
 - `coletores(roteiro)` lê os roteiros. `ficha_processo(formato="ab2l")` exporta.
 - Os nomes antigos ensinam o novo. A permissão continua sendo a da rota: quem não decide não vê a ferramenta de decidir.
+
+## Mande esta pasta para o datalake (0.24.0)
+
+Uma simulação com 24 arquivos variados mostrou o problema: sem dizer a fonte, nenhum era reconhecido; dizendo, 16 viravam
+pendência. Planilha, Word e ZIP eram ignorados, e o agente não podia mandar planilha.
+
+**D-185. Prévia da ficha antes de gravar.**
+Completa D-132, que dizia só quais campos o parser tirou.
+
+- `POST /v1/testes/captura` com `ficha: true` devolve como ficariam os primeiros cinco processos: o que ganham, o que muda, de
+  que valor para que valor, e o que ainda falta. No MCP é o padrão de `testar_captura`, e `ingerir_bruto` aceita `simular`.
+- Vale para captura crua e para `dados` já convertidos. As regras são as da publicação: captura velha não muda ficha nova.
+- Quem não pode ler a base vê só o que ele mesmo mandou. A prévia não é um jeito de consultar processo alheio.
+
+**D-186. Uma pasta, um programa e um plano que a IA corrige.**
+Completa D-134 e D-179. `/datalake.py` junta captura, importação e conserto; os dois programas de antes continuam valendo.
+
+- `ligar` guarda o código de acesso num arquivo que só a pessoa lê e deixa as instruções para a IA. O código é digitado no
+  terminal, fora da conversa.
+- `olhar` agrupa por formato e testa cada grupo em separado. O resultado é um arquivo de texto, `.datalake/plano.json`, com
+  uma decisão por grupo. O que foi corrigido à mão não é refeito.
+- Nada é gravado sem `enviar --confirmado`. As amostras do teste passam pelo serviço e não ficam.
+- O conversor da pasta roda só no computador da pessoa (D-08 continua: a API não executa código). O formato que se repete
+  vira parser, pelo caminho de sempre: testes e curador.
+- Do PDF e do Word vai o texto. O arquivo fica onde está.
+
+**D-187. Tudo o que chega junto pode sair junto.**
+Uma remessa é um código que acompanha as capturas (`envio`).
+
+- `GET /v1/envios/{codigo}` diz o destino de cada captura: na ficha, e o que falta nela, ou pendente, e por quê.
+- Desfazer apaga o que ela trouxe e refaz as fichas com o resto. Processo que só existia por ela some; etiqueta que ela pôs
+  sai; pedido que ela atendeu volta à fila. Primeiro diz o que sairia, depois tira.
+- Captura que já estava na base, ou que outro trouxe depois igual, não pertence à remessa e fica.
+- Cada um vê e desfaz só as próprias; o curador, todas. Fica na auditoria. Não tem volta: para ter de novo, envia-se de novo.
+
+**D-188. Permissão “enviar meus dados”, e dado da pessoa tem o nome dela.**
+Completa D-65, D-114 e D-176.
+
+- A permissão abre captura crua, dado convertido, planilha e a prévia, com as fontes e o limite por dia do agente. Não abre a
+  leitura da base.
+- Dado que não passou por parser não pode dizer que veio do tribunal: com fonte oficial, o agente recebe 422.
+- De fonte própria, a capa pode vir incompleta (só vara e valor, por exemplo). Ela completa a ficha, perde para o tribunal
+  em caso de conflito (D-24) e **não encerra** o pedido de capa. De fonte oficial, o mínimo continua obrigatório.

@@ -264,6 +264,7 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "salvar_roteiro",
             "anotar_processos",
             "enviar_relacao",
+            "acompanhar_lote",
             "etiquetar_processos",
             "manter_atualizado",
             "vigiar",

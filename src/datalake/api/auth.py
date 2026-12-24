@@ -17,7 +17,7 @@ from fastapi.security import HTTPBearer
 from sqlalchemy import and_, select
 
 from .. import agentes_ia
-from ..agentes_ia import CAPTURAR, LER, PROPOR, Agente
+from ..agentes_ia import CAPTURAR, ENVIAR, LER, PROPOR, Agente
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -102,6 +102,18 @@ _OFICINA = {
     "ver_roteiro",
     "testar_captura",
 }
+_ENTREGA = {
+    "enviar",
+    "enviar_cru",
+    "enviar_lote",
+    "anexar_arquivo",
+    "acompanhar_lote",
+    "testar_captura",
+    "abrir_envio",
+    "listar_envios",
+    "ver_envio",
+    "desfazer_envio",
+}
 ROTAS_DO_AGENTE = {
     CAPTURAR: frozenset(
         {
@@ -110,13 +122,13 @@ ROTAS_DO_AGENTE = {
             "catalogo_pedidos",
             "resumo_pedidos",
             "o_que_capturar",
-            "enviar",
-            "enviar_cru",
-            "enviar_lote",
-            "anexar_arquivo",
-            "acompanhar_lote",
+            *_ENTREGA,
             *_OFICINA,
         }
+    ),
+    # Dados que a pessoa já tem, numa pasta ou planilha (D-188). Só desfaz a própria remessa.
+    ENVIAR: frozenset(
+        {"enviar_relacao", "publicar_classificados", "biblioteca", "schema_tipo", *_ENTREGA}
     ),
     PROPOR: frozenset(
         {

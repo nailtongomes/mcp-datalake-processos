@@ -18,11 +18,12 @@ from starlette.background import BackgroundTask
 
 from .. import agentes_ia, amostras, coletores, ensaio, pedidos, roteiros, versionados, vigias
 from .. import schema as tabelas
+from ..agentes_ia import LER
 from ..chaves import normalizar_entidade
 from ..schema import links_amostras
 from ..servicos import Servicos
 from .auth import Identidade, bearer, exigir, ip_de
-from .entradas import BrutoIn
+from .entradas import BrutoIn, ClassificadoIn
 
 PREFIXO = "dla_"
 ROTA_PACOTE = "/v1/amostras/pacote"
@@ -90,7 +91,12 @@ class RoteiroIn(BaseModel):
 
 class EnsaioIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    itens: list[BrutoIn] = Field(min_length=1, max_length=ensaio.MAX_AMOSTRAS)
+    itens: list[BrutoIn | ClassificadoIn] = Field(
+        min_length=1,
+        max_length=ensaio.MAX_AMOSTRAS,
+        description="como em /v1/brutos; com dados no lugar de conteudo, como em /v1/classificados",
+    )
+    ficha: bool = Field(default=False, description="mostra também como ficaria a ficha")
 
 
 class VersaoIn(BaseModel):
@@ -174,7 +180,12 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
                 f"peça desconhecida: {', '.join(sorted(ruins))}. Use "
                 f"{', '.join(servicos.biblioteca.pecas)}"
             )
-        teste = await _ensaiar(corpo.amostra) if corpo.amostra else None
+        teste = None
+        if corpo.amostra:
+            entradas = [i.entrada() for i in corpo.amostra]
+            teste, _ = await ensaio.testar(
+                servicos.biblioteca, servicos.executor, servicos.settings, entradas
+            )
         async with db.escrita() as conn:
             if ident.agente:
                 await agentes_ia.gastar(conn, ident.agente, "propostas")
@@ -230,15 +241,24 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
 
     # --- Ensaio e pedidos -----------------------------------------------------------------
 
-    async def _ensaiar(itens: list[BrutoIn]) -> dict[str, Any]:
-        return await ensaio.testar(
-            servicos.biblioteca, servicos.executor, servicos.settings, [i.entrada() for i in itens]
-        )
-
     @app.post("/v1/testes/captura", tags=["coletores"])
-    async def testar_captura(corpo: EnsaioIn, _: Identidade = leitura) -> dict[str, Any]:
-        """Algum parser entende isto? Mesmo caminho de uma captura de verdade, sem gravar nada."""
-        return await _ensaiar(corpo.itens)
+    async def testar_captura(corpo: EnsaioIn, ident: Identidade = leitura) -> dict[str, Any]:
+        """Algum parser entende isto? Mesmo caminho de uma captura de verdade, sem gravar nada.
+        Com ``ficha``, traz em ``fichas`` como ficariam os primeiros processos: o que ganham, o
+        que muda e o que ainda falta (D-185). Quem não pode ler a base vê só o que mandou."""
+        r, lidos = await ensaio.testar(
+            servicos.biblioteca,
+            servicos.executor,
+            servicos.settings,
+            [i.entrada() for i in corpo.itens],
+            [i.dados if isinstance(i, ClassificadoIn) else None for i in corpo.itens],
+        )
+        if corpo.ficha and ident.pode(LER):
+            async with db.leitura() as conn:
+                r["fichas"] = await ensaio.prever(conn, servicos.biblioteca, lidos)
+        elif corpo.ficha:
+            r["fichas"] = await ensaio.prever(None, servicos.biblioteca, lidos)
+        return r
 
     @app.get("/v1/pedidos/a-capturar", tags=["pedidos"])
     async def o_que_capturar(

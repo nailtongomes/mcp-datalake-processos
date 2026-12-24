@@ -69,8 +69,13 @@ class BrutoIn(BaseModel):
         return Entrada(**dados)
 
 
+# A remessa aberta em ``POST /v1/envios``: acompanha e desfaz tudo o que veio com ela (D-187).
+Remessa = Annotated[str | None, Field(default=None, max_length=16, description="POST /v1/envios")]
+
+
 class LoteIn(BaseModel):
     itens: list[BrutoIn] = Field(min_length=1)
+    envio: Remessa = None
 
 
 class ClassificadoIn(BaseModel):
@@ -118,6 +123,7 @@ class ClassificadoIn(BaseModel):
 
 class ClassificadosIn(BaseModel):
     itens: list[ClassificadoIn] = Field(min_length=1, max_length=500)
+    envio: Remessa = None
 
 
 class VarreduraIn(BaseModel):

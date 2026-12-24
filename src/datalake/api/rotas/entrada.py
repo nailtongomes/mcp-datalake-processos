@@ -202,6 +202,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             raise ValueError(f"no máximo {settings.max_lote_itens} itens por lote")
         entradas = [i.entrada() for i in lote.itens]
         await c.conferir_entrega(ident, entradas)
+        await c.usar_envio(ident, lote.envio, entradas)
         resultados = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
         servicos.pipeline.acordar.set()
         contagem: dict[str, int] = {}
@@ -224,10 +225,23 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Passa pelo schema, pela higiene e pela validação do CNJ e entra na consolidação na hora,
         como a fonte informada, sem script (fica registrado ``externo:<autor>``). O que não
         passa volta em ``recusados`` e nada é gravado. Para dado cru, use ``/v1/brutos``."""
-        padrao = ident.impressao.replace("token:", "token-")
+        a = ident.agente
+        padrao = a.nome if a else ident.impressao.replace("token:", "token-")
         por_autor: dict[str, list[tuple[Entrada, dict[str, Any]]]] = {}
-        for c in corpo.itens:
-            por_autor.setdefault(c.autor or padrao, []).append((c.entrada(), c.dados))
+        for i in corpo.itens:
+            quem = padrao if a else i.autor or padrao  # o agente assina com o nome dele
+            por_autor.setdefault(quem, []).append((i.entrada(), i.dados))
+        entradas = [e for lote in por_autor.values() for e, _ in lote]
+        fontes = {e.chave.partition(":")[0] for e in entradas}
+        if a and (oficiais := await c.fontes_de_parser(fontes)):
+            # Dado que não passou por parser não pode parecer leitura do tribunal (D-188).
+            raise HTTPException(
+                422,
+                f"{', '.join(oficiais)} é fonte lida por parser: dê um nome seu à origem "
+                "(ex.: planilha-acme) ou mande a página como veio, em /v1/brutos",
+            )
+        await c.conferir_entrega(ident, entradas)
+        await c.usar_envio(ident, corpo.envio, entradas)
         saida: list[dict[str, Any]] = []
         for quem, lote in por_autor.items():
             saida += await servicos.pipeline.publicar_classificados(lote, quem)

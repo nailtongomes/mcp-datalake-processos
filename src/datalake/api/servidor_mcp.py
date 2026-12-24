@@ -1254,9 +1254,19 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         capturado_em: str | None = None,
         historico: bool = False,
         motor: str | None = None,
+        simular: bool = False,
     ) -> str | CallToolResult:
-        """Robô, IA ou curador. Envia uma captura fonte:entidade:tipo.
-        Para acervo use historico=true e data ISO com fuso. A fila é assíncrona."""
+        """Robô, IA ou curador. Envia uma captura. ``simular=true`` não grava: mostra como ficaria
+        a ficha. Acervo: historico=true e data ISO com fuso."""
+        if simular:
+            from .ferramentas_oficina import ensaio_em_texto  # este módulo carrega aquele
+
+            fonte, entidade, tipo = chave.split(":")
+            item: dict[str, Any] = {"fonte": fonte, "entidade": entidade, "tipo": tipo}
+            item |= {"conteudo": conteudo, "motor": motor, "capturado_em": capturado_em}
+            corpo = {"itens": [item], "ficha": True}
+            status, r = await api.chamar(ctx, "POST", "/v1/testes/captura", json=corpo)
+            return ensaio_em_texto(r.json()) if status == 200 else erro(r)
         return await postar(
             ctx,
             "/v1/brutos",
@@ -1272,9 +1282,31 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         """Curador. Após conferir a ficha, salva captura e consolidado mascarados para regressão."""
         return await postar(ctx, f"/v1/referencias/{bruto_id}")
 
-    @declarar(servidor, "leitura", "acompanhar_lote")
-    async def acompanhar_lote(ctx: Context, ids: list[int]) -> str | CallToolResult:
-        """Consulte até 500 IDs retornados pela ingestão. Confira retidos e ausentes."""
+    @declarar(
+        servidor, "registro", "acompanhar_lote", "ver_envio", "listar_envios", "desfazer_envio"
+    )
+    async def acompanhar_lote(
+        ctx: Context,
+        ids: list[int] | None = None,
+        envio: str | None = None,
+        depois_de: int = 0,
+        desfazer: bool = False,
+        aplicar: bool = False,
+    ) -> str | CallToolResult:
+        """O destino do que foi enviado: na ficha (e o que falta nela), pendente e por quê. Pelo
+        código da remessa em ``envio`` (siga ``proximo`` em ``depois_de``) ou por até 500 ``ids``
+        da ingestão. Sem argumentos, as últimas remessas. ``desfazer=true`` diz o que sairia da
+        base sem a remessa; mostre à pessoa e só com o sim dela repita com ``aplicar=true``, até
+        ``restam`` ser zero."""
+        if (desfazer or aplicar) and (envio is None or not desfazer or ids is not None):
+            return falha("Desfazer é por remessa. Nada mudou.", "Mande envio e desfazer=true.")
+        if envio is not None:
+            url = f"/v1/envios/{quote(envio, safe='')}"
+            if desfazer:
+                return await postar(ctx, f"{url}/desfazer", aplicar=aplicar)
+            return await leitura(ctx, url, depois_de=depois_de)
+        if ids is None:
+            return await leitura(ctx, "/v1/envios")
         if not 1 <= len(ids) <= 500:
             return falha(
                 "Erro 422: informe de 1 a 500 IDs.", "Divida a lista em lotes de até 500 IDs."
@@ -1292,7 +1324,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         dias: int = 30,
         solicitar: bool = False,
         agente: str | None = None,
-        permissoes: list[Literal["capturar", "propor", "ler"]] | None = None,
+        permissoes: list[Literal["capturar", "enviar", "propor", "ler"]] | None = None,
         fontes: list[str] | None = None,
         por_dia: int | None = None,
     ) -> str | CallToolResult:
@@ -1333,7 +1365,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         pedidos: Literal["nao", "revisar", "direto"] | None = None,
         nome: str | None = None,
         revogar: bool = False,
-        permissoes: list[Literal["capturar", "propor", "ler"]] | None = None,
+        permissoes: list[Literal["capturar", "enviar", "propor", "ler"]] | None = None,
         fontes: list[str] | None = None,
         por_dia: int | None = None,
     ) -> str | CallToolResult:

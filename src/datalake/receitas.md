@@ -475,6 +475,21 @@ curl -s -X POST "$URL/v1/tarefas:devolver" -H "$AUTH" -H 'Content-Type: applicat
 
 Parser na sua máquina: baixe `$URL/reparo.py` e rode `baixar`, `testar` e `enviar` (D-179).
 
+## `pasta` — Mandar os arquivos de uma pasta e ajustar
+
+Com terminal na máquina da pessoa, use o programa (D-186). O código de acesso é digitado por ela, no terminal dela:
+
+```bash
+uv run "$URL/datalake.py" ligar
+```
+
+Depois, na pasta: `uv run .datalake/datalake.py olhar`, corrija `.datalake/plano.json`, `previa`, `enviar` e, com o sim da
+pessoa, `enviar --confirmado`. `situacao` diz o destino de cada arquivo e `desfazer` tira o que foi. As instruções
+completas ficam em `.datalake/LEIA.md`.
+
+Sem terminal: `testar_captura` mostra como ficaria a ficha, com a página crua em `conteudo` ou já convertida em `dados`.
+Planilha é `enviar_relacao(simular=true)`. Acertou? Mostre à pessoa e envie.
+
 ## `coletores` — Buscar dados numa API pública ou privada com um script guardado aqui
 
 O serviço guarda e entrega o script; quem roda é você, na sua máquina, com o `.env` local (D-121).

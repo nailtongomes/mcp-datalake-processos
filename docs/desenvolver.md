@@ -81,6 +81,8 @@ biblioteca padrão e o `selectolax` (`from selectolax.lexbor import LexborHTMLPa
 **O caminho curto** é `/reparo.py`, baixado do próprio serviço: `baixar` traz o parser, o schema e os casos, `testar` roda
 tudo em segundos e `enviar` propõe (D-179). Os casos são dados reais e não vão para o Git.
 
+Com uma pasta de arquivos, use `/datalake.py`: `consertar g1` monta o mesmo com os arquivos dela (D-186).
+
 **Fluxo para um formato novo, no repositório**
 
 1. `GET /v1/grupos` mostra o grupo; `POST /v1/grupos/{id}/reservar?n=5` traz amostras e o schema.

@@ -97,6 +97,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def kit_de_reparo(
         grupo_id: int | None = Query(None, gt=0),
         script: str | None = Query(None, min_length=1, max_length=120),
+        tipo: str | None = Query(None, max_length=80, description="parser novo, sem casos"),
         mascarar: bool = Query(False, description="troca nomes, números e valores"),
         ident: Identidade = ia,
     ) -> dict[str, Any]:
@@ -104,13 +105,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         casos. Agente sem a permissão ``ler`` recebe os casos mascarados."""
         original = not mascarar and ident.pode(LER)
         async with servicos.db.leitura() as conn:
-            r = await reparo.kit(conn, servicos.biblioteca, grupo_id, script, original)
+            r = await reparo.kit(conn, servicos.biblioteca, grupo_id, script, original, tipo)
         ids = [caso["bruto_id"] for caso in r["casos"] if "bruto_id" in caso]
         await auditar(
             servicos,
             ident,
             "baixar_kit",
-            f"grupo:{grupo_id}" if grupo_id else script,
+            f"grupo:{grupo_id}" if grupo_id else script or tipo,
             {"original": original, "ids": ids},
         )
         return r

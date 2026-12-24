@@ -114,11 +114,14 @@ def _extensao(texto: str) -> str:
     return ".html" if inicio == "<" else ".json" if inicio in "{[" and inicio else ".txt"
 
 
-def baixar(servico: Servico, pasta: Path, grupo: int | None, script: str | None) -> dict[str, Any]:
+def baixar(
+    servico: Servico, pasta: Path, grupo: int | None, script: str | None, tipo: str | None = None
+) -> dict[str, Any]:
+    """``tipo``: parser novo, com casos que já estão nesta máquina (é o ``datalake.py`` que usa)."""
     if (pasta / "parser.py").exists():
         raise Parar(f"{pasta} já tem um reparo: envie, apague a pasta ou use --pasta outra")
     tarefa = None
-    if grupo is None and script is None:
+    if grupo is None and script is None and tipo is None:
         for tipo in ("parser", "fonte"):
             r = servico.chamar("POST", "/v1/tarefas:proxima", json={"tipo": tipo})
             if tarefa := r["tarefa"]:
@@ -126,7 +129,9 @@ def baixar(servico: Servico, pasta: Path, grupo: int | None, script: str | None)
         else:
             raise Parar("nenhum parser precisando de conserto agora")
         grupo, script = tarefa.get("grupo_id"), tarefa.get("script")
-    params = {k: v for k, v in (("grupo_id", grupo), ("script", script)) if v is not None}
+    params = {
+        k: v for k, v in (("grupo_id", grupo), ("script", script), ("tipo", tipo)) if v is not None
+    }
     kit = servico.chamar("GET", "/v1/operacao/kit", params=params)
     casos = pasta / "casos"
     casos.mkdir(parents=True, exist_ok=True)

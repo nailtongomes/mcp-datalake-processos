@@ -1357,15 +1357,20 @@ def consolidar(
 
     fontes = sorted({r.fonte for r in registros})
     notas = _anotacoes([*(anotacoes or []), *classificacao.anotacoes(todos, bib)])
-    # Tipos que só vieram de fonte que não traz a peça inteira (D-135): ainda há o que pedir.
+    # Tipos que só vieram de fonte que não traz a peça inteira (D-135) ou incompletos, de quem os
+    # tinha (D-188): ainda há o que pedir.
+    incompletos = {
+        r.chave
+        for r in registros
+        if r.externo and (s := bib.schemas.get(r.tipo)) and s.sem_minimo(r.dados)
+    }
     parciais = sorted(
         {
             t
             for p in bib.pecas.values()
-            if p.exceto_fontes
             for t in p.tipos
-            if (vieram := {r.fonte for r in registros if r.tipo == t})
-            and vieram <= set(p.exceto_fontes)
+            if (vieram := [r for r in registros if r.tipo == t])
+            and all(r.fonte in p.exceto_fontes or r.chave in incompletos for r in vieram)
         }
     )
     return {

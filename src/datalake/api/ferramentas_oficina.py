@@ -34,7 +34,10 @@ class Captura(BaseModel):
     fonte: str = Field(description="ex.: djen")
     entidade: str = Field(description="CNJ")
     tipo: str = Field(description="captura, publicacao, capa...")
-    conteudo: Any
+    conteudo: Any = Field(default=None, description="a página ou o JSON, como veio")
+    dados: dict[str, Any] | None = Field(
+        default=None, description="ou, no lugar de conteudo: já no formato do schema do tipo"
+    )
 
 
 def _saude(s: dict[str, Any] | None) -> str:
@@ -61,7 +64,7 @@ def _mudancas(d: dict[str, Any]) -> str:
     return "\n".join(linhas)
 
 
-def _ensaio(t: dict[str, Any]) -> str:
+def ensaio_em_texto(t: dict[str, Any]) -> str:
     linhas = [f"Ensaio: {t['entendidas']} de {t['total']} entendida(s). Nada foi gravado."]
     for i in t["itens"]:
         if i["entendida"]:
@@ -69,11 +72,34 @@ def _ensaio(t: dict[str, Any]) -> str:
             for tipo, x in i["traz"].items():
                 listas = [f"{n} {k}" for k, n in x.get("listas", {}).items()]
                 traz.append(f"{tipo}: {', '.join([*listas, *x.get('campos', [])])}")
-            linhas.append(f"- {i['chave']}: {i['parser']} -> {'; '.join(traz) or 'sem dados'}")
+            quem = i.get("parser", "já no formato")
+            linhas.append(f"- {i['chave']}: {quem} -> {'; '.join(traz) or 'sem dados'}")
         else:
             dica = f" ({i['dica']})" if i.get("dica") else ""
             linhas.append(f"- {i['chave']}: {i['motivo']}: {i.get('erro') or ''}{dica}")
-    return "\n".join(linhas)
+    return "\n".join(linhas + [_previa(f) for f in t.get("fichas", [])])
+
+
+def _curta(v: Any) -> Any:
+    """Lista longa vira os três primeiros e a conta: a prévia é para conferir, não para ler."""
+    if isinstance(v, dict):
+        return {k: _curta(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_curta(x) for x in v[:3]] + ([f"e mais {len(v) - 3}"] if len(v) > 3 else [])
+    return v[:300] + "…" if isinstance(v, str) and len(v) > 300 else v
+
+
+def _previa(f: dict[str, Any]) -> str:
+    base = {True: "já está na base", False: "novo na base", None: "só com o que você mandou"}
+    linhas = [f"\nComo ficaria {f['numero']} ({base[f['ja_existia']]}):"]
+    if f["ja_existia"]:
+        linhas.append(f"Ganha: {', '.join(f['ganha']) or 'nenhum campo'}.")
+        linhas += [
+            f"Muda {k}: {m['antes']!r} -> {m['depois']!r}." for k, m in list(f["muda"].items())[:10]
+        ]
+    linhas.append(f"Ainda falta: {', '.join(f['falta']) or 'nada'}.")
+    ficha = json.dumps(_curta(f["ficha"]), ensure_ascii=False)
+    return "\n".join([*linhas, f"{CERCA}json", ficha, CERCA])
 
 
 def _achado(a: dict[str, Any] | None) -> str:
@@ -280,7 +306,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             texto = f"{d['nome']} v{d['versao']} salvo.{lidas}{fim}"
         if d.get("aviso"):
             texto += f"\nAviso: {d['aviso']}."
-        return f"{texto}\n{_ensaio(d['teste'])}" if d.get("teste") else texto
+        return f"{texto}\n{ensaio_em_texto(d['teste'])}" if d.get("teste") else texto
 
     @declarar(
         servidor,
@@ -346,12 +372,16 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         return f"{d['indicador']}: em uso as regras {onde}; {fichas}."
 
     @declarar(servidor, "leitura", "testar_captura", perfis="parsers")
-    async def testar_captura(ctx: Context, itens: list[Captura]) -> str | CallToolResult:
-        """(robô, ia ou curador) Algum parser entende esta saída? Passa até 20 capturas pelo
-        mesmo caminho de verdade e diz qual parser leu e o que tirou, sem gravar nada."""
-        corpo = {"itens": [i.model_dump(exclude_none=True) for i in itens]}
+    async def testar_captura(
+        ctx: Context, itens: list[Captura], ficha: bool = True
+    ) -> str | CallToolResult:
+        """(robô, ia ou curador) Prévia, sem gravar nada: passa até 20 capturas pelo mesmo caminho
+        de verdade, diz qual parser leu e o que tirou, e mostra como ficaria a ficha dos cinco
+        primeiros processos: o que ganha, o que muda e o que falta. Vale também para ``dados`` que
+        você já converteu. Use antes de enviar."""
+        corpo = {"itens": [i.model_dump(exclude_none=True) for i in itens], "ficha": ficha}
         r = await mandar(ctx, "POST", "/v1/testes/captura", corpo)
-        return _ensaio(r.json()) if r.status_code == 200 else erro(r)
+        return ensaio_em_texto(r.json()) if r.status_code == 200 else erro(r)
 
     @declarar(servidor, "leitura", "o_que_capturar", perfis="curadoria parsers")
     async def capturas_pendentes(
