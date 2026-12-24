@@ -405,10 +405,11 @@ def limites(pasta: Path) -> str:
 @prova("Código errado em série e excesso por minuto são freados; quem é de casa continua")
 def freio(pasta: Path) -> str:
     with no_ar(pasta, limite_por_minuto="200", falhas_por_minuto="30") as s:
+        # As duas contas são por minuto cheio: a virada vem antes da primeira chamada contada.
+        if (segundo := time.time() % 60) > 40:
+            time.sleep(60.5 - segundo)
         for papel in ("ia", "leitor_a"):
             exigir(chamar(s, papel, "GET", "/v1/quem-sou").status_code == 200, "não entrou")
-        if (segundo := time.time() % 60) > 40:
-            time.sleep(60.5 - segundo)  # as duas contas são por minuto cheio
         errados = Counter(
             juntos(
                 20,
