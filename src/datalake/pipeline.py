@@ -7,6 +7,7 @@ import hashlib
 import logging
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from typing import Any
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import arquivo_frio, controles, estados, higiene, pedidos, plausibilidade
@@ -21,7 +23,7 @@ from .biblioteca import Biblioteca, Colecao, Schema, ler_caminho
 from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
 from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
 from .consolidacao import _unir_lista, identidade
-from .db import Database
+from .db import Database, disco_cheio
 from .erros import Conflito as Conflito
 from .erros import NaoEncontrado as NaoEncontrado
 from .executor import Executor
@@ -30,6 +32,7 @@ from .ingestao import Entrada, Preparado, descomprimir, gravar, preparar
 from .schema import acessos, auditoria, brutos, conteudos, grupos, limpos
 
 log = logging.getLogger(__name__)
+TROPECOS = 3  # publicações que falham antes de a captura virar pendência
 
 
 @dataclass
@@ -615,6 +618,8 @@ class Pipeline:
         self.biblioteca = biblioteca
         self.executor = executor
         self.acordar = asyncio.Event()
+        self._devolver: set[int] = set()  # reservados que não foram gravados (D-194)
+        self._tropecos: Counter[int] = Counter()
 
     async def recuperar(self) -> int:
         """Itens que ficaram em ``classificando`` numa queda voltam para a fila."""
@@ -720,10 +725,44 @@ class Pipeline:
                 await _pendenciar(conn, atual, r, agora)
 
     async def processar_lote(self) -> int:
+        await self._devolver_presos()
         linhas = await self._reservar(self.db.settings.worker_lote)
-        if linhas:
-            await asyncio.gather(*(self._classificar(b) for b in linhas))
+        saidas = await asyncio.gather(
+            *(self._classificar(b) for b in linhas), return_exceptions=True
+        )
+        falhas = [(b, e) for b, e in zip(linhas, saidas, strict=True) if e is not None]
+        if falhas:
+            self._devolver.update(b.id for b, _ in falhas)
+            await self._desistir(falhas)
+            raise falhas[0][1]
         return len(linhas)
+
+    async def _devolver_presos(self) -> None:
+        """Sem isto, a captura que pegou o disco cheio ficava presa até o serviço reiniciar."""
+        if not self._devolver:
+            return
+        async with self.db.escrita(fundo=True) as conn:
+            await conn.execute(
+                update(brutos)
+                .where(brutos.c.id.in_(self._devolver), brutos.c.estado == estados.CLASSIFICANDO)
+                .values(estado=estados.RECEBIDO)
+            )
+        self._devolver.clear()
+
+    async def _desistir(self, falhas: list[tuple[Any, BaseException]]) -> None:
+        """Captura que derruba a publicação toda vez vira pendência, com o motivo, em vez de
+        voltar para sempre. Falha do banco não conta: a culpa não é dela."""
+        for bruto, exc in falhas:
+            if isinstance(exc, DBAPIError | asyncio.CancelledError):
+                continue
+            self._tropecos[bruto.id] += 1
+            if self._tropecos[bruto.id] < TROPECOS:
+                continue
+            r = Resultado(motivo="excecao", erro=f"publicação: {type(exc).__name__}: {exc}"[:2000])
+            async with self.db.escrita(fundo=True) as conn:
+                await _pendenciar(conn, bruto, r, time.time())
+            self._devolver.discard(bruto.id)
+            del self._tropecos[bruto.id]
 
     async def processar_tudo(self) -> int:
         """Esvazia a fila (testes e CLI)."""
@@ -733,13 +772,18 @@ class Pipeline:
         return total
 
     async def rodar(self, parar: asyncio.Event) -> None:
-        intervalo = self.db.settings.worker_intervalo_seconds
+        intervalo = normal = self.db.settings.worker_intervalo_seconds
         while not parar.is_set():
             try:
                 n = await self.processar_lote()
-            except Exception:
-                log.exception("falha no lote de classificação")
+                intervalo = normal
+            except Exception as exc:
                 n = 0
+                if disco_cheio(exc):
+                    log.error("sem espaço em disco: a fila espera e continua sozinha")
+                else:
+                    log.exception("falha no lote de classificação")
+                intervalo = min(max(intervalo, 1) * 2, 60)
             if n:
                 continue
             self.acordar.clear()

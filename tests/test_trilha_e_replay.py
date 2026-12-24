@@ -211,8 +211,12 @@ def test_frescor_em_lote(cliente: Cliente) -> None:
     assert estados[B]["estado"] == "minima" and estados[B]["pedidos_abertos"] == ["capa"]
     assert estados[C]["estado"] == "inexistente"
     assert r.json()["contagem"]["invalido"] == 1
-    velhas = cliente.post("/v1/entidades:frescor", "leitor_a", json={"entidades": [A], "dias": 0})
+    pergunta = {"entidades": [A], "dias": 0}
+    velhas = cliente.post("/v1/entidades:frescor", "ia", json=pergunta)
     assert velhas.json()["itens"][0]["estado"] == "velha"
+    # Fora da carteira, o leitor recebe o mesmo que para um processo que ninguém tem (D-197).
+    alheia = cliente.post("/v1/entidades:frescor", "leitor_a", json=pergunta)
+    assert alheia.json()["itens"][0]["estado"] == "inexistente"
 
 
 def test_filtros_novos_no_http_e_no_mcp(cliente: Cliente) -> None:

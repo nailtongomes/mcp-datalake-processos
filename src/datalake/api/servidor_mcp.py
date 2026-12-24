@@ -24,6 +24,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, TextContent, Tool
 from pydantic import Field, ValidationError
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -128,6 +129,8 @@ def _acao(r: httpx.Response) -> str:
         return "Confira o identificador e o escopo de acesso."
     if r.status_code == 429:
         return "Não repita agora: o limite é por período. Tente mais tarde ou reduza o pedido."
+    if r.status_code == 507:
+        return "Guarde o que ia enviar e repita em alguns minutos; avise quem opera o serviço."
     return "Confira os argumentos e as restrições da ferramenta."
 
 
@@ -1650,11 +1653,18 @@ class _Protegido:
                 k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]
             }
             esquema, _, token = cabecalhos.get("authorization", "").partition(" ")
-            ident = (
-                await self.autenticador.autenticar(token.strip())
-                if esquema.lower() == "bearer"
-                else None
-            )
+            ip = (scope.get("client") or ("?",))[0]
+            try:
+                ident = (
+                    await self.autenticador.entrar(token.strip(), ip)
+                    if esquema.lower() == "bearer"
+                    else None
+                )
+            except HTTPException as exc:
+                await JSONResponse(
+                    {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+                )(scope, receive, send)
+                return
             if ident is None:
                 detalhe = "envie Authorization: Bearer <token>"
                 motivo = await self.autenticador.motivo_recusa(token.strip()) if token else ""

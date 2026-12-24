@@ -267,16 +267,22 @@ def registrar(
     ) -> dict[str, Any]:
         """Quantos processos estão sem cada dado, na carteira ou na etiqueta, e em quantos vale
         pedir. A lista sai em ``GET /v1/entidades?falta=<codigo>``."""
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await faltas.da_carteira(conn, Filtro(etiqueta=etiqueta), ident.escopo)
+
+        return await db.num_passo(ler)
 
     # --- Manter atualizado --------------------------------------------------------------------
 
     @app.get("/v1/acompanhamentos", tags=["pedidos"])
     async def listar_acompanhamentos(_: Identidade = Depends(exigir("ia"))) -> dict[str, Any]:
         """As regras de recaptura e o peso de cada uma na fila."""
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return {"itens": await acompanhar.listar(conn)}
+
+        return await db.num_passo(ler)
 
     @app.put("/v1/acompanhamentos", tags=["pedidos"])
     async def manter_atualizado(

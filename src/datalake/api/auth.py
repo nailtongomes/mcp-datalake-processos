@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import logging
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.security import HTTPBearer
 from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
 from ..agentes_ia import CAPTURAR, ENVIAR, LER, PROPOR, Agente
@@ -270,6 +272,44 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
     return tokens
 
 
+class Freio:
+    """Códigos errados por endereço e por minuto (D-196). Quem já entrou com um código bom continua
+    entrando, mesmo do mesmo endereço: escritório e aplicativos de IA dividem a saída."""
+
+    def __init__(self, por_minuto: int) -> None:
+        self.por_minuto = por_minuto
+        self._minuto = 0
+        self._erros: Counter[str] = Counter()
+        self._bons: set[bytes] = set()
+
+    @staticmethod
+    def _rede(ip: str) -> str:
+        return ":".join(ip.split(":")[:4]) if ":" in ip else ip  # IPv6: a rede, não o aparelho
+
+    def conferir(self, ip: str, token: str) -> None:
+        minuto = int(time.time() // 60)
+        if minuto != self._minuto:
+            self._minuto = minuto
+            self._erros.clear()
+        if not self.por_minuto or self._erros[self._rede(ip)] < self.por_minuto:
+            return
+        if hashlib.sha256(token.encode()).digest() not in self._bons:
+            raise HTTPException(
+                429,
+                "muitas tentativas com código errado deste endereço; tente no próximo minuto",
+                headers={"Retry-After": "60"},
+            )
+
+    def errou(self, ip: str) -> None:
+        if len(self._erros) < 10_000:
+            self._erros[self._rede(ip)] += 1
+
+    def entrou(self, token: str) -> None:
+        if len(self._bons) >= 5_000:
+            self._bons.clear()
+        self._bons.add(hashlib.sha256(token.encode()).digest())
+
+
 class Autenticador:
     """Tokens do ambiente mais os do arquivo, relido quando a data de modificação muda.
 
@@ -279,6 +319,7 @@ class Autenticador:
 
     def __init__(self, settings: Settings, db: Database | None = None) -> None:
         self.db = db
+        self.freio = Freio(settings.falhas_por_minuto)
         self._ambiente = list(settings.tokens)
         self._arquivo = settings.tokens_arquivo
         self._marca: tuple[int, int] | None = None
@@ -314,14 +355,22 @@ class Autenticador:
         self.erro_arquivo = None
         log.info("tokens recarregados: %d", len(self._tokens))
 
+    async def entrar(self, token: str, ip: str) -> Identidade | None:
+        """``autenticar`` com o freio: é por aqui que toda porta de fora confere o código."""
+        self.freio.conferir(ip, token)
+        ident = await self.autenticar(token)
+        if ident is None:
+            self.freio.errou(ip)
+        else:
+            self.freio.entrou(token)
+        return ident
+
     async def autenticar(self, token: str) -> Identidade | None:
         fixa = self.identificar(token)
         v = visoes.c
         if self.db and fixa and fixa.papel == "leitor":
-            async with self.db.leitura() as conn:
-                geral = await conn.scalar(
-                    select(v.cliente).where(v.cliente == fixa.cliente, v.etiqueta == GERAL)
-                )
+            q = select(v.cliente).where(v.cliente == fixa.cliente, v.etiqueta == GERAL)
+            geral = await self.db.num_passo(lambda conn: conn.scalar(q))
             return replace(fixa, geral=True) if geral else fixa
         if fixa or not self.db or not token.startswith(("dlr_", ACESSO)) or len(token) != 47:
             return fixa
@@ -336,26 +385,28 @@ class Autenticador:
                 .where(k.acesso == digest, k.acesso_expira > time.time())
                 .scalar_subquery()
             )
-        async with self.db.leitura() as conn:
-            r = (
-                await conn.execute(
-                    select(
-                        t.id,
-                        t.digest,
-                        t.cliente,
-                        t.expira,
-                        t.solicitar,
-                        t.agente,
-                        v.etiqueta.label("geral"),
-                    )
-                    .select_from(
-                        compartilhamentos.outerjoin(
-                            visoes, and_(v.cliente == t.cliente, v.etiqueta == GERAL)
-                        )
-                    )
-                    .where(dono, t.revogado == 0, t.expira > time.time())
+        q = (
+            select(
+                t.id,
+                t.digest,
+                t.cliente,
+                t.expira,
+                t.solicitar,
+                t.agente,
+                v.etiqueta.label("geral"),
+            )
+            .select_from(
+                compartilhamentos.outerjoin(
+                    visoes, and_(v.cliente == t.cliente, v.etiqueta == GERAL)
                 )
-            ).first()
+            )
+            .where(dono, t.revogado == 0, t.expira > time.time())
+        )
+
+        async def ler(conn: AsyncConnection) -> Any:
+            return (await conn.execute(q)).first()
+
+        r = await self.db.num_passo(ler)
         if not r or not r.cliente:
             return None
         if r.agente:
@@ -442,7 +493,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if esquema.lower() != "bearer" or not token:
             raise HTTPException(401, "envie Authorization: Bearer <token>")
         autenticador: Autenticador = request.app.state.autenticador
-        ident = await autenticador.autenticar(token.strip())
+        ident = await autenticador.entrar(token.strip(), ip_de(request))
         if ident is None:
             medidor.falha_autenticacao(ip_de(request))
             raise HTTPException(401, await autenticador.motivo_recusa(token.strip()))

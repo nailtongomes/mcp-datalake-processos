@@ -422,6 +422,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         if not chave.startswith(PREFIXO):
             ident: Identidade = await exigir("curador")(request)
             return ident.impressao
+        freio = request.app.state.autenticador.freio
+        freio.conferir(ip_de(request), chave)
         t = links_amostras.c
         async with db.escrita() as conn:
             linha = (
@@ -436,6 +438,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
                     .values(usos=t.usos + 1, ultimo_uso=time.time())
                 )
                 return f"link:{linha.id}"
+        freio.errou(ip_de(request))
         request.app.state.medidor.falha_autenticacao(ip_de(request))
         raise HTTPException(
             401,

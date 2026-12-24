@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import conhecimento, consultas, eventos
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
@@ -31,7 +32,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """Fila incremental: guarde ``proximo`` e chame de novo com ``desde=proximo``."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await consultas.listar_limpos(
                 conn,
                 cliente=ident.escopo,
@@ -41,6 +43,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 entidade=entidade,
                 limite=limite,
             )
+
+        return await servicos.db.num_passo(ler)
 
     def tipos_de_evento(tipo: str | None, ident: Identidade) -> list[str]:
         tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
@@ -70,7 +74,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """O dia numa chamada (D-156): um processo por linha, com o que mudou nele em frases
         curtas, no grupo da novidade mais importante. A ordem dos grupos é a de leitura: decisões,
         pedidos que terminaram, publicações, conflitos, processos novos, andamentos, dados."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             await conferir_etiqueta(conn, etiqueta, ident)
             return await eventos.resumir(
                 conn,
@@ -81,6 +86,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 tipos=tipos_de_evento(None, ident) or None,
                 limite=limite,
             )
+
+        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/eventos", tags=["consumo"])
     async def ver_eventos(
@@ -107,7 +114,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         tipos = tipos_de_evento(tipo, ident)
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             await conferir_etiqueta(conn, etiqueta, ident)
             return await eventos.listar(
                 conn,
@@ -122,13 +130,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 recentes_primeiro=recentes,
             )
 
+        return await servicos.db.num_passo(ler)
+
     @app.post("/v1/entidades:frescor", tags=["consumo"])
-    async def frescor(corpo: FrescorIn, _: Identidade = todos) -> dict[str, Any]:
+    async def frescor(corpo: FrescorIn, ident: Identidade = todos) -> dict[str, Any]:
         """Antes de capturar ou pedir: para até 5 mil CNJs, quais a base não tem
         (``inexistente``), só tem a ficha mínima (``minima``), tem com captura velha
         (``velha``), só tem publicações ou a inicial (``incompleta``) ou tem em dia (``fresca``),
-        e os que já têm pedido em aberto (D-70). Só existência e idade, nunca conteúdo. Número
-        sem dígito certo vem como ``invalido``."""
+        e os que já têm pedido em aberto (D-70). Só existência e idade, nunca conteúdo. O cliente
+        vê a própria carteira e os próprios pedidos: o que está fora dela vem como
+        ``inexistente``, exista ou não (D-197). Número sem dígito certo vem como ``invalido``."""
         nomes, invalidos = [], []
         for bruto in corpo.entidades:
             nome = normalizar_entidade(bruto)
@@ -136,10 +147,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 invalidos.append({"entidade": bruto[:40], "estado": "invalido"})
             else:
                 nomes.append(nome)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             itens = await consultas.frescor(
-                conn, list(dict.fromkeys(nomes)), corpo.dias, time.time()
+                conn, list(dict.fromkeys(nomes)), corpo.dias, time.time(), ident.escopo
             )
+            return itens
+
+        itens = await servicos.db.num_passo(ler)
         itens += invalidos
         contagem: dict[str, int] = {}
         for i in itens:
@@ -154,7 +169,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         ident: Identidade = consulta,
     ) -> dict[str, Any]:
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             if ident.escopo is not None and (filtro.etiqueta or filtro.sem_etiqueta):
                 # Leitor filtra só pelas etiquetas das visões dele (D-78): filtrar por outra
                 # revelaria rótulo interno nos processos da carteira.
@@ -170,3 +186,5 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             return await consultas.listar_entidades(
                 conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
             )
+
+        return await servicos.db.num_passo(ler)

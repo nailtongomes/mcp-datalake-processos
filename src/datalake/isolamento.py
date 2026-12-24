@@ -12,7 +12,7 @@ from dataclasses import asdict
 from typing import Any
 
 from .biblioteca import Candidato
-from .executor import _MEMORIA_BYTES, _auditar, classificar
+from .executor import _MEMORIA_BYTES, SAIDA_BYTES, _auditar, classificar
 
 
 class AvaliacaoInterrompida(RuntimeError):
@@ -116,7 +116,7 @@ class Isolado:
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.DEVNULL,
-                        limit=8 * 1024 * 1024,
+                        limit=SAIDA_BYTES + 64 * 1024,  # a saída e o envelope
                     )
                 proc = self.processo
                 assert proc.stdin and proc.stdout
@@ -128,6 +128,11 @@ class Isolado:
                     raise ValueError("resposta inválida")
                 if resposta["status"] not in ("ok", "sem_script", "excecao", "ambiguo"):
                     raise ValueError("estado inválido")
+                if resposta["status"] == "excecao" and "MemoryError" in str(resposta.get("erro")):
+                    # Repetir em cada amostra só ocuparia a vaga de avaliação (D-195).
+                    raise AvaliacaoInterrompida(
+                        "avaliação interrompida: o script passou do limite de memória ou de saída"
+                    )
                 if resposta["status"] == "ok" and (
                     "dados" not in resposta
                     or not any(

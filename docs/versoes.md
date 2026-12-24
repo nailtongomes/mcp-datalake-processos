@@ -2,6 +2,47 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.26.0 • Aguentar o tranco
+
+Decisões: D-193 a D-199.
+
+### Mais gente ao mesmo tempo
+
+Respostas por segundo com 16 leitores juntos, as duas versões na mesma máquina, base com 600 processos:
+
+| Leitura | 0.25.0 | 0.26.0 |
+| --- | --- | --- |
+| Carteira do cliente | 17 | 259 |
+| Lista de processos | 43 | 192 |
+| Novidades | 91 | 300 |
+| Ficha | 103 | 230 |
+| **Hoje** | 28 | 37 |
+
+### O que o roteiro de provas quebrou, corrigido
+
+- **Data no futuro.** Uma captura com data de 2099 vencia todas as seguintes. Agora é recusada, e as que já entraram são
+  corrigidas na atualização.
+- **Disco cheio.** O serviço avisa antes em **Hoje**, responde 507 com clareza, continua lendo e retoma a fila sozinho.
+- **Número gigante.** Doze rotas de escrita e algumas de leitura caíam com 500. Agora respondem 422, e o teste passa por todas.
+- **Filtro inválido na exportação.** Era ignorado e saía a base inteira. Agora é recusado, como na busca.
+- **Memória.** Uma consulta SQL ou um script guloso para no teto, com o motivo escrito.
+- **Abuso.** Código errado em série é freado; conexão que começa um envio e para é fechada.
+- **Processo alheio.** `POST /v1/entidades:frescor` deixou de contar ao cliente que um processo fora da carteira existe.
+
+### Provas em toda mudança
+
+O roteiro virou programa: `./verificar.sh provas`. Ele tenta quebrar o serviço, sobe a versão nova por cima da base da
+anterior e compara a velocidade das duas. Roda no CI, e o resultado fica no resumo do job.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba, como sempre. A migração `0025` só corrige datas no futuro: não muda tabela nenhuma e
+termina em segundos. Voltar para a 0.25.0 pede restaurar o backup, como em toda versão com migração.
+
+Se um programa seu manda `capturado_em`, confira o relógio da máquina: mais de dez minutos adiantado passa a ser recusado.
+
+Duas variáveis novas, com padrão que serve: `DATALAKE_FALHAS_POR_MINUTO` (30) e `DATALAKE_CORPO_PARADO_SECONDS` (30).
+
 ## 0.25.0 • Pronto para a base crescer
 
 Decisões: D-189 a D-192.

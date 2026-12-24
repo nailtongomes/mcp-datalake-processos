@@ -6,12 +6,14 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from .config import Settings
@@ -52,6 +54,11 @@ def make_sync_engine(settings: Settings) -> Engine:
     if settings.is_sqlite:
         event.listen(engine, "connect", _pragmas(settings))
     return engine
+
+
+def disco_cheio(exc: BaseException) -> bool:
+    """O banco recusou a gravação por falta de espaço (D-194)."""
+    return isinstance(exc, DBAPIError) and "disk is full" in str(exc.orig)
 
 
 class FilaDeEscrita:
@@ -103,6 +110,43 @@ class FilaDeEscrita:
             self._passar()
 
 
+class FilaDeLeitura:
+    """Uma leitura curta por vez; a demorada sai da fila e segue ao lado (D-198).
+
+    Parece contra a intuição, mas o SQLite disputa a mesma trava de memória em cada pedaço de JSON
+    que lê, e o Python tem a dele: oito leituras juntas entregavam 9 carteiras por segundo, e uma
+    por vez entrega 190. A leitura que passa de ``CURTA`` libera a vez, para uma consulta pesada não
+    segurar quem só abre uma ficha; no máximo ``LONGAS`` seguem assim ao mesmo tempo."""
+
+    CURTA = 0.05  # segundos
+    LONGAS = 3
+
+    def __init__(self) -> None:
+        self._vez = asyncio.Lock()
+        self._longas = asyncio.Semaphore(self.LONGAS)
+        self._threads = ThreadPoolExecutor(self.LONGAS + 1, thread_name_prefix="leitura")
+
+    async def rodar[T](self, ler: Callable[[], T]) -> T:
+        await self._vez.acquire()
+        na_vez, longa = True, False
+        try:
+            futuro = asyncio.get_running_loop().run_in_executor(self._threads, ler)
+            await asyncio.wait({futuro}, timeout=self.CURTA)
+            if not futuro.done() and not self._longas.locked():
+                longa = await self._longas.acquire()
+                self._vez.release()
+                na_vez = False
+            return await futuro
+        finally:
+            if na_vez:
+                self._vez.release()
+            if longa:
+                self._longas.release()
+
+    def fechar(self) -> None:
+        self._threads.shutdown(wait=False, cancel_futures=True)
+
+
 class _Direta:
     """A conexão que ``num_passo`` entrega: a mesma interface, respondida na hora."""
 
@@ -133,6 +177,7 @@ class Database:
             event.listen(self.engine.sync_engine, "connect", _pragmas(settings))
         self._fila = FilaDeEscrita()
         self._direto: Engine | None = None
+        self._leituras = FilaDeLeitura()
 
     @asynccontextmanager
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
@@ -162,6 +207,7 @@ class Database:
 
         def rodar() -> T:
             with motor.connect() as conn:
+                conn.info["arquivo_frio"] = self.settings.arquivo_frio
                 tarefa = ler(cast(AsyncConnection, _Direta(conn)))
                 try:
                     tarefa.send(None)
@@ -170,10 +216,11 @@ class Database:
                 tarefa.close()
                 raise RuntimeError("num_passo: a leitura esperou por algo que não é o banco")
 
-        return await asyncio.to_thread(rodar)
+        return await self._leituras.rodar(rodar)
 
     async def close(self) -> None:
         await self.engine.dispose()
+        self._leituras.fechar()
         if self._direto is not None:
             self._direto.dispose()
 

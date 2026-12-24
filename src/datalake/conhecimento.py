@@ -143,6 +143,18 @@ async def visivel(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
     return await na_visao(conn, entidade, cliente)
 
 
+async def visiveis(conn: AsyncConnection, nomes: list[str], cliente: str) -> set[str]:
+    """Dos processos citados, os que o cliente enxerga: ``visivel`` para muitos de uma vez."""
+    if ve_tudo(cliente):
+        return set(nomes)
+    por_chave = entidades_do_cliente(cliente).where(limpos.c.entidade.in_(nomes)).distinct()
+    por_visao = entidades_da_visao(cliente).where(etiquetas.c.entidade.in_(nomes))
+    return {
+        *(await conn.execute(por_chave)).scalars(),
+        *(await conn.execute(por_visao)).scalars(),
+    }
+
+
 async def na_visao(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
     if ve_tudo(cliente):
         return True

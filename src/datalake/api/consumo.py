@@ -261,9 +261,13 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
 
     async def ficha(entidade: str, ident: Identidade) -> tuple[str, list[dict[str, Any]]]:
         nome = normalizar_entidade(entidade)
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             ve = ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo)
             c = await consultas.consolidado(conn, nome) if ve else None
+            return c
+
+        c = await db.num_passo(ler)
         if c is None:
             raise NaoEncontrado("nada publicado para esta entidade")
         return nome, _arquivos(c)

@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import analises, conhecimento, consulta_sql, curadoria
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
@@ -142,12 +143,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         """A carteira de um cliente por etiqueta (D-78): o que o token ``leitor@cliente``
         enxerga. Leitor vê a própria; ia e curador passam ``?cliente=`` ("ver como")."""
-        alvo = ident.escopo if ident.escopo is not None else cliente
-        if not alvo:
+        dono = ident.escopo if ident.escopo is not None else cliente
+        if not dono:
             raise ValueError("informe ?cliente= (a carteira de qual cliente)")
         admin = ident.escopo is None
-        async with servicos.db.leitura() as conn:
-            alvo = await conhecimento.carteira_de(conn, alvo)
+
+        async def ler(conn: AsyncConnection) -> Any:
+            alvo = await conhecimento.carteira_de(conn, dono)
             proprias = sorted(await conhecimento.etiquetas_do_cliente(conn, alvo))
             carteira = set(
                 (await conn.execute(conhecimento.entidades_do_cliente(alvo))).scalars()
@@ -170,6 +172,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 )
             ).all():
                 donos.setdefault(e, []).append(c)
+            return alvo, proprias, carteira, contagem, donos
+
+        alvo, proprias, carteira, contagem, donos = await servicos.db.num_passo(ler)
         itens = []
         for e in proprias:
             item: dict[str, Any] = {"etiqueta": e, "processos": contagem.get(e, 0)}

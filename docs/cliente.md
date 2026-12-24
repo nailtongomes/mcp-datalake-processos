@@ -75,6 +75,7 @@ de para de nomes, códigos, datas e valores, e mostra o que conferir antes de gr
 | 403 | O seu acesso não cobre esta ação |
 | 404 | O processo não está na sua carteira ou ainda não foi capturado: peça |
 | 422 | O número ou um campo está errado; a mensagem diz qual |
-| 429 | Muitas chamadas: espere o tempo indicado |
+| 429 | Muitas chamadas, ou código errado várias vezes: espere o tempo indicado |
+| 507 | O servidor está sem espaço para gravar. Ler continua funcionando; repita o pedido mais tarde |
 
 [Mais exemplos em Python e n8n](../examples/consumo/README.md) · [descobrir tudo por programa](agentes.md#integrar-por-programa)

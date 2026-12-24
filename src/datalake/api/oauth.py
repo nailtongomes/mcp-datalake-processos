@@ -328,7 +328,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         nome, retorno = certo
         codigo = p.pop("codigo", "").strip().removeprefix("Bearer ").strip()
         autenticador: Autenticador = request.app.state.autenticador
-        ident = await autenticador.autenticar(codigo)
+        ident = await autenticador.entrar(codigo, ip_de(request))
         if (
             ident is None
             or not (ident.compartilhado or ident.agente)
