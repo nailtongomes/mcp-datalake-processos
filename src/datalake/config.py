@@ -177,6 +177,12 @@ class Settings(BaseSettings):
     backup_remoto_manter: int = 14  # diárias; além delas, a última de cada mês por um ano
     backup_remoto_frio: bool = True  # inclui o arquivo frio (D-68), só o que é novo
 
+    # --- Webhook por cliente (D-212) ------------------------------------------
+    # O serviço mensageiro, que entrega e repete. Sem os dois, nenhum webhook sai. O token é o de
+    # publicador da aplicação criada para o Datalake.
+    mensageiro_url: str = ""
+    mensageiro_token: SecretStr | None = None
+
     # --- Telemetria (D-41) ---------------------------------------------------
     # Pública: só agregados (contagens, tempos, nomes de fonte/tipo/script), nunca conteúdo,
     # CNJ, nome de parte ou texto de sinal. False: exige token ia.

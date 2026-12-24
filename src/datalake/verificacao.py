@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from . import remoto
+from . import remoto, webhooks
 from .config import Settings, problema_token
 
 ERRO, ALERTA, INFO = "erro", "alerta", "info"
@@ -110,6 +110,13 @@ def verificar_config(s: Settings) -> list[Aviso]:
             "backup_remoto",
             f"a cópia fora do servidor não vai sair: {motivo}",
             "complete ou apague as DATALAKE_BACKUP_S3_*",
+        )
+    if motivo := webhooks.problema_do_mensageiro(s):
+        add(
+            ERRO,
+            "mensageiro",
+            f"nenhum webhook vai sair: {motivo}",
+            "complete ou apague as DATALAKE_MENSAGEIRO_*",
         )
     if s.arquivo_frio is None:
         add(

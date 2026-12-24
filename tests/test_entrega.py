@@ -373,6 +373,8 @@ def test_faltas_da_ficha_e_da_carteira_concordam(cliente: Cliente) -> None:
     with sqlite3.connect(banco) as conn:
         antes = conn.execute(guardadas).fetchall()
         conn.execute("DROP TABLE lacunas")
+        conn.execute("DROP TABLE webhooks")
+        conn.execute("ALTER TABLE eventos DROP COLUMN silencioso")
         conn.execute("UPDATE alembic_version SET version_num = '0025'")
     migrate(cliente.servicos.settings)
     with sqlite3.connect(banco) as conn:

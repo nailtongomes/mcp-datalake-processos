@@ -83,6 +83,8 @@ def test_a_data_que_ja_tinha_entrado_e_corrigida(settings: Settings, tmp_path: P
     with sqlite3.connect(banco) as conn:
         conn.execute("UPDATE alembic_version SET version_num = '0024'")
         conn.execute("DROP TABLE lacunas")  # criada pela 0026
+        conn.execute("DROP TABLE webhooks")  # e o que a 0027 cria
+        conn.execute("ALTER TABLE eventos DROP COLUMN silencioso")
     migrate(settings)
     with TestClient(create_app(settings, servicos := Servicos(settings), tarefas=False)) as http:
         c = Cliente(http, servicos)

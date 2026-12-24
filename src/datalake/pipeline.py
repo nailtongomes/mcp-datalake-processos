@@ -445,7 +445,14 @@ async def _publicar(
         if novas:
             datas = [b.capturado_em for b, _ in novas if historico and b.capturado_em is not None]
             em = max(datas, default=None)
-            await atualizar_entidade(conn, novas[0][0].entidade, bib, historico_em=em)
+            # Remessa é carga, não notícia: o cliente não recebe um webhook por processo (D-214).
+            await atualizar_entidade(
+                conn,
+                novas[0][0].entidade,
+                bib,
+                historico_em=em,
+                silencioso=all(b.envio for b, _ in novas),
+            )
             tipos = {f.tipo for _, r in novas for f in r.fragmentos or []}
             if not historico and "acesso" in tipos:
                 await pedidos.reavaliar_rotas(conn, bib, novas[0][0].entidade)
@@ -628,6 +635,7 @@ _COLUNAS_BRUTO = (
     brutos.c.tentativas,
     brutos.c.rotulos_pendentes,
     brutos.c.estado,
+    brutos.c.envio,
 )
 
 

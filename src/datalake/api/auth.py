@@ -66,16 +66,26 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "baixar_arquivo",
         "ler_arquivo",
         "ver_modelo",
+        "ver_webhook",
         "historico_sinal",
         "ver_receitas",
         "ver_receita",
         "listar_vigias",
     }
 )
-# O que o cliente grava: o próprio formato (D-105) e o aviso de dado errado (D-107).
+# O que o cliente grava: o próprio formato (D-105), o próprio webhook (D-212) e o aviso de dado
+# errado (D-107).
 # ``obter_processos`` entrega a ficha a todos; só pede captura quem pode pedir (D-115).
 ESCRITAS_COMPARTILHADAS = frozenset(
-    {"definir_modelo", "remover_modelo", "registrar_sinal", "obter_processos"}
+    {
+        "definir_modelo",
+        "remover_modelo",
+        "definir_webhook",
+        "remover_webhook",
+        "testar_webhook",
+        "registrar_sinal",
+        "obter_processos",
+    }
 )
 SOLICITAR_COMPARTILHADO = frozenset(
     {"solicitar_captura", "solicitar_lote", "vigiar", "parar_de_vigiar"}
@@ -359,6 +369,11 @@ class Autenticador:
         self._tokens = _montar(entradas)
         self.erro_arquivo = None
         log.info("tokens recarregados: %d", len(self._tokens))
+
+    def clientes_fixos(self) -> set[str]:
+        """Clientes com token no ambiente ou no arquivo."""
+        self.recarregar()
+        return {i.cliente for _, i in self._tokens if i.papel == "leitor" and i.cliente}
 
     async def entrar(self, token: str, ip: str) -> Identidade | None:
         """``autenticar`` com o freio: é por aqui que toda porta de fora confere o código."""

@@ -93,19 +93,19 @@ class AnexoIn(BaseModel):
         return self
 
 
-def _dono(ident: Identidade, cliente: str | None) -> str:
-    """O leitor mexe só no próprio formato; ia e curador dizem de qual cliente."""
+def dono_de(ident: Identidade, cliente: str | None) -> str:
+    """O leitor mexe só no que é dele; ia e curador dizem de qual cliente."""
     if ident.escopo is not None:
         return ident.escopo
     if not cliente:
-        raise ValueError("informe ?cliente= (o formato de qual cliente)")
+        raise ValueError("informe ?cliente= (de qual cliente)")
     return cliente
 
 
 async def modelo_de(
     conn: AsyncConnection, bib: Biblioteca, ident: Identidade, cliente: str | None
 ) -> modelos.Modelo:
-    guardado = await modelos.ler(conn, _dono(ident, cliente))
+    guardado = await modelos.ler(conn, dono_de(ident, cliente))
     if guardado is None:
         raise NaoEncontrado(SEM_FORMATO)
     return modelos.preparar(guardado["esquema"], bib)
@@ -160,7 +160,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         cliente: str | None = Query(None, pattern=CLIENTE), ident: Identidade = leitor
     ) -> dict[str, Any]:
         """O JSON Schema cadastrado e de onde sai cada propriedade dele."""
-        dono = _dono(ident, cliente)
+        dono = dono_de(ident, cliente)
         async with db.leitura() as conn:
             guardado = await modelos.ler(conn, dono)
         if guardado is None:
@@ -184,7 +184,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         ``de_para``, junto com o mesmo exemplo. ``exemplo`` e ``outros_exemplos`` mostram
         processos reais no formato novo. Depois de gravar, use ``?formato=modelo`` em
         ``/v1/entidades/{numero}`` e ``/v1/analises/fichas`` (lá também ``modelo_csv``)."""
-        dono = _dono(ident, cliente)
+        dono = dono_de(ident, cliente)
         bib = servicos.biblioteca
         cru = depara.ler_exemplo(corpo.exemplo) if corpo.exemplo is not None else None
         pedido = corpo.numero or (depara.numero_no_exemplo(cru) if cru else None)
@@ -249,7 +249,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     async def remover_modelo(
         cliente: str | None = Query(None, pattern=CLIENTE), ident: Identidade = leitor
     ) -> dict[str, Any]:
-        dono = _dono(ident, cliente)
+        dono = dono_de(ident, cliente)
         async with db.escrita() as conn:
             removido = await modelos.remover(conn, dono)
         if not removido:

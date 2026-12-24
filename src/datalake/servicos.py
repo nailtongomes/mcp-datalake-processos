@@ -24,6 +24,7 @@ from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
 from .schema import auditoria, scripts
 from .schema import propostas as tabela_propostas
+from .webhooks import Despachante
 
 log = logging.getLogger(__name__)
 ESPERA_FICHAS = 20.0  # segundos que uma troca de regra espera as fichas ficarem prontas
@@ -82,6 +83,7 @@ class Servicos:
         self.trocas: dict[str, dict[str, Any]] = {}  # regras de indicador em produção (D-125)
         self._refazendo: asyncio.Task[int] | None = None
         self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
+        self.webhooks = Despachante(self.db, settings)
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,

@@ -277,11 +277,17 @@ async def _enderecos(conn: AsyncConnection, entidade: str, consolidado: dict[str
 
 
 async def atualizar_entidade(
-    conn: AsyncConnection, entidade: str, bib: Biblioteca, *, historico_em: float | None = None
+    conn: AsyncConnection,
+    entidade: str,
+    bib: Biblioteca,
+    *,
+    historico_em: float | None = None,
+    silencioso: bool = False,
 ) -> None:
     """Recalcula e grava a visão materializada. Chamado na mesma transação da publicação.
 
-    Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
+    Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora.
+    ``silencioso``: o que mudou não é notícia do processo e não vira webhook (D-214)."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
     from . import eventos, faltas, ligacoes, textos  # leem o escopo e os registros daqui
@@ -309,7 +315,9 @@ async def atualizar_entidade(
         await textos.indexar(conn, entidade, None, [])
         if antes is not None:
             await eventos.gravar(
-                conn, eventos.derivar(entidade, antes.resumo or {}, None, pessoas_antes, set())
+                conn,
+                eventos.derivar(entidade, antes.resumo or {}, None, pessoas_antes, set()),
+                silencioso=silencioso,
             )
         return
     consolidado = consolidar(registros, bib, await resolucoes_de(conn, entidade), notas)
@@ -380,6 +388,7 @@ async def atualizar_entidade(
                 enriquecida=enriquecida_em == agora,
             ),
             agora,
+            silencioso=silencioso,
         )
 
 
@@ -401,7 +410,7 @@ async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
             ).scalars()
             nomes = list(pendentes)
             for nome in nomes:
-                await atualizar_entidade(conn, nome, bib)
+                await atualizar_entidade(conn, nome, bib, silencioso=True)
         total += len(nomes)
         if len(nomes) < lote:
             return total

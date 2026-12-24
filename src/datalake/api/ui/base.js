@@ -160,7 +160,7 @@ const ultimaAba = {};
 const CONJUNTOS = {
   "O que fazer": ["hoje"], Pedidos: ["solicitacoes"],
   Processos: ["base"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias"], "O que falta": ["faltas"],
-  Acessos: ["visoes", "agentes", "carteira"], Formato: ["formato"],
+  Acessos: ["visoes", "agentes", "carteira"], "Integração": ["formato", "webhook"],
   Parsers: ["parsers", "pendencias", "propostas", "regras"], Coletores: ["coletores", "roteiros"],
   "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
 };

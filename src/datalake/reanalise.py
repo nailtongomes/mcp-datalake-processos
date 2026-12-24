@@ -505,7 +505,7 @@ async def _gravar(
                 )
             )
         if gravadas:
-            await atualizar_entidade(conn, entidade, bib)
+            await atualizar_entidade(conn, entidade, bib, silencioso=True)
         pendencias = ("espera", "incompleta", "sem_dados_validos")
         if not any(saida["resumo"][s] for s in pendencias):
             await conn.execute(delete(releituras).where(releituras.c.entidade == entidade))

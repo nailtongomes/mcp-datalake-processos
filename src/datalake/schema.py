@@ -368,6 +368,7 @@ eventos = Table(
     Column("pessoa", String(140), nullable=True),  # cpf:, cnpj:, oab:, quando é de uma pessoa
     Column("detalhes", JSON, nullable=False),
     Column("cliente", String(80)),  # evento só deste cliente (D-108); NULL: de quem vê o processo
+    Column("silencioso", Integer),  # 1: está na trilha, mas não vira webhook (D-214)
 )
 Index("ix_eventos_entidade", eventos.c.entidade, eventos.c.id)
 Index("ix_eventos_pessoa", eventos.c.pessoa, eventos.c.id)
@@ -425,6 +426,23 @@ envios = Table(
     Column("desfeito_por", String(80)),
 )
 Index("ix_envios_criado", envios.c.criado_em)
+
+# Para onde avisar cada cliente que algo mudou (D-212). ``cursor``: o último evento já avisado.
+webhooks = Table(
+    "webhooks",
+    metadata,
+    Column("cliente", String(80), primary_key=True),
+    Column("url", String(2048), nullable=False),
+    Column("segredo", String(80), nullable=False),  # assina o aviso; o cliente confere
+    Column("por_aviso", Integer, nullable=False),  # processos em cada chamada
+    Column("cursor", Integer, nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("pausado_em", Float),
+    Column("ultimo_em", Float),  # o último aviso aceito pelo mensageiro
+    Column("erro", Text),  # por que o mensageiro recusou os avisos deste cliente
+    Column("tenta_em", Float),
+)
 
 # O que cada agente gastou do limite do dia (D-176).
 agentes_dia = Table(

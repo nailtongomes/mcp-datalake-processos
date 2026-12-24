@@ -237,7 +237,7 @@ async def _tirar(
     )
     e = etiquetas.c
     await conn.execute(delete(etiquetas).where(e.entidade == nome, _postas(r)))
-    await atualizar_entidade(conn, nome, bib)
+    await atualizar_entidade(conn, nome, bib, silencioso=True)
     return refazer, [x.grupo_id for x in dela if x.grupo_id], [x.hash_bruto for x in dela]
 
 
