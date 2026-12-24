@@ -1,5 +1,6 @@
 """Manutenção: retenção do bruto (D-05), arquivo frio (D-68), poda de versões (D-69) e
-prazo da trilha de eventos (D-66). Roda uma vez por dia no serviço e em ``datalake manutencao``.
+prazo da trilha de eventos (D-66), e o que está parado fica compactado (D-210). Roda uma vez por
+dia no serviço e em ``datalake manutencao``.
 
 Leveza sem perder o replay: o que já virou dado objetivo (limpo e ficha) sai do banco; o corpo
 vai antes para o arquivo frio, se configurado. Pendente nunca perde o corpo: é a matéria-prima
@@ -9,6 +10,9 @@ do script que ainda vai ser escrito ou corrigido (e reprocessado sozinho quando 
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -16,12 +20,21 @@ from typing import Any
 from sqlalchemy import delete, exists, func, select, update
 
 from . import arquivo_frio, estados
+from .compactado import MINIMO
+from .config import DIA, Settings
 from .conhecimento import EXTERNO
 from .db import Database
 from .eventos import podar as podar_eventos
-from .schema import auditoria, brutos, conteudos, limpos
+from .schema import auditoria, brutos, conteudos, entidades, limpos
 
 LOTE_ARQUIVO = 200
+LOTE_COMPACTAR = 200  # linhas por vez, e no máximo ``LOTE_BYTES`` de texto: uns 30 ms de escrita
+LOTE_BYTES = 1024 * 1024
+GRANDE = 1024**3  # acima disto, devolver o espaço com o serviço no ar faria a gravação falhar
+
+
+class SemEspaco(RuntimeError):
+    pass
 
 
 def _ainda_usado() -> Any:
@@ -90,6 +103,89 @@ async def podar_versoes(db: Database) -> int:
     return res.rowcount or 0
 
 
+async def _compactar(db: Database, coluna: Any, chave: Any, *onde: Any) -> int:
+    """Compacta a coluna nas linhas que ainda estão em texto, em lotes pequenos. A conta é feita
+    pelo SQLite dentro do UPDATE: não há como gravar por cima do que mudou no meio."""
+    ultimo: Any = None
+    feitas = 0
+    while True:
+        q = select(chave, func.length(coluna)).where(
+            func.typeof(coluna) == "text", func.length(coluna) >= MINIMO, *onde
+        )
+        if ultimo is not None:
+            q = q.where(chave > ultimo)
+        async with db.leitura() as conn:
+            linhas = (await conn.execute(q.order_by(chave).limit(LOTE_COMPACTAR))).all()
+        if not linhas:
+            return feitas
+        lote: list[Any] = []
+        soma = 0
+        for valor, tamanho in linhas:
+            if lote and soma + tamanho > LOTE_BYTES:
+                break
+            lote.append(valor)
+            soma += tamanho
+        async with db.escrita(fundo=True) as conn:
+            res = await conn.execute(
+                update(coluna.table)
+                .where(chave.in_(lote), func.typeof(coluna) == "text", *onde)
+                .values({coluna: func.compactar(coluna)})
+            )
+        feitas += res.rowcount or 0
+        ultimo = lote[-1]
+
+
+async def compactar(db: Database, agora: float | None = None) -> dict[str, int]:
+    """O que está em texto e já pode ficar compactado (D-210): todo dado extraído de captura (o
+    novo já nasce assim) e a ficha que não muda há ``compactar_fichas_dias``."""
+    if not db.settings.is_sqlite:
+        return {"dados_compactados": 0, "fichas_compactadas": 0}
+    dias = db.settings.compactar_fichas_dias
+    limite = (time.time() if agora is None else agora) - dias * DIA
+    parada = func.coalesce(entidades.c.mudou_em, entidades.c.atualizado_em) < limite
+    return {
+        "dados_compactados": await _compactar(db, limpos.c.dados, limpos.c.id),
+        "fichas_compactadas": await _compactar(
+            db, entidades.c.consolidado, entidades.c.entidade, parada
+        )
+        if dias > 0
+        else 0,
+    }
+
+
+def devolver_espaco(settings: Settings, parado: bool = False) -> dict[str, Any]:
+    """``VACUUM``: o SQLite reaproveita o espaço que sobra, mas não encolhe o arquivo sozinho.
+    Com o serviço no ar, quem lê não percebe e quem grava espera; por isso há um teto."""
+    banco = settings.arquivo_banco
+    if banco is None or not banco.is_file():
+        raise SemEspaco("só para SQLite em arquivo")
+    inicio = time.time()
+    conn = sqlite3.connect(
+        banco, timeout=settings.sqlite_busy_timeout_ms / 1000, isolation_level=None
+    )
+    try:
+        paginas, livres, bytes_ = (
+            conn.execute(f"PRAGMA {p}").fetchone()[0]
+            for p in ("page_count", "freelist_count", "page_size")
+        )
+        antes, depois = paginas * bytes_, (paginas - livres) * bytes_
+        if depois > GRANDE and not parado:
+            raise SemEspaco(
+                f"o banco tem {depois / 1e9:.1f} GB: pare o serviço e rode de novo com --parado"
+            )
+        # O SQLite monta o banco novo ao lado e depois passa pelo WAL: duas vezes o tamanho final.
+        falta = 2.2 * depois - shutil.disk_usage(banco.parent).free
+        if falta > 0:
+            raise SemEspaco(f"faltam {falta / 1e6:.0f} MB livres em disco")
+        os.environ["SQLITE_TMPDIR"] = str(banco.resolve().parent)  # /tmp pode ser pequeno
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        depois = conn.execute("PRAGMA page_count").fetchone()[0] * bytes_
+    finally:
+        conn.close()
+    return {"antes": antes, "depois": depois, "segundos": round(time.time() - inicio, 1)}
+
+
 async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str, Any]:
     agora = time.time() if agora is None else agora
     limite = agora - db.settings.retencao_bruto_seconds
@@ -105,6 +201,7 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
         )
     apagados, arquivados = await _apagar_corpos(db)
     versoes = await podar_versoes(db)
+    compactados = await compactar(db, agora)
     async with db.escrita(fundo=True) as conn:
         eventos = await podar_eventos(conn, agora - db.settings.retencao_eventos_dias * 86_400)
         resultado = {
@@ -112,6 +209,7 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
             "corpos_apagados": apagados,
             "corpos_arquivados": arquivados,
             "versoes_podadas": versoes,
+            **compactados,
             "eventos_apagados": eventos,
         }
         if any(resultado.values()):

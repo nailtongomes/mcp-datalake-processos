@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from . import backup
+from .compactado import abrir
 from .config import DIA, Settings
 from .verificacao import smoke
 
@@ -56,7 +57,7 @@ def _fichas(banco: Path) -> Iterator[tuple[str, dict[str, Any]]]:
         for nome, texto in c.execute(
             "SELECT entidade, consolidado FROM entidades ORDER BY entidade"
         ):
-            yield nome, json.loads(texto) or {}
+            yield nome, json.loads(abrir(texto)) or {}
 
 
 def comparar(antes: Path, depois: Path) -> Diferenca:
@@ -103,11 +104,13 @@ def _memoria_livre() -> int | None:
 
 
 def _origem(s: Settings, arquivo: Path | None) -> tuple[Path, str]:
-    """O backup pedido ou o mais novo; sem nenhum, o banco em uso."""
+    """O backup pedido ou o mais novo; sem nenhum, o banco em uso. O compactado só é conferido
+    depois de aberto, em ``_copiar``."""
     if arquivo is None and (prontos := backup.listar(s)):
         arquivo = prontos[0]
     if arquivo is not None:
-        backup.verificar(arquivo)
+        if not backup.compactado(arquivo):
+            backup.verificar(arquivo)
         horas = (time.time() - arquivo.stat().st_mtime) / 3600
         return arquivo, f"{arquivo.name}, de {horas:.0f} h atrás"
     banco = s.arquivo_banco
@@ -118,6 +121,10 @@ def _origem(s: Settings, arquivo: Path | None) -> tuple[Path, str]:
 
 def _copiar(origem: Path, destino: Path) -> None:
     """Cópia consistente mesmo com o banco em uso. Não grava nada na origem."""
+    if backup.compactado(origem):
+        backup.descompactar(origem, destino)
+        backup.verificar(destino)
+        return
     with contextlib.closing(sqlite3.connect(f"file:{origem}?mode=ro", uri=True, timeout=30)) as c:
         c.execute("VACUUM INTO ?", (str(destino),))
 
@@ -183,7 +190,7 @@ def ensaiar(
 ) -> bool:
     """Diz se pode atualizar. Com ``ficar``, deixa a cópia no ar até Ctrl+C."""
     origem, rotulo = _origem(s, arquivo)
-    tamanho = origem.stat().st_size
+    tamanho = backup.tamanho(origem)
     pasta = Path(tempfile.mkdtemp(prefix="datalake-ensaio-"))
     processo = None
     try:

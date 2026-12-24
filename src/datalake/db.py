@@ -16,6 +16,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+from . import compactado
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ def _pragmas(settings: Settings) -> Any:
         # Uma carga grande deixa o arquivo do WAL com o tamanho do pico, para sempre.
         cur.execute(f"PRAGMA journal_size_limit={64 * 1024 * 1024}")
         cur.close()
+        compactado.registrar(dbapi_conn)
 
     return on_connect
 

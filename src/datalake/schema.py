@@ -20,6 +20,8 @@ from sqlalchemy import (
     text,
 )
 
+from .compactado import JSONCompacto
+
 metadata = MetaData()
 
 # Corpo dos brutos, endereçado pelo conteúdo: o mesmo HTML enviado duas vezes ocupa uma linha.
@@ -109,7 +111,8 @@ limpos = Table(
     Column("bruto_id", Integer, ForeignKey("brutos.id"), nullable=False),
     Column("referencia_em", Float),
     Column("publicado_em", Float, nullable=False),
-    Column("dados", JSON, nullable=False),  # por último: é o que ocupa (D-189)
+    # Por último: é o que ocupa (D-189). Nenhuma consulta procura dentro dele: nasce compactado.
+    Column("dados", JSONCompacto(ao_gravar=True), nullable=False),
     UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
 )
 Index("ix_limpos_publicado", limpos.c.publicado_em, limpos.c.tipo)
@@ -200,7 +203,8 @@ entidades = Table(
     Column("tipos", JSON, nullable=False),
     Column("resumo", JSON, nullable=True),  # D-28: o que a análise em massa lê
     Column("busca", Text, nullable=False),
-    Column("consolidado", JSON, nullable=False),
+    # Ficha parada fica compactada (D-210): no SQL, leia com ``compactado.em_texto``.
+    Column("consolidado", JSONCompacto(), nullable=False),
 )
 Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)

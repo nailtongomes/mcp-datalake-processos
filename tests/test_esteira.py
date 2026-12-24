@@ -329,6 +329,8 @@ def test_retencao_descarta_corpo_so_do_incorporado(cliente: Cliente) -> None:
         "corpos_apagados": 1,
         "corpos_arquivados": 0,
         "versoes_podadas": 0,
+        "dados_compactados": 0,
+        "fichas_compactadas": 0,
         "eventos_apagados": 0,
     }
     b = cliente.get(f"/v1/brutos/{limpo['id']}?conteudo=true", "ia").json()

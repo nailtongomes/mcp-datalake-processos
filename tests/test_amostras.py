@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from datalake import amostras, cli, desenvolvimento
+from datalake import amostras, cli, compactado, desenvolvimento
 from datalake.anonimizar import dados_que_parecem_reais
 from datalake.api.app import create_app
 from datalake.schema import links_amostras
@@ -298,8 +298,10 @@ def test_comparar_acusa_o_que_so_esta_no_gravado(pacote_baixado: Path, daqui: Pa
     """O campo foi lido por um parser que não está em nenhuma das duas bibliotecas: comparar uma
     com a outra não acusa nada, e era assim que a perda passava (D-149)."""
     with sqlite3.connect(pacote_baixado / "datalake.db") as conn:
+        compactado.registrar(conn)
         conn.execute(
-            "UPDATE limpos SET hash_limpo = 'outro', dados = json_set(dados, '$.comarca', 'Natal') "
+            "UPDATE limpos SET hash_limpo = 'outro', "
+            "dados = json_set(abrir(dados), '$.comarca', 'Natal') "
             "WHERE tipo = 'capa' AND entidade = ?",
             (CNJ,),
         )

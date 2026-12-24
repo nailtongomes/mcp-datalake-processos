@@ -156,6 +156,9 @@ class Settings(BaseSettings):
     # sem o corpo, a versão é a única prova do que entrou. A trilha de eventos fica.
     versoes_por_chave: int = 0
     retencao_eventos_dias: int = 730  # D-66: a trilha também tem prazo
+    # D-210: ficha sem mudança há tantos dias fica compactada no banco (0: nunca). Quem lê não
+    # vê diferença, e a que mudar volta ao normal sozinha.
+    compactar_fichas_dias: int = 90
 
     # --- Backup local (D-43) ------------------------------------------------
     # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N.

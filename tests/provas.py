@@ -669,6 +669,9 @@ def atualizacao(pasta: Path) -> str:
     s.subir()
     try:
         esvaziar(s)
+        feito = chamar(s, "curador", "POST", "/v1/manutencao").json()
+        compactas = s.ler("SELECT count(*) FROM entidades WHERE typeof(consolidado) = 'blob'")[0][0]
+        exigir(compactas, f"nenhuma ficha parada foi compactada: {feito}")
         d = comparar(antes, s.banco)
         exigir(d.fichas >= PROCESSOS, f"a base anterior tem só {d.fichas} fichas")
         perdas = d.perdidos | d.menores
@@ -676,7 +679,7 @@ def atualizacao(pasta: Path) -> str:
         s.conferir()
     finally:
         s.parar()
-    return f"{d.fichas} fichas da {Anterior.rotulo} conferidas"
+    return f"{d.fichas} fichas da {Anterior.rotulo} conferidas, {compactas} já compactadas"
 
 
 @prova("Cair no meio da atualização: na subida seguinte ela termina e a base abre", contra=True)

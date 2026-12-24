@@ -71,9 +71,10 @@ def test_versao_que_nao_sobe_reprova(
 
 
 def test_comparar_aponta_o_que_sumiu(producao: Path, tmp_path: Path) -> None:
-    nova = tmp_path / "nova.db"
-    shutil.copy2(producao, nova)
-    assert copia.comparar(producao, nova) == copia.Diferenca(fichas=2)
+    antiga, nova = tmp_path / "antiga.db", tmp_path / "nova.db"
+    backup.descompactar(producao, antiga)
+    shutil.copy2(antiga, nova)
+    assert copia.comparar(antiga, nova) == copia.Diferenca(fichas=2)
     with sqlite3.connect(nova) as conn:
         [texto] = conn.execute(
             "SELECT consolidado FROM entidades WHERE entidade = ?", (A,)
@@ -87,7 +88,7 @@ def test_comparar_aponta_o_que_sumiu(producao: Path, tmp_path: Path) -> None:
         conn.execute("UPDATE entidades SET consolidado = ? WHERE entidade = ?", (json.dumps(c), A))
         conn.execute("DELETE FROM entidades WHERE entidade = ?", (CNJ,))
         conn.execute("UPDATE entidades SET entidade = entidade")
-    d = copia.comparar(producao, nova)
+    d = copia.comparar(antiga, nova)
     assert d.fichas == 2 and d.valores == 1
     assert d.perdidos == {A: [campo], CNJ: ["a ficha inteira"]}
     assert list(d.menores) == [A] and d.menores[A][0].startswith("partes: ")

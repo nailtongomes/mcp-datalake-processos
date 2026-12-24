@@ -2,6 +2,35 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.30.0 • Banco e backups menores
+
+Decisões: D-210 e D-211. Nada é apagado, e tudo se lê como antes.
+
+### O que muda no disco
+
+- **Dados extraídos de cada captura:** ficam compactados, os novos e os antigos.
+- **Fichas:** as que não mudam há 90 dias ficam compactadas. Chegou novidade, a ficha volta ao normal sozinha.
+- **Backups locais:** passam a ser `.db.gz`. Os `.db` que já existem continuam valendo e saem na rotação.
+
+Medido com 6 mil processos: o banco foi de 344 para 131 MB. Nas amostras reais, o banco mais três backups ocupariam 72% menos com
+todas as fichas paradas, e 65% menos com nenhuma.
+
+Abrir uma ficha leva o mesmo tempo. A consulta SQL livre que lê todas as fichas por dentro fica de 30% a 60% mais lenta.
+
+### Atualização
+
+**Faça o backup antes.** A versão anterior não lê um banco já compactado: para voltar, restaure esse backup.
+
+Sem migração. Variável nova, opcional: `DATALAKE_COMPACTAR_FICHAS_DIAS` (90; `0` desliga para as fichas).
+
+Ao subir, o serviço começa a compactar em segundo plano. O arquivo do banco só encolhe quando você manda:
+
+```bash
+docker compose -f compose.producao.yaml exec datalake datalake compactar
+```
+
+Usa o ambiente de desenvolvimento com amostras da produção? Atualize-o também antes de baixar amostras novas.
+
 ## 0.29.0 • Carga grande sem parar
 
 Decisões: D-206 a D-209. Resolve a primeira parte da issue 88; o webhook por cliente fica para a próxima versão.
