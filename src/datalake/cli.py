@@ -1,6 +1,7 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
 ``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``backup-remoto``, ``restaurar``,
-``openapi``, ``verificar-config``, ``smoke``, ``amostras``, ``capturar`` e ``importar``."""
+``openapi``, ``verificar-config``, ``smoke``, ``amostras``, ``capturar``, ``importar`` e
+``compactar``."""
 
 from __future__ import annotations
 
@@ -63,6 +64,33 @@ def _manutencao(_: argparse.Namespace) -> int:
             await servicos.fechar()
 
     print(json.dumps(asyncio.run(rodar()), ensure_ascii=False))
+    return 0
+
+
+def _compactar(args: argparse.Namespace) -> int:
+    from .db import Database
+    from .manutencao import SemEspaco, compactar, devolver_espaco
+
+    settings = get_settings()
+
+    async def rodar() -> dict[str, int]:
+        db = Database(settings)
+        try:
+            return await compactar(db)
+        finally:
+            await db.close()
+
+    feito = asyncio.run(rodar())
+    print(
+        f"compactei {feito['dados_compactados']} dado(s) de captura e "
+        f"{feito['fichas_compactadas']} ficha(s) parada(s)"
+    )
+    try:
+        r = devolver_espaco(settings, args.parado)
+    except SemEspaco as exc:
+        print(f"não devolvi o espaço ao disco: {exc}", file=sys.stderr)
+        return 1
+    print(f"banco: {r['antes'] / 1e6:.0f} MB -> {r['depois'] / 1e6:.0f} MB, {r['segundos']} s")
     return 0
 
 
@@ -529,6 +557,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--amostra", type=int, default=200, help="capturas mais recentes do tipo")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=_backtest)
+    co = sub.add_parser("compactar", help="compacta o que está parado e encolhe o banco (D-210)")
+    co.add_argument("--parado", action="store_true", help="o serviço está parado: sem teto")
+    co.set_defaults(func=_compactar)
     bk = sub.add_parser("backup", help="cópia consistente do banco em <data>/backups (D-43)")
     bk.add_argument("--motivo", default="manual", choices=["manual", "diario", "atualizacao"])
     bk.set_defaults(func=_backup)

@@ -26,6 +26,7 @@ import httpx
 import pytest
 
 from datalake.api import consumir
+from datalake.backup import aberto
 
 from . import base_grande
 from .conftest import PACOTE, TOKENS
@@ -322,7 +323,7 @@ def test_robos_clientes_ia_e_curador_ao_mesmo_tempo(servico: Servico, tmp_path: 
     servico.conferir()
     copias = sorted((tmp_path / "backups").glob("*.db*"))
     assert copias
-    with sqlite3.connect(copias[-1]) as conn:
+    with aberto(copias[-1]) as copia, sqlite3.connect(copia) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     lentas = {r: round(medir.p(r, 0.95)) for r in medir.tempos if medir.p(r, 0.95) > P95_MS}
     assert not lentas, lentas

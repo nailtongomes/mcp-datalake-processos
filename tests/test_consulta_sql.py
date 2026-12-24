@@ -129,6 +129,8 @@ def test_leitor_ve_so_a_carteira(sql: Cliente) -> None:
         "SELECT * FROM pragma_table_info('entidades')",
         "ATTACH DATABASE ':memory:' AS x",
         "SELECT load_extension('x')",
+        "SELECT abrir(ficha) FROM processos",
+        "SELECT compactar(ficha) FROM processos",
         "INSERT INTO etiquetas VALUES ('x', 'y')",
         "DELETE FROM processos",
         "DROP VIEW processos",

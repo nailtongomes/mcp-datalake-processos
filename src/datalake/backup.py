@@ -1,23 +1,32 @@
 """Backup local consistente e restauração (D-43).
 
 ``VACUUM INTO`` copia o banco com o serviço no ar (uma transação de leitura, sem travar a
-recepção) e já compacta. A cópia passa por ``PRAGMA quick_check`` antes de contar como backup.
+recepção). A cópia passa por ``PRAGMA quick_check``, é compactada (``.db.gz``, D-211) e relida até
+o fim antes de contar como backup. Os ``.db`` das versões anteriores continuam valendo.
 A restauração é com o serviço parado: confere a cópia, guarda o banco atual como ``.antes`` e
 apaga ``-wal``/``-shm`` (senão o SQLite reaplicaria o WAL velho sobre a cópia).
 """
 
 from __future__ import annotations
 
+import gzip
 import os
 import shutil
 import sqlite3
+import tempfile
 import time
+import zlib
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
 from .config import Settings
 
 PREFIXO = "datalake-"
+BLOCO = 1024 * 1024
+NIVEL = 3  # o 6 encolhe só mais uns 5% e leva 50% mais tempo
+SOBRA = 86_400  # arquivo provisório mais velho que isto é resto de uma queda
 
 
 class BackupInvalido(RuntimeError):
@@ -31,10 +40,53 @@ def _banco(settings: Settings) -> Path:
     return banco
 
 
-def verificar(arquivo: Path) -> dict[str, Any]:
-    """Integridade e revisão do Alembic de um arquivo de banco."""
+def compactado(arquivo: Path) -> bool:
+    return arquivo.suffix == ".gz"
+
+
+def _blocos(arquivo: Path) -> Iterator[bytes]:
+    """O banco de dentro do backup. O gzip confere a soma no fim: chegar lá prova que está bom."""
     if not arquivo.is_file():
         raise BackupInvalido(f"arquivo não existe: {arquivo}")
+    try:
+        with gzip.open(arquivo, "rb") if compactado(arquivo) else arquivo.open("rb") as f:
+            while bloco := f.read(BLOCO):
+                yield bloco
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        raise BackupInvalido(f"backup compactado com defeito: {exc}") from exc
+
+
+def tamanho(arquivo: Path) -> int:
+    """Bytes do banco depois de aberto."""
+    if not compactado(arquivo):
+        return arquivo.stat().st_size
+    return sum(map(len, _blocos(arquivo)))
+
+
+def descompactar(arquivo: Path, destino: Path) -> None:
+    with destino.open("wb") as f:
+        f.writelines(_blocos(arquivo))
+
+
+@contextmanager
+def aberto(arquivo: Path, pasta: Path | None = None) -> Iterator[Path]:
+    """O arquivo do banco pronto para ler. O compactado é aberto numa pasta provisória."""
+    if not compactado(arquivo):
+        yield arquivo
+        return
+    with tempfile.TemporaryDirectory(dir=pasta or arquivo.parent, prefix="abrindo-") as provisoria:
+        banco = Path(provisoria) / "datalake.db"
+        descompactar(arquivo, banco)
+        yield banco
+
+
+def verificar(arquivo: Path) -> dict[str, Any]:
+    """Integridade e revisão do Alembic de um arquivo de banco, compactado ou não."""
+    if not arquivo.is_file():
+        raise BackupInvalido(f"arquivo não existe: {arquivo}")
+    if compactado(arquivo):
+        with aberto(arquivo) as banco:
+            return verificar(banco)
     conn = sqlite3.connect(f"file:{arquivo}?mode=ro", uri=True)
     try:
         try:
@@ -58,7 +110,8 @@ def listar(settings: Settings) -> list[Path]:
     pasta = settings.backup_dir
     if not pasta.is_dir():
         return []
-    return sorted(pasta.glob(f"{PREFIXO}*.db"), key=lambda p: p.name, reverse=True)
+    achados = [*pasta.glob(f"{PREFIXO}*.db"), *pasta.glob(f"{PREFIXO}*.db.gz")]
+    return sorted(achados, key=lambda p: p.name, reverse=True)
 
 
 def ultimo(settings: Settings) -> dict[str, Any] | None:
@@ -74,33 +127,49 @@ def ultimo(settings: Settings) -> dict[str, Any] | None:
     }
 
 
+def _limpar_sobras(pasta: Path) -> None:
+    for resto in (*pasta.glob(f"{PREFIXO}*.parcial*"), *pasta.glob("abrindo-*")):
+        if resto.stat().st_mtime < time.time() - SOBRA:
+            if resto.is_dir():
+                shutil.rmtree(resto, ignore_errors=True)
+            else:
+                resto.unlink(missing_ok=True)
+
+
 def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
-    """Cria o backup, confere e apaga os excedentes. Síncrono: rode em thread."""
+    """Cria o backup, confere, compacta e apaga os excedentes. Síncrono: rode em thread."""
     banco = _banco(settings)
     pasta = settings.backup_dir
     pasta.mkdir(parents=True, exist_ok=True)
+    _limpar_sobras(pasta)
     inicio = time.time()
-    nome = f"{PREFIXO}{time.strftime('%Y%m%d-%H%M%S', time.gmtime(inicio))}-{motivo}.db"
-    destino = pasta / nome
-    parcial = destino.with_suffix(".parcial")
-    parcial.unlink(missing_ok=True)
-    conn = sqlite3.connect(banco, timeout=settings.sqlite_busy_timeout_ms / 1000)
+    nome = f"{PREFIXO}{time.strftime('%Y%m%d-%H%M%S', time.gmtime(inicio))}-{motivo}"
+    destino = pasta / f"{nome}.db.gz"
+    copia, pacote = pasta / f"{nome}.parcial", pasta / f"{nome}.parcial.gz"
+    for velho in (copia, pacote):
+        velho.unlink(missing_ok=True)
     try:
-        conn.execute("VACUUM INTO ?", (str(parcial),))
+        with closing(
+            sqlite3.connect(banco, timeout=settings.sqlite_busy_timeout_ms / 1000)
+        ) as conn:
+            conn.execute("VACUUM INTO ?", (str(copia),))
+        info = verificar(copia)
+        with copia.open("rb") as de, gzip.open(pacote, "wb", compresslevel=NIVEL) as para:
+            shutil.copyfileobj(de, para, BLOCO)
+        aberto_bytes = copia.stat().st_size
+        if sum(map(len, _blocos(pacote))) != aberto_bytes:
+            raise BackupInvalido("o backup compactado não confere com a cópia")
+        os.replace(pacote, destino)
     finally:
-        conn.close()
-    try:
-        info = verificar(parcial)
-    except BackupInvalido:
-        parcial.unlink(missing_ok=True)
-        raise
-    os.replace(parcial, destino)
+        copia.unlink(missing_ok=True)
+        pacote.unlink(missing_ok=True)
     apagados = [p.name for p in listar(settings)[max(settings.backup_manter, 1) :]]
     for nome_velho in apagados:
         (pasta / nome_velho).unlink(missing_ok=True)
     return {
         "arquivo": str(destino),
         "bytes": destino.stat().st_size,
+        "bytes_aberto": aberto_bytes,
         "segundos": round(time.time() - inicio, 2),
         "apagados": apagados,
         **info,
@@ -110,12 +179,15 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
 def restaurar(settings: Settings, arquivo: Path) -> dict[str, Any]:
     """Põe ``arquivo`` no lugar do banco. Só com o serviço parado."""
     banco = _banco(settings)
-    info = verificar(arquivo)
-    if banco.exists():
-        shutil.copy2(banco, banco.with_name(banco.name + ".antes"))
-    for sufixo in ("-wal", "-shm"):
-        banco.with_name(banco.name + sufixo).unlink(missing_ok=True)
     temporario = banco.with_name(banco.name + ".restaurando")
-    shutil.copy2(arquivo, temporario)
-    os.replace(temporario, banco)
+    try:
+        descompactar(arquivo, temporario)
+        info = verificar(temporario)
+        if banco.exists():
+            shutil.copy2(banco, banco.with_name(banco.name + ".antes"))
+        for sufixo in ("-wal", "-shm"):
+            banco.with_name(banco.name + sufixo).unlink(missing_ok=True)
+        os.replace(temporario, banco)
+    finally:
+        temporario.unlink(missing_ok=True)
     return {"restaurado": str(arquivo), "banco": str(banco), **info}

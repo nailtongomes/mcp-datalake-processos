@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import classificacao, medicao, regras
 from .biblioteca import Biblioteca
+from .compactado import em_texto
 from .consolidacao import Registro, normalizar, sem_acento
 from .executor import Executor
 from .schema import entidades, limpos, regras_indicadores
@@ -97,13 +98,13 @@ async def _com_textos(
     conn: AsyncConnection, bib: Biblioteca, quais: set[str], indicador: str | None
 ) -> list[Caso]:
     listas = bib.indicadores_pacote["listas"]
-    ficha = entidades.c.consolidado
+    ficha = em_texto(entidades.c.consolidado)
     q = select(
         entidades.c.entidade,
         func.json_extract(ficha, "$.classificacao"),
         *(func.json_extract(ficha, f"$.listas.{n}") for n in listas),
     )
-    q = q.where(entidades.c.entidade.in_(sorted(quais)), ficha.is_not(None))
+    q = q.where(entidades.c.entidade.in_(sorted(quais)), entidades.c.consolidado.is_not(None))
     saida: list[Caso] = []
     for entidade, pareceres, *textos in (await conn.execute(q)).all():
         ditos = [
@@ -262,7 +263,10 @@ async def _da_base(conn: AsyncConnection, bib: Biblioteca) -> list[Any]:
     q = (
         select(
             entidades.c.entidade,
-            *(func.json_extract(entidades.c.consolidado, f"$.listas.{n}") for n in listas),
+            *(
+                func.json_extract(em_texto(entidades.c.consolidado), f"$.listas.{n}")
+                for n in listas
+            ),
         )
         .where(entidades.c.consolidado.is_not(None), entidades.c.entidade.not_in(lidas))
         .order_by(entidades.c.atualizado_em.desc(), entidades.c.entidade)

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import medicao
 from .biblioteca import Biblioteca, BibliotecaInvalida, trocar_regras
 from .coletores import segredos
+from .compactado import em_texto
 from .erros import Conflito, NaoEncontrado
 from .executor import Executor
 from .schema import entidades, regras_indicadores
@@ -197,7 +198,9 @@ async def medir(
 ) -> dict[str, Any]:
     """O que a mudança faria nas ``ultimas`` fichas atualizadas. Não grava nada."""
     listas = list(bib.indicadores_pacote["listas"])
-    colunas = [func.json_extract(entidades.c.consolidado, f"$.listas.{n}") for n in listas]
+    colunas = [
+        func.json_extract(em_texto(entidades.c.consolidado), f"$.listas.{n}") for n in listas
+    ]
     q = (
         select(entidades.c.entidade, *colunas)
         .where(entidades.c.consolidado.is_not(None))

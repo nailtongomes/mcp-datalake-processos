@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import compactado
+
 CONCORRENCIA = 2
 MAX_BYTES = 20 * 1024 * 1024
 # Nenhum texto montado pela consulta passa disto, e o SQLite do processo inteiro não passa do teto:
@@ -196,6 +198,9 @@ def _carteira(com_escopo: bool, coluna: str) -> str:
     return _sempre(coluna)
 
 
+FICHA = compactado.sql_em_texto("e.consolidado")
+
+
 def _ddl(com_escopo: bool) -> list[str]:
     def campo(nome: str) -> str:
         return f"json_extract(e.resumo, '$.campos.{nome}')"
@@ -224,7 +229,7 @@ def _ddl(com_escopo: bool) -> list[str]:
         "CASE WHEN e.entidade GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9].*' "
         "THEN CAST(substr(e.entidade, 12, 4) AS INTEGER) END AS ano, "
         f"{campo('classe')} AS classe, "
-        "json_extract(e.consolidado, '$.campos.assuntos.valor[0]') AS assunto, "
+        f"json_extract({FICHA}, '$.campos.assuntos.valor[0]') AS assunto, "
         f"{campo('orgao_julgador')} AS orgao_julgador, {campo('grau')} AS grau, "
         f"substr({campo('data_distribuicao')}, 1, 10) AS data_distribuicao, "
         f"{campo('valor_causa')} AS valor_causa, {campo('segredo_justica')} AS segredo_justica, "
@@ -235,7 +240,7 @@ def _ddl(com_escopo: bool) -> list[str]:
         "json(e.fontes) AS fontes, json(e.fontes) = '[\"descoberta\"]' AS minima, "
         "datetime(e.atualizado_em, 'unixepoch') AS atualizado_em, "
         "datetime(e.mudou_em, 'unixepoch') AS mudou_em, "
-        "e.resumo AS resumo, e.consolidado AS ficha FROM main.entidades e"
+        f"e.resumo AS resumo, {FICHA} AS ficha FROM main.entidades e"
         + _carteira(com_escopo, "e.entidade"),
         "CREATE TEMP VIEW partes AS SELECT v.entidade AS cnj, v.chave, v.papel, v.polo, "
         "v.nome, v.documento, v.representa, (SELECT group_concat(DISTINCT substr(o.chave, 5)) "
@@ -248,7 +253,7 @@ def _ddl(com_escopo: bool) -> list[str]:
         "CREATE TEMP VIEW eventos AS SELECT ev.id, datetime(ev.quando, 'unixepoch') AS quando, "
         "ev.tipo, ev.entidade AS cnj, ev.pessoa, ev.detalhes FROM main.eventos ev" + eventos_escopo,
         "CREATE TEMP VIEW itens AS SELECT e.entidade AS cnj, l.key AS lista, i.value AS item "
-        "FROM main.entidades e, json_each(e.consolidado, '$.listas') l, json_each(l.value) i"
+        f"FROM main.entidades e, json_each({FICHA}, '$.listas') l, json_each(l.value) i"
         + _carteira(com_escopo, "e.entidade"),
     ]
 
@@ -268,6 +273,8 @@ def _autorizador(
             return ok
         return nao
     if acao == sqlite3.SQLITE_FUNCTION:
+        if a2 == "abrir":  # só por dentro das nossas visões
+            return ok if origem in VISOES else nao
         return ok if (a2 or "").lower() in _FUNCOES else nao
     return nao
 
@@ -287,6 +294,7 @@ def _abrir(arquivo: Path, escopo: Escopo, prazo: float) -> sqlite3.Connection:
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_TEXTO)
     conn.execute(f"PRAGMA hard_heap_limit = {MEMORIA_SQLITE}")
     conn.execute("PRAGMA temp_store = MEMORY")
+    compactado.registrar(conn)
     for comando in _ddl(escopo.carteira is not None):
         conn.execute(comando)
     if escopo.carteira is not None:

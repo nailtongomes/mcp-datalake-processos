@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from datalake.compactado import abrir, compactar
 from datalake.consolidacao import sem_acento
 
 from .carteira_sintetica import (
@@ -224,13 +225,15 @@ class _Modelo:
 def _mudar(linha: dict[str, Any], trocas: list[tuple[str, str]], atras: float) -> dict[str, Any]:
     nova = {}
     for coluna, v in linha.items():
+        if compacto := isinstance(v, bytes) and coluna in ("dados", "consolidado"):
+            v = abrir(v)
         if isinstance(v, str):
             for de, para in trocas:
                 if de in v:
                     v = v.replace(de, para)
         elif v is not None and coluna in _TEMPOS:
             v -= atras
-        nova[coluna] = v
+        nova[coluna] = compactar(v) if compacto else v
     return nova
 
 
@@ -311,7 +314,7 @@ def multiplicar(banco: Path, n: int, avisar: Any = None) -> int:
                 continue
             for x in novas:
                 i = novo("textos")
-                pubs, atos = _textos(json.loads(x["consolidado"]))
+                pubs, atos = _textos(json.loads(abrir(x["consolidado"])))
                 gravar("textos", [{"id": i, "entidade": x["entidade"], "sha": f"{k:x}"}])
                 conn.execute(
                     "INSERT INTO textos_fts(rowid, publicacoes, andamentos, arquivos) "

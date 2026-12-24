@@ -138,14 +138,14 @@ docker compose -f compose.producao.yaml exec datalake datalake smoke
 
 ### Restaurar
 
-O backup local é diário, em `/data/backups`.
+O backup local é diário, em `/data/backups`. O banco cresceu? `datalake compactar` o encolhe (D-210).
 
 ```bash
 docker compose -f compose.producao.yaml stop datalake
 ```
 
 ```bash
-docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/ARQUIVO.db
+docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/ARQUIVO.db.gz
 ```
 
 ```bash

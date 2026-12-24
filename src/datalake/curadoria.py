@@ -33,6 +33,7 @@ from . import (
 )
 from . import schema as tabelas
 from .analises import Filtro
+from .compactado import em_texto
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
 from .schema import (
@@ -100,7 +101,10 @@ async def _ler(
 ) -> list[tuple[str, list[dict[str, Any]]]]:
     """Só o pedaço ``conflitos`` do consolidado: a ficha inteira pode ter megabytes."""
     q = (
-        select(entidades.c.entidade, func.json_extract(entidades.c.consolidado, "$.conflitos"))
+        select(
+            entidades.c.entidade,
+            func.json_extract(em_texto(entidades.c.consolidado), "$.conflitos"),
+        )
         .where(entidades.c.entidade > depois_de)
         .order_by(entidades.c.entidade)
         .limit(limite)
@@ -168,7 +172,7 @@ async def conferir_decisao(
     """O que esta decisão mudaria. Recusa o que não é mais conflito e valor que nenhuma fonte
     informou: em lote, um valor digitado errado passaria despercebido."""
     texto = await conn.scalar(
-        select(func.json_extract(entidades.c.consolidado, "$.conflitos")).where(
+        select(func.json_extract(em_texto(entidades.c.consolidado), "$.conflitos")).where(
             entidades.c.entidade == entidade
         )
     )

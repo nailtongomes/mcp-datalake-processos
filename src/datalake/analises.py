@@ -36,6 +36,7 @@ from .chaves import (
     normalizar_entidade,
     normalizar_oab,
 )
+from .compactado import em_texto
 from .conhecimento import (
     entidades_da_visao,
     escopo_limpos,
@@ -840,7 +841,7 @@ async def itens(
     fora = ("marcos", "financeiro", "indicadores", "anotacoes")
     # Só o pedaço pedido sai do banco: abrir a ficha inteira em Python custava 5 vezes mais.
     pedaco = func.json_extract(
-        entidades.c.consolidado, f"$.{lista}" if lista in fora else f"$.listas.{lista}"
+        em_texto(entidades.c.consolidado), f"$.{lista}" if lista in fora else f"$.listas.{lista}"
     )
     depois = depois_de or ""
     entregues = 0

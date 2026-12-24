@@ -448,18 +448,21 @@ def enviar(s: Settings, deposito: Deposito | None = None, so_frio: bool = False)
     ultimo = backup.ultimo(s)
     if ultimo is None or ultimo["idade_seconds"] > ENVIAR_A_CADA:
         backup.fazer(s, "remoto")
-    banco = backup.listar(s)[0]
-    info = backup.verificar(banco)
+    copia = backup.listar(s)[0]
     carimbo = time.strftime("%Y%m%d-%H%M%S", time.gmtime(inicio))
     enviados = []
     # O banco em uso mora no mesmo disco: melhor não enviar do que deixá-lo sem onde gravar.
-    if shutil.disk_usage(s.backup_dir).free < 1.5 * banco.stat().st_size:
+    if shutil.disk_usage(s.backup_dir).free < 2 * backup.tamanho(copia):
         raise RemotoInvalido("pouco espaço em disco para montar o pacote")
-    with tempfile.TemporaryDirectory(dir=s.backup_dir, prefix="enviando-") as pasta:
+    with (
+        tempfile.TemporaryDirectory(dir=s.backup_dir, prefix="enviando-") as pasta,
+        backup.aberto(copia, Path(pasta)) as banco,
+    ):
+        info = backup.verificar(banco)
         provisorio = Path(pasta) / "pacote.cif"
 
         def encher(tar: tarfile.TarFile) -> None:
-            manifesto = {"versao": __version__, "criado_em": inicio, "banco": banco.name, **info}
+            manifesto = {"versao": __version__, "criado_em": inicio, "banco": copia.name, **info}
             _juntar_texto(tar, "manifesto.json", json.dumps(manifesto))
             tar.add(banco, "datalake.db")
             if s.pacote_local.is_dir():

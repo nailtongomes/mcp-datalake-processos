@@ -2367,3 +2367,33 @@ Completa D-48 e D-200.
 
 **D-209. "Há quantos dias" conta no horário de Brasília.**
 O resumo do processo usava o fuso da máquina: depois das 21 horas, no servidor em UTC, tudo tinha um dia a mais.
+
+## Compactar o que está parado (0.30.0)
+
+Nas amostras, dois terços do banco eram JSON em texto puro: os dados extraídos de cada captura e as fichas. As capturas originais,
+que já nasciam compactadas (D-05), eram 7%.
+
+**D-210. JSON grande fica compactado no banco, e lê-se como antes.**
+Completa D-05, D-68 e D-189.
+
+- Os dados extraídos de cada captura já nascem compactados: nenhuma consulta procura dentro deles. Os antigos são compactados na
+  manutenção do dia, em lotes pequenos, com o serviço no ar.
+- A ficha é compactada quando passa `DATALAKE_COMPACTAR_FICHAS_DIAS` (90) sem mudar. A nova e a que muda ficam em texto, porque o SQL
+  procura dentro delas. `0` desliga.
+- A coluna aceita os dois formatos, e `src/datalake/compactado.py` é o único lugar que os conhece. No SQL, a ficha se lê por
+  `em_texto(coluna)`. A consulta livre (D-75) continua recebendo texto, e não pode chamar a função que abre.
+- Texto com menos de 512 caracteres fica como está. A trilha de eventos também: os registros são tão curtos que cresceriam.
+- `datalake compactar` faz tudo na hora e devolve o espaço ao disco, o que o SQLite não faz sozinho. Com o serviço no ar, quem grava
+  espera; por isso, acima de 1 GB o comando pede o serviço parado (`--parado`).
+- Não se escolheu tirar espaços e campos vazios do JSON: rendia 8%, e a compactação já inclui esse ganho.
+- Medido com 6 mil processos: 344 MB viraram 131 MB. A ficha abre no mesmo tempo. A consulta livre que lê todas as fichas por dentro
+  ficou de 30% a 60% mais lenta.
+- O preço: a versão 0.29.0 não lê um banco já compactado. Voltar de versão é restaurar o backup, como sempre foi.
+
+**D-211. O backup local é um `.db.gz`.**
+Completa D-43 e D-138.
+
+- A cópia é conferida, compactada e relida até o fim antes de valer. Só então as antigas saem.
+- `restaurar`, `ensaiar` e o envio para fora da VPS abrem os dois formatos. Os `.db` já guardados saem na rotação de sempre.
+- `restaurar` confere o backup antes de tocar no banco em uso.
+- Para fora da VPS o banco continua indo aberto dentro do pacote cifrado, que já era compactado: versão antiga também restaura.
