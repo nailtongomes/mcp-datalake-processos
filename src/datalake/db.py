@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Connection, Engine, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
@@ -103,6 +103,19 @@ class FilaDeEscrita:
             self._passar()
 
 
+class _Direta:
+    """A conexão que ``num_passo`` entrega: a mesma interface, respondida na hora."""
+
+    def __init__(self, conn: Connection) -> None:
+        self._conn, self.info, self.dialect = conn, conn.info, conn.dialect
+
+    async def execute(self, *a: Any, **k: Any) -> Any:
+        return self._conn.execute(*a, **k)
+
+    async def scalar(self, *a: Any, **k: Any) -> Any:
+        return self._conn.scalar(*a, **k)
+
+
 class Database:
     """Acesso ao banco.
 
@@ -119,6 +132,7 @@ class Database:
         if settings.is_sqlite:
             event.listen(self.engine.sync_engine, "connect", _pragmas(settings))
         self._fila = FilaDeEscrita()
+        self._direto: Engine | None = None
 
     @asynccontextmanager
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
@@ -133,8 +147,35 @@ class Database:
             conn.info["arquivo_frio"] = self.settings.arquivo_frio
             yield conn
 
+    async def num_passo[T](self, ler: Callable[[AsyncConnection], Coroutine[Any, Any, T]]) -> T:
+        """Uma leitura de muitas consultas curtas numa ida só à thread do banco (D-190).
+
+        Cada consulta por ``leitura()`` vai à thread e volta, e a cada volta espera a vez no laço:
+        com o serviço ocupado, meia centena de consultas de 0,1 ms vira meio segundo. ``ler`` roda
+        fora do laço: só pode esperar pelo banco e não pode mudar nada do serviço."""
+        if not self.settings.is_sqlite:
+            async with self.leitura() as conn:
+                return await ler(conn)
+        if self._direto is None:
+            self._direto = make_sync_engine(self.settings)
+        motor = self._direto
+
+        def rodar() -> T:
+            with motor.connect() as conn:
+                tarefa = ler(cast(AsyncConnection, _Direta(conn)))
+                try:
+                    tarefa.send(None)
+                except StopIteration as fim:
+                    return cast(T, fim.value)
+                tarefa.close()
+                raise RuntimeError("num_passo: a leitura esperou por algo que não é o banco")
+
+        return await asyncio.to_thread(rodar)
+
     async def close(self) -> None:
         await self.engine.dispose()
+        if self._direto is not None:
+            self._direto.dispose()
 
 
 def alembic_config(settings: Settings) -> Any:
@@ -156,6 +197,9 @@ def migrate(settings: Settings, revision: str = "head") -> None:
             cfg = alembic_config(settings)
             cfg.attributes["connection"] = conn
             command.upgrade(cfg, revision)
+            if settings.is_sqlite:
+                # Tabela refeita perde as estatísticas, e sem elas o SQLite escolhe índice errado.
+                conn.exec_driver_sql("PRAGMA optimize=0x10002")
     finally:
         engine.dispose()
 

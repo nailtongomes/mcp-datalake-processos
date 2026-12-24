@@ -12,7 +12,10 @@ Object.assign(OPERACAO, {
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
-    op(`<div class="cartao"><h2>${BOLA[h.eficiencia.situacao]} ${esc(h.eficiencia.frase)}</h2>
+    const v = h.atualizacao;
+    op(`${v ? `<div class="cartao" id="avisoVersao"><b>${esc(v.texto)}</b>${v.exemplos.length ? `<div class="alt">${v.exemplos.map(exemplo).join(" ")}</div>` : ""}
+        <div class="alt">${v.em_espera || v.sem_captura ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
+      <div class="cartao"><h2>${BOLA[h.eficiencia.situacao]} ${esc(h.eficiencia.frase)}</h2>
         <table><tbody>${h.eficiencia.sinais.map((s) => `<tr title="Meta: ${esc(s.meta)}"><td>${BOLA[s.situacao]}</td><td><b>${esc(s.pergunta)}</b><br><span class="apagado">${esc(s.texto)}</span></td></tr>`).join("")}</tbody></table></div>
       <h3>O que fazer hoje</h3>
       ${h.itens.length ? h.itens.map((i) => `<div class="grupo${i.prioridade === 1 ? " gravidade-alta" : ""}"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.quem_decide === "curador" && !curador ? ' <span class="chip">só curador decide</span>' : ""}</div>
@@ -27,6 +30,7 @@ Object.assign(OPERACAO, {
       try {
         if (b.dataset.processo) await abrir(b.dataset.processo);
         if (b.dataset.reabrir) { await enviar("/v1/tarefas:devolver", {reabrir: JSON.parse(b.dataset.reabrir)}); return await OPERACAO.hoje(); }
+        if (b.dataset.visto) { await enviar("/v1/curadoria/hoje:visto", {}); return await OPERACAO.hoje(); }
         if (b.dataset.troca) await verProposta(+b.dataset.troca);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();

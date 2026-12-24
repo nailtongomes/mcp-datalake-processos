@@ -2,6 +2,47 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.25.0 • Pronto para a base crescer
+
+Decisões: D-189 a D-192.
+
+### Base grande, telas rápidas
+
+Cada tela foi medida numa base sintética com 100 mil processos. As que contavam a base inteira liam a ficha completa de
+cada processo só para somar. Tempo típico, antes e depois:
+
+| Com 100 mil processos | Antes | Depois |
+| --- | --- | --- |
+| **Hoje** (o que fazer) | 3,5 s | 0,2 s |
+| Saúde do serviço | 1,5 s | 0,06 s |
+| Resumo da operação | 0,9 s | 0,02 s |
+| Fichas lidas por parser antigo | 10,6 s | 0,01 s |
+| Listar as partes da base | 36,5 s | 5,6 s |
+| Contagem da carteira de um cliente | 0,8 s | 0,4 s |
+| O que falta (base inteira) | 1,6 s | 1,5 s |
+
+Abrir ficha, buscar nome e receber captura já eram rápidos e continuam. Com robô,
+clientes e equipe trabalhando ao mesmo tempo, **Hoje** foi de 0,58 s para 0,41 s.
+
+### Um aviso só depois de atualizar
+
+Ao subir uma versão nova, **Hoje** abre com um resumo: quantas fichas melhoraram, quantas esperam a sua decisão e quantas
+precisam de nova captura. Clique em “entendi” e ele some. A sua IA recebe o mesmo texto em `o_que_fazer_hoje`.
+
+### Guias que valem hoje
+
+Seis guias escritos para versões antigas viraram um só, o [guia do agente](agentes.md). A receita de ligar um software novo
+ensinava a criar token editando um arquivo no servidor; agora ensina o painel. Um teste confere que toda rota, ferramenta e
+argumento citado nos guias existe.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba, como sempre. A migração `0024` reescreve as duas maiores tabelas: em bases pequenas leva
+segundos, e cerca de um minuto a cada 100 mil processos. Tenha livre no disco duas vezes o tamanho do
+banco: o espaço extra é usado durante a cópia. Nenhuma ficha é relida por causa dela.
+
+Voltar para a 0.24.0 pede restaurar o backup, como em toda versão com migração.
+
 ## 0.24.0 • Mande esta pasta para o datalake
 
 Decisões: D-185 a D-188.
@@ -1136,7 +1177,7 @@ antes de ampliar as regras de descarte.
 
 Comece pela raiz da instância. Acesse `/llms.txt` para instruções ou
 `/integracoes.json` para descobrir os caminhos. O painel permanece em
-`/ui`. Consulte o [guia executável](integracao.md) para baixar e revisar
+`/ui`. Consulte o [guia executável](agentes.md) para baixar e revisar
 `integrar.py`. Use HTTPS e um token com o menor privilégio necessário.
 
 ### O que mudou desde a 0.3.1
@@ -1152,7 +1193,7 @@ No MCP, consulte `minhas_capacidades()` antes de escolher as ferramentas.
 O perfil IA pode investigar com `diagnostico_operacional()`, obter o pacote
 com `preparar_reparo(grupo_id)`, testar e propor o parser. O curador aprova.
 Acompanhe o resultado por ID com `acompanhar_lote`. Veja o
-[guia do operador](operacao-mcp.md) para validação e curadoria.
+[guia do operador](agentes.md) para validação e curadoria.
 
 ### Revisão de segurança e regressão
 
@@ -1211,7 +1252,7 @@ Antes de aplicar, confira `impacto` e `alteracoes` na reanálise. Os valores
 antes e depois podem conter dados pessoais. A aba Saúde classifica as versões
 por falhas nas últimas 24 horas, excluindo acervo e itens sem parser.
 Para limitar o token de amostras a duas horas, use o instante Unix obtido
-com `date -d '+2 hours' +%s` no [formato temporário](diagnostico-ab2l.md).
+com `date -d '+2 hours' +%s` no [formato temporário](agentes.md).
 A expiração é verificada por requisição e não renova na reinicialização.
 
 ### Lotes e desempenho

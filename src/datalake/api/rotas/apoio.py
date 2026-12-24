@@ -6,7 +6,7 @@ import asyncio
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import insert, not_, select
@@ -96,7 +96,8 @@ class Contexto:
         self.medidor = medidor
         self.indice_perfis: dict[str, Any] = {}  # preenchido depois das rotas
         self.cache_telemetria: dict[str, Any] = {}
-        self._cache_atualidade: dict[str, Any] = {}
+        self._cache_devagar: dict[str, Any] = {}
+        self._uma_por_vez = asyncio.Lock()  # quem chega junto usa a conta de quem chegou antes
         self._cache_notas: dict[str, Any] = {}
         # Rotas que a próxima tarefa reaproveita; cada assunto põe a sua ao se registrar.
         self.preparar_reparo: Callable[..., Awaitable[dict[str, Any]]]
@@ -208,21 +209,25 @@ class Contexto:
 
     async def fontes_piorando(self) -> list[dict[str, Any]]:
         """Para a fila do dia, que o painel pede a toda hora: vale por 10 minutos."""
-        r = self._cache_notas
-        if not r or time.time() - r["consultado_em"] > 600:
-            r = await self.notas()
+        async with self._uma_por_vez:
+            r = self._cache_notas
+            if not r or time.time() - r["consultado_em"] > 600:
+                r = await self.notas()
         return [i for i in r["itens"] if i["piorou"]]
 
     async def retrato(self) -> dict[str, Any]:
         """A telemetria do momento, com cache curto."""
+        async with self._uma_por_vez:
+            return dict(await self._retrato())
+
+    async def _retrato(self) -> dict[str, Any]:
         agora, cache = time.time(), self.cache_telemetria
         if cache and agora - cache["em"] < self.settings.telemetria_cache_seconds:
-            return dict(cache["retrato"])
+            return cast(dict[str, Any], cache["retrato"])
         async with self.servicos.db.leitura() as conn:
-            # Lê a tabela de brutos inteira e muda devagar: vale por 10 minutos.
-            if not self._cache_atualidade or agora - self._cache_atualidade["em"] > 600:
-                self._cache_atualidade.update(
-                    em=agora, dados=await telemetria.atualidade(conn, agora)
+            if not self._cache_devagar or agora - self._cache_devagar["em"] > 600:
+                self._cache_devagar.update(
+                    em=agora, dados=await telemetria.que_muda_devagar(conn, agora)
                 )
             retrato = await telemetria.coletar(
                 conn,
@@ -230,9 +235,9 @@ class Contexto:
                 self.servicos.biblioteca,
                 self.medidor,
                 agora,
-                self._cache_atualidade["dados"],
+                self._cache_devagar["dados"],
             )
         retrato["melhorias"] = telemetria.melhorias(retrato, agora)
         retrato["estado"] = telemetria.estado_geral(retrato["melhorias"])
         cache.update(em=agora, retrato=retrato)
-        return dict(retrato)
+        return retrato

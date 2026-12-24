@@ -214,9 +214,17 @@ def _percentil(valores: list[float], p: float) -> float | None:
     return round(ordenados[i], 1)
 
 
+async def que_muda_devagar(conn: AsyncConnection, agora: float) -> dict[str, Any]:
+    """O que lê tabelas inteiras e quase não muda de uma hora para outra: quem chama guarda por
+    alguns minutos e passa para ``coletar``."""
+    return {
+        "atualidade": await atualidade(conn, agora),
+        "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
+    }
+
+
 async def atualidade(conn: AsyncConnection, agora: float) -> dict[str, int]:
-    """Quantas fichas foram vistas no tribunal há menos de 30 dias (D-113). Lê a tabela de brutos
-    inteira: quem chama guarda o resultado por alguns minutos."""
+    """Quantas fichas foram vistas no tribunal há menos de 30 dias (D-113)."""
     e, b = entidades.c, brutos.c
     limite = agora - 30 * DIA
     vista = case(
@@ -242,9 +250,10 @@ async def coletar(
     biblioteca: Biblioteca,
     medidor: Medidor | None = None,
     agora: float | None = None,
-    fichas_em_dia: dict[str, int] | None = None,
+    devagar: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     agora = time.time() if agora is None else agora
+    devagar = devagar or await que_muda_devagar(conn, agora)
     desde = agora - DIA
     semana = agora - 8 * DIA  # 7 dias completos antes das últimas 24 h
 
@@ -303,13 +312,12 @@ async def coletar(
             por_hora[int(hora)] += n
 
     # Esteira: fila e latência (do recebimento ao fim da classificação).
-    fila, mais_antigo = (
-        await conn.execute(
-            select(func.count(), func.min(brutos.c.recebido_em)).where(
-                brutos.c.estado.in_((estados.RECEBIDO, estados.CLASSIFICANDO))
-            )
-        )
-    ).one()
+    # A idade só se houver fila: juntas, o SQLite lê a tabela toda para achar a mais antiga.
+    na_fila = brutos.c.estado.in_((estados.RECEBIDO, estados.CLASSIFICANDO))
+    fila = await conn.scalar(select(func.count()).select_from(brutos).where(na_fila)) or 0
+    mais_antigo = None
+    if fila:
+        mais_antigo = await conn.scalar(select(func.min(brutos.c.recebido_em)).where(na_fila))
     tempos = [
         float(t)
         for t in (
@@ -390,25 +398,20 @@ async def coletar(
             )
         ).all()
     )
-    publicados = dict(
-        (
-            await conn.execute(
-                select(limpos.c.tipo, func.count())
-                .where(limpos.c.publicado_em >= desde)
-                .group_by(limpos.c.tipo)
-            )
-        ).all()
-    )
-    descoberta = await _descoberta(conn, agora)
-    total_entidades, com_conflito, atualizadas = (
-        await conn.execute(
-            select(
-                func.count(),
-                func.coalesce(func.sum(case((entidades.c.conflitos > 0, 1), else_=0)), 0),
-                func.coalesce(func.sum(case((entidades.c.atualizado_em >= desde, 1), else_=0)), 0),
-            ).select_from(entidades)
+    # O ``|| ''`` manda o SQLite começar pela data: pelo índice do tipo, leria a tabela toda.
+    do_dia = limpos.c.tipo.concat("").label("do_dia")
+    publicados = {
+        tipo: n
+        for tipo, n in await conn.execute(
+            select(do_dia, func.count()).where(limpos.c.publicado_em >= desde).group_by(do_dia)
         )
-    ).one()
+    }
+    descoberta = {**await _descoberta(conn, agora), "pessoas": devagar["pessoas"]}
+    # Uma conta por índice: juntas, passariam por todas as fichas.
+    total = select(func.count()).select_from(entidades)
+    total_entidades = await conn.scalar(total) or 0
+    com_conflito = await conn.scalar(total.where(entidades.c.conflitos > 0)) or 0
+    atualizadas = await conn.scalar(total.where(entidades.c.atualizado_em >= desde)) or 0
     sinais_abertos = {
         categoria: n
         for categoria, n in (
@@ -466,9 +469,9 @@ async def coletar(
         "acoes_24h": acoes_24h,
         "fichas": {
             "total": total_entidades,
-            "com_conflito": int(com_conflito),
-            "atualizadas_24h": int(atualizadas),
-            "atualidade": fichas_em_dia or await atualidade(conn, agora),
+            "com_conflito": com_conflito,
+            "atualizadas_24h": atualizadas,
+            "atualidade": devagar["atualidade"],
         },
         "descoberta": descoberta,
         "pedidos": {
@@ -563,7 +566,6 @@ async def _descoberta(conn: AsyncConnection, agora: float) -> dict[str, Any]:
         "enriquecidas": int(enriquecidas),
         "enriquecidas_em_7d_pct": round(100 * int(no_prazo) / int(maduras), 1) if maduras else None,
         "horas_ate_enriquecer_mediana": mediana,
-        "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
     }
 
 

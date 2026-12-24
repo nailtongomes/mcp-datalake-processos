@@ -78,7 +78,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 | `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
 | `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
 | `GET /v1/propostas?estado=` · `GET /v1/propostas/{id}` · `GET /v1/propostas/{id}/codigo` | ia | Avaliação (fixtures, pendências, backtest) e o arquivo para commitar |
-| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. Bloqueios impedem aprovação mesmo com `forcar` ([D-82](supervisao.md)); se for só perda de dado, `{"aceitar_perdas": true, "motivo": "..."}` (D-150) |
+| `POST /v1/propostas/{id}/aprovar` · `/recusar` | curador | Aprovar grava no pacote local e recarrega: vale já. Bloqueios impedem aprovação mesmo com `forcar` ([D-82](agentes.md)); se for só perda de dado, `{"aceitar_perdas": true, "motivo": "..."}` (D-150) |
 | `POST /v1/propostas/{id}/reverter` | curador | `{"motivo": "..."}`: volta ao parser anterior e relê as fichas que o desfeito leu |
 | `GET /v1/trocas?dias=30` | ia, supervisor | Trocas de parser, o que as primeiras capturas mostraram e quais aprovam sozinhos (D-183) |
 | `PUT /v1/trocas/automaticas/{script}` | curador | `{"ligada": true}`: a correção que só acrescenta vale sem esperar (D-182) |
@@ -98,6 +98,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 | `GET` · `PUT /v1/controles` · `DELETE .../{fonte}` | ia · trocar, aceitar e tirar: curador | O processo de controle de cada fonte (D-172) |
 | `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
 | `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
+| `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191) |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |

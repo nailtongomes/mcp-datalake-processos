@@ -154,7 +154,15 @@ para API privada, em `src/datalake/api/coletores/`.
 
 A produção não troca de versão sozinha: quem cuida dela atualiza quando quiser, como está no [guia do curador](curador.md).
 
-## Quanto aguenta (D-47)
+## Quanto aguenta (D-47, D-189)
+
+Para medir uma mudança, monte uma base sintética do tamanho que quiser. Com 100 mil processos ela ocupa 5,7 GB:
+
+```bash
+uv run python -m tests.base_grande PASTA 100000
+```
+
+Coluna nova em `entidades` ou `limpos` entra antes do JSON grande, que fica por último: é o que mantém as contagens rápidas.
 
 Medido numa base sintética de 300 mil processos (2,8 GB sem os corpos das capturas):
 
@@ -176,4 +184,4 @@ que entra no backup diário.
 ## Referências
 
 [Rotas da API](api.md) · [ferramentas do MCP](ferramentas.md), gerado do código · [receitas](../src/datalake/receitas.md) ·
-[como propor melhorias](melhoria.md) · [decisões](decisoes.md) · [versões](versoes.md)
+[guia do agente](agentes.md) · [decisões](decisoes.md) · [versões](versoes.md)

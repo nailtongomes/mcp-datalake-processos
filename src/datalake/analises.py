@@ -48,7 +48,7 @@ from .conhecimento import (
 from .consolidacao import comparavel, normalizar, sem_acento
 from .db import Database
 from .pessoas import POLOS, entidades_com
-from .schema import brutos, entidades, etiquetas, limpos, visoes
+from .schema import CAPTURA_PARCIAL, brutos, entidades, etiquetas, limpos, so_os, visoes
 
 _INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 _CNJ_SOLTO = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
@@ -193,9 +193,7 @@ class Filtro:
                 func.json(entidades.c.fontes) == json.dumps([FONTE_DESCOBERTA])
             )
         if self.apenas_parciais:
-            consulta = consulta.where(
-                func.json_extract(entidades.c.resumo, "$.campos.aviso_captura").is_not(None)
-            )
+            consulta = consulta.where(so_os(CAPTURA_PARCIAL))
         for chave in self.chaves_pessoa():
             consulta = consulta.where(
                 entidades.c.entidade.in_(entidades_com(chave=chave, polo=self.polo))
@@ -809,18 +807,12 @@ LISTAS_ITENS = (
 LOTE_ITENS = 100  # entidades por leitura: o consolidado inteiro é grande
 
 
-def _itens_de(consolidado: dict[str, Any], lista: str) -> list[dict[str, Any]]:
-    if lista in ("marcos", "financeiro"):
-        return list(consolidado.get(lista) or [])
+def _itens_de(pedaco: Any, lista: str) -> list[dict[str, Any]]:
     if lista == "indicadores":
-        return [{"indicador": k, **v} for k, v in (consolidado.get("indicadores") or {}).items()]
+        return [{"indicador": k, **v} for k, v in (pedaco or {}).items()]
     if lista == "anotacoes":
-        return [
-            {"campo": campo, **a}
-            for campo, itens in (consolidado.get("anotacoes") or {}).items()
-            for a in itens
-        ]
-    return list((consolidado.get("listas") or {}).get(lista, []))
+        return [{"campo": campo, **a} for campo, itens in (pedaco or {}).items() for a in itens]
+    return list(pedaco or [])
 
 
 async def itens(
@@ -835,6 +827,11 @@ async def itens(
     formato que DuckDB/Polars leem direto. Retomável: ``depois_de`` = última entidade lida."""
     if lista not in LISTAS_ITENS:
         raise ValueError(f"lista: use {', '.join(LISTAS_ITENS)}")
+    fora = ("marcos", "financeiro", "indicadores", "anotacoes")
+    # Só o pedaço pedido sai do banco: abrir a ficha inteira em Python custava 5 vezes mais.
+    pedaco = func.json_extract(
+        entidades.c.consolidado, f"$.{lista}" if lista in fora else f"$.listas.{lista}"
+    )
     depois = depois_de or ""
     entregues = 0
     while True:
@@ -844,7 +841,7 @@ async def itens(
         if tamanho <= 0:
             return
         consulta = filtro.aplicar(
-            select(entidades.c.entidade, entidades.c.consolidado)
+            select(entidades.c.entidade, pedaco.label("pedaco"))
             .where(entidades.c.entidade > depois)
             .order_by(entidades.c.entidade)
             .limit(tamanho),
@@ -853,7 +850,7 @@ async def itens(
         async with db.leitura() as conn:
             lote = (await conn.execute(consulta)).all()
         for r in lote:
-            for item in _itens_de(r.consolidado or {}, lista):
+            for item in _itens_de(json.loads(r.pedaco or "null"), lista):
                 yield {"entidade": r.entidade, **item}
         entregues += len(lote)
         if len(lote) < tamanho:

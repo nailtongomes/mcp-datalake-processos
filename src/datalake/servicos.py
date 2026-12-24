@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import propostas, regras, releitura, sobreposicao
+from . import atualizacao, propostas, regras, releitura, sobreposicao
 from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
@@ -94,6 +94,8 @@ class Servicos:
         if self.settings.auto_migrate:
             await asyncio.to_thread(migrate, self.settings)
         await self.recuperar_publicacao()
+        async with self.db.escrita() as conn:
+            await atualizacao.registrar(conn)
         return await self.recarregar_biblioteca()
 
     def _carregar(self) -> Biblioteca:
@@ -106,6 +108,10 @@ class Servicos:
             if tarefa is not None and not tarefa.done():
                 tarefa.cancel()
                 await asyncio.gather(tarefa, return_exceptions=True)
+
+    @property
+    def relendo(self) -> bool:
+        return self._relendo is not None and not self._relendo.done()
 
     def reler(self) -> asyncio.Task[dict[str, int]] | None:
         """Relê em segundo plano as fichas de parsers antigos. Interrompida, recomeça de onde

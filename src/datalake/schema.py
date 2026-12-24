@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    TextClause,
     UniqueConstraint,
     text,
 )
@@ -88,7 +89,7 @@ Index("ix_brutos_grupo", brutos.c.grupo_id, brutos.c.estado)
 Index("ix_brutos_hash", brutos.c.hash_bruto)
 # Janelas da telemetria (últimas 24 h, 7 dias): D-41.
 Index("ix_brutos_recebido", brutos.c.recebido_em)
-Index("ix_brutos_processado", brutos.c.processado_em)
+Index("ix_brutos_processado", brutos.c.processado_em, brutos.c.estado)
 
 # Versões limpas publicadas. Uma linha nova só quando o hash do conteúdo limpo muda (D-04).
 limpos = Table(
@@ -101,7 +102,6 @@ limpos = Table(
     Column("tipo", String(80), nullable=False),
     Column("versao", Integer, nullable=False),
     Column("schema_versao", Integer, nullable=False),
-    Column("dados", JSON, nullable=False),
     Column("hash_limpo", String(64), nullable=False),
     Column("script", String(120), nullable=False),
     Column("script_versao", Integer, nullable=False),
@@ -109,9 +109,11 @@ limpos = Table(
     Column("bruto_id", Integer, ForeignKey("brutos.id"), nullable=False),
     Column("referencia_em", Float),
     Column("publicado_em", Float, nullable=False),
+    Column("dados", JSON, nullable=False),  # por último: é o que ocupa (D-189)
     UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
 )
-Index("ix_limpos_publicado", limpos.c.publicado_em)
+Index("ix_limpos_publicado", limpos.c.publicado_em, limpos.c.tipo)
+Index("ix_limpos_script", limpos.c.script, limpos.c.script_versao)  # o que falta reler
 Index("ix_limpos_entidade", limpos.c.entidade, limpos.c.id)
 Index("ix_limpos_tipo", limpos.c.tipo, limpos.c.id)
 
@@ -172,6 +174,8 @@ auditoria = Table(
     Column("detalhes", JSON, nullable=True),
 )
 
+Index("ix_auditoria_acao", auditoria.c.acao, auditoria.c.id)
+
 # --- Camada de conhecimento (D-20, D-21) -----------------------------------------------------
 
 # Visão consolidada materializada por entidade: lista, busca e fila de conflitos sem recalcular
@@ -180,31 +184,44 @@ entidades = Table(
     "entidades",
     metadata,
     Column("entidade", String(200), primary_key=True),
-    Column("consolidado", JSON, nullable=False),
-    Column("fontes", JSON, nullable=False),
-    Column("tipos", JSON, nullable=False),
+    # O que é curto vem primeiro, e a ficha inteira por último: quem conta ou filtra não passa
+    # por ela (D-189). Coluna nova entra aqui em cima.
     Column("registros", Integer, nullable=False),
     Column("conflitos", Integer, nullable=False),
-    Column("busca", Text, nullable=False),
     Column("regras_sha", String(16), nullable=False),
-    Column("atualizado_em", Float, nullable=False),
-    # D-28: o que a análise em massa lê (KB, não centenas de KB), e quando a entidade mudou
-    Column("resumo", JSON, nullable=True),
-    Column("ultimo_evento", String(19), nullable=True),  # data do andamento/publicação mais novo
     Column("consolidado_sha", String(16), nullable=True),
-    Column("mudou_em", Float, nullable=True),  # quando o consolidado mudou de conteúdo
+    Column("atualizado_em", Float, nullable=False),
+    Column("mudou_em", Float, nullable=True),  # quando o consolidado mudou de conteúdo (D-28)
+    Column("ultimo_evento", String(19), nullable=True),  # data do andamento/publicação mais novo
     # D-56: quando nasceu como ficha mínima (só fonte provisória) e quando ganhou captura
     Column("minima_desde", Float, nullable=True),
     Column("enriquecida_em", Float, nullable=True),
+    Column("fontes", JSON, nullable=False),
+    Column("tipos", JSON, nullable=False),
+    Column("resumo", JSON, nullable=True),  # D-28: o que a análise em massa lê
+    Column("busca", Text, nullable=False),
+    Column("consolidado", JSON, nullable=False),
 )
 Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
 Index("ix_entidades_ultimo_evento", entidades.c.ultimo_evento)
 Index("ix_entidades_mudou_em", entidades.c.mudou_em)
-# Só os processos em que uma fonte veio cortada (D-171). A consulta usa o mesmo texto: é assim
-# que o SQLite reconhece o índice parcial.
+Index("ix_entidades_descoberta", entidades.c.enriquecida_em, entidades.c.minima_desde)
+# Poucos processos de cada: uma fonte veio cortada (D-171), a captura avisou que faltam páginas
+# (D-109), a IA leu outro valor (D-152). O índice guarda só eles (D-189).
 FONTE_INCOMPLETA = "json_type(resumo, '$.conferencia.incompletas[0]') IS NOT NULL"
+CAPTURA_PARCIAL = "json_extract(resumo, '$.campos.aviso_captura') IS NOT NULL"
+COM_SUGESTAO = "json_array_length(resumo, '$.sugestoes') > 0"
 Index("ix_entidades_incompletas", entidades.c.entidade, sqlite_where=text(FONTE_INCOMPLETA))
+Index("ix_entidades_parciais", entidades.c.entidade, sqlite_where=text(CAPTURA_PARCIAL))
+Index("ix_entidades_sugestoes", entidades.c.entidade, sqlite_where=text(COM_SUGESTAO))
+
+
+def so_os(condicao: str) -> TextClause:
+    """A condição do índice parcial na consulta. Vai como texto, sem parâmetro: é assim que o
+    SQLite reconhece que o índice serve."""
+    return text(condicao.replace("(resumo", "(entidades.resumo"))
+
 
 # Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI
 # ou já no envio do robô.

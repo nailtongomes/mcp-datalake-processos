@@ -139,7 +139,7 @@ async def resumo(conn: AsyncConnection, limite: int) -> dict[str, Any]:
         .where(s.estado == sinais.ABERTO)
     )
     itens = []
-    async for r in await conn.stream(q):
+    for r in await conn.execute(q):
         ctx = r.contexto if r.autor == AUTOR else {}
         alta = ctx.get("urgente") or r.categoria in ("dado_errado", "dado_faltando")
         acao = "listar_sinais"

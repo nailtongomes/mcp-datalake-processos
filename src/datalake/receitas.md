@@ -27,23 +27,24 @@ Regras que valem sempre:
 
 ## `onboarding` — Ligar um software ou agente novo
 
-1. Escolha o papel: robô de captura → `robo`; software de cliente que lê a carteira dele →
-   `leitor` com cliente; agente ou serviço de IA que analisa a base toda e publica o que
-   classificou → `ia` (receita `publicar`).
-2. Acrescente uma linha `papel:token` (ou `leitor@cliente:token`) no arquivo de
-   `DATALAKE_TOKENS_ARQUIVO`: vale sem reiniciar (D-55). Um token por software, para o consumo
-   aparecer separado em `GET /v1/telemetria/consumo`.
-3. Cliente é mais simples (D-104): no painel, **Clientes → Criar acesso**, ou
-   `POST /v1/compartilhamentos` com `{"cliente": "acme"}` (MCP: `criar_compartilhamento`). A
-   resposta traz o token, uma vez, e como conectar. Ele vê o que tiver a etiqueta `cliente_acme`;
-   com `"acesso": "geral"`, a base inteira. `"pedidos": "direto"` ou `"revisar"` deixa pedir
-   capturas. Renove com `PATCH /v1/compartilhamentos/{id}`, sem trocar o token.
-4. Teste: `curl $URL/v1/quem-sou -H "$AUTH"`.
-5. Agente de IA: mande o endereço `$URL/mcp` e o token, que é o **código de acesso**. O agente abre uma
-   página onde a pessoa digita o código (D-140). Passo a passo de cada um: `$URL/conectar`. Quem programa
-   pode mandar o token no cabeçalho `Authorization`.
-6. Aplicativo conectado aparece em **Clientes**, no acesso dele. Desligue um só com
-   `DELETE /v1/conexoes/{id}`; revogar o acesso desliga todos.
+Todo acesso nasce no painel, em **Clientes › Acessos**, ou em `POST /v1/compartilhamentos` (MCP:
+`criar_compartilhamento`). A resposta traz o código, uma vez, e o texto pronto para configurar. Um
+acesso por software, para dar para limitar e revogar um sem mexer nos outros.
+
+1. **Cliente**, que só consome: `{"cliente": "acme"}`. Ele vê o que tiver a etiqueta `cliente_acme`;
+   com `"acesso": "geral"`, a base inteira. `"pedidos": "direto"` ou `"revisar"` deixa pedir capturas.
+2. **Robô ou agente da equipe**, que trabalha os dados (D-176): `{"agente": "robo-tjrn", "permissoes":
+   ["capturar"], "fontes": ["tjrn-*"], "por_dia": 500}`. As permissões: `capturar` pega pedidos e
+   entrega; `enviar` manda dados que já tem; `propor` conserta parser; `ler` lê e classifica.
+3. Teste: `curl $URL/v1/quem-sou -H "$AUTH"`.
+4. Agente de IA: mande o endereço `$URL/mcp` e o **código de acesso**. O agente abre uma página onde a
+   pessoa digita o código (D-140). Passo a passo de cada um: `$URL/conectar`. Quem programa pode mandar
+   o código no cabeçalho `Authorization`.
+5. Renove com `PATCH /v1/compartilhamentos/{id}`, sem trocar o código. Aplicativo conectado aparece no
+   acesso dele: desligue um só com `DELETE /v1/conexoes/{id}`; revogar o acesso desliga todos.
+
+O consumo de cada um sai em `GET /v1/telemetria/consumo`. Os tokens do `.env` do servidor são os do
+dono da instalação: não os entregue a robô nem a agente.
 
 ## `enviar` — Enviar dados de um processo (consolidar ou acompanhar)
 
@@ -452,7 +453,7 @@ curl -s -X POST "$URL/v1/propostas" -H "$AUTH" -H 'Content-Type: application/jso
   saída esperada. Confira perdas, trocas de script e caminhos alterados no backtest.
   Reenvie propostas antigas para avaliação isolada. Nenhum bloqueio admite força (D-82);
   só a perda de dado o curador pode aceitar, com `aceitar_perdas` e motivo (D-150).
-- Quem aprova é o curador (painel `/ui`, aba Propostas, ou `decidir_proposta` com token de
+- Quem aprova é o curador (**Scripts › Parsers › Propostas**, no painel, ou `decidir_proposta` com token de
   curador). Aprovado, vale na hora e as pendências do formato voltam à fila.
 
 ## `agente` — Trabalhar sozinho: pegar uma tarefa, fazer, devolver
@@ -488,7 +489,7 @@ pessoa, `enviar --confirmado`. `situacao` diz o destino de cada arquivo e `desfa
 completas ficam em `.datalake/LEIA.md`.
 
 Sem terminal: `testar_captura` mostra como ficaria a ficha, com a página crua em `conteudo` ou já convertida em `dados`.
-Planilha é `enviar_relacao(simular=true)`. Acertou? Mostre à pessoa e envie.
+Planilha é `enviar_relacao`, que só mostra até você mandar `aplicar=true`. Acertou? Mostre à pessoa e envie.
 
 ## `coletores` — Buscar dados numa API pública ou privada com um script guardado aqui
 
