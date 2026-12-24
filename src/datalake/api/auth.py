@@ -272,6 +272,11 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
     return tokens
 
 
+def _ate_virar() -> dict[str, str]:
+    """As contas são por minuto cheio: quem foi barrado no segundo 50 espera 10, e não 60."""
+    return {"Retry-After": str(61 - int(time.time() % 60))}
+
+
 class Freio:
     """Códigos errados por endereço e por minuto (D-196). Quem já entrou com um código bom continua
     entrando, mesmo do mesmo endereço: escritório e aplicativos de IA dividem a saída."""
@@ -297,7 +302,7 @@ class Freio:
             raise HTTPException(
                 429,
                 "muitas tentativas com código errado deste endereço; tente no próximo minuto",
-                headers={"Retry-After": "60"},
+                headers=_ate_virar(),
             )
 
     def errou(self, ip: str) -> None:
@@ -521,7 +526,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             raise HTTPException(
                 429,
                 f"mais de {limite} requisições por minuto com este token; tente no próximo minuto",
-                headers={"Retry-After": "60"},
+                headers=_ate_virar(),
             )
         return ident
 

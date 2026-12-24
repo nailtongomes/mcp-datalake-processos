@@ -40,6 +40,7 @@ from datalake.copia import comparar
 from . import base_grande
 from .conftest import RAIZ, TOKENS
 from .test_descoberta import _capa
+from .test_esteira import CNJ, HTML
 from .test_estresse import Servico, _cadastrar_clientes, _captura, _numero
 from .test_mcp import ACEITA
 
@@ -230,7 +231,14 @@ def revogacao(pasta: Path) -> str:
 # --- Dado perdido ou trocado ------------------------------------------------------------------
 
 
-@prova("Queda sem aviso (kill -9), 4 vezes: nada do que foi aceito se perde")
+def _filhos(s: Servico) -> list[str]:
+    """Os processos que o serviço abriu, onde há ``/proc`` para ver."""
+    assert s.processo
+    lista = Path(f"/proc/{s.processo.pid}/task/{s.processo.pid}/children")
+    return lista.read_text().split() if lista.exists() else []
+
+
+@prova("Queda sem aviso (kill -9), 4 vezes: nada do que foi aceito se perde nem fica para trás")
 def queda(pasta: Path) -> str:
     with no_ar(pasta) as s:
         aceitas: set[str] = set()
@@ -250,12 +258,56 @@ def queda(pasta: Path) -> str:
                 envios = [ex.submit(enviar, i) for i in range(200)]
                 while len(aceitas) < antes + 40:
                     time.sleep(0.005)
+                parsers = _filhos(s)
                 s.parar(signal.SIGKILL)
                 for e in envios:
                     e.result()
+            fim = time.monotonic() + 5
+            while vivos := [p for p in parsers if Path(f"/proc/{p}").exists()]:
+                exigir(time.monotonic() < fim, f"processos de parser ficaram para trás: {vivos}")
+                time.sleep(0.05)
             s.subir()
         tudo_virou_ficha(s, aceitas)
         return f"{len(aceitas)} capturas aceitas, 0 perdidas"
+
+
+@prova("Pasta com 2 mil arquivos: bate no limite por minuto, cai no meio, continua e nada repete")
+def pasta_grande(pasta: Path) -> str:
+    programa = "import sys; from datalake.api.datalake import main; sys.exit(main(sys.argv[1:]))"
+    arquivos, raiz = 2_000, pasta / "acervo"
+    raiz.mkdir(parents=True)
+    for i in range(arquivos):
+        (raiz / f"{_numero(i)}.html").write_text(HTML.replace(CNJ, _numero(i)), encoding="utf-8")
+    with no_ar(pasta / "s", limite_por_minuto="10") as s:
+        corpo = {"agente": "pc", "permissoes": ["enviar"]}
+        acesso = chamar(s, "curador", "POST", "/v1/compartilhamentos", json=corpo).json()["token"]
+        env = {**os.environ, "DATALAKE_URL": s.url, "DATALAKE_TOKEN": acesso}
+
+        def rodar(*args: str) -> subprocess.Popen[str]:
+            comando = [sys.executable, "-c", programa, *args]
+            saida = subprocess.PIPE
+            return subprocess.Popen(
+                comando, cwd=raiz, env=env, stdout=saida, stderr=subprocess.STDOUT, text=True
+            )
+
+        for args in (("ligar", "--endereco", s.url), ("olhar",)):
+            texto = (p := rodar(*args)).communicate(timeout=120)[0]
+            exigir(p.returncode == 0, texto[-500:])
+        enviados = raiz / ".datalake/enviados.jsonl"
+        caiu = rodar("enviar", "--confirmado")
+        while caiu.poll() is None and not (enviados.exists() and enviados.stat().st_size):
+            time.sleep(0.005)
+        caiu.kill()
+        caiu.communicate()
+        foram = len(enviados.read_text(encoding="utf-8").splitlines())
+        exigir(0 < foram < arquivos, f"não caiu no meio: {foram} de {arquivos}")
+        texto = (p := rodar("enviar", "--confirmado")).communicate(timeout=300)[0]
+        exigir(p.returncode == 0, texto[-500:])
+        exigir("limite do serviço por minuto" in texto, "não bateu no limite")
+        tudo_virou_ficha(s, {_numero(i) for i in range(arquivos)})
+        [(linhas, chaves)] = s.ler("SELECT count(*), count(DISTINCT chave) FROM brutos")
+        exigir(linhas == chaves == arquivos, f"{linhas} capturas de {chaves} processos")
+        return f"caiu com {foram} enviados; {arquivos} fichas, nenhuma repetida"
 
 
 @prova("A mesma captura 200 vezes é uma só, e captura velha não apaga a nova")

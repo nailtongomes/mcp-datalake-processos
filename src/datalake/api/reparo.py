@@ -92,7 +92,11 @@ class Servico:
                 motivo = str(r.status_code)
                 if r.is_success:
                     return r.json()
-            # 429 do limite do dia não passa com espera de segundos.
+            # O limite por minuto diz quanto esperar; o do dia não diz, e esperar não adianta.
+            pausa = r.headers.get("retry-after", "") if r is not None else ""
+            if motivo == "429" and pausa.isdigit() and tentativa < TENTATIVAS:
+                time.sleep(min(int(pausa), 120))
+                continue
             if r is not None and r.status_code < 500 and r.status_code != 409:
                 break
             if tentativa < TENTATIVAS:

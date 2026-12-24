@@ -343,3 +343,27 @@ def test_modelo_privado_usa_o_env_e_entrega(
     assert pedidos[1].headers["authorization"] == "Bearer r"
     assert json.loads(pedidos[1].content)["itens"][0]["conteudo"] == {"ok": 1}
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("nome", sorted(coletores.PADRAO))
+def test_padrao_espera_o_minuto_e_manda_lotes_grandes(
+    nome: str,
+    sem_env: pytest.MonkeyPatch,
+) -> None:
+    sem_env.setenv("DATALAKE_URL", "https://dl.exemplo")
+    sem_env.setenv("DATALAKE_TOKEN", "r")
+    modulo = _modulo(nome)
+    pausas: list[float] = []
+    sem_env.setattr(modulo.time, "sleep", pausas.append)
+    lotes: list[int] = []
+
+    def responder(r: httpx.Request) -> httpx.Response:
+        if not pausas:
+            return httpx.Response(429, headers={"Retry-After": "33"})
+        lotes.append(len(json.loads(r.content)["itens"]))
+        return httpx.Response(202, json={"resultados": []})
+
+    with httpx.Client(transport=httpx.MockTransport(responder)) as http:
+        modulo.enviar(http, [{"conteudo": "x"}] * 600)
+    assert pausas == [33] and lotes == [250, 250, 100]
+    assert [len(x) for x in modulo.lotes([{"c": "x" * 4_000_000}] * 11)] == [4, 4, 3]

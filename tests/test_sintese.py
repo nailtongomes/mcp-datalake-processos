@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from collections.abc import Iterator
 from typing import Any
+
+import pytest
 
 from datalake.sintese import sintese
 
 from .conftest import Cliente, fixture_texto
 from .test_mcp import _ferramenta
 
-AGORA = 1_770_000_000.0  # 2026-02-02
+AGORA = 1_770_000_000.0  # 2026-02-02 02:40 em UTC; em Brasília ainda é dia 1º
 NUMERO = "0801234-12.2024.8.20.0001"
 
 
@@ -27,6 +31,17 @@ def _mov(data: str, texto: str, marco: str | None = None) -> dict[str, Any]:
     return {**m, "marco": marco} if marco else m
 
 
+@pytest.fixture
+def fuso(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("TZ", request.param)
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("fuso", ["UTC", "America/Sao_Paulo", "Asia/Tokyo"], indirect=True)
+@pytest.mark.usefixtures("fuso")
 def test_diz_onde_o_processo_esta_e_ha_quanto_tempo() -> None:
     texto = sintese(
         _nota(
@@ -40,7 +55,7 @@ def test_diz_onde_o_processo_esta_e_ha_quanto_tempo() -> None:
     assert (
         "o último marco é sentença, em 2025-10-01: “Julgado procedente o pedido” [jusbr]" in texto
     )
-    assert "Último andamento: 2026-01-23, há 10 dia(s): “Conclusos para despacho” [jusbr]" in texto
+    assert "Último andamento: 2026-01-23, há 9 dia(s): “Conclusos para despacho” [jusbr]" in texto
 
 
 def test_sem_andamento_nao_inventa() -> None:

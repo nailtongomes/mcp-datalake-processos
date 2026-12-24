@@ -57,6 +57,7 @@ except ImportError:  # na pasta de quem usa, os três ficam lado a lado
 
 SERVICO = ""  # o serviço de onde este arquivo foi baixado
 CASA = Path(".datalake")
+ENVIADOS = CASA / "enviados.jsonl"
 PROGRAMAS = ("datalake.py", "captura.py", "reparo.py")
 USO = "uv run .datalake/datalake.py"
 
@@ -441,6 +442,13 @@ def varrer(raiz: Path) -> Iterator[Folha | Fora]:
 # --- O plano --------------------------------------------------------------------------------
 
 
+def _linhas_de_envio(itens: dict[str, dict[str, str]]) -> str:
+    return "".join(
+        json.dumps([k, x["marca"], x["envio"], x["grupo"]], ensure_ascii=False) + "\n"
+        for k, x in itens.items()
+    )
+
+
 class Pasta:
     """A pasta ligada: o plano (que se corrige à mão), o estado do que já foi e o serviço."""
 
@@ -448,9 +456,10 @@ class Pasta:
         self.raiz, self._http = raiz, http
         self.plano: dict[str, Any] = _ler_json(CASA / "plano.json", {})
         self.estado: dict[str, Any] = _ler_json(CASA / "estado.json", {})
-        for nome in ("layouts", "sugeridos", "itens"):
+        for nome in ("layouts", "sugeridos"):
             self.estado.setdefault(nome, {})
         self.estado.setdefault("envios", [])
+        self.itens = self._ler_enviados()
         self._servico: Any = None
         self._schemas: dict[str, Any] = {}
 
@@ -480,13 +489,46 @@ class Pasta:
     def guardar(self) -> None:
         _gravar(CASA / "estado.json", self.estado)
 
+    def _ler_enviados(self) -> dict[str, dict[str, str]]:
+        """O que já foi, uma linha por item: numa pasta de 100 mil arquivos, regravar tudo a cada
+        lote custaria dezenas de GB de disco. Da mesma chave, vale a última linha."""
+        itens: dict[str, dict[str, str]] = self.estado.get("itens", {})  # até a 0.28.0, era aqui
+        inteiro = "itens" not in self.estado
+        if ENVIADOS.exists():
+            *linhas, resto = ENVIADOS.read_text(encoding="utf-8").split("\n")
+            if resto:  # caiu escrevendo a última linha
+                inteiro = False
+            for linha in linhas:
+                try:
+                    chave, marca, envio, grupo = json.loads(linha)
+                except ValueError:  # esse item vai de novo, e igual não duplica
+                    inteiro = False
+                    continue
+                itens[chave] = {"marca": marca, "envio": envio, "grupo": grupo}
+        self.itens = itens
+        if not inteiro:
+            self._regravar_enviados()
+            if self.estado.pop("itens", None) is not None:
+                self.guardar()
+        return itens
+
+    def _regravar_enviados(self) -> None:
+        provisorio = ENVIADOS.with_name(ENVIADOS.name + ".parcial")
+        provisorio.write_text(_linhas_de_envio(self.itens), encoding="utf-8")
+        provisorio.replace(ENVIADOS)
+
+    def anotar(self, novos: dict[str, dict[str, str]]) -> None:
+        self.itens |= novos
+        with ENVIADOS.open("a", encoding="utf-8") as saida:
+            saida.write(_linhas_de_envio(novos))
+
     def esquecer(self, codigo: str) -> None:
         """A remessa foi desfeita: o que foi nela pode ir de novo."""
         for e in self.estado["envios"]:
             if e["codigo"] == codigo:
                 e["desfeito"] = True
-        itens = self.estado["itens"]
-        self.estado["itens"] = {k: v for k, v in itens.items() if v["envio"] != codigo}
+        self.itens = {k: v for k, v in self.itens.items() if v["envio"] != codigo}
+        self._regravar_enviados()
         self.guardar()
 
     def conferir_desfeitas(self) -> None:
@@ -1051,7 +1093,7 @@ def _a_enviar(
     p: Pasta, nomes: list[str], conta: _Conta
 ) -> Iterator[tuple[str, str, str, dict[str, Any]]]:
     """(rota, id, marca, item) do que ainda não foi ou mudou."""
-    itens_ja, vistos = p.estado["itens"], Counter[str]()
+    itens_ja, vistos = p.itens, Counter[str]()
     for nome, f in p.folhas(nomes):
         if nome is None or nome not in p.grupos:
             conta.sem_grupo += 1
@@ -1132,10 +1174,13 @@ def enviar(p: Pasta, nomes: list[str], confirmado: bool, titulo: str | None) -> 
         return 0
     codigo: str | None = None
     lotes: dict[str, list[tuple[str, str, dict[str, Any]]]] = {}
+    pesos: Counter[str] = Counter()
+    dito = time.monotonic()
 
     def despachar(rota: str) -> None:
-        nonlocal codigo
+        nonlocal codigo, dito
         lote = lotes.pop(rota, [])
+        pesos.pop(rota, None)
         if not lote:
             return
         if codigo is None:
@@ -1144,22 +1189,27 @@ def enviar(p: Pasta, nomes: list[str], confirmado: bool, titulo: str | None) -> 
             codigo = str(captura._corpo(r)["codigo"])
             p.estado["envios"].append({"codigo": codigo, "quando": time.time()})
             p.guardar()
+        foram = {}
         for (chave, marca, item), erro in zip(lote, _mandar(p, rota, codigo, lote), strict=True):
             if erro:
                 conta.recusados.append(f"{chave.replace('|', ' ')}: {erro}")
                 conta.fora.append((item["_arquivo"], item["_grupo"], f"recusado: {erro}"))
             else:
-                ficou = {"marca": marca, "envio": codigo, "grupo": item["_grupo"]}
-                p.estado["itens"][chave] = ficou
-        p.guardar()
-        captura.avisar(f"  {sum(conta.novos.values())} lidos, {len(conta.recusados)} recusados")
+                foram[chave] = {"marca": marca, "envio": codigo, "grupo": item["_grupo"]}
+        p.anotar(foram)
+        if time.monotonic() > dito + 10:  # quem lê a tela pode ser uma IA: uma linha basta
+            dito = time.monotonic()
+            captura.avisar(f"  {sum(conta.novos.values())} lidos, {len(conta.recusados)} recusados")
 
     try:
         for rota, chave, marca, item in _a_enviar(p, nomes, conta):
+            peso = len(json.dumps(item, default=str))
+            if pesos[rota] + peso > captura.BYTES_POR_LOTE:
+                despachar(rota)
             lotes.setdefault(rota, []).append((chave, marca, item))
-            tamanho = sum(len(str(x[2])) for x in lotes[rota]) if rota == "/v1/brutos:lote" else 0
+            pesos[rota] += peso
             cheio = {"/v1/relacoes": 1, "/v1/brutos:lote": captura.POR_LOTE}.get(rota, POR_LOTE)
-            if len(lotes[rota]) >= cheio or tamanho > captura.BYTES_POR_LOTE:
+            if len(lotes[rota]) >= cheio:
                 despachar(rota)
         for rota in list(lotes):
             despachar(rota)
@@ -1211,7 +1261,8 @@ def _mandar(
     corpo = {"itens": limpos, "envio": codigo}
     r = p.servico.chamar("POST", rota, json=corpo)
     if r.status_code == 422 and len(lote) > 1:  # um item malformado não derruba os outros
-        return [_mandar(p, rota, codigo, [x])[0] for x in lote]
+        meio = len(lote) // 2
+        return [x for parte in (lote[:meio], lote[meio:]) for x in _mandar(p, rota, codigo, parte)]
     if r.status_code == 422:
         return [str(captura._detalhe(r))[:400]]
     d = captura._corpo(r)
@@ -1247,7 +1298,7 @@ def situacao(p: Pasta, codigo: str | None, esperar: int = 0) -> None:
         print("Nada foi enviado desta pasta ainda.")
         return
     por_alvo: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    for chave, x in p.estado["itens"].items():
+    for chave, x in p.itens.items():
         arquivo, _, alvo = chave.partition("|")
         por_alvo.setdefault((x["envio"], alvo.partition("|")[0]), []).append((arquivo, x["grupo"]))
     linhas: list[list[str]] = []

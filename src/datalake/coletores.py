@@ -46,7 +46,7 @@ _PASTA = Path(__file__).parent / "api" / "coletores"
 _DATALAKE = ["DATALAKE_URL", "DATALAKE_TOKEN"]
 PADRAO: dict[str, dict[str, Any]] = {
     "datajud": {
-        "versao": 2,
+        "versao": 3,
         "descricao": "API pública DataJud (CNJ): classe, assuntos, órgão e andamentos por número. "
         "Lê sozinho a chave pública vigente. Não traz partes nem valor, então não encerra um "
         "pedido de capa.",
@@ -58,7 +58,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         "comando": "uv run datajud.py {numeros} --enviar",
     },
     "djen": {
-        "versao": 3,
+        "versao": 4,
         "descricao": "API pública do DJEN (CNJ): publicações por processo, OAB, advogado ou "
         "parte. Só responde a acesso a partir do Brasil.",
         "fonte": "djen",
@@ -73,7 +73,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         },
     },
     "modelo_privado": {
-        "versao": 2,
+        "versao": 3,
         "descricao": "Modelo para começar o coletor de uma API privada: credencial no .env, "
         "repetição em queda de rede e entrega ao Datalake prontas.",
         "fonte": None,

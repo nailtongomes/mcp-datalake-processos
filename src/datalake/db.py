@@ -41,6 +41,8 @@ def _pragmas(settings: Settings) -> Any:
         cur.execute(f"PRAGMA synchronous={settings.sqlite_synchronous}")
         cur.execute(f"PRAGMA busy_timeout={int(settings.sqlite_busy_timeout_ms)}")
         cur.execute("PRAGMA foreign_keys=ON")
+        # Uma carga grande deixa o arquivo do WAL com o tamanho do pico, para sempre.
+        cur.execute(f"PRAGMA journal_size_limit={64 * 1024 * 1024}")
         cur.close()
 
     return on_connect
@@ -193,6 +195,7 @@ class Database:
         self._direto: Engine | None = None
         self._leituras = FilaDeLeitura()
         self._escritor = ThreadPoolExecutor(1, thread_name_prefix="escrita")
+        self._fundo = ThreadPoolExecutor(1, thread_name_prefix="fundo")
 
     @asynccontextmanager
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
@@ -215,7 +218,8 @@ class Database:
         Cada consulta por ``leitura()`` vai à thread e volta, e a cada volta espera a vez no laço:
         com o serviço ocupado, meia centena de consultas de 0,1 ms vira meio segundo. ``ler`` roda
         fora do laço: só pode esperar pelo banco e não pode mudar nada do serviço. ``fundo``: a
-        leitura é da esteira e não entra na fila de quem está esperando resposta."""
+        leitura é da esteira: nem entra na fila de quem espera resposta, nem ocupa a thread que
+        grava (D-208)."""
         if not self.settings.is_sqlite:
             async with self.leitura() as conn:
                 return await ler(conn)
@@ -228,7 +232,7 @@ class Database:
                 return _direto(conn, ler)
 
         if fundo:
-            return await asyncio.get_running_loop().run_in_executor(self._escritor, rodar)
+            return await asyncio.get_running_loop().run_in_executor(self._fundo, rodar)
         return await self._leituras.rodar(rodar)
 
     async def gravar_num_passo[T](
@@ -264,6 +268,7 @@ class Database:
         await self.engine.dispose()
         self._leituras.fechar()
         self._escritor.shutdown(wait=False, cancel_futures=True)
+        self._fundo.shutdown(wait=False, cancel_futures=True)
         if self._direto is not None:
             self._direto.dispose()
 

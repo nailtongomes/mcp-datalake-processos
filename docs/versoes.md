@@ -2,6 +2,39 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.29.0 • Carga grande sem parar
+
+Decisões: D-206 a D-209. Resolve a primeira parte da issue 88; o webhook por cliente fica para a próxima versão.
+
+### Pasta com 100 mil arquivos
+
+- `datalake.py`, `captura.py` e os coletores esperam o tempo que o serviço pede quando batem no limite por minuto, e continuam.
+  Antes desistiam depois de 30 segundos.
+- Os lotes passaram de 10 para até 250 capturas ou 20 MB.
+- O que já foi enviado fica em `.datalake/enviados.jsonl`, que só cresce. O arquivo de estado não é mais regravado a cada lote.
+- Um arquivo recusado não obriga a reenviar o lote um por um.
+
+Medido numa máquina de 4 processadores, com o limite padrão de 600 por minuto: 100 mil arquivos enviados em 5 minutos e meio, sem
+parar, e 100 mil fichas prontas uns 16 minutos depois, nenhuma perdida ou repetida.
+
+### No serviço
+
+- A leitura da esteira não segura mais a gravação de quem espera resposta.
+- Os processos dos parsers terminam junto com o serviço, mesmo num encerramento forçado.
+- O arquivo auxiliar do SQLite volta a 64 MB depois de uma carga grande.
+- "Há quantos dias", no resumo do processo, conta no horário de Brasília.
+
+### Atualização
+
+Faça o backup, baixe a imagem, ensaie se quiser e suba. Sem migração e sem variável nova. Nas pastas já ligadas, rode de novo o
+comando abaixo para baixar os programas novos; ele reaproveita o código de acesso:
+
+```bash
+uv run https://SEU-DATALAKE/datalake.py ligar
+```
+
+Coletor padrão que você salvou com alterações continua como está. Para ganhar a correção, parta da versão nova dele.
+
 ## 0.28.0 • Vermelho é problema, menos ferramentas
 
 Decisões: D-203 a D-205.

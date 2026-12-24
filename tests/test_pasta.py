@@ -332,6 +332,69 @@ def test_cai_no_meio_e_continua(mesa: Mesa, monkeypatch: pytest.MonkeyPatch) -> 
     assert "4 captura(s)" in mesa.rodar("situacao")
 
 
+def test_o_que_ja_foi_so_acrescenta_e_aguenta_queda(
+    mesa: Mesa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(6):
+        (mesa.pasta / f"{_cnj(i)}.html").write_text(_html(_cnj(i)))
+    mesa.rodar("olhar")
+    monkeypatch.setattr(captura, "POR_LOTE", 2)
+    casa = mesa.pasta / ".datalake"
+    regravou: list[str] = []
+    gravar = datalake._gravar
+    monkeypatch.setattr(
+        datalake, "_gravar", lambda c, d: (regravou.append(c.name), gravar(c, d))[1]
+    )
+    mesa.rodar("enviar", "--confirmado")
+    # Três lotes, e o estado só é regravado ao abrir a remessa e no fim.
+    assert regravou.count("estado.json") == 2
+    enviados = casa / "enviados.jsonl"
+    linhas = enviados.read_text().splitlines()
+    assert len(linhas) == 6 and "itens" not in json.loads((casa / "estado.json").read_text())
+
+    # Caiu escrevendo a última linha: esse arquivo vai de novo, os outros não.
+    enviados.write_text("\n".join(linhas)[:-20])
+    assert "5 já enviado(s)" in mesa.rodar("enviar")
+    mesa.rodar("enviar", "--confirmado")
+    assert len(enviados.read_text().splitlines()) == 6
+    assert "Nada novo" in mesa.rodar("enviar", "--confirmado")
+
+
+def test_a_pasta_ligada_na_versao_anterior_continua(mesa: Mesa) -> None:
+    for i in range(3):
+        (mesa.pasta / f"{_cnj(i)}.html").write_text(_html(_cnj(i)))
+    mesa.rodar("olhar")
+    mesa.rodar("enviar", "--confirmado")
+    casa = mesa.pasta / ".datalake"
+    linhas = [json.loads(x) for x in (casa / "enviados.jsonl").read_text().splitlines()]
+    estado = json.loads((casa / "estado.json").read_text())
+    estado["itens"] = {k: {"marca": m, "envio": e, "grupo": g} for k, m, e, g in linhas}
+    (casa / "estado.json").write_text(json.dumps(estado))
+    (casa / "enviados.jsonl").unlink()
+    mesa.enviado.clear()
+    assert "Nada novo" in mesa.rodar("enviar", "--confirmado")
+    assert "/v1/brutos:lote" not in mesa.gravou()
+    assert len((casa / "enviados.jsonl").read_text().splitlines()) == 3
+    assert "itens" not in json.loads((casa / "estado.json").read_text())
+
+
+def test_um_item_recusado_nao_vira_um_envio_por_item(mesa: Mesa) -> None:
+    class Servico:
+        vezes = 0
+
+        def chamar(self, _: str, __: str, json: dict[str, Any]) -> httpx.Response:
+            self.vezes += 1
+            if any(i["n"] == 77 for i in json["itens"]):
+                return httpx.Response(422, json={"detail": "não serve"})
+            return httpx.Response(200, json={"resultados": [{} for _ in json["itens"]]})
+
+    pasta = datalake.Pasta(mesa.pasta)
+    pasta._servico = s = Servico()
+    lote = [(str(n), "", {"n": n}) for n in range(250)]
+    erros = datalake._mandar(pasta, "/v1/brutos:lote", "x", lote)
+    assert [n for n, e in enumerate(erros) if e] == [77] and s.vezes < 20
+
+
 def test_conversor_proprio(mesa: Mesa) -> None:
     dados = [{"doc": {"p": _cnj(i)}, "eventos": [f"0{i}/12/2026 Juntada"]} for i in (1, 2)]
     (mesa.pasta / "meu.json").write_text(json.dumps(dados))

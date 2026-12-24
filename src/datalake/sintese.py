@@ -8,7 +8,7 @@ está nos andamentos, não uma opinião sobre o caso.
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from .ficha import (
@@ -24,6 +24,7 @@ from .ficha import (
     linhas_da_intimacao,
     suspeito,
 )
+from .pausas import BRASIL
 
 MARCOS = 5
 INDICADORES = 6
@@ -55,7 +56,9 @@ def _dia(valor: Any) -> str:
 
 def _parado(valor: Any, agora: float) -> str:
     try:
-        dias = (date.fromtimestamp(agora) - date.fromisoformat(str(valor)[:10])).days
+        dias = (
+            datetime.fromtimestamp(agora, BRASIL).date() - date.fromisoformat(str(valor)[:10])
+        ).days
     except ValueError:
         return ""
     return f", há {dias} dia(s)" if dias >= 0 else ""
