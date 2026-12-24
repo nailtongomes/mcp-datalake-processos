@@ -6,6 +6,7 @@ import time
 from typing import Any, Literal
 
 from fastapi import FastAPI, Query
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import contatos, pessoas
 from ...pipeline import NaoEncontrado
@@ -31,8 +32,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
         Nome não junta pessoas (D-57): duas linhas com o mesmo nome podem ser homônimos.
         Advogado com mais de uma OAB é uma linha, com todas em ``oabs`` (D-109)."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             itens = await pessoas.buscar(conn, nome, ident.escopo, limite)
+            return itens
+
+        itens = await servicos.db.num_passo(ler)
         return {"itens": itens}
 
     @app.get("/v1/pessoas/homonimos", tags=["pessoas"])
@@ -42,15 +47,22 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Nomes com mais de um documento, ou com e sem documento: a fila do curador."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await pessoas.homonimos(conn, limite, depois_de)
+
+        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/pessoas/{chave}", tags=["pessoas"])
     async def ver_pessoa(chave: str, ident: Identidade = leitor) -> dict[str, Any]:
         """CPF, CNPJ ou OAB: nomes como aparecem, papéis e quantos processos (leitor: só na
         carteira dele; fora dela, 404 como se não existisse)."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             achada = await pessoas.pessoa(conn, chave_da_pessoa(chave), ident.escopo)
+            return achada
+
+        achada: dict[str, Any] | None = await servicos.db.num_passo(ler)
         if achada is None:
             raise NaoEncontrado("nenhum processo com esta pessoa")
         return achada
@@ -70,7 +82,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         advogado anterior, saem os processos onde habilitar — os da capa (``advogado``) e os
         que a descoberta achou antes de a capa chegar (``busca``)."""
         alvo = chave_da_pessoa(chave)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             r = await pessoas.processos_da_pessoa(
                 conn, alvo, ident.escopo, polo, papel, depois_de, limite
             )
@@ -78,6 +91,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             # é 404; lista vazia só quando a pessoa existe e o filtro ou a página não trouxe.
             if not r["itens"] and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
                 raise NaoEncontrado("nenhum processo com esta pessoa")
+            return r
+
+        r = await servicos.db.num_passo(ler)
         return r
 
     @app.get("/v1/pessoas/{chave}/varreduras", tags=["pessoas"])
@@ -87,11 +103,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Histórico das varreduras por este CPF, CNPJ ou OAB (D-66), da mais nova para a mais
         velha: total informado pela fonte, achados, novos e variação desde a anterior."""
         alvo = chave_da_pessoa(chave)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
                 raise NaoEncontrado("nenhum processo com esta pessoa")
             chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
             return {"chave": alvo, "varreduras": await pessoas.varreduras(conn, chaves, limite)}
+
+        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
     async def perfil_da_pessoa(
@@ -144,11 +163,15 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Cada leitura fica na auditoria, com a finalidade informada. Leitor: só de quem aparece
         num processo da carteira dele (fora dela, 404, D-64)."""
         alvo = chave_da_pessoa(chave)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
                 raise NaoEncontrado("nenhum processo com esta pessoa")
             chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
             lista = await contatos.da_pessoa(conn, chaves)
+            return lista
+
+        lista = await servicos.db.num_passo(ler)
         await auditar(
             servicos,
             ident,

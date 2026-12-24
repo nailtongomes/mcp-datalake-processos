@@ -104,6 +104,12 @@ uv run ruff format src tests pacotes examples
 ./verificar.sh
 ```
 
+Só as provas críticas, que tentam quebrar o serviço e o comparam com a última versão publicada (D-199):
+
+```bash
+./verificar.sh provas
+```
+
 ### Com dados da produção (D-120)
 
 O curador gera o **link do dia** em Operação › Manutenção › Amostras. Ele traz poucos processos reais, de formatos

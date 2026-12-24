@@ -71,6 +71,22 @@ jobs:
         if: always()
         run: cat estresse.md >> "$GITHUB_STEP_SUMMARY" || true
 
+  # Tenta quebrar o serviço e mede as leituras ao lado da última versão publicada (D-199).
+  provas:
+    name: provas críticas e versão anterior
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: ./verificar.sh provas --relatorio provas.md
+      - name: publica o resultado
+        if: always()
+        run: cat provas.md >> "$GITHUB_STEP_SUMMARY" || true
+
   imagem:
     name: build da imagem
     runs-on: ubuntu-24.04

@@ -33,6 +33,10 @@ from typing import Any
 
 CONCORRENCIA = 2
 MAX_BYTES = 20 * 1024 * 1024
+# Nenhum texto montado pela consulta passa disto, e o SQLite do processo inteiro não passa do teto:
+# ``printf('%.*c', 900000000, 'x')`` ocupava 1 GB antes de o tempo cortar (D-195).
+MAX_TEXTO = 32 * 1024 * 1024
+MEMORIA_SQLITE = 512 * 1024 * 1024
 
 VISOES: dict[str, dict[str, Any]] = {
     "processos": {
@@ -280,6 +284,8 @@ class Escopo:
 
 def _abrir(arquivo: Path, escopo: Escopo, prazo: float) -> sqlite3.Connection:
     conn = sqlite3.connect(f"file:{arquivo}?mode=ro", uri=True, check_same_thread=False)
+    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_TEXTO)
+    conn.execute(f"PRAGMA hard_heap_limit = {MEMORIA_SQLITE}")
     conn.execute("PRAGMA temp_store = MEMORY")
     for comando in _ddl(escopo.carteira is not None):
         conn.execute(comando)
@@ -288,7 +294,7 @@ def _abrir(arquivo: Path, escopo: Escopo, prazo: float) -> sqlite3.Connection:
         conn.executemany("INSERT INTO temp._etiquetas VALUES (?)", ((e,) for e in escopo.etiquetas))
     conn.execute("PRAGMA query_only = ON")
     conn.set_authorizer(_autorizador)
-    conn.set_progress_handler(lambda: 1 if time.monotonic() > prazo else 0, 20_000)
+    conn.set_progress_handler(lambda: 1 if time.monotonic() > prazo else 0, 1_000)
     return conn
 
 
@@ -309,20 +315,12 @@ def _executar(
         linhas: list[list[Any]] = []
         tamanho = 0
         truncado = False
-        while len(linhas) < limite:
-            lote = cursor.fetchmany(min(500, limite - len(linhas)))
-            if not lote:
+        for linha in cursor:  # uma por vez: 500 linhas largas de uma vez não cabem na memória
+            tamanho += sum(len(v) if isinstance(v, str | bytes) else 8 for v in linha)
+            if len(linhas) == limite or tamanho > MAX_BYTES:
+                truncado = True
                 break
-            for linha in lote:
-                tamanho += sum(len(v) if isinstance(v, str | bytes) else 8 for v in linha)
-                if tamanho > MAX_BYTES:
-                    truncado = True
-                    break
-                linhas.append([v.hex() if isinstance(v, bytes) else v for v in linha])
-            if truncado:
-                break
-        else:
-            truncado = cursor.fetchone() is not None
+            linhas.append([v.hex() if isinstance(v, bytes) else v for v in linha])
         return {
             "colunas": colunas,
             "linhas": linhas,
@@ -330,6 +328,10 @@ def _executar(
             "truncado": truncado,
             "ms": round((time.monotonic() - inicio) * 1000),
         }
+    except (MemoryError, sqlite3.DataError) as exc:  # "string or blob too big"
+        raise ConsultaInvalida(
+            "a consulta usa memória demais: monte textos menores, agregue ou restrinja"
+        ) from exc
     except sqlite3.OperationalError as exc:
         if "interrupted" in str(exc):
             raise ConsultaInvalida(f"passou de {segundos:g} s: restrinja ou agregue") from exc

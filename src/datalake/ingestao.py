@@ -11,7 +11,7 @@ import json
 import time
 import zlib
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, insert, select, update
@@ -27,6 +27,8 @@ from .formatos import Formato, assinatura, detectar, trecho
 from .hashing import hash_bruto
 from .pedidos import atender_repetido
 from .schema import acessos, brutos, conteudos
+
+FOLGA_RELOGIO = 600  # segundos: relógio do robô um pouco adiantado (D-193)
 
 
 class ItemInvalido(ValueError):
@@ -63,6 +65,25 @@ class Preparado:
     truncado_de: int | None = None  # bytes originais, quando o texto passou do limite
 
 
+def _conferir_data(entrada: Entrada) -> None:
+    """A captura mais nova vence as outras: com a data no futuro, venceria todas as seguintes e a
+    ficha pararia no tempo sem erro nenhum (D-193)."""
+    if entrada.capturado_em is None:
+        return
+    try:
+        instante = entrada.capturado_em.timestamp()
+    except (OverflowError, OSError) as exc:  # ano 1 ou 9999 com fuso
+        raise ItemInvalido("capturado_em fora do calendário: confira a data") from exc
+    agora = time.time()
+    if instante > agora + FOLGA_RELOGIO:
+        raise ItemInvalido(
+            f"capturado_em no futuro ({entrada.capturado_em.isoformat()}): confira o relógio e o "
+            "fuso de quem captura, ou omita o campo"
+        )
+    if instante > agora:
+        entrada.capturado_em = datetime.fromtimestamp(agora, UTC)
+
+
 def preparar(
     entrada: Entrada,
     settings: Settings,
@@ -75,6 +96,7 @@ def preparar(
         or entrada.capturado_em.timestamp() > time.time()
     ):
         raise ItemInvalido("carga histórica exige capturado_em passado com fuso")
+    _conferir_data(entrada)
     chave = parse_chave(entrada.chave)
     validas, ignoradas = etiquetas_da_captura(entrada.etiquetas)
     entrada.etiquetas = validas

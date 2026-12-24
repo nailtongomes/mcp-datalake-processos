@@ -226,10 +226,14 @@ def registrar(
         páginas. A ficha em Markdown mostra só os principais; aqui está o resto, com o texto
         inteiro. Item sem data só aparece sem filtro de data."""
         nome = normalizar_entidade(entidade)
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             c = None
             if ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo):
                 c = await consultas.consolidado(conn, nome)
+            return c
+
+        c = await db.num_passo(ler)
         if c is None:
             raise NaoEncontrado("nada publicado para esta entidade")
         return leitura.andamentos(
@@ -251,10 +255,11 @@ def registrar(
         pedidos = list(dict.fromkeys(n.strip() for n in numeros.split(",") if n.strip()))
         if not 1 <= len(pedidos) <= MAX_FICHAS:
             raise HTTPException(422, f"informe de 1 a {MAX_FICHAS} números, separados por vírgula")
-        itens: list[dict[str, Any]] = []
-        faltam: list[str] = []
-        gasto = 0
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
+            itens: list[dict[str, Any]] = []
+            faltam: list[str] = []
+            gasto = 0
             nomes = {p: normalizar_entidade(p) for p in pedidos}
             visiveis = [
                 n
@@ -311,6 +316,9 @@ def registrar(
                     if motivo
                     else {"numero": nome, "estado": "nao_encontrada", **em_pe.get(nome, {})}
                 )
+            return itens, faltam
+
+        itens, faltam = await db.num_passo(ler)
         contagem: dict[str, int] = {}
         for i in itens:
             contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1

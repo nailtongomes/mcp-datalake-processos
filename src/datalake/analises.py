@@ -119,6 +119,8 @@ class Filtro:
         if self.polo and not (self.documento or self.oab):
             raise ValueError("polo vai junto com documento ou oab")
         self.chaves_pessoa()
+        if self.falta:
+            faltas.condicao(self.falta)
         if self.fase and comparavel(self.fase) not in _FASES:
             raise ValueError(f"fase: {' | '.join(FASES)}")
         for nome in self.tem:
@@ -650,9 +652,13 @@ async def linhas(
             .limit(tamanho),
             cliente,
         )
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection, consulta: Select[Any] = consulta) -> Any:
             lote = (await conn.execute(consulta)).all()
             rotulos = await _rotulos(conn, [r.entidade for r in lote], cliente)
+            return lote, rotulos
+
+        lote, rotulos = await db.num_passo(ler)
         for r in lote:
             yield colunas.linha(r.entidade, r.resumo or {}, rotulos.get(r.entidade, []))
         entregues += len(lote)
@@ -757,8 +763,12 @@ async def contar_sql(
         cliente,
         inteiras,
     )
-    async with db.leitura() as conn:
+
+    async def ler(conn: AsyncConnection) -> Any:
         linhas_sql = (await conn.execute(consulta)).all()
+        return linhas_sql
+
+    linhas_sql = await db.num_passo(ler)
     grupos: dict[tuple[str, ...], dict[str, Any]] = {}
     for linha in linhas_sql:
         valores = []
@@ -847,8 +857,12 @@ async def itens(
             .limit(tamanho),
             cliente,
         )
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection, consulta: Select[Any] = consulta) -> Any:
             lote = (await conn.execute(consulta)).all()
+            return lote
+
+        lote = await db.num_passo(ler)
         for r in lote:
             for item in _itens_de(json.loads(r.pedaco or "null"), lista):
                 yield {"entidade": r.entidade, **item}
@@ -889,9 +903,13 @@ async def fichas(
             .limit(tamanho),
             cliente,
         )
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection, consulta: Select[Any] = consulta) -> Any:
             lote = (await conn.execute(consulta)).all()
             rotulos = await _rotulos(conn, [r.entidade for r in lote], cliente)
+            return lote, rotulos
+
+        lote, rotulos = await db.num_passo(ler)
         for r in lote:
             yield {
                 "entidade": r.entidade,

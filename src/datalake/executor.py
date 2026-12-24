@@ -28,6 +28,7 @@ from .biblioteca import Candidato
 from .limpeza_html import limpar_html
 
 _MEMORIA_BYTES = 512 * 1024 * 1024
+SAIDA_BYTES = 8 * 1024 * 1024  # o dict que um script devolve, em JSON
 _cache: dict[str, ModuleType] = {}
 
 # Eventos de auditoria (PEP 578) que um script nunca precisa disparar.
@@ -145,7 +146,10 @@ def classificar(item: str, candidatos: list[dict[str, Any]]) -> dict[str, Any]:
     base = {"script": escolhido["nome"], "versao": escolhido["versao"], "sha": escolhido["sha"]}
     try:
         dados = _modulo(escolhido["nome"], escolhido["sha"], escolhido["codigo"]).extrai(item)
-        json.dumps(dados)
+        # O limite vale aqui, antes de a saída atravessar para o processo da API (D-195).
+        texto = json.dumps(dados, ensure_ascii=False)
+        if len(texto.encode("utf-8", "surrogatepass")) > SAIDA_BYTES:
+            raise MemoryError(f"a saída passou de {SAIDA_BYTES // 1024**2} MB")
     except Exception as exc:
         return {"status": "excecao", **base, "erro": f"extrai: {_erro(exc)}"}
     return {"status": "ok", **base, "dados": dados}

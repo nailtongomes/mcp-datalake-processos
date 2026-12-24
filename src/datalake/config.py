@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
     # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
     limite_por_minuto: int = 600  # D-77: ligado por padrão; 0 = só observar (D-55)
+    # Tentativas com código errado, por endereço e por minuto (D-196). 0 = sem freio.
+    falhas_por_minuto: int = 30
+    # Corpo de requisição parado há tantos segundos: a conexão é fechada (D-196).
+    corpo_parado_seconds: float = 30
 
     # --- Ingestão --------------------------------------------------------
     # Texto/HTML acima disso é cortado (o começo fica); JSON acima disso é recusado (D-46).

@@ -16,12 +16,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import insert
+from sqlalchemy.exc import DBAPIError
 from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import __version__, backup, pedidos, profundidade, radar, remoto, telemetria, trocas
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
 from ..config import Settings
+from ..db import disco_cheio
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
 from ..schema import auditoria
@@ -45,6 +47,7 @@ from . import tarefas as tarefas_dos_agentes
 from . import textos as rotas_de_texto
 from .auth import Autenticador
 from .portal import router as portal_router
+from .porteiro import Porteiro
 from .rotas.apoio import Contexto, auditar, rota_de
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
@@ -208,6 +211,8 @@ def create_app(
         )
         return resposta
 
+    app.add_middleware(Porteiro, settings=settings, autenticador=app.state.autenticador)
+
     @app.exception_handler(RequestValidationError)
     async def _validacao(request: Request, exc: RequestValidationError) -> Response:
         # Só local e tipo do erro: a mensagem do pydantic repete o valor recebido.
@@ -244,6 +249,30 @@ def create_app(
     async def _valor(request: Request, exc: ValueError) -> JSONResponse:
         medidor.recusa(rota_de(request), str(exc))
         return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(OverflowError)
+    async def _fora_da_faixa(request: Request, exc: OverflowError) -> JSONResponse:
+        # Número que não cabe no banco ou data fora do calendário (9999-12-31 mais um dia).
+        medidor.recusa(rota_de(request), "número ou data fora da faixa")
+        return JSONResponse(
+            {"detail": "número ou data fora da faixa aceita: confira os valores enviados"},
+            status_code=422,
+        )
+
+    @app.exception_handler(DBAPIError)
+    async def _banco(request: Request, exc: DBAPIError) -> JSONResponse:
+        if not disco_cheio(exc):
+            raise exc
+        medidor.recusa(rota_de(request), "sem espaço em disco (507)")
+        log.error("sem espaço em disco: gravação recusada em %s", rota_de(request))
+        return JSONResponse(
+            {
+                "detail": "o servidor está sem espaço em disco e não gravou nada deste pedido. As "
+                "consultas continuam. Guarde o que ia enviar e tente de novo em alguns minutos"
+            },
+            status_code=507,
+            headers={"Retry-After": "300"},
+        )
 
     atender = compartilhar.registrar(app, servicos)
     obter.registrar(app, servicos, atender, auditar)

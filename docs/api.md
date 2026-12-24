@@ -6,6 +6,10 @@ As rotas e o que cada uma faz. O contrato completo, com campos e respostas, est�
 
 Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 
+Recusas que valem em toda rota: 408, o envio parou no meio; 413, corpo grande demais; 422, número, data ou campo inválido
+(`capturado_em` no futuro também); 429, chamadas demais ou código errado em série; 507, servidor sem espaço. Em 429 e 507,
+espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
+
 | Método e rota | Papel | Para quê |
 |---|---|---|
 | `GET /v1/telemetria` | **público** | Retrato agregado + melhorias priorizadas; `?falhar=true`: 503 no crítico (D-41) |
@@ -35,7 +39,7 @@ Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&fase=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
 | `GET /v1/eventos?desde=&desde_data=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo` |
 | `GET /v1/eventos/resumo?horas=&desde_data=&etiqueta=` | leitor, ia | O dia numa chamada (D-156): um processo por linha, no grupo da novidade mais importante |
-| `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `incompleta` (sem capa ou andamentos), `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70) |
+| `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `incompleta` (sem capa ou andamentos), `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70). Leitor: só a carteira; o resto é `inexistente` (D-197) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |

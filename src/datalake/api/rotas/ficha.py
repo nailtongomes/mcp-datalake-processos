@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, modelos
 from ...chaves import normalizar_entidade, numero_errado
@@ -30,10 +31,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/entidades/{entidade:path}/ab2l")
     async def ficha_ab2l(entidade: str, ident: Identidade = leitor) -> dict[str, Any]:
         nome = normalizar_entidade(entidade)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             nota = await consultas.nota_entidade(
                 conn, nome, cliente=ident.escopo, bib=servicos.biblioteca
             )
+            return nota
+
+        nota = await servicos.db.num_passo(ler)
         if not nota.get("consolidado"):
             raise NaoEncontrado("ficha não encontrada")
         return {"dados": ab2l.exportar(nome, nota["consolidado"])}
@@ -52,12 +57,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Índice de documentos enxuto para o robô: ids em cada sistema, links estáveis e onde o
         processo está em cada sistema. Mais recente primeiro."""
         nome = normalizar_entidade(entidade)
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             # Leitor: o processo inteiro, se ele o enxerga (D-64).
             if ident.escopo is None or await conhecimento.visivel(conn, nome, ident.escopo):
                 c = await consultas.consolidado(conn, nome)
             else:
                 c = None
+            return c
+
+        c = await servicos.db.num_passo(ler)
         if c is None:
             raise NaoEncontrado("nada consolidado para esta entidade")
         return consultas.filtrar_documentos(
@@ -71,9 +80,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         _: Identidade = navegador,
     ) -> dict[str, Any]:
         """Do id interno de um sistema (a tela não mostra o CNJ) para a entidade."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> Any:
             nome = await conhecimento.localizar(conn, sistema, id_interno)
             c = await consultas.consolidado(conn, nome) if nome else None
+            return nome, c
+
+        nome, c = await servicos.db.num_passo(ler)
         if nome is None:
             raise NaoEncontrado("nenhum processo com este id neste sistema")
         return {"entidade": nome, "acessos": (c or {}).get("listas", {}).get("acessos", [])}
@@ -111,24 +124,26 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
         Acompanhar sem baixar de novo: guarde o ``ETag`` e mande em ``If-None-Match``; sem
         mudança, volta 304 sem corpo. ``X-Datalake-Ultima-Captura`` vem nos dois casos."""
-        async with servicos.db.leitura() as conn:
+        nome = normalizar_entidade(entidade)
+
+        async def ler(conn: AsyncConnection) -> tuple[Any, dict[str, Any], Any]:
+            pedido = None
             pronto = (
                 await consumo.modelo_de(conn, servicos.biblioteca, ident, cliente)
                 if formato == "modelo"
                 else None
             )
             nota = await consultas.nota_entidade(
-                conn,
-                normalizar_entidade(entidade),
-                cliente=ident.escopo,
-                bib=servicos.biblioteca,
+                conn, nome, cliente=ident.escopo, bib=servicos.biblioteca
             )
             if nota.get("consolidado"):
                 nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
                 nota["falta"] = faltas.da_ficha(nota)
             else:
-                nome = nota["entidade"]
                 pedido = (await entrega.andamento(conn, [nome], ident.escopo)).get(nome)
+            return pronto, nota, pedido
+
+        pronto, nota, pedido = await servicos.db.num_passo(ler)
         if not nota.get("consolidado"):
             # Com captura esperando, a pendência já conta à equipe o que há de errado.
             if numero_errado(nota["entidade"]) and not nota.get("pendentes"):

@@ -5,6 +5,7 @@
 #   ./verificar.sh qualidade    formatação, lint, tipos e biblioteca
 #   ./verificar.sh testes 2/4   uma das quatro partes da suíte (é o que cada máquina do CI roda)
 #   ./verificar.sh estresse 1/3 parte dos cenários de carga, no tamanho de DATALAKE_ESTRESSE_ESCALA
+#   ./verificar.sh provas       tenta quebrar o serviço e o compara com a última versão publicada
 #
 # PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164). Os cenários de
 # carga medem tempo de resposta: rodam depois, um de cada vez, com a máquina só para eles (D-175).
@@ -60,10 +61,17 @@ estresse() {
   uv run --no-sync pytest -s -p no:cacheprovider $casos
 }
 
+# Queda, disco cheio, corrida, entrada torta, atualização e velocidade contra a versão anterior
+# (D-199). Aceita o nome das provas e as opções de tests/provas.py.
+provas() {
+  uv run --no-sync python -m tests.provas "$@"
+}
+
 case "${1:-tudo}" in
   qualidade) qualidade ;;
   testes) testes "${2:-1/1}" ;;
   estresse) estresse "${2:-1/1}" ;;
+  provas) provas "${@:2}" ;;
   tudo)
     saida=$(mktemp -d)
     trap 'rm -rf "$saida"' EXIT
@@ -92,10 +100,17 @@ case "${1:-tudo}" in
       echo "FALHOU estresse"
       tail -n 60 "$saida/estresse"
     fi
+    if provas >"$saida/provas" 2>&1; then
+      echo "ok     provas: $(tail -n 1 "$saida/provas")"
+    else
+      erro=1
+      echo "FALHOU provas"
+      tail -n 60 "$saida/provas"
+    fi
     exit $erro
     ;;
   *)
-    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL | estresse PARTE/TOTAL]" >&2
+    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL | estresse PARTE/TOTAL | provas]" >&2
     exit 2
     ;;
 esac

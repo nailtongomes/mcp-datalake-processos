@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
@@ -11,13 +12,20 @@ from fastapi import FastAPI, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from ... import analises, conhecimento, depara, modelos
-from ...analises import Colunas
+from ...analises import Colunas, Filtro
+from ...consolidacao import comparavel
 from ...ficha import ficha_markdown
 from .. import consumo
 from ..auth import Identidade
 from ..entradas import ListaIn
 from .apoio import Contexto, auditar
 from .filtros import FiltroQuery, e_numero, lista_param, sem_vazios, serializar
+
+
+def _recorte(filtro: Filtro) -> str:
+    """O pedaço do nome do arquivo que diz o recorte. Vai num cabeçalho: só letra, número e "_",
+    ou uma etiqueta com acento ou quebra de linha derrubaria a resposta."""
+    return re.sub(r"[^a-z0-9_-]+", "_", comparavel(filtro.etiqueta or "base")).strip("_")[:80]
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -58,7 +66,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             dados = ("\n".join(bloco) + "\n").encode() if bloco else b""
             yield (z.parte(dados) + z.fim()) if z else dados
 
-        nome = f"{lista}-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.jsonl"
+        nome = f"{lista}-{_recorte(filtro)}-{time.strftime('%Y%m%d')}.jsonl"
         return StreamingResponse(
             corpo(),
             media_type="application/gzip" if gzip else "application/x-ndjson",
@@ -142,7 +150,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 yield z.fim()
 
         extensao = {"md": "md", "modelo_csv": "csv"}.get(formato, "jsonl")
-        nome = f"fichas-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}.{extensao}"
+        nome = f"fichas-{_recorte(filtro)}-{time.strftime('%Y%m%d')}.{extensao}"
         tipo_midia = {"md": "text/markdown", "csv": "text/csv; charset=utf-8"}.get(
             extensao, "application/x-ndjson"
         )
@@ -275,7 +283,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             if bloco:
                 yield serializar(bloco, cols.nomes, formato, sep)
 
-        nome = f"analise-{filtro.etiqueta or 'base'}-{time.strftime('%Y%m%d')}"
+        nome = f"analise-{_recorte(filtro)}-{time.strftime('%Y%m%d')}"
         tipo = "text/csv; charset=utf-8" if formato == "csv" else "application/x-ndjson"
         extensao = "csv" if formato == "csv" else "jsonl"
         return StreamingResponse(

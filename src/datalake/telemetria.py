@@ -59,6 +59,7 @@ def mascarar(texto: str, limite: int = 120) -> str:
 
 
 # Alertas de consumo (D-55): só observação; o teto 429 é opcional.
+DISCO_CRITICO = 1024**3  # abaixo de 1 GB livre, a próxima falha é por espaço
 PICO_ALERTA = 600  # requisições por minuto de um token
 FALHAS_ALERTA = 50
 
@@ -608,6 +609,28 @@ def _infra(settings: Settings) -> dict[str, Any]:
 # --- Melhorias ------------------------------------------------------------------------------
 
 
+def _disco(infra: dict[str, Any]) -> dict[str, Any] | None:
+    """Antes de faltar (D-194): a proporção engana nos dois sentidos, então também conta o espaço
+    que o próximo backup ou atualização vai usar, perto do tamanho do banco."""
+    livre, livres = infra["disco"].get("livre_pct"), infra["disco"].get("livre_bytes")
+    if livre is None:
+        return None
+    acabando = livre < 5 or (livres is not None and livres < DISCO_CRITICO)
+    folga = max(DISCO_CRITICO * 2, infra.get("banco_bytes") or 0)
+    if not acabando and livre >= 15 and (livres is None or livres >= folga):
+        return None
+    resta = f"{livre}% livre" + (f" ({livres / 1024**3:.1f} GB)" if livres is not None else "")
+    return _m(
+        "disco",
+        "alta" if acabando else "media",
+        f"Disco com {resta}",
+        "Sem espaço, o serviço para de receber capturas (507). Apague backups antigos "
+        "(BACKUP_MANTER), reduza DATALAKE_RETENCAO_BRUTO_SECONDS ou aumente o disco.",
+        {"livre_pct": livre, "livre_bytes": livres},
+        None,
+    )
+
+
 def _m(
     codigo: str, gravidade: str, titulo: str, acao: str, evidencia: dict[str, Any], rota: str | None
 ) -> dict[str, Any]:
@@ -941,18 +964,8 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 None,
             )
         )
-    livre = infra["disco"].get("livre_pct")
-    if livre is not None and livre < 15:
-        saida.append(
-            _m(
-                "disco",
-                "alta" if livre < 5 else "media",
-                f"Disco com {livre}% livre",
-                "Reduzir DATALAKE_RETENCAO_BRUTO_SECONDS, BACKUP_MANTER ou aumentar o disco.",
-                {"livre_pct": livre},
-                None,
-            )
-        )
+    if aviso := _disco(infra):
+        saida.append(aviso)
 
     ordem = {g: i for i, g in enumerate(GRAVIDADES)}
     saida.sort(key=lambda m: ordem[m["gravidade"]])

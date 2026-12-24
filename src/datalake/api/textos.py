@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Query
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import consultas, textos
 from ..chaves import normalizar_oab
@@ -40,7 +41,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         """Procura dentro das publicações, dos andamentos e do texto dos arquivos (petição inicial
         e documentos). Um item por processo, com até 3 trechos; as palavras precisam estar no
         mesmo texto. Arquivo não tem data: com ``desde``, só publicações e andamentos."""
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await textos.buscar(
                 conn,
                 q,
@@ -51,6 +53,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 limite=limite,
                 inicio=inicio,
             )
+
+        return await db.num_passo(ler)
 
     @app.get("/v1/intimacoes", tags=["consumo"])
     async def intimacoes(
@@ -68,7 +72,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         if oab and (advogado := normalizar_oab(oab)) is None:
             raise ValueError("oab: use UF e número (RN12345 ou 12345/RN)")
         desde = datetime.fromtimestamp(time.time() - dias * DIA, UTC).date().isoformat()
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await consultas.intimacoes_com_prazo(
                 conn,
                 cliente=ident.escopo,
@@ -78,6 +83,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 limite=limite,
                 inicio=inicio,
             )
+
+        return await db.num_passo(ler)
 
     @app.get("/v1/audiencias", tags=["consumo"])
     async def audiencias(
@@ -93,7 +100,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         a data anotada precisa saber."""
         hoje = datetime.now(BRASIL).date()
         inicio_em = date.fromisoformat(de) if de else hoje
-        async with db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await consultas.agenda_de_audiencias(
                 conn,
                 cliente=ident.escopo,
@@ -103,3 +111,5 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 limite=limite,
                 inicio=inicio,
             )
+
+        return await db.num_passo(ler)

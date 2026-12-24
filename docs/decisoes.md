@@ -2210,3 +2210,62 @@ Completa D-174. Agente faz o que está escrito: uma receita ainda mandava criar 
 - Acesso novo nasce no painel ou em `POST /v1/compartilhamentos`. `DATALAKE_TOKENS_ARQUIVO` (D-55) continua funcionando para quem
   usa, mas não é mais ensinado.
 - O teste confere que toda rota, ferramenta, argumento e variável citada num guia ou receita existe.
+
+## Aguentar o tranco (0.26.0)
+
+Um roteiro de 36 provas tentou quebrar a 0.25.0. Nenhuma captura aceita se perdeu e nenhum cliente leu o processo do outro.
+O que cedeu virou as decisões abaixo.
+
+**D-193. Data no futuro não entra.**
+Completa D-22. A captura mais recente vence. Uma com data de 2099 vencia todas as seguintes, para sempre.
+
+- `capturado_em` mais de dez minutos à frente do relógio do serviço é recusado com 422, em toda porta de entrada. Até dez
+  minutos é relógio desacertado: vale a hora em que chegou.
+- A migração `0025` procura as que já entraram, troca a data pela da chegada e junta de novo só essas fichas. Capturas que
+  tinham perdido para elas voltam à fila.
+
+**D-194. Disco cheio é espera, não é erro.**
+- Sem espaço, a escrita responde 507 com `Retry-After`, e a leitura continua. O que recebeu 202 espera na fila e é publicado
+  quando houver espaço, sem ninguém reiniciar nada.
+- **Hoje** avisa antes: aviso com menos de 15% livres ou menos que o tamanho do banco (uma atualização pode precisar dele);
+  urgente com menos de 5% ou de 1 GB.
+- Uma captura que derruba a publicação três vezes, por motivo que não é do banco, sai da fila e vira pendência com o motivo.
+  Antes, segurava as outras.
+
+**D-195. Consulta e script têm teto de memória.**
+Completa D-08 e D-47. O tempo já tinha teto; a memória, não.
+
+- Consulta SQL: 512 MB para o SQLite inteiro e 32 MB por valor. Acima disso, 422 dizendo que a consulta usa memória demais.
+- Script: a saída para em 8 MB. O ensaio termina na primeira amostra que estoura, em vez de repetir o estouro em todas.
+
+**D-196. Quem erra o código em série espera; quem começa um envio e para é desligado.**
+Completa D-77.
+
+- Mais de 30 códigos errados por minuto do mesmo endereço (`DATALAKE_FALHAS_POR_MINUTO`): 429 até o minuto seguinte. Código que
+  já entrou continua entrando, para um robô mal configurado não derrubar os colegas da mesma rede.
+- Corpo que fica 30 segundos sem chegar (`DATALAKE_CORPO_PARADO_SECONDS`): 408, e a conexão fecha.
+- Sem código válido, o serviço não guarda mais que 1 MB. O teto de tamanho vale também para quem não diz o tamanho.
+
+**D-197. O frescor do cliente é só da carteira.**
+Substitui, para o papel `leitor`, a parte da D-70 que respondia sobre a base inteira. Pela resposta dava para saber que o
+processo de outro cliente existia e quando tinha sido capturado. Agora o leitor recebe `inexistente` para tudo o que não é
+dele, igual a um processo que ninguém tem. Robô, IA e curador continuam vendo tudo.
+
+**D-198. Uma leitura curta por vez é mais rápido que oito juntas.**
+Estende a D-190 às leituras do cliente.
+
+- O SQLite disputa uma trava de memória a cada pedaço de JSON, e o Python tem a dele. Oito leituras em paralelo entregavam 9
+  carteiras por segundo; uma de cada vez entrega perto de 190.
+- Cada pedido lê o que precisa numa ida só, numa fila. Leitura que passa de 50 milissegundos libera a vez e segue ao lado, no
+  máximo três assim, para uma consulta pesada não segurar quem só abre uma ficha.
+- O código de acesso continua conferido no banco em toda chamada: revogado, para na hora. Nada disso é guardado em memória.
+
+**D-199. As provas rodam em toda mudança, e a versão anterior é a régua.**
+Completa D-113.
+
+- `./verificar.sh provas` sobe o serviço de verdade e tenta quebrá-lo: queda, disco cheio, corrida contra limites, conexão
+  parada, corpo torto, SQL sem fim, um cliente atrás do processo do outro.
+- A última versão publicada monta uma base. A nova sobe por cima dela, é derrubada no meio, e nenhuma ficha pode perder campo.
+- As duas versões ficam no ar na mesma máquina e são medidas alternadas. Leitura abaixo de metade da velocidade anterior,
+  confirmada numa segunda medida mais longa, reprova. Número absoluto não serve: cada máquina do CI é uma.
+- Prova que a máquina não deixa rodar aparece como pulada, nunca como aprovada.

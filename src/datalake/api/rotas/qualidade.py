@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import conhecimento, consultas, controles, reanalise, releitura
 from ...chaves import normalizar_entidade
@@ -41,8 +42,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         """Processos em que uma fonte mostra um trecho de andamentos e a outra não: a captura veio
         cortada (D-171). Para pedir de novo: ``POST /v1/pedidos:lote`` com ``incompletas``."""
-        async with servicos.db.leitura() as conn:
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await consultas.fontes_incompletas(conn, fonte, etiqueta, limite)
+
+        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/controles", tags=["qualidade"])
     async def listar_controles(_: Identidade = operacao) -> dict[str, Any]:

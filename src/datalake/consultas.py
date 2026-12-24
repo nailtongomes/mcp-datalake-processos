@@ -19,6 +19,7 @@ from .conhecimento import (
     escopo_limpos,
     etiquetas_de,
     etiquetas_do_cliente,
+    visiveis,
     visivel,
 )
 from .consolidacao import normalizar
@@ -644,37 +645,35 @@ def filtrar_documentos(
 
 
 async def frescor(
-    conn: AsyncConnection, nomes: list[str], dias: float, agora: float
+    conn: AsyncConnection,
+    nomes: list[str],
+    dias: float,
+    agora: float,
+    cliente: str | None = None,
 ) -> list[dict[str, Any]]:
     """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``incompleta`` (sem a capa ou
     sem os andamentos, D-155), ``velha`` (última captura há mais de ``dias``) ou ``fresca``; e se
-    já há pedido em aberto (D-70). Só existência e idade: o conteúdo continua na carteira de quem
-    enxerga (D-64)."""
-    from .leitura import faltam, ultimas_capturas
-    from .pedidos import EM_ABERTO
-    from .schema import pedidos
+    já há pedido em aberto (D-70). Só existência e idade. Com ``cliente``, só o que ele enxerga e
+    só os pedidos dele (D-197)."""
+    from .leitura import faltam, pedidos_abertos, ultimas_capturas
 
     achadas: dict[str, Any] = {}
     capturas: dict[str, float] = {}
     abertos: dict[str, list[str]] = {}
     for i in range(0, len(nomes), 500):
         parte = nomes[i : i + 500]
+        enxerga = set(parte) if cliente is None else await visiveis(conn, parte, cliente)
         for r in await conn.execute(
             select(
                 entidades.c.entidade,
                 entidades.c.fontes,
                 entidades.c.tipos,
                 entidades.c.ultimo_evento,
-            ).where(entidades.c.entidade.in_(parte))
+            ).where(entidades.c.entidade.in_(enxerga))
         ):
             achadas[r.entidade] = r
         capturas.update(await ultimas_capturas(conn, parte))
-        for p in await conn.execute(
-            select(pedidos.c.entidade, pedidos.c.peca).where(
-                pedidos.c.entidade.in_(parte), pedidos.c.estado.in_(EM_ABERTO)
-            )
-        ):
-            abertos.setdefault(p.entidade, []).append(p.peca)
+        abertos.update(await pedidos_abertos(conn, parte, cliente))
     limite = agora - dias * 86_400
     saida = []
     for nome in nomes:
@@ -696,7 +695,7 @@ async def frescor(
             item["ultima_captura"] = capturas.get(nome)
             item["ultimo_andamento"] = e.ultimo_evento
         if nome in abertos:
-            item["pedidos_abertos"] = sorted(set(abertos[nome]))
+            item["pedidos_abertos"] = abertos[nome]
         saida.append(item)
     return saida
 
