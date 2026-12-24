@@ -43,6 +43,7 @@ POR_PROCESSO = (
     "anotacoes",
     "enderecos",
     "vinculos",
+    "lacunas",
     "contatos",
     "eventos",
     "pedidos",

@@ -2,6 +2,54 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.27.0 • Mais rápido para entrar, seguro para trocar
+
+Decisões: D-200 a D-202.
+
+### Ensaiar a atualização, com um comando
+
+Depois do `pull` e antes do `up`, a imagem nova pode subir sobre uma cópia do seu último backup, com a produção no ar:
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake ensaiar
+```
+
+Ela migra a cópia, relê as fichas, testa o serviço, compara cada ficha com a do backup e diz se pode atualizar. No fim apaga
+tudo. Não troca nada e não escreve na pasta da produção. Para olhar o painel da cópia antes de decidir, publique a porta e
+peça para ficar:
+
+```bash
+docker compose -f compose.producao.yaml run --rm -p 127.0.0.1:8090:8090 datalake ensaiar --ficar
+```
+
+### Capturas viram ficha mais rápido
+
+As capturas do mesmo processo que chegam juntas são publicadas juntas, e a ficha é montada uma vez. Serviço completo, com
+alguém lendo fichas ao mesmo tempo, as duas versões na mesma máquina:
+
+| Capturas publicadas por segundo | 0.26.0 | 0.27.0 |
+| --- | --- | --- |
+| Quatro por processo | 27 | 56 |
+| Uma por processo | 32 | 49 |
+
+A ficha que sai é a mesma. Duas mudanças na mesma leva agora geram uma novidade só, de antes para depois.
+
+### O que falta, na hora
+
+`o_que_falta`, `GET /v1/faltas` e o filtro `falta` leem uma tabela pronta. Com 100 mil processos:
+
+| | 0.26.0 | 0.27.0 |
+| --- | --- | --- |
+| O que falta na base inteira | 1,4 s | 0,02 s |
+| O que falta na carteira de um cliente grande | 0,7 s | 0,14 s |
+| Processos sem documento da parte | 0,6 s | 0,01 s |
+
+### Atualização
+
+Faça o backup, baixe a imagem, ensaie se quiser e suba. A migração `0026` cria a tabela do que falta e a enche a partir das
+fichas: segundos, mesmo com 100 mil processos. Voltar para a 0.26.0 pede restaurar o backup. Nenhuma variável nova, nenhuma
+rota mudou.
+
 ## 0.26.0 • Aguentar o tranco
 
 Decisões: D-193 a D-199.

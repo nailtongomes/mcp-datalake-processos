@@ -159,6 +159,20 @@ class _Direta:
     async def scalar(self, *a: Any, **k: Any) -> Any:
         return self._conn.scalar(*a, **k)
 
+    async def scalars(self, *a: Any, **k: Any) -> Any:
+        return self._conn.scalars(*a, **k)
+
+
+def _direto[T](conn: Connection, passo: Callable[[AsyncConnection], Coroutine[Any, Any, T]]) -> T:
+    """Roda ``passo`` do começo ao fim nesta thread. Ele só pode esperar pelo banco."""
+    tarefa = passo(cast(AsyncConnection, _Direta(conn)))
+    try:
+        tarefa.send(None)
+    except StopIteration as fim:
+        return cast(T, fim.value)
+    tarefa.close()
+    raise RuntimeError("num_passo: a leitura esperou por algo que não é o banco")
+
 
 class Database:
     """Acesso ao banco.
@@ -178,6 +192,7 @@ class Database:
         self._fila = FilaDeEscrita()
         self._direto: Engine | None = None
         self._leituras = FilaDeLeitura()
+        self._escritor = ThreadPoolExecutor(1, thread_name_prefix="escrita")
 
     @asynccontextmanager
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
@@ -192,35 +207,63 @@ class Database:
             conn.info["arquivo_frio"] = self.settings.arquivo_frio
             yield conn
 
-    async def num_passo[T](self, ler: Callable[[AsyncConnection], Coroutine[Any, Any, T]]) -> T:
+    async def num_passo[T](
+        self, ler: Callable[[AsyncConnection], Coroutine[Any, Any, T]], *, fundo: bool = False
+    ) -> T:
         """Uma leitura de muitas consultas curtas numa ida só à thread do banco (D-190).
 
         Cada consulta por ``leitura()`` vai à thread e volta, e a cada volta espera a vez no laço:
         com o serviço ocupado, meia centena de consultas de 0,1 ms vira meio segundo. ``ler`` roda
-        fora do laço: só pode esperar pelo banco e não pode mudar nada do serviço."""
+        fora do laço: só pode esperar pelo banco e não pode mudar nada do serviço. ``fundo``: a
+        leitura é da esteira e não entra na fila de quem está esperando resposta."""
         if not self.settings.is_sqlite:
             async with self.leitura() as conn:
                 return await ler(conn)
-        if self._direto is None:
-            self._direto = make_sync_engine(self.settings)
-        motor = self._direto
+
+        motor = self._motor()  # aqui, e não nas threads: um motor só
 
         def rodar() -> T:
             with motor.connect() as conn:
                 conn.info["arquivo_frio"] = self.settings.arquivo_frio
-                tarefa = ler(cast(AsyncConnection, _Direta(conn)))
-                try:
-                    tarefa.send(None)
-                except StopIteration as fim:
-                    return cast(T, fim.value)
-                tarefa.close()
-                raise RuntimeError("num_passo: a leitura esperou por algo que não é o banco")
+                return _direto(conn, ler)
 
+        if fundo:
+            return await asyncio.get_running_loop().run_in_executor(self._escritor, rodar)
         return await self._leituras.rodar(rodar)
+
+    async def gravar_num_passo[T](
+        self, gravar: Callable[[AsyncConnection], Coroutine[Any, Any, T]], *, fundo: bool = False
+    ) -> T:
+        """``escrita`` numa ida só à thread do banco, com as mesmas regras de ``num_passo``: tudo
+        ou nada, e na mesma fila (D-200)."""
+        if not self.settings.is_sqlite:
+            async with self.escrita(fundo=fundo) as conn:
+                return await gravar(conn)
+
+        motor = self._motor()  # aqui, e não nas threads: um motor só
+
+        def rodar() -> T:
+            with motor.begin() as conn:
+                conn.info["arquivo_frio"] = self.settings.arquivo_frio
+                return _direto(conn, gravar)
+
+        async with self._fila.vez(fundo):
+            futuro = asyncio.get_running_loop().run_in_executor(self._escritor, rodar)
+            try:
+                return await asyncio.shield(futuro)
+            except asyncio.CancelledError:
+                await asyncio.wait({futuro})  # a vez só passa quando a gravação terminou
+                raise
+
+    def _motor(self) -> Engine:
+        if self._direto is None:
+            self._direto = make_sync_engine(self.settings)
+        return self._direto
 
     async def close(self) -> None:
         await self.engine.dispose()
         self._leituras.fechar()
+        self._escritor.shutdown(wait=False, cancel_futures=True)
         if self._direto is not None:
             self._direto.dispose()
 

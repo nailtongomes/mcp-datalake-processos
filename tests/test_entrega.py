@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,6 +31,7 @@ from datalake.api.robo import (
 from datalake.api.robo import main as robo_main
 from datalake.atendimento import Presenca
 from datalake.config import Settings
+from datalake.db import migrate
 from datalake.schema import brutos
 from datalake.schema import pedidos as fila
 from datalake.servicos import Servicos
@@ -329,7 +331,7 @@ def test_numero_errado_e_avisado(cliente: Cliente, numero: str) -> None:
 
 
 def test_faltas_da_ficha_e_da_carteira_concordam(cliente: Cliente) -> None:
-    """A regra em Python (uma ficha) e em SQL (a carteira) dá a mesma resposta."""
+    """O que a ficha diz, o que a carteira conta e o que a migração calcula dão na mesma."""
     _base(cliente)
     cliente.enviar(f"tjrn-pje-1g:{FORA}:capa", "<html>nada aqui</html>")
     linhas = [
@@ -338,9 +340,18 @@ def test_faltas_da_ficha_e_da_carteira_concordam(cliente: Cliente) -> None:
         {"processo": _cnj(42), "fonte": "busca", "partes": "FULANO DE TAL"},
     ]
     cliente.post("/v1/relacoes", "ia", json={"dados": linhas}).raise_for_status()
+    sem_cpf = {
+        "numero": _cnj(43),
+        "classe": "Execução",
+        "orgao_julgador": "1ª Vara",
+        "partes": [{"nome": "BELTRANA DE TAL", "polo": "ativo"}],
+    }
+    item = {"fonte": "certidao", "entidade": _cnj(43), "tipo": "capa", "dados": sem_cpf}
+    r = cliente.post("/v1/classificados:lote", "ia", json={"itens": [item]}).json()
+    assert not r["recusados"], r
     cliente.processar()
     nomes = [i["entidade"] for i in cliente.get("/v1/entidades?limite=100", "ia").json()["itens"]]
-    assert len(nomes) == 5
+    assert len(nomes) == 6
     das_fichas: dict[str, set[str]] = {c: set() for c in faltas.FALTAS}
     pediveis = dict.fromkeys(faltas.FALTAS, 0)
     for nome in nomes:
@@ -348,13 +359,26 @@ def test_faltas_da_ficha_e_da_carteira_concordam(cliente: Cliente) -> None:
             das_fichas[f["codigo"]].add(nome)
             pediveis[f["codigo"]] += f["peca"] is not None
     total = cliente.get("/v1/faltas", "ia").json()
-    assert total["processos"] == 5 and any(das_fichas.values())
+    assert total["processos"] == 6 and any(das_fichas.values())
     for item in total["itens"]:
         codigo = item["codigo"]
         r = cliente.get(f"/v1/entidades?falta={codigo}&limite=100", "ia").json()["itens"]
         assert {i["entidade"] for i in r} == das_fichas[codigo], codigo
         assert item["processos"] == len(das_fichas[codigo]), codigo
         assert item["da_para_pedir"] == pediveis[codigo], codigo
+    # A migração 0026 enche a tabela com SQL próprio: igual ao que a consolidação grava.
+    banco = cliente.servicos.settings.arquivo_banco
+    assert banco
+    guardadas = "SELECT codigo, entidade, peca FROM lacunas ORDER BY 1, 2"
+    with sqlite3.connect(banco) as conn:
+        antes = conn.execute(guardadas).fetchall()
+        conn.execute("DROP TABLE lacunas")
+        conn.execute("UPDATE alembic_version SET version_num = '0025'")
+    migrate(cliente.servicos.settings)
+    with sqlite3.connect(banco) as conn:
+        assert conn.execute(guardadas).fetchall() == antes
+    assert {c for c, _, _ in antes} == {*faltas.FALTAS, "minima"}
+    assert {p for _, _, p in antes} == {None, "capa", "movimentos", "peticao_inicial"}
 
 
 def test_faltas_respeitam_a_carteira(cliente: Cliente) -> None:

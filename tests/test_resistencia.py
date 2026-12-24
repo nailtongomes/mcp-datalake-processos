@@ -82,6 +82,7 @@ def test_a_data_que_ja_tinha_entrado_e_corrigida(settings: Settings, tmp_path: P
         assert "ANTIGA" in str(antes) and "NOVA" not in str(antes)
     with sqlite3.connect(banco) as conn:
         conn.execute("UPDATE alembic_version SET version_num = '0024'")
+        conn.execute("DROP TABLE lacunas")  # criada pela 0026
     migrate(settings)
     with TestClient(create_app(settings, servicos := Servicos(settings), tarefas=False)) as http:
         c = Cliente(http, servicos)
@@ -105,7 +106,8 @@ def apertado(settings: Settings) -> Iterator[tuple[Cliente, Any]]:
         cur.execute(f"PRAGMA max_page_count = {limite['paginas'] or 1_073_741_823}")
         cur.close()
 
-    event.listen(servicos.db.engine.sync_engine, "checkout", ao_usar)
+    for motor in (servicos.db.engine.sync_engine, servicos.db._motor()):
+        event.listen(motor, "checkout", ao_usar)
     app = create_app(settings, servicos, tarefas=False)
     with TestClient(app, raise_server_exceptions=False) as http:
 

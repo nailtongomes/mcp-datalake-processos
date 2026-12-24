@@ -116,6 +116,15 @@ docker compose -f compose.producao.yaml exec datalake datalake backup
 docker compose -f compose.producao.yaml pull
 ```
 
+Quer ver antes? Isto sobe a versão nova sobre uma cópia desse backup, com a produção no ar, compara todas as fichas, diz se
+pode atualizar e apaga a cópia (D-202):
+
+```bash
+docker compose -f compose.producao.yaml run --rm datalake ensaiar
+```
+
+Se puder, troque e confira:
+
 ```bash
 docker compose -f compose.producao.yaml up -d
 ```

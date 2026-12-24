@@ -10,6 +10,7 @@ As palavras que levam a cada campo vêm do schema (``x-perguntas``). Funções p
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -31,10 +32,10 @@ class Texto:
 
     def __init__(self, original: str, data: str, onde: str, documento: str | None) -> None:
         self.original, self.data, self.onde, self.documento = original, data, onde, documento
-        self._forma: tuple[str, list[int]] | None = None
+        self._forma: tuple[str, Sequence[int]] | None = None
 
     @property
-    def forma(self) -> tuple[str, list[int]]:
+    def forma(self) -> tuple[str, Sequence[int]]:
         if self._forma is None:
             self._forma = _sem_acento(self.original)
         return self._forma

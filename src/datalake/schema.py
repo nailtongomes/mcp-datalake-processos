@@ -780,6 +780,19 @@ ligacoes = Table(
 )
 Index("ix_ligacoes_ligado", ligacoes.c.ligado)
 
+# O que falta em cada ficha (D-116, D-201), refeito a cada consolidação: contar a base inteira não
+# abre ficha nenhuma. ``peca``: a que ainda pode trazer o dado; nula, quem podia já foi consultado.
+# ``codigo`` "minima" marca a ficha que só tem a descoberta.
+lacunas = Table(
+    "lacunas",
+    metadata,
+    Column("codigo", String(40), primary_key=True),
+    Column("entidade", String(200), primary_key=True),
+    Column("peca", String(40), nullable=True),
+    sqlite_with_rowid=False,
+)
+Index("ix_lacunas_entidade", lacunas.c.entidade)
+
 # Busca dentro dos textos (D-158): o número da linha no índice ``textos_fts`` (FTS5, migration
 # 0018), que guarda só as palavras. O texto continua num lugar só.
 textos = Table(

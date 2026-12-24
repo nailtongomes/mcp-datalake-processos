@@ -284,7 +284,7 @@ async def atualizar_entidade(
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
-    from . import eventos, ligacoes, textos  # leem o escopo e os registros daqui
+    from . import eventos, faltas, ligacoes, textos  # leem o escopo e os registros daqui
     from .pessoas import gravar as gravar_vinculos  # pessoas lê as visões daqui
 
     antes = (
@@ -303,6 +303,7 @@ async def atualizar_entidade(
     if not registros and not notas:
         await conn.execute(delete(entidades).where(entidades.c.entidade == entidade))
         await conn.execute(delete(enderecos).where(enderecos.c.entidade == entidade))
+        await faltas.gravar(conn, entidade, None, [])
         await gravar_vinculos(conn, entidade, None)
         await ligacoes.gravar(conn, entidade, None)
         await textos.indexar(conn, entidade, None, [])
@@ -313,6 +314,7 @@ async def atualizar_entidade(
         return
     consolidado = consolidar(registros, bib, await resolucoes_de(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
+    await faltas.gravar(conn, entidade, consolidado, sorted({r.tipo for r in registros}))
     await gravar_vinculos(conn, entidade, consolidado)
     await ligacoes.gravar(conn, entidade, consolidado)
     await textos.indexar(conn, entidade, consolidado, registros)
