@@ -110,11 +110,12 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
-from jsonschema.exceptions import SchemaError
+from jsonschema.exceptions import SchemaError, ValidationError
 
 from .chaves import CNJ_FORMATADO
 from .formatos import FORMATOS
@@ -298,6 +299,10 @@ class RotaSistema:
         )
 
 
+def _do_minimo(erro: ValidationError) -> bool:
+    return erro.validator == "anyOf" and not erro.absolute_path
+
+
 @dataclass(frozen=True)
 class Schema:
     tipo: str
@@ -311,11 +316,26 @@ class Schema:
     listas: dict[str, Lista] = field(default_factory=dict)
     plausivel: tuple[Regra, ...] = ()
 
-    def erros(self, dados: Any, limite: int = 5) -> list[str]:
+    def sem_minimo(self, dados: Any) -> bool:
+        """Falta o mínimo que o tipo pede para valer como inteiro (o ``anyOf`` do schema)."""
+        return any(map(_do_minimo, self.validador.iter_errors(dados)))
+
+    def erros(self, dados: Any, limite: int = 5, minimo: bool = True) -> list[str]:
+        """``minimo=False`` aceita o dado incompleto, mas não o errado nem o que só diz de que
+        processo é."""
+        if not minimo and isinstance(dados, dict):
+            so_numero = (self.documento.get("x-entidade") or {}).get("numero")
+            minimo = all(k == so_numero or v in (None, "", [], {}) for k, v in dados.items())
         saida = []
         for erro in sorted(self.validador.iter_errors(dados), key=lambda e: list(e.path)):
             caminho = ".".join(str(p) for p in erro.absolute_path) or "(raiz)"
-            saida.append(f"{caminho}: {erro.message}")
+            texto = erro.message
+            if _do_minimo(erro):
+                if not minimo:
+                    continue
+                jeitos = [" e ".join(j.get("required", [])) for j in erro.validator_value]
+                texto = f"falta o mínimo: {', ou '.join(j for j in jeitos if j)}"
+            saida.append(f"{caminho}: {texto}")
             if len(saida) >= limite:
                 break
         return saida
@@ -386,6 +406,10 @@ class Biblioteca:
     schemas_json: dict[str, bytes] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
+
+    def oficial(self, fonte: str) -> bool:
+        """Tribunal ou diário, pela ordem de prioridade. O resto é nome que alguém deu."""
+        return any(fnmatchcase(fonte, p) for p in self.prioridade_fontes)
 
     @property
     def regras_sha(self) -> str:

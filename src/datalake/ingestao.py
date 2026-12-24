@@ -47,6 +47,7 @@ class Entrada:
     historico: bool = False
     coletor: str | None = None  # nome, nome@versao ou nome#digital (D-130)
     coletor_versao: int | None = None
+    envio: str | None = None  # a remessa (D-187)
 
 
 @dataclass
@@ -171,7 +172,7 @@ async def gravar(
         quem = {"coletor": p.entrada.coletor, "coletor_versao": p.entrada.coletor_versao}
     ultimo = (
         await conn.execute(
-            select(brutos.c.id, brutos.c.hash_bruto)
+            select(brutos.c.id, brutos.c.hash_bruto, brutos.c.envio)
             .where(brutos.c.chave == chave, brutos.c.historico == int(p.entrada.historico))
             .order_by(brutos.c.id.desc())
             .limit(1)
@@ -179,6 +180,10 @@ async def gravar(
     ).first()
     await _conceder(conn, chave, p.entrada.clientes, agora)
     if ultimo is not None and ultimo.hash_bruto == p.hash:
+        if ultimo.envio:
+            # Outro entregou o mesmo: a captura não é mais só daquela remessa, e desfazê-la não a
+            # tira. A que já estava aqui antes nunca passa a ser de uma remessa.
+            quem["envio"] = p.entrada.envio
         await conn.execute(
             update(brutos)
             .where(brutos.c.id == ultimo.id)
@@ -220,6 +225,7 @@ async def gravar(
             recebido_em=agora,
             ultimo_recebimento=agora,
             robo=robo,
+            envio=e.envio,
             **quem,
         )
     )

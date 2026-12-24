@@ -26,9 +26,10 @@ from .schema import pedidos as fila
 
 DIA = 86_400
 PREFIXO = "agente:"
-CAPTURAR, PROPOR, LER = "capturar", "propor", "ler"
+CAPTURAR, ENVIAR, PROPOR, LER = "capturar", "enviar", "propor", "ler"
 PERMISSOES = {
     CAPTURAR: "pegar pedidos, capturar e entregar",
+    ENVIAR: "mandar páginas, planilhas e documentos que já tem",
     PROPOR: "consertar e propor parser, coletor e roteiro",
     LER: "ler fichas e textos e devolver o que entendeu",
 }

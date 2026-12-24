@@ -40,8 +40,8 @@ processo a ele; o serviço avisa antes.
 
 ## Pôr um agente de IA para trabalhar
 
-Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: atender pedidos, consertar parsers
-ou ler os textos. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: atender pedidos, enviar dados
+seus, consertar parsers ou ler os textos. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
 Ele pergunta qual é a próxima tarefa, faz e repete até não haver mais nada. O que não conseguir volta para **Hoje**, com o
 motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
@@ -51,6 +51,8 @@ Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela 
 
 ## Colocar dados
 
+- **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA
+  mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
 - **Capturar na sua máquina**, com o seu IP: baixe `/captura.py` e rode `uv run captura.py`. Ele busca o que falta e entrega.
 - **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`.
 - **Robô**: um POST por página. Veja [api.md](api.md).

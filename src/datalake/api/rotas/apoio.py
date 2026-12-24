@@ -9,12 +9,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import insert
+from sqlalchemy import insert, not_, select
 
-from ... import __version__, agentes_ia, notas, pedidos, telemetria
+from ... import __version__, agentes_ia, envios, notas, pedidos, telemetria
 from ...chaves import chave_pessoa, normalizar_entidade
+from ...conhecimento import EXTERNO, etiquetas_da_captura
 from ...ingestao import Entrada
-from ...schema import auditoria
+from ...schema import auditoria, limpos
 from ...servicos import Servicos
 from ..auth import Identidade, exigir
 
@@ -71,6 +72,19 @@ async def conferir_entrega(servicos: Servicos, ident: Identidade, entradas: list
         capturas.append((fonte, normalizar_entidade(resto.rpartition(":")[0]), e.motor))
     async with servicos.db.escrita() as conn:
         await agentes_ia.conferir_entrega(conn, ident.agente, capturas)
+
+
+async def usar_envio(
+    servicos: Servicos, ident: Identidade, codigo: str | None, entradas: list[Entrada]
+) -> None:
+    """Põe as capturas na remessa (D-187), que precisa ser de quem entrega e estar aberta."""
+    if codigo is None:
+        return
+    rotulos = {r for e in entradas for r in etiquetas_da_captura(e.etiquetas)[0]}
+    async with servicos.db.escrita() as conn:
+        await envios.usar(conn, codigo, ident.impressao, sorted(rotulos))
+    for e in entradas:
+        e.envio = codigo
 
 
 class Contexto:
@@ -133,6 +147,25 @@ class Contexto:
 
     async def conferir_entrega(self, ident: Identidade, entradas: list[Entrada]) -> None:
         await conferir_entrega(self.servicos, ident, entradas)
+
+    async def fontes_de_parser(self, nomes: set[str]) -> list[str]:
+        """Das ``nomes``, as que são de tribunal ou diário: estão na ordem de prioridade ou já
+        tiveram captura lida por parser."""
+        achadas = {n for n in nomes if self.servicos.biblioteca.oficial(n)}
+        async with self.servicos.db.leitura() as conn:
+            for n in nomes - achadas:
+                q = select(limpos.c.id).where(
+                    limpos.c.chave.between(f"{n}:", f"{n};"),
+                    not_(limpos.c.script.startswith(EXTERNO)),
+                )
+                if await conn.scalar(q.limit(1)):
+                    achadas.add(n)
+        return sorted(achadas)
+
+    async def usar_envio(
+        self, ident: Identidade, codigo: str | None, entradas: list[Entrada]
+    ) -> None:
+        await usar_envio(self.servicos, ident, codigo, entradas)
 
     async def reservar(
         self,

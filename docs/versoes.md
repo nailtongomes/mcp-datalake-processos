@@ -2,6 +2,48 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.24.0 • Mande esta pasta para o datalake
+
+Decisões: D-185 a D-188.
+
+### Como usar
+
+1. Em **Clientes › Acessos › Agentes de IA**, crie um acesso com “Enviar meus dados” e copie o texto.
+2. No terminal, dentro da pasta, rode `uv run https://SEU-DATALAKE/datalake.py ligar` e cole o código quando ele pedir.
+3. Abra o Claude Code nessa pasta e peça: “mande isto para o datalake e ajuste o que precisar”.
+
+A IA olha os arquivos, mostra como ficariam as fichas, corrige e só envia com o seu sim.
+
+### O que ela faz
+
+| Você tem | O que acontece |
+| --- | --- |
+| Página de tribunal que o serviço já conhece | Vai como está |
+| Planilha, CSV ou JSON seu | Ela liga cada coluna ao campo da ficha: “Vara” é o órgão julgador |
+| PDF e Word | Vai o texto; o arquivo fica no seu computador |
+| ZIP | É aberto, e cada arquivo segue o seu caminho |
+| Formato só seu | Ela escreve um conversor que roda no seu computador |
+| Página nova que vai voltar sempre | Ela monta um parser, testa com os seus arquivos e propõe a você |
+
+- **Destino de cada arquivo** em `.datalake/relatorio.csv`: entrou, ficou incompleto, está pendente e por quê.
+- **Rodar de novo** manda só o que é novo ou mudou. Se cair no meio, continua.
+- **Desfazer** tira da base tudo o que aquele envio trouxe. Também há um botão no painel, em **Remessas**.
+
+### Prévia no MCP
+
+`testar_captura` agora mostra a ficha que sairia, com o que ganha, o que muda e o que falta, sem gravar. Aceita também
+`dados` já convertidos. `ingerir_bruto` tem `simular=true`. `acompanhar_lote` mostra e desfaz remessas.
+
+### O que mudou para quem já usa
+
+- Dado incompleto de fonte própria (só vara e valor) é aceito, completa a ficha e não encerra o pedido de capa.
+- `captura.py` reconhece mais nomes de coluna para o número do processo e lê o CSV do Excel em português.
+
+### Atualização
+
+Baixe a imagem e suba, como sempre. A migração `0023` acrescenta a tabela de remessas e uma coluna vazia nas capturas; nada é
+relido. Os acessos de agente que já existem continuam iguais: para mandar planilha, marque a permissão nova.
+
 ## 0.23.0 • Você decide menos, com menos risco
 
 Decisões: D-180 a D-184.

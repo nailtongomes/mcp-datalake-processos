@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -124,8 +125,12 @@ class Servico:
             except httpx.TransportError as exc:
                 motivo = type(exc).__name__
             else:
+                detalhe = _detalhe(r)
                 if r.status_code in (401, 403):
-                    raise Parar(f"o Datalake recusou o token ({r.status_code}): confira o papel")
+                    porque = detalhe or "confira o papel"
+                    raise Parar(f"o Datalake recusou o token ({r.status_code}): {porque}")
+                if r.status_code == 429 and detalhe and "retry-after" not in r.headers:
+                    raise Parar(detalhe)  # limite do dia: esperar segundos não adianta
                 if r.status_code != 429 and r.status_code < 500:
                     return r
                 motivo = str(r.status_code)
@@ -138,13 +143,16 @@ class Servico:
         return _corpo(r)
 
 
+def _detalhe(r: httpx.Response) -> str:
+    with contextlib.suppress(ValueError, AttributeError, TypeError):
+        return str(r.json().get("detail") or "")
+    return ""
+
+
 def _corpo(r: httpx.Response) -> Any:
     if r.is_success:
         return r.json()
-    detalhe = r.text[:300]
-    with contextlib.suppress(ValueError, AttributeError):
-        detalhe = r.json().get("detail", detalhe)
-    raise Parar(f"{r.request.url.path}: {detalhe}")
+    raise Parar(f"{r.request.url.path}: {_detalhe(r) or r.text[:300]}")
 
 
 # --- O disco --------------------------------------------------------------------------------
@@ -310,6 +318,10 @@ def anexo(
     }
 
 
+def _endereco(base: str, rel: str) -> str:
+    return f"{base.rstrip('/')}/{quote(rel)}"
+
+
 def _ler_anexo(
     caminho: Path, rel: str, numero: str | None, endereco: str | None, **dito: str | None
 ) -> Item | str:
@@ -327,7 +339,7 @@ def _ler_anexo(
     nome = re.sub(r"[\s_-]+", " ", CNJ.sub(" ", caminho.stem)).strip()
     link = dito.get("link")
     if endereco and not link:
-        link = f"{endereco.rstrip('/')}/{quote(Path(rel).as_posix())}"
+        link = _endereco(endereco, Path(rel).as_posix())
     if not lido.get("texto") and not link:
         return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou diga --endereco"
     return anexo(
@@ -632,6 +644,17 @@ def _numeros(texto: str) -> list[str]:
     return list(dict.fromkeys(n for m in CNJ.finditer(texto) if (n := _valido(m))))
 
 
+_CAMPO_DO_NUMERO = re.compile(r"(n|nr|num|numero|cnj|processo|autos|unico|judicial|entidade)+")
+
+
+def _coluna_do_numero(nome: Any) -> bool:
+    """``Processo``, ``Nº do Processo``, ``num_proc``: como quem exporta chama o número."""
+    solto = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode()
+    junto = re.sub(r"\bd[aeo]s?\b", "", solto.lower().replace("_", " "))
+    junto = re.sub(r"proc$", "processo", re.sub(r"[^a-z]", "", junto))
+    return bool(_CAMPO_DO_NUMERO.fullmatch(junto))
+
+
 def _numero_de(r: dict[str, Any]) -> str | None:
     fonte: dict[str, Any] = r["_source"] if isinstance(r.get("_source"), dict) else r
     processo: dict[str, Any] = fonte["processo"] if isinstance(fonte.get("processo"), dict) else {}
@@ -642,6 +665,9 @@ def _numero_de(r: dict[str, Any]) -> str | None:
         for onde in (fonte, processo):
             if isinstance(v := onde.get(campo), str | int) and (achados := _numeros(str(v))):
                 return achados[0]
+    for campo, v in fonte.items():
+        if isinstance(v, str) and _coluna_do_numero(campo) and (achados := _numeros(v)):
+            return achados[0]
     return None
 
 
@@ -699,7 +725,11 @@ def _celula(v: str) -> Any:
 
 
 def _ler_csv(caminho: Path) -> list[dict[str, Any]]:
-    texto = caminho.read_text(encoding="utf-8-sig", errors="replace")
+    corpo = caminho.read_bytes()
+    try:
+        texto = corpo.decode("utf-8-sig")
+    except UnicodeDecodeError:  # o Excel em português salva CSV assim
+        texto = corpo.decode("cp1252", "replace")
     csv.field_size_limit(50_000_000)
     separador = max(",;\t|", key=texto.partition("\n")[0].count)
     linhas = csv.DictReader(texto.splitlines(keepends=True), delimiter=separador)

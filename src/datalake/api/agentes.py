@@ -33,6 +33,8 @@ from ..servicos import Servicos
 from ..simples import ficha_simples
 from ..sintese import sintese
 from .auth import Identidade, exigir
+from .entradas import Remessa
+from .rotas.apoio import conferir_entrega, usar_envio
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
@@ -93,6 +95,7 @@ class RelacaoIn(BaseModel):
         description="true: se uma etiqueta abre os processos a algum cliente, responde 409 com "
         "os nomes em vez de gravar; repita com false para confirmar",
     )
+    envio: Remessa = None
 
 
 def registrar(
@@ -135,7 +138,7 @@ def registrar(
                 409, f"estes clientes passariam a ver os processos ({quem}): confirme"
             )
         if not corpo.simular:
-            await gravar_relacao(r, situacao, rotulos, ident)
+            await gravar_relacao(r, situacao, rotulos, ident, corpo.envio)
         contagem = {s: 0 for s in (relacoes.NOVO, relacoes.NOVA_BUSCA, relacoes.REPETIDO)}
         for s in situacao.values():
             contagem[s] += 1
@@ -162,6 +165,7 @@ def registrar(
         situacao: dict[str, str],
         rotulos: dict[str, list[str]],
         ident: Identidade,
+        envio: str | None,
     ) -> None:
         # O worker que varre todo dia reenvia quase tudo igual: só a etiqueta ainda interessa.
         iguais = {
@@ -180,6 +184,8 @@ def registrar(
             for n, item in r.itens.items()
             if n not in iguais
         ]
+        await conferir_entrega(servicos, ident, entradas)
+        await usar_envio(servicos, ident, envio, entradas)
         for i in range(0, len(entradas), LOTE_RELACAO):
             await ingerir(db, entradas[i : i + LOTE_RELACAO], ident.impressao, servicos.biblioteca)
             servicos.pipeline.acordar.set()

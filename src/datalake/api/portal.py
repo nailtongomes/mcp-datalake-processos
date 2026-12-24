@@ -1,10 +1,13 @@
-"""Descoberta pública estática, independente de dados operacionais e do cabeçalho Host."""
+"""Descoberta pública estática, sem dados operacionais. Só ``/datalake.py`` leva o endereço."""
 
+import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+
+from .oauth import origem
 
 router = APIRouter()
 _HOME = Path(__file__).with_name("home.html").read_text(encoding="utf-8")
@@ -29,6 +32,8 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 
 - [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
+- [Pasta do computador](/datalake.py): ligar uma pasta, ver como ficaria a ficha, enviar, consertar
+  e desfazer
 - [Captura local](/captura.py): rodar na sua máquina tudo o que falta, importar uma pasta, Jupyter
 - [Conserto de parser](/reparo.py): baixar os casos, testar em segundos e enviar a proposta
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
@@ -96,6 +101,7 @@ def integracoes() -> dict[str, Any]:
         "guia": "/llms.txt",
         "cliente_python": "/integrar.py",
         "cliente_consumo": "/consumir.py",
+        "pasta_local": "/datalake.py",
         "captura_local": "/captura.py",
         "robo_modelo": "/robo.py",
         "conserto_de_parser": "/reparo.py",
@@ -134,6 +140,17 @@ def captura_local() -> PlainTextResponse:
 def reparo_local() -> PlainTextResponse:
     """Conserta um parser na sua máquina: baixa os casos, testa e envia a proposta (D-179)."""
     return _baixar("reparo.py")
+
+
+@router.get("/datalake.py", response_class=PlainTextResponse, tags=["descoberta"])
+def pasta_local(request: Request) -> PlainTextResponse:
+    """Liga uma pasta do computador: olha, mostra a prévia, envia, conserta e desfaz (D-186)."""
+    r = _baixar("datalake.py")
+    antes, linha, resto = bytes(r.body).decode().partition('\nSERVICO = ""')
+    texto = f"{antes}\nSERVICO = {json.dumps(origem(request))}{resto}" if linha else antes
+    return PlainTextResponse(
+        texto, headers={"Content-Disposition": r.headers["content-disposition"]}
+    )
 
 
 def _baixar(nome: str) -> PlainTextResponse:

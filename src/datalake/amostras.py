@@ -71,6 +71,7 @@ FORA = (
     "ligacoes",
     "textos",
     "agentes_dia",
+    "envios",
     "pausas",
     "tarefas",
     "atendimentos",

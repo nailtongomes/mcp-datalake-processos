@@ -249,10 +249,12 @@ async def kit(
     grupo_id: int | None,
     nome: str | None,
     original: bool,
+    tipo: str | None = None,
 ) -> dict[str, Any]:
     """Tudo o que ``/reparo.py`` precisa para consertar um parser fora do serviço (D-179): o código
     em uso, o schema, a limpeza do HTML e os casos. ``pendente``: o que ninguém entende hoje;
-    ``em_uso``: o que o parser já lê e não pode piorar; ``exemplo``: caso aprovado."""
+    ``em_uso``: o que o parser já lê e não pode piorar; ``exemplo``: caso aprovado. Só com o
+    ``tipo``, vem sem casos: quem escreve o parser usa os arquivos que tem (D-186)."""
     b = brutos.c
     atual = None
     if grupo_id is not None:
@@ -270,7 +272,10 @@ async def kit(
     if atual is not None:
         tipo = atual.tipo
     elif grupo_id is None:
-        raise ValueError("informe grupo_id ou script")
+        if tipo is None:
+            raise ValueError("informe grupo_id, script ou tipo")
+        if tipo not in bib.schemas:
+            raise NaoEncontrado(f"não há tipo {tipo}: são {', '.join(sorted(bib.schemas))}")
     filtro = radar.Sanitizador()
     casos: list[dict[str, Any]] = []
     tamanho = 0
@@ -306,7 +311,7 @@ async def kit(
             for f in fixtures(bib)
             if f.script == atual.nome
         ]
-    schema = bib.schemas.get(tipo)
+    schema = bib.schemas.get(tipo) if tipo else None
     return {
         "nome": atual.nome if atual else None,
         "tipo": tipo,

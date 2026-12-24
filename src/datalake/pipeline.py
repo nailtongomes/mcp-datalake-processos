@@ -75,8 +75,10 @@ def validar(
     entidade: str | None = None,
     *,
     entrada: str | None = None,
+    minimo: bool = True,
 ) -> Resultado:
     """Valida a saída de um script (ou de um agente externo) contra o schema do tipo.
+    ``minimo=False``: dado que a pessoa tem, de fonte dela, pode vir incompleto (D-188).
 
     Envelope (``x-desmembra``): cada fragmento passa pelo schema do seu tipo. Com ``entidade``,
     um número de processo nos dados diferente do da chave é recusado (``entidade_divergente``):
@@ -102,7 +104,7 @@ def validar(
     dados, avisos = higiene.limpar(saida["dados"])
     if dados == {"sem_efeito": True} and tipo in ("captura", "publicacao"):
         return Resultado(motivo=None, dados=dados, fragmentos=[], avisos=avisos, **base)
-    erros = schema.erros(dados)
+    erros = schema.erros(dados, minimo=minimo)
     if erros:
         return Resultado(motivo="schema_invalido", erro="; ".join(erros), **base)
 
@@ -499,6 +501,7 @@ async def _publicar(
             await pedidos.reavaliar_rotas(conn, bib, bruto.entidade)
     # A captura atende os pedidos do processo (D-35), mesmo sem mudança: a peça foi buscada.
     if not bruto.historico:
+        externo = str(r.script or "").startswith(EXTERNO)
         recebido = (
             await conn.execute(select(brutos.c.ultimo_recebimento).where(brutos.c.id == bruto.id))
         ).scalar_one()
@@ -508,7 +511,12 @@ async def _publicar(
             bruto.entidade,
             recebido,
             bruto.chave,
-            [(f.tipo, f.dados, fonte_do_fragmento(f, bruto.fonte, bib)) for f in r.fragmentos],
+            [
+                (f.tipo, f.dados, fonte_do_fragmento(f, bruto.fonte, bib))
+                for f in r.fragmentos
+                # Dado incompleto da pessoa completa a ficha e não encerra o pedido (D-188).
+                if not (externo and f.schema.sem_minimo(f.dados))
+            ],
             agora,
         )
     if bruto.grupo_id is not None:
@@ -905,6 +913,7 @@ class Pipeline:
                     entrada=p.corpo.decode("utf-8", errors="replace")
                     if len(p.corpo) <= 16384
                     else None,
+                    minimo=self.biblioteca.oficial(p.chave.fonte),
                 )
                 if r.motivo is not None:
                     resultados.append(

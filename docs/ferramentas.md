@@ -30,7 +30,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `solicitar_captura` | grava | essencial, consulta, curadoria | Pede a captura de até 100 processos pelo CNJ (`numeros`; o errado volta como invalido e os outros seguem) ou de uma `publicacao` do DJEN. |
 | `vigiar` | grava | essencial, curadoria | Acompanha uma OAB (RN1234), CPF, CNPJ ou nome: a cada `dias` alguém busca, e o processo achado entra na carteira. |
 | `abrir_plantao` | grava | parsers | IA ou curador. |
-| `acompanhar_lote` | lê | completo | Consulte até 500 IDs retornados pela ingestão. |
+| `acompanhar_lote` | grava | completo | O destino do que foi enviado: na ficha (e o que falta nela), pendente e por quê. |
 | `alterar_compartilhamento` | decide | curadoria | Curador. |
 | `amostras_recentes` | lê | completo | Somente token amostras. |
 | `anexar_arquivo` | grava | curadoria | Robô, IA ou curador. |
@@ -85,6 +85,6 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `salvar_referencia` | grava | parsers | Curador. |
 | `salvar_roteiro` | grava | parsers | (ia ou curador) Guarda em Markdown como usar um ou mais `coletores`: comandos, células de Jupyter, filtros, limites e campos instáveis da fonte. |
 | `situacao_do_servico` | lê | curadoria | Saúde do datalake: eficiência em seis sinais, atraso da fila, pendências, robôs parados, falhas recentes e melhorias sugeridas. |
-| `testar_captura` | lê | parsers | (robô, ia ou curador) Algum parser entende esta saída? Passa até 20 capturas pelo mesmo caminho de verdade e diz qual parser leu e o que tirou, sem gravar nada. |
+| `testar_captura` | lê | parsers | (robô, ia ou curador) Prévia, sem gravar nada: passa até 20 capturas pelo mesmo caminho de verdade, diz qual parser leu e o que tirou, e mostra como ficaria a ficha dos cinco primeiros processos: o que ganha, o que muda e o que falta. |
 | `testar_script` | lê | parsers | IA. |
 | `ver_operacao` | lê | curadoria, parsers | Como vai a leitura das capturas. |

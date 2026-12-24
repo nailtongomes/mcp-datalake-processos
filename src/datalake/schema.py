@@ -71,7 +71,9 @@ brutos = Table(
     Column("robo", String(40), nullable=True),
     Column("coletor", String(80), nullable=True),  # script que trouxe (D-130)
     Column("coletor_versao", Integer, nullable=True),  # vazio: cópia alterada ou não declarada
+    Column("envio", String(16), nullable=True),  # a remessa que a trouxe (D-187)
 )
+Index("ix_brutos_envio", brutos.c.envio, brutos.c.id, sqlite_where=brutos.c.envio.is_not(None))
 Index(
     "ix_brutos_coletor",
     brutos.c.coletor,
@@ -386,6 +388,22 @@ Index("ix_pedidos_entidade", pedidos.c.entidade, pedidos.c.peca, pedidos.c.estad
 Index("ix_pedidos_lote", pedidos.c.lote)
 Index("ix_pedidos_atendido", pedidos.c.atendido_em)  # as últimas entregas, para a previsão
 Index("ix_pedidos_quem", pedidos.c.reservado_por, pedidos.c.estado)  # o que cada agente entregou
+
+# Remessa: o que alguém mandou de uma vez, com um código para acompanhar e desfazer (D-187).
+envios = Table(
+    "envios",
+    metadata,
+    Column("codigo", String(16), primary_key=True),
+    Column("nome", String(120), nullable=False),
+    Column("quem", String(40), nullable=False),  # impressão do token
+    Column("autor", String(80), nullable=False),  # quem é, para ler na tela
+    Column("etiquetas", JSON, nullable=False),  # as que ele pôs: saem junto
+    Column("criado_em", Float, nullable=False),
+    Column("ultimo_em", Float, nullable=False),
+    Column("desfeito_em", Float),
+    Column("desfeito_por", String(80)),
+)
+Index("ix_envios_criado", envios.c.criado_em)
 
 # O que cada agente gastou do limite do dia (D-176).
 agentes_dia = Table(
