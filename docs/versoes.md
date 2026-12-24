@@ -2,6 +2,37 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.31.0 • O sistema do cliente é avisado
+
+Decisões: D-212 a D-214. Resolve a issue 88.
+
+### Webhook por cliente
+
+- **O que faz:** quando um processo da carteira muda, ou um pedido termina, o serviço chama o endereço que o cliente cadastrou.
+- **O que vai:** o número do processo, a versão da ficha, quando mudou, em que assuntos e de que fontes. Nenhum dado pessoal.
+- **Quem entrega:** o `mensageiro`, que assina e repete por até 7 dias. O Datalake só publica nele.
+- **Onde:** no painel, em **Clientes › Integração** (o cliente tem a aba **Webhook**), ou em `PUT /v1/webhook`. O botão de teste diz na
+  hora se chegou.
+- **Quantos por chamada:** 50 processos por padrão; dá para escolher de 1 a 200.
+- **Quando:** de um a cinco minutos depois da mudança, para juntar num aviso só as fontes que chegam em seguida.
+
+Remessa de pasta, releitura por parser novo e regra nova não geram aviso. Para outra carga grande, pause o webhook antes.
+
+Aviso parado ou endereço recusado aparece em **Hoje**, com o motivo.
+
+### Atualização
+
+Faça o backup, baixe a imagem, ensaie se quiser e suba. Há uma migração, a 0027, que roda sozinha: cria uma tabela e uma coluna vazia.
+
+Para ligar os avisos, crie no mensageiro a aplicação `datalake` com um token de publicador, preencha no `.env` e suba de novo:
+
+```
+DATALAKE_MENSAGEIRO_URL=https://seu-mensageiro
+DATALAKE_MENSAGEIRO_TOKEN=app_...
+```
+
+Sem as duas, tudo funciona como antes e nenhum aviso sai.
+
 ## 0.30.0 • Banco e backups menores
 
 Decisões: D-210 e D-211. Nada é apagado, e tudo se lê como antes.

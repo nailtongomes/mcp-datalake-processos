@@ -180,10 +180,16 @@ async def pessoas_do_processo(conn: AsyncConnection, entidade: str) -> set[tuple
 
 
 async def gravar(
-    conn: AsyncConnection, linhas: Iterable[dict[str, Any]], quando: float | None = None
+    conn: AsyncConnection,
+    linhas: Iterable[dict[str, Any]],
+    quando: float | None = None,
+    *,
+    silencioso: bool = False,
 ) -> int:
+    """``silencioso``: fica na trilha, mas não vira webhook (D-214)."""
     agora = time.time() if quando is None else quando
-    valores = [{"quando": agora, **linha} for linha in linhas]
+    comum = {"quando": agora, "silencioso": 1 if silencioso else None}
+    valores = [{**comum, **linha} for linha in linhas]
     for v in valores:
         v.setdefault("entidade", None)
         v.setdefault("pessoa", None)
@@ -220,7 +226,7 @@ def _escopo(cliente: str) -> Any:
     )
 
 
-def _recorte(
+def recorte(
     q: Any,
     *,
     cliente: str | None,
@@ -269,7 +275,7 @@ async def listar(
     recentes_primeiro: bool = False,
 ) -> dict[str, Any]:
     """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez."""
-    q = _recorte(
+    q = recorte(
         select(eventos),
         cliente=cliente,
         desde=desde,
@@ -282,6 +288,7 @@ async def listar(
     q = q.order_by(desc(eventos.c.id) if recentes_primeiro else eventos.c.id).limit(limite)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]
     for i in itens:
+        i.pop("silencioso")
         if (dono := i.pop("cliente")) and cliente is None:
             i["cliente"] = dono
     proximo = max((i["id"] for i in itens), default=desde)
@@ -307,7 +314,7 @@ LIDOS_NO_RESUMO = 20_000
 PRIMEIRA_CAPTURA = 3600  # segundos: as fontes de um processo novo chegam uma depois da outra
 
 
-def _grupo(e: dict[str, Any]) -> str:
+def assunto(e: dict[str, Any]) -> str:
     d = e["detalhes"] or {}
     if e["tipo"] == "itens_novos":
         return {"publicacoes": "publicacoes", "movimentos": "andamentos"}.get(d["lista"], "outros")
@@ -336,7 +343,7 @@ def _dito(vistos: list[dict[str, Any]]) -> list[str]:
         frases[_ORDEM["processos_novos"], ""] = "entrou na base" + (f": {dados}" if dados else "")
         vistos = [e for e in vistos if e["quando"] > chegou["quando"] + PRIMEIRA_CAPTURA]
     for e in vistos:
-        d, ordem = e["detalhes"] or {}, _ORDEM[_grupo(e)]
+        d, ordem = e["detalhes"] or {}, _ORDEM[assunto(e)]
         match e["tipo"]:
             case "marco_novo":
                 data = f" ({str(d['data'])[:10]})" if d.get("data") else ""
@@ -407,7 +414,7 @@ async def resumir(
     """O que mudou no período, um processo por linha, no grupo da novidade mais importante dele."""
     agora = time.time() if agora is None else agora
     inicio = _desde_data(desde_data) if desde_data else agora - horas * 3600
-    q = _recorte(
+    q = recorte(
         select(eventos).where(eventos.c.quando >= inicio),
         cliente=cliente,
         etiqueta=etiqueta,
@@ -427,7 +434,7 @@ async def resumir(
         if not (o_que := _dito(vistos)):
             continue
         novo = any(e["tipo"] == "processo_novo" for e in vistos)
-        grupo = "processos_novos" if novo else min(map(_grupo, vistos), key=_ORDEM.__getitem__)
+        grupo = "processos_novos" if novo else min(map(assunto, vistos), key=_ORDEM.__getitem__)
         grupos[grupo].append({"alvo": alvo, "quando": vistos[-1]["quando"], "o_que": o_que})
     return {
         "desde": inicio,

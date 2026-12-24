@@ -50,6 +50,26 @@ curl -fsS "$URL/consumir.py" -o consumir.py
 uv run consumir.py "$URL" sincronizar ./processos
 ```
 
+## Ser avisado quando algo muda
+
+Cadastre um endereço `https://` do seu sistema, e o serviço o chama quando um processo da carteira muda ou um pedido termina.
+
+- Painel: aba **Webhook**, com o botão que envia um teste.
+- API: `PUT /v1/webhook` com `{"url": "https://..."}`; depois, `POST /v1/webhook:testar`.
+
+```json
+{"evento": "processos.mudaram",
+ "processos": [{"processo": "0801234-56.2024.8.20.0001", "versao": "5d1f0c9be2a47731", "mudou_em": "2026-12-24T14:03:11Z",
+                "assuntos": ["audiencias", "andamentos"], "fontes": ["tjrn-pje-1g"]}],
+ "pedidos": []}
+```
+
+- O aviso diz qual processo e em que assunto. Os dados você lê em `GET /v1/entidades/{numero}`, com o seu acesso.
+- Responda 200, 201, 202 ou 204. Sem isso, o aviso é repetido por até 7 dias.
+- Pode chegar mais de uma vez: descarte o cabeçalho `webhook-id` repetido.
+- Confira a assinatura com o segredo mostrado no cadastro. O padrão é o [Standard Webhooks](https://www.standardwebhooks.com/), que
+  tem biblioteca pronta em quase toda linguagem.
+
 ## Receber no meu formato
 
 Mande **um processo preenchido do jeito do seu sistema** (um JSON, ou o cabeçalho e uma linha da planilha). O serviço monta o

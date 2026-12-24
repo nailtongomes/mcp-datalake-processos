@@ -428,6 +428,7 @@ def registrar(
                 piorando=piorando,
                 repetidas=await aprendizado.repetidas(conn, bib),
                 configuracao=a_avisar(servicos.settings),
+                webhooks=await servicos.webhooks.parados(conn),
             )
             decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])
             return {**fila, "atualizacao": await atualizacao.aviso(conn, relendo, decisoes)}

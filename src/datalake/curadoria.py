@@ -316,6 +316,7 @@ async def hoje(
     piorando: Sequence[dict[str, Any]] = (),
     repetidas: Sequence[dict[str, Any]] = (),
     configuracao: Sequence[Aviso] = (),
+    webhooks: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
@@ -750,6 +751,20 @@ async def hoje(
                 n,
                 exemplos,
                 "listar_conflitos",
+                {},
+                decide="curador",
+            )
+        )
+
+    if webhooks:
+        itens.append(
+            _item(
+                "webhooks",
+                2,
+                "Clientes sem receber o aviso de mudança",
+                len(webhooks),
+                [w if curador else {"motivo": w["motivo"]} for w in webhooks[:EXEMPLOS]],
+                None,
                 {},
                 decide="curador",
             )

@@ -66,6 +66,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
 | `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
 | `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O formato do cliente, a partir de um `exemplo` preenchido ou de uma tabela `de_para` (ou de um JSON Schema); ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas`, que também aceita `modelo_csv` (D-105, D-165) |
+| `PUT /v1/webhook` · `GET` · `DELETE` · `POST /v1/webhook:testar` | leitor (o próprio) · ia, curador (`?cliente=`) | Onde o sistema do cliente recebe o aviso de mudança: `{"url", "por_aviso"?, "pausado"?, "trocar_segredo"?}` (D-212) |
 | `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106); `.../texto`: o texto, em pedaços (D-151) |
 | `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: anexa um PDF baixado, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |

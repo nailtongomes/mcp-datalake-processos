@@ -19,6 +19,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
+| Cliente sem receber o aviso | O mensageiro recusou o endereço ou o token | Ler o motivo e corrigir em **Integração** |
 | Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou aceitar com `DATALAKE_AVISOS_ACEITOS` |
 
 ## Onde está cada coisa
@@ -27,7 +28,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 |---|---|
 | **Hoje** | O que fazer · Pedidos |
 | **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
-| **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Formato |
+| **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Integração (formato e webhook) |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
 | **Operação** | Saúde (com avisos e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
 
@@ -187,8 +188,12 @@ docker compose -f compose.producao.yaml run --rm datalake backup-remoto restaura
 docker compose -f compose.producao.yaml up -d
 ```
 
+### Webhook dos clientes (D-212)
+
+Crie no [mensageiro](https://github.com/nailtongomes/mensageiro) uma aplicação com token de publicador, preencha
+`DATALAKE_MENSAGEIRO_URL` e `DATALAKE_MENSAGEIRO_TOKEN` no `.env` e suba de novo. Os endereços ficam em **Clientes › Integração**.
+Remessa não gera aviso; antes de outra carga grande, pause ali. Entrega que falhou aparece no painel do mensageiro.
+
 ### Alertas
 
-Aponte um monitor para `https://SEU-ENDERECO/v1/telemetria?falhar=true` (503 é crítico). Há exemplos prontos em
-[`examples/monitor/`](../examples/monitor/README.md). O teto por token é de 600 chamadas por minuto
-(`DATALAKE_LIMITE_POR_MINUTO`).
+Aponte um monitor para `https://SEU-ENDERECO/v1/telemetria?falhar=true` (503 é crítico; [exemplos](../examples/monitor/README.md)).

@@ -42,6 +42,7 @@ from . import (
     oficina,
     rotas,
     vigiar,
+    webhook,
 )
 from . import tarefas as tarefas_dos_agentes
 from . import textos as rotas_de_texto
@@ -124,6 +125,8 @@ def create_app(
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
             rodando.append(asyncio.create_task(obter.laco(servicos, parar)))
             rodando.append(asyncio.create_task(trocas.laco(servicos, parar)))
+            if servicos.webhooks.ligado:
+                rodando.append(asyncio.create_task(servicos.webhooks.laco(parar)))
         try:
             yield
         finally:
@@ -145,6 +148,7 @@ def create_app(
     app.state.servicos = servicos
     app.state.settings = settings
     app.state.autenticador = Autenticador(settings, servicos.db)
+    servicos.webhooks.fixos = app.state.autenticador.clientes_fixos
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
     c = Contexto(servicos, medidor)
@@ -278,6 +282,7 @@ def create_app(
     obter.registrar(app, servicos, atender, auditar)
     contrato.registrar(app)
     consumo.registrar(app, servicos)
+    webhook.registrar(app, servicos, auditar)
     oficina.registrar(app, servicos, auditar)
     vigiar.registrar(app, servicos, auditar)
     oauth.registrar(app, servicos, auditar)

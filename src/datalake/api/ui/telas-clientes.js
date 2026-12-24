@@ -324,4 +324,61 @@ Object.assign(OPERACAO, {
     if ($("fAbrir")) $("fAbrir").onclick = () => ler().catch(erro);
     await ler();
   },
+
+  async webhook() {
+    // O endereço do sistema do cliente, avisado quando algo muda (D-212).
+    const admin = !eu.cliente;
+    const r = await api("/v1/webhook");
+    const clientes = admin && eu.papel === "curador" ? [...new Set((await api("/v1/visoes")).visoes.map((v) => v.cliente))] : [];
+    const de = (c) => r.itens.find((i) => i.cliente === c);
+    const escolhido = admin ? comoCliente || (r.itens[0] || {}).cliente || clientes[0] || "" : eu.cliente;
+    const estado = (i) => i.erro ? `<span class="chip conflito">recusado</span> <span class="apagado">${esc(i.erro)}</span>`
+      : i.pausado ? '<span class="chip">pausado</span>'
+      : `<span class="chip confirmado">ligado</span> <span class="apagado">${i.ultimo_em ? `último aviso em ${data(i.ultimo_em)}` : "nenhum aviso ainda"}</span>`;
+    op(`<h2>Webhook</h2>
+      <p class="apagado">O serviço chama ${admin ? "o sistema do cliente" : "o seu sistema"} quando um processo da carteira muda ou um pedido termina. O aviso diz <b>qual processo e em que assunto</b>; os dados se leem pela API, com o acesso de sempre.</p>
+      ${r.ligado ? "" : `<p class="aviso alerta">${admin ? "Falta ligar o mensageiro: preencha <code>DATALAKE_MENSAGEIRO_URL</code> e <code>DATALAKE_MENSAGEIRO_TOKEN</code> no <code>.env</code> e suba de novo. Dá para cadastrar os endereços antes." : "O envio ainda não está ligado neste serviço. Dá para deixar o endereço pronto."}</p>`}
+      ${admin ? `<table id="wLista"><thead><tr><th>Cliente</th><th>Endereço</th><th>Situação</th></tr></thead><tbody>${r.itens.map((i) => `<tr><td><a href="#" data-cliente="${esc(i.cliente)}">${esc(i.cliente)}</a></td><td>${esc(i.url)}</td><td>${estado(i)}</td></tr>`).join("") || '<tr><td colspan="3" class="apagado">Nenhum endereço cadastrado.</td></tr>'}</tbody></table>
+      <label class="opcao">Cliente <input id="wCliente" list="wClientes" size="20" value="${esc(escolhido)}"><datalist id="wClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>` : ""}
+      <label for="wUrl" style="display:block;margin-top:8px">Endereço que recebe os avisos</label>
+      <input id="wUrl" type="url" placeholder="https://sistema.exemplo.com/datalake" maxlength="2048" style="width:100%">
+      <label class="opcao">Processos em cada aviso <input id="wPor" type="number" min="1" max="200" value="50" style="width:90px"></label>
+      <div class="filtros" style="margin-top:8px"><button id="wSalvar" class="primario">Salvar</button><button id="wTestar" hidden>Enviar um teste</button><button id="wPausar" hidden></button><button id="wSegredo" hidden>Trocar o segredo</button><button id="wRemover" hidden>Remover</button></div>
+      <p id="wEstado"></p>`);
+    const url = (acao = "") => "/v1/webhook" + acao + (admin ? "?cliente=" + encodeURIComponent($("wCliente").value.trim()) : "");
+    const exemplo = {evento: "processos.mudaram", processos: [{processo: "0801234-56.2024.8.20.0001", versao: "5d1f0c9be2a47731", mudou_em: "2026-12-24T14:03:11Z", assuntos: ["audiencias", "andamentos"], fontes: ["tjrn-pje-1g"]}], pedidos: [{processo: "0801234-56.2024.8.20.0001", solicitacao: 41, peca: "copia_integral", resultado: "capturado"}]};
+    const explicar = (segredo) => det(`${segredo ? `<div class="cartao"><h3>Segredo da assinatura</h3><p>Copie agora: ele não aparece de novo. O sistema que recebe usa para conferir que o aviso veio daqui.</p><pre>${esc(segredo)}</pre></div>` : ""}
+      <div class="cartao"><h3>O que chega</h3>${json(exemplo)}<p class="apagado">Responda 200, 201, 202 ou 204. Sem isso, o aviso é repetido por até 7 dias. Pode chegar mais de uma vez: descarte o <code>webhook-id</code> repetido.</p></div>`);
+    const preencher = () => {
+      const i = de(admin ? $("wCliente").value.trim() : eu.cliente);
+      $("wUrl").value = i ? i.url : ""; $("wPor").value = i ? i.por_aviso : 50;
+      for (const b of ["wTestar", "wPausar", "wSegredo", "wRemover"]) $(b).hidden = !i;
+      if (!r.ligado) $("wTestar").hidden = true;
+      $("wPausar").textContent = i && i.pausado ? "Voltar a avisar" : "Pausar";
+      $("wEstado").innerHTML = i ? estado(i) : "";
+    };
+    const fazer = async (acao) => { erro(); try { await acao(); } catch (e) { erro(e); } };
+    const mudar = (corpo) => fazer(async () => {
+      if (admin) comoCliente = $("wCliente").value.trim();
+      const {segredo} = await enviar(url(), corpo, "PUT");
+      await OPERACAO.webhook();
+      if (segredo) explicar(segredo);
+    });
+    $("wSalvar").onclick = () => mudar({url: $("wUrl").value.trim(), por_aviso: Number($("wPor").value)});
+    $("wPausar").onclick = () => mudar({pausado: $("wPausar").textContent === "Pausar"});
+    $("wSegredo").onclick = () => { if (confirm("O segredo atual deixa de valer nos próximos avisos. Trocar?")) mudar({trocar_segredo: true}); };
+    $("wRemover").onclick = () => { if (confirm("Parar de avisar este endereço e apagar o cadastro?")) fazer(async () => { await api(url(), {method: "DELETE"}); await OPERACAO.webhook(); }); };
+    $("wTestar").onclick = () => fazer(async () => {
+      $("wEstado").textContent = "Enviando…"; $("wTestar").disabled = true;
+      try {
+        const t = await enviar(url(":testar"), {});
+        $("wEstado").innerHTML = t.entregue ? `<span class="chip confirmado">chegou</span> <span class="apagado">o sistema respondeu ${esc(t.resposta)}</span>` : `<span class="chip conflito">não chegou</span> <span class="apagado">${esc(t.motivo)}</span>`;
+      } catch (e) { preencher(); throw e; } finally { $("wTestar").disabled = false; }
+    });
+    if (admin) {
+      $("wCliente").onchange = preencher;
+      $("wLista").onclick = (ev) => { const a = ev.target.closest("[data-cliente]"); if (a) { ev.preventDefault(); $("wCliente").value = a.dataset.cliente; preencher(); } };
+    }
+    preencher(); explicar();
+  },
 });

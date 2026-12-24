@@ -2397,3 +2397,39 @@ Completa D-43 e D-138.
 - `restaurar`, `ensaiar` e o envio para fora da VPS abrem os dois formatos. Os `.db` já guardados saem na rotação de sempre.
 - `restaurar` confere o backup antes de tocar no banco em uso.
 - Para fora da VPS o banco continua indo aberto dentro do pacote cifrado, que já era compactado: versão antiga também restaura.
+
+## Avisar o sistema do cliente (0.31.0)
+
+Até aqui, quem queria saber o que mudou precisava perguntar de tempos em tempos (D-66, D-108).
+
+**D-212. O Datalake diz o que mudou; o mensageiro entrega.**
+Substitui o "webhook fica de fora" de D-108 e D-112.
+
+- Um endereço por cliente, em `/v1/webhook`. O cliente cadastra o próprio; a equipe, o de qualquer um que tenha acesso ativo.
+- Quem guarda, assina, entrega e repete é o `mensageiro`, serviço à parte. O Datalake nunca chama o endereço do cliente, então ele
+  não serve de ponte para a rede de dentro. É a segunda saída de rede da API, depois do backup (D-138), e só para o endereço do `.env`.
+- Não há fila nova. A trilha de eventos já é uma, e cada cliente tem nela um cursor, que só anda quando o mensageiro confirma. Se algo
+  cai no meio, o aviso pode repetir, mas não se perde.
+- A URL do cliente fica aqui, e não no mensageiro, porque ele recebe a URL em cada mensagem.
+- O segredo nasce aqui, um por cliente, e vai junto: o token de publicador não pode ler o que o mensageiro geraria.
+- Revogado ou vencido o último acesso do cliente, os avisos param. O que acontece nesse intervalo não é avisado depois.
+- Sem ferramenta no MCP. O cadastro devolve um segredo, que não deve ficar numa conversa, e escolher para onde os avisos vão é decisão
+  de gente: texto lido por um agente não pode mudar isso. No painel, a tela divide a aba **Integração** com o formato (D-173).
+- Token recusado é tentado uma vez por hora: insistir baniria o nosso endereço lá.
+
+**D-213. O aviso é leve.**
+Diz o processo, a versão da ficha, quando mudou, em que assuntos e de que fontes; e os pedidos do cliente que terminaram.
+
+- Nome, documento e texto não vão. Endereço errado ou aviso vazado não expõe ninguém, e quem lê a ficha passa pelo acesso de sempre.
+- O formato é sempre uma lista. `por_aviso` (1 a 200, padrão 50) diz quantos processos vêm em cada chamada, sem mudar o código de quem
+  recebe.
+- As fontes de um processo chegam uma depois da outra: espera-se um minuto sem novidade para juntar tudo, e no máximo cinco.
+- Com um processo por aviso, o mais novo substitui no mensageiro o que ainda não foi entregue. `assuntos` é do último aviso; a história
+  inteira está em `/v1/eventos`.
+
+**D-214. Carga e releitura não são notícia.**
+Completa D-149 e D-187.
+
+- O que entra ou sai por uma remessa, a ficha relida por parser novo e a refeita por regra nova ficam na trilha, marcados, e não viram
+  aviso. Sem isso, uma pasta de 100 mil arquivos chamaria o cliente milhares de vezes.
+- Para outra carga grande (relação de processos, robô), a equipe pausa o webhook. Ao voltar, conta de agora.

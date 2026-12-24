@@ -73,6 +73,7 @@ FORA = (
     "textos",
     "agentes_dia",
     "envios",
+    "webhooks",
     "pausas",
     "tarefas",
     "atendimentos",
