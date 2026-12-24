@@ -36,11 +36,13 @@ from .analises import Filtro
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
 from .schema import (
+    COM_SUGESTAO,
     compartilhamentos,
     entidades,
     grupos,
     pedidos,
     sinais,
+    so_os,
     solicitacoes,
     visoes,
 )
@@ -621,9 +623,7 @@ async def hoje(
             )
         )
 
-    abertas = select(entidades.c.entidade).where(
-        func.json_array_length(entidades.c.resumo, "$.sugestoes") > 0
-    )
+    abertas = select(entidades.c.entidade).where(so_os(COM_SUGESTAO))
     if n := await conn.scalar(select(func.count()).select_from(abertas.subquery())):
         itens.append(
             _item(

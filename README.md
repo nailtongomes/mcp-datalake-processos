@@ -16,6 +16,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 |---|---|
 | **Cliente**: quer os dados no agente, no sistema ou no navegador | [Guia do cliente](docs/cliente.md) |
 | **Curador**: mantém a base, os acessos e o servidor | [Guia do curador](docs/curador.md) |
+| **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem desenvolve**: muda o código, escreve parser ou integra um robô | [Guia de quem desenvolve](docs/desenvolver.md) |
 
 Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descreve em `/llms.txt`, `/integracoes.json` e

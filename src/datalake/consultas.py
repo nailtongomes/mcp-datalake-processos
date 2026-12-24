@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import and_, case, func, select, text
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import audiencias, classificacao, conferencia, estados, ligacoes, prazos
@@ -24,7 +24,16 @@ from .conhecimento import (
 from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
 from .pipeline import carregar_corpo
-from .schema import FONTE_INCOMPLETA, brutos, entidades, grupos, limpos, pedidos
+from .schema import (
+    CAPTURA_PARCIAL,
+    FONTE_INCOMPLETA,
+    brutos,
+    entidades,
+    grupos,
+    limpos,
+    pedidos,
+    so_os,
+)
 
 _escopo = escopo_limpos
 
@@ -513,8 +522,12 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
     com_conflito = int(
         (await conn.execute(select(func.count()).where(entidades.c.conflitos > 0))).scalar_one()
     )
-    parciais = await contar(
-        func.json_extract(entidades.c.resumo, "$.campos.aviso_captura").is_not(None)
+    parciais = int(
+        (
+            await conn.execute(
+                select(func.count()).select_from(entidades).where(so_os(CAPTURA_PARCIAL))
+            )
+        ).scalar_one()
     )
     pct = round(100 * automaticos / processados, 1) if processados else None
 
@@ -856,7 +869,7 @@ def _incompletas() -> Any:
 
 def com_fonte_incompleta(etiqueta: str | None = None, cliente: str | None = None) -> Any:
     q = select(entidades.c.entidade, _incompletas().label("incompletas")).where(
-        text(FONTE_INCOMPLETA)
+        so_os(FONTE_INCOMPLETA)
     )
     return Filtro(etiqueta=etiqueta).aplicar(q, cliente)
 

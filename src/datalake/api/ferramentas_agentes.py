@@ -505,6 +505,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             return erro(r)
         d = r.json()
         linhas = [f"{BOLAS[d['eficiencia']['situacao']]} {d['eficiencia']['frase']}", ""]
+        if d["atualizacao"]:
+            linhas = [d["atualizacao"]["texto"], *linhas]
         if d["tudo_em_dia"]:
             return "\n".join([*linhas, "Nada esperando decisão."])
         for n, i in enumerate(d["itens"], 1):

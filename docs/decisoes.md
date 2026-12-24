@@ -920,14 +920,14 @@ Estende D-10 e D-74. O supervisor@nome tem alcance global nas consultas autoriza
 explicitamente e não herda as escritas de ia. A API decide as permissões também para o MCP.
 A auditoria identifica operador e token nas tentativas de leitura operacional. A amostra exige
 grupo e limite de até cinco por chamada. O curador mantém a decisão sobre scripts. Ver
-[plano, ativação e limites](supervisao.md).
+[plano, ativação e limites](agentes.md).
 
 **D-81. Histórico de atendimento separado do estado do sinal.**
 Preservamos os contratos da D-42. Uma tabela adicional registra o andamento com autor e
 responsável. Para o cliente, a autorização usa o resumo SHA-256 da entrada completa de
 autenticação na abertura. A impressão curta serve apenas à auditoria. Notas, vínculos e
 resoluções antigas são internos. Só resposta_cliente é explicitamente pública para o autor.
-Ver [fluxo, migração e limites](supervisao.md).
+Ver [fluxo, migração e limites](agentes.md).
 
 **D-82. Isolamento de propostas e regressões impeditivas.**
 Atualiza D-48, D-73 e D-74. Antes da aprovação, toda proposta da API passa por análise
@@ -935,21 +935,21 @@ estática e, se permitida, por execução em filhos descartáveis com seccomp e 
 recursos. A ausência de isolamento impede a aprovação. O backtest compara também o
 roteamento e a perda de campos em saídas válidas. O curador não pode ignorar bloqueios,
 mesmo usando forcar. Propostas antigas precisam de nova avaliação. Nenhum token ganha
-permissões. [Operação, limites e reversão](supervisao.md).
+permissões. [Operação, limites e reversão](agentes.md).
 
 **D-83. Reavaliar na aprovação.**
 O resultado do envio pode envelhecer enquanto chegam capturas. O curador só publica
 após nova avaliação isolada da proposta com a biblioteca ativa. Uma regressão nova
 impede a gravação mesmo com forcar. O registro aprovado preserva os dois resultados.
 As entradas privadas ficam no JSON da proposta aprovável até a decisão, sem migração.
-Propostas antigas abertas precisam de reenvio. [Limites e reversão](supervisao.md).
+Propostas antigas abertas precisam de reenvio. [Limites e reversão](agentes.md).
 
 **D-84. Ativação recuperável e reversão pelo curador.**
 A publicação usa uma transação para registrar scripts, fila, auditoria e decisão.
 O diário local permite restaurar o arquivo anterior após interrupção antes do commit.
 O histórico imutável de scripts fornece o código para reverter uma versão local.
 A reversão exige motivo e confere a origem e o SHA vigente. Alterações históricas
-exigem reanálise explícita. Sem migração. [Roteiro de aceite](supervisao.md).
+exigem reanálise explícita. Sem migração. [Roteiro de aceite](agentes.md).
 
 **D-85. Homologação da supervisão (#24).**
 Etiquetas de captura aguardam publicação válida. Etiquetagem explícita continua
@@ -957,13 +957,13 @@ independente. Carteiras e pedidos por etiqueta desconsideram identificadores for
 do padrão CNJ ou com dígito inválido. O grupo mostra a falha pendente mais recente.
 O contrato MCP distingue falha de resultado vazio e o OpenAPI declara Bearer.
 O histórico de anotações identifica divergências entre valores ativos e separa o
-nome informado do papel e da impressão autenticados. [Migração](supervisao.md).
+nome informado do papel e da impressão autenticados. [Migração](agentes.md).
 
 **D-86. Monitoramento de pendências por janela.**
 A primeira entrega calcula taxas sob demanda, em janelas completas, com mínimo de
 observações em ambos os períodos. A fonte mantém seu próprio total para continuar
 comparável após uma troca de parser. A chave identifica o período e o grupo para
-evitar notificações repetidas no consumidor. [Semântica e limites](supervisao.md).
+evitar notificações repetidas no consumidor. [Semântica e limites](agentes.md).
 
 **D-87. Operação assistida e saídas por cliente (#27).**
 *Os adaptadores por cliente saíram em D-165.*
@@ -973,7 +973,7 @@ reparo são pseudonimizadas por pacote. Não se modifica o corpo original.
 Adaptadores recebem apenas a ficha consolidada autorizada por visão. A execução usa
 seccomp-v1 em filho novo por ficha, inclusive no consumo. Proposta e aprovação
 validam casos atuais e anteriores. O curador decide e reverte em transação auditada.
-[Procedimentos, escopo e limites](supervisao.md).
+[Procedimentos, escopo e limites](agentes.md).
 
 **D-88. Plantão opcional e decisão humana.**
 O fechamento do radar alimenta uma fila interna de sinais por fonte e tipo.
@@ -981,7 +981,7 @@ A marca por dia e os sinais são gravados na mesma transação. Uma nova observa
 atualiza a evidência sem apagar o diagnóstico anterior. Propostas de parser podem
 informar sinal_id para registrar o vínculo atomicamente. O resumo separa trabalho
 de investigação e decisões de curadoria. O agendamento de inferência fica no
-cliente MCP. [Configuração e limites](supervisao.md).
+cliente MCP. [Configuração e limites](agentes.md).
 
 **D-89. Reparo local e autorização de escrita (0.2.0).**
 
@@ -990,7 +990,7 @@ propor mudanças. Para proteger publicações existentes, apenas o curador pode
 aplicar reanálises, inclusive em lote. Automações que usavam IA para aplicar
 devem separar simulação e decisão. A aprovação preserva a fila automática
 por padrão e permite optar por um grupo específico em uma segunda chamada.
-Veja o [roteiro de reparo](reparo-local.md).
+Veja o [roteiro de reparo](agentes.md).
 
 **D-90. Consulta parcial e projeção AB2L (#33).**
 
@@ -1005,7 +1005,7 @@ continua fechado durante o relato de exceções, que usa o número da linha em m
 
 O papel amostras tem cota compartilhada por janela, baseada na auditoria.
 A rotação não reinicia a cota. Como exceção à D-55, falha no arquivo de tokens
-bloqueia o papel amostras. Consulte o [guia de operação](diagnostico-ab2l.md)
+bloqueia o papel amostras. Consulte o [guia de operação](agentes.md)
 para limites, revogação e validação antes da implantação.
 
 **D-92. Acervo, referências e curadoria (0.3.0, #35).**
@@ -1015,7 +1015,7 @@ explícita preserva a cronologia sem alimentar a trilha recente da D-66.
 O catálogo guarda o par mascarado e a versão do script. Ensaios usam o
 original enquanto a retenção permitir. A decisão de conflitos e sua reversão
 passam a exigir curador, inclusive na API. O descarte e sua auditoria ocorrem
-na mesma transação. [Guia de operação](operacao-mcp.md).
+na mesma transação. [Guia de operação](agentes.md).
 
 **D-93. Diagnóstico e lotes (0.3.1).**
 A semelhança estrutural orienta a triagem sem combinar filas. O cache de
@@ -1029,7 +1029,7 @@ ficha antes da paginação. A consulta compara assinaturas sem devolver
 amostras e mantém referências antigas sem marca de arquivo como ativas.
 A triagem é informativa. Proposta e aprovação continuam executando as
 validações. Fica para uma próxima etapa sinalizar a disponibilidade do
-corpo original após a retenção. [Uso no MCP](operacao-mcp.md#antes-de-propor-uma-versão-do-parser).
+corpo original após a retenção. [Uso no MCP](agentes.md).
 
 **D-95. Localização do original na triagem de referências.**
 Implementada a indicação de origem na API e no MCP. O catálogo verifica
@@ -1037,7 +1037,7 @@ presença no banco na mesma consulta e procura cada hash restante uma vez
 por página, fora da conexão e do loop assíncrono. A política de retenção
 e a validação obrigatória continuam iguais. Falta medir a latência em
 volumes remotos com muitas referências fora do banco.
-[Guia de triagem](operacao-mcp.md#o-original-ainda-está-disponível)
+[Guia de triagem](agentes.md)
 
 **D-96. Diagnóstico operacional unificado.**
 A leitura reúne o resumo do plantão e os grupos com capturas pendentes.
@@ -1045,7 +1045,7 @@ A prioridade protege a identidade do processo antes de considerar volume.
 O último motivo orienta a investigação sem incluir erros livres ou corpos.
 A consulta não abre sinais nem executa ações. A correlação automática de
 relatos com grupos permanece fora do escopo porque podem se sobrepor.
-[Guia de diagnóstico](operacao-mcp.md#diagnóstico-operacional-em-uma-consulta)
+[Guia de diagnóstico](agentes.md)
 
 **D-97. Descoberta pública e preparação de reparos.**
 A raiz do serviço oferece navegação, links HTTP de descoberta, guia de
@@ -1054,7 +1054,7 @@ não recebe credenciais nem consulta dados de produção. O painel permanece
 em `/ui`. A preparação por grupo reutiliza a máscara e o catálogo de
 referências e mantém as permissões operacionais. Não publica código.
 Após a atualização da instância, verificar o encaminhamento das novas
-rotas no proxy HTTPS. [Guia](operacao-mcp.md#preparar-um-reparo-por-grupo)
+rotas no proxy HTTPS. [Guia](agentes.md)
 
 **D-98. Cliente de integração para agentes e softwares.**
 O catálogo, a homepage e o guia de agentes apontam para o mesmo arquivo
@@ -1062,7 +1062,7 @@ Python testado na suíte. A descoberta não envia o token. O cliente usa
 rotas fixas na origem informada, recusa redirecionamentos e só grava com
 o comando enviar. O exemplo cobre o transporte MCP HTTP sem estado desta
 instância. Fica pendente validar o caminho público no proxy da implantação.
-[Guia executável](integracao.md)
+[Guia executável](agentes.md)
 
 **D-99. Capacidades do token atual.**
 A descoberta autenticada por MCP e HTTP relaciona ferramentas às dependências
@@ -1071,7 +1071,7 @@ reavalia as condições de SQL, telemetria e amostras. A resposta é privada,
 sem cache ou identificação do cliente. A lista geral do MCP continua disponível.
 A suíte exige uma entrada para cada ferramenta e verifica os nomes das rotas.
 Ao criar variantes ou restrições por argumento, atualizar o mapa e os testes.
-[Guia de conexão](integracao.md)
+[Guia de conexão](agentes.md)
 
 **D-100. Consolidação da 0.4.0.**
 O CI passa a verificar o portal, a cópia do cliente Python e a separação
@@ -2170,3 +2170,43 @@ Completa D-65, D-114 e D-176.
 - Dado que não passou por parser não pode dizer que veio do tribunal: com fonte oficial, o agente recebe 422.
 - De fonte própria, a capa pode vir incompleta (só vara e valor, por exemplo). Ela completa a ficha, perde para o tribunal
   em caso de conflito (D-24) e **não encerra** o pedido de capa. De fonte oficial, o mínimo continua obrigatório.
+
+## Pronto para a base crescer (0.25.0)
+
+Um ensaio com 100 mil processos sintéticos, 5,7 GB, mostrou telas da equipe levando de 1 a 36 segundos. A de cliente, que
+abre uma ficha ou procura um nome, continuava em milissegundos.
+
+**D-189. O que é grande fica no fim da linha, e o que se conta tem índice.**
+Completa D-47.
+
+- O SQLite lê a linha na ordem das colunas. Com a ficha inteira no meio, contar por etiqueta ou por data passava por cima de
+  gigabytes de JSON. Em `entidades` e `limpos`, as colunas curtas vêm antes e o JSON por último. Coluna nova entra antes dele.
+- Sete índices novos ou refeitos. Os de conflito sugerido e captura cortada guardam só as linhas que interessam, e a consulta
+  usa a condição escrita do mesmo jeito que o índice.
+- Listar partes, andamentos ou publicações da base tira só esse pedaço da ficha.
+- O que muda devagar (idade da base, contagem de pessoas) é recontado a cada dez minutos.
+- `python -m tests.base_grande PASTA 100000` monta a base do ensaio. O CI repete o dia a dia com 24 mil processos.
+- Ficou como está: “o que falta” e a contagem da base inteira ainda abrem cada ficha, perto de um segundo por 100 mil.
+
+**D-190. Uma tela, uma ida ao banco.**
+**Hoje** faz dezenas de consultas curtas. Cada uma ia e voltava da fila de tarefas do servidor, e com ele ocupado a espera
+custava mais que a leitura.
+
+- As consultas da tela vão juntas, numa só ida, numa conexão que só lê. O resultado é o mesmo.
+- Quando várias pessoas pedem a mesma contagem ao mesmo tempo, ela é feita uma vez.
+
+**D-191. Um aviso só depois de atualizar.**
+Completa D-149.
+
+- A versão que sobe fica na auditoria. Se ela é outra, **Hoje** abre com um resumo: fichas que melhoraram, fichas que esperam
+  decisão, fichas que precisam de nova captura e parsers novos. No MCP, `o_que_fazer_hoje` começa por ele.
+- Some quando o curador diz “entendi”, ou em sete dias. Instalação nova não tem aviso.
+
+**D-192. Guia vencido sai, e o teste cobra.**
+Completa D-174. Agente faz o que está escrito: uma receita ainda mandava criar token editando um arquivo no servidor.
+
+- Os seis guias escritos para uma versão só viraram um, [agentes.md](agentes.md). Os links das decisões antigas apontam para
+  ele; o texto da época está no histórico do Git.
+- Acesso novo nasce no painel ou em `POST /v1/compartilhamentos`. `DATALAKE_TOKENS_ARQUIVO` (D-55) continua funcionando para quem
+  usa, mas não é mais ensinado.
+- O teste confere que toda rota, ferramenta, argumento e variável citada num guia ou receita existe.

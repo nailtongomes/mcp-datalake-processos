@@ -27,6 +27,7 @@ import pytest
 
 from datalake.api import consumir
 
+from . import base_grande
 from .conftest import PACOTE, TOKENS
 from .test_descoberta import _capa
 from .test_esteira import CNJ, HTML, _cnj
@@ -616,3 +617,70 @@ def test_relacao_grande_nao_para_os_outros(servico: Servico) -> None:
         f"Cadastrada em {primeira:.1f} s com robô e cliente trabalhando ao mesmo tempo; reenviar "
         f"a mesma relação levou {segunda:.1f} s e não criou captura.\n\n{medir.tabela()}",
     )
+
+
+def test_base_grande_com_robo_e_equipe(tmp_path: Path) -> None:
+    """O dia a dia em cima de uma base grande (D-189): robô enviando, cliente lendo, e a equipe
+    abrindo as telas que contam a base inteira."""
+    n = 4_000 * ESCALA
+    inicio = time.perf_counter()
+    with base_grande.montar(tmp_path, n) as servico:
+        carga = time.perf_counter() - inicio
+        minhas = [
+            r[0]
+            for r in servico.ler(
+                "SELECT entidade FROM etiquetas WHERE etiqueta = 'cliente_a' LIMIT 400"
+            )
+        ]
+        equipe = {
+            "o que fazer hoje": "/v1/curadoria/hoje",
+            "telemetria": "/v1/telemetria",
+            "resumo": "/v1/resumo",
+            "o que falta": "/v1/faltas",
+            "versões a reler": "/v1/qualidade/defasadas",
+            "conflitos": "/v1/conflitos",
+            "contagem": "/v1/analises/contagem?por=classe",
+            "nota das fontes": "/v1/qualidade/fontes",
+        }
+        cliente = {
+            "cliente: listar": "/v1/entidades",
+            "cliente: buscar nome": "/v1/entidades?q=carla gomes",
+            "cliente: buscar nos textos": "/v1/textos?q=penhora",
+            "cliente: ficha": "/v1/entidades/{}",
+            "cliente: intimações": "/v1/intimacoes?dias=30",
+        }
+        medir = Medida()
+        fim = asyncio.Event()
+
+        async def ler(http: httpx.AsyncClient, papel: str, rotas: dict[str, str]) -> None:
+            for k in range(12):
+                for rotulo, rota in rotas.items():
+                    await medir(http, papel, rotulo, "GET", rota.format(minhas[k]))
+
+        async def robo(http: httpx.AsyncClient) -> None:
+            k = 0
+            while not fim.is_set():
+                await medir(http, "robo", "robô: captura", "POST", "/v1/brutos", json=_captura(k))
+                k += 1
+                await asyncio.sleep(0.1)
+
+        async def tudo() -> None:
+            async with _http(servico.url) as http:
+                fundo = asyncio.create_task(robo(http))
+                await asyncio.gather(ler(http, "ia", equipe), ler(http, "leitor_a", cliente))
+                fim.set()
+                await fundo
+                await _esvaziar_fila(http, 60)
+
+        asyncio.run(tudo())
+        assert not medir.falhas, medir.falhas[:5]
+        lentas = {r: round(medir.p(r, 0.95)) for r in medir.tempos if medir.p(r, 0.95) > P95_MS}
+        assert not lentas, lentas
+        assert servico.ler("SELECT count(*) FROM entidades")[0][0] >= n
+        servico.conferir()
+        mb = servico.banco.stat().st_size / 1e6
+        _relatar(
+            f"Dia a dia numa base de {n} processos",
+            f"Base sintética montada em {carga:.0f} s, com {mb:.0f} MB. Robô, cliente e equipe ao "
+            f"mesmo tempo.\n\n{medir.tabela()}",
+        )

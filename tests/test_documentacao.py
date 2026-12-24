@@ -54,8 +54,16 @@ def test_nenhum_link_quebrado_entre_os_documentos() -> None:
     assert quebrados == []
 
 
+def test_cada_documento_tem_dono() -> None:
+    """Guia de uma versão só envelhece sem ninguém ver: o texto novo entra num destes (D-192)."""
+    assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {
+        *("cliente", "curador", "agentes", "desenvolver"),
+        *("api", "ferramentas", "decisoes", "versoes"),
+    }
+
+
 def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
-    for guia in ("cliente", "curador", "desenvolver"):
+    for guia in ("cliente", "curador", "agentes", "desenvolver"):
         texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
         assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200

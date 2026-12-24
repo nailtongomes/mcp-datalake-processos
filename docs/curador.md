@@ -79,8 +79,7 @@ continua esperando você. O que entrou assim aparece em **Hoje** por três dias,
 **Depois de toda troca**, o serviço compara as primeiras capturas que chegam com o que o parser anterior leria delas. Piorou?
 A que entrou sozinha é desfeita sozinha, e aquele parser para de aprovar até você religar. A que você aprovou vira aviso.
 
-[Roteiro de reparo](reparo-local.md) · [diagnóstico de uma ficha](diagnostico-ab2l.md) ·
-[carga histórica](operacao-mcp.md) · [supervisão](supervisao.md)
+O passo a passo de quem conserta, investiga uma ficha ou manda acervo antigo está no [guia do agente](agentes.md).
 
 ## O servidor
 

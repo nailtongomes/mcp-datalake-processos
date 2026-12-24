@@ -12,9 +12,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import (
     aprendizado,
+    atualizacao,
     conhecimento,
     consultas,
     curadoria,
@@ -107,6 +109,7 @@ def registrar(
     db = servicos.db
     consumidor = Depends(exigir("ia", "leitor"))
     ia = Depends(exigir("ia"))
+    curador = Depends(exigir("curador"))
     robo = Depends(exigir("robo", "ia"))
 
     @app.post("/v1/relacoes", tags=["robôs"])
@@ -396,22 +399,38 @@ def registrar(
         ferramenta (ou rota) que resolve cada item e quem pode decidir."""
         atual = await retrato()
         piorando = await fontes_piorando()
-        async with db.leitura() as conn:
-            return await curadoria.hoje(
+        bib = servicos.biblioteca
+        scripts_locais = sorted(
+            s.nome
+            for s in bib.scripts.values()
+            if s.caminho.is_relative_to(servicos.settings.pacote_local)
+        )
+        parados = [x["script"] for x in bib.locais if x["situacao"] == "ignorado"]
+
+        relendo = servicos.relendo
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
+            fila = await curadoria.hoje(
                 conn,
                 atual,
                 ident.papel == "curador",
-                scripts_locais=sorted(
-                    s.nome
-                    for s in servicos.biblioteca.scripts.values()
-                    if s.caminho.is_relative_to(servicos.settings.pacote_local)
-                ),
-                parados=[
-                    x["script"] for x in servicos.biblioteca.locais if x["situacao"] == "ignorado"
-                ],
+                scripts_locais=scripts_locais,
+                parados=parados,
                 piorando=piorando,
-                repetidas=await aprendizado.repetidas(conn, servicos.biblioteca),
+                repetidas=await aprendizado.repetidas(conn, bib),
             )
+            decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])
+            return {**fila, "atualizacao": await atualizacao.aviso(conn, relendo, decisoes)}
+
+        return await db.num_passo(ler)
+
+    @app.post("/v1/curadoria/hoje:visto", tags=["organização"])
+    async def visto(ident: Identidade = curador) -> dict[str, Any]:
+        """Tira da fila do dia o resumo da última atualização (``atualizacao``). Sozinho, ele sai
+        em uma semana."""
+        async with db.escrita() as conn:
+            await atualizacao.marcar_visto(conn, ident.quem)
+        return {"visto": True}
 
 
 def resumo_eficiencia(retrato: dict[str, Any]) -> str:

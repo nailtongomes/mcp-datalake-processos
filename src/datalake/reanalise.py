@@ -24,7 +24,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import and_, delete, func, insert, select, update
+from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import conhecimento, estados
@@ -535,11 +535,8 @@ async def defasadas(
 
     Em ordem de número; um lote grande avança por ``proximo`` (D-109). A que já foi relida e
     espera decisão, ou não tem mais a captura, sai da conta e vai em ``esperando`` (D-149)."""
-    vigentes = (
-        select(limpos.c.chave, func.max(limpos.c.versao).label("versao"))
-        .group_by(limpos.c.chave)
-        .subquery()
-    )
+    nova = limpos.alias("nova")
+    vigente = ~exists().where(nova.c.chave == limpos.c.chave, nova.c.versao > limpos.c.versao)
     nomes = [script] if script else sorted(bib.scripts)
     por_script: dict[str, int] = {}
     entidades: set[str] = set()
@@ -549,11 +546,9 @@ async def defasadas(
             s = bib.scripts.get(nome)
             if s is None:
                 raise NaoEncontrado(f"script {nome} não está na biblioteca")
-            filtro = select(limpos.c.entidade).join(
-                vigentes,
-                and_(limpos.c.chave == vigentes.c.chave, limpos.c.versao == vigentes.c.versao),
+            filtro = select(limpos.c.entidade).where(
+                limpos.c.script == nome, limpos.c.script_versao != s.versao, vigente
             )
-            filtro = filtro.where(limpos.c.script == nome, limpos.c.script_versao != s.versao)
             if fonte:
                 filtro = filtro.where(limpos.c.fonte == fonte)
             achadas = (await conn.execute(filtro.distinct().order_by(limpos.c.entidade))).scalars()
