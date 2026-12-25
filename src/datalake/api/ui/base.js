@@ -72,6 +72,13 @@ async function supervisionar() {
   finally { $("reler").disabled = false; }
 }
 
+// O link que o agente dá à pessoa (D-220): /ui#processo=NÚMERO abre a ficha, já com o acesso.
+function doLink() {
+  const numero = new URLSearchParams(location.hash.slice(1)).get("processo");
+  if (numero) history.replaceState(null, "", location.pathname + location.search);
+  return numero && /^[\d.\-\/]{15,30}$/.test(numero) ? numero : "";
+}
+
 async function iniciar() {
   erro();
   if (!token || !token.trim()) return;
@@ -92,7 +99,9 @@ async function iniciar() {
   document.body.classList.toggle("curador", eu.papel === "curador");
   document.body.classList.toggle("cliente", eu.papel === "leitor");
   if (eu.papel === "leitor") return iniciarCliente();
-  trocar(painel); contadores();
+  const pedido = doLink();
+  trocar(pedido ? "base" : painel); contadores();
+  if (pedido) abrir(pedido);
   try {
     const r = await api("/v1/resumo"); $("resumo").textContent = r.texto;
     etapa("eEntrada", r.recebidos, r.na_fila ? `${r.na_fila} na fila agora` : "fila vazia");
@@ -181,6 +190,7 @@ let areaAtual = "hoje";
 
 function trocar(nome) {
   painel = nome; erro(); trocando++;
+  atual = null; // sem isto, um botão da tela nova reabriria a ficha da tela anterior por cima
   const cliente = eu.papel === "leitor";
   const area = cliente ? "cliente" : areaDe(document.querySelector(`#abas [data-aba="${nome}"]`)).find((a) => a !== "cliente");
   ultimaAba[area] = nome; areaAtual = area;

@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from .consolidacao import normalizar
 from .pipeline import Conflito, NaoEncontrado
 from .schema import grupos, propostas, sinais, trilha_sinais
 
@@ -23,7 +24,11 @@ CATEGORIAS = (
     "erro",  # a API/MCP falhou ou respondeu algo estranho
     "lento",
     "sugestao",  # campo novo, indicador, formato de saída
+    "situacao_incomum",  # nada quebrou, mas alguém precisa olhar (D-216)
 )
+REPETIDO = "repetido"
+CORTE = 280  # caracteres de cada texto na lista; inteiro, só no detalhe
+EQUIPE = ("ia", "curador")
 ABERTO = "aberto"
 RESOLVIDO = "resolvido"
 
@@ -58,6 +63,33 @@ async def registrar(
     return int(chave_primaria[0])
 
 
+async def igual_aberto(
+    conn: AsyncConnection, categoria: str, texto: str, entidade: str | None
+) -> int | None:
+    """O problema aberto que a equipe já anotou com estas palavras, para o mesmo processo."""
+    s = sinais.c
+    mesmo = s.entidade.is_(None) if entidade is None else s.entidade == entidade
+    linhas = await conn.execute(
+        select(s.id, s.texto)
+        .where(s.estado == ABERTO, s.categoria == categoria, s.papel.in_(EQUIPE), mesmo)
+        .order_by(s.id.desc())
+        .limit(500)
+    )
+    alvo = " ".join(normalizar(texto).split())
+    return next((i for i, t in linhas if " ".join(normalizar(t).split()) == alvo), None)
+
+
+async def abertos_de(conn: AsyncConnection, entidade: str, fora: int) -> list[dict[str, Any]]:
+    s = sinais.c
+    linhas = await conn.execute(
+        select(s.id, s.categoria, s.texto)
+        .where(s.estado == ABERTO, s.entidade == entidade, s.id != fora)
+        .order_by(s.id.desc())
+        .limit(5)
+    )
+    return [{**r, "texto": r["texto"][:CORTE]} for r in linhas.mappings()]
+
+
 async def recentes(conn: AsyncConnection, autor: str, desde: float) -> int:
     q = select(func.count()).select_from(sinais)
     n = await conn.scalar(q.where(sinais.c.autor == autor, sinais.c.criado_em >= desde))
@@ -65,12 +97,66 @@ async def recentes(conn: AsyncConnection, autor: str, desde: float) -> int:
 
 
 async def listar(
-    conn: AsyncConnection, estado: str | None = ABERTO, limite: int = 100
-) -> list[dict[str, Any]]:
-    consulta = select(sinais).order_by(sinais.c.id.desc()).limit(limite)
-    if estado:
-        consulta = consulta.where(sinais.c.estado == estado)
-    return [dict(linha._mapping) for linha in (await conn.execute(consulta)).all()]
+    conn: AsyncConnection,
+    estado: str | None = ABERTO,
+    limite: int = 100,
+    *,
+    categoria: str | None = None,
+    entidade: str | None = None,
+    antes_de: int | None = None,
+    curto: bool = False,
+) -> dict[str, Any]:
+    """Uma página, do mais novo para o mais antigo. ``vezes`` conta a primeira e as repetidas;
+    ``fase`` é a última etapa anotada."""
+    s, t = sinais.c, trilha_sinais.c
+    filtro = [
+        coluna == valor
+        for coluna, valor in ((s.estado, estado), (s.categoria, categoria), (s.entidade, entidade))
+        if valor is not None
+    ]
+    total = await conn.scalar(select(func.count()).select_from(sinais).where(*filtro))
+    pagina = select(sinais).where(*filtro).order_by(s.id.desc()).limit(limite + 1)
+    if antes_de is not None:
+        pagina = pagina.where(s.id < antes_de)
+    linhas = [dict(r) for r in (await conn.execute(pagina)).mappings()]
+    mais, linhas = len(linhas) > limite, linhas[:limite]
+    trilha: dict[int, list[Any]] = {}
+    for r in await conn.execute(
+        select(t.sinal_id, t.fase, t.quando, t.responsavel)
+        .where(t.sinal_id.in_([x["id"] for x in linhas]))
+        .order_by(t.id)
+    ):
+        trilha.setdefault(r.sinal_id, []).append(r)
+    itens = []
+    for x in linhas:
+        passos = trilha.get(x["id"], [])
+        repetidas = [p.quando for p in passos if p.fase == REPETIDO]
+        fases = [p.fase for p in passos if p.fase != REPETIDO]
+        x |= {
+            "vezes": 1 + len(repetidas),
+            "visto_em": max([x["criado_em"], *repetidas]),
+            "fase": fases[-1] if fases else x["estado"],
+            "quem": passos[0].responsavel if passos else None,
+        }
+        if curto:
+            texto = " ".join(x["texto"].split())
+            x = {k: x[k] for k in ("id", "categoria", "texto", "entidade", "fase", "vezes", "quem")}
+            x["texto"] = texto if len(texto) <= CORTE else texto[:CORTE] + " […]"
+            x = {k: v for k, v in x.items() if v is not None}
+        itens.append(x)
+    return {
+        "sinais": itens,
+        "total": int(total or 0),
+        "proximo": linhas[-1]["id"] if mais else None,
+    }
+
+
+async def detalhe(conn: AsyncConnection, sinal_id: int) -> dict[str, Any]:
+    """O problema inteiro, com a trilha. Só para a equipe."""
+    if await conn.scalar(select(sinais.c.id).where(sinais.c.id == sinal_id)) is None:
+        raise NaoEncontrado("sinal não encontrado")
+    [resumo] = (await listar(conn, None, 1, antes_de=sinal_id + 1))["sinais"]
+    return {**resumo, **await acompanhar(conn, sinal_id)}
 
 
 async def resolver(conn: AsyncConnection, sinal_id: int, resolucao: str) -> None:
@@ -132,7 +218,10 @@ async def acompanhar(
     if dono is None:
         campos.extend([t.autor, t.responsavel, t.nota, t.grupo_id, t.proposta_id])
     eventos = await conn.execute(
-        select(*campos).where(t.sinal_id == sinal_id).order_by(t.id.desc()).limit(100)
+        select(*campos)
+        .where(t.sinal_id == sinal_id, t.fase != REPETIDO)
+        .order_by(t.id.desc())
+        .limit(100)
     )
     historico = [dict(r) for r in eventos.mappings()]
     return {"id": sinal_id, "estado": estado, "historico": historico}

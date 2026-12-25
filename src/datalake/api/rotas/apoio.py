@@ -11,7 +11,7 @@ from typing import Any, cast
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import insert, not_, select
 
-from ... import __version__, agentes_ia, envios, notas, pedidos, telemetria
+from ... import __version__, agentes_ia, curadoria, envios, notas, pedidos, telemetria
 from ...chaves import chave_pessoa, normalizar_entidade
 from ...conhecimento import EXTERNO, etiquetas_da_captura
 from ...ingestao import Entrada
@@ -72,6 +72,21 @@ async def conferir_entrega(servicos: Servicos, ident: Identidade, entradas: list
         capturas.append((fonte, normalizar_entidade(resto.rpartition(":")[0]), e.motor))
     async with servicos.db.escrita() as conn:
         await agentes_ia.conferir_entrega(conn, ident.agente, capturas)
+
+
+async def conferir_etiquetas(servicos: Servicos, ident: Identidade, rotulos: list[str]) -> None:
+    """O que um cliente vê é decisão do curador (D-215): o agente lê texto de terceiros, e uma
+    frase plantada numa página não pode abrir nem tirar um processo de ninguém."""
+    if ident.agente is None or not rotulos:
+        return
+    async with servicos.db.leitura() as conn:
+        abre = await curadoria.clientes_que_veem(conn, rotulos)
+    if abre:
+        raise HTTPException(
+            403,
+            f"etiqueta de cliente ({', '.join(sorted(abre))}) muda o que ele vê: só o curador põe "
+            "ou tira. Nada foi gravado; deixe o pedido em reportar_problema",
+        )
 
 
 async def usar_envio(

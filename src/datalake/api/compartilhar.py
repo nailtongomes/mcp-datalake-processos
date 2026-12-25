@@ -34,7 +34,7 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
-Permissao = Literal["capturar", "enviar", "propor", "ler"]
+Permissao = Literal["operar", "capturar", "enviar", "propor", "ler"]
 Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
 
 
@@ -50,7 +50,8 @@ class Compartilhar(BaseModel):
     )
     permissoes: list[Permissao] = Field(
         default_factory=list,
-        description="do agente. capturar: pegar pedidos e entregar; enviar: mandar dados "
+        description="do agente. operar: o dia a dia (consultar, etiquetar, anotar, pedir captura e "
+        "registrar problemas); capturar: pegar pedidos e entregar; enviar: mandar dados "
         "que já tem (pasta, planilha), que ele mesmo desfaz; propor: parser, coletor e "
         "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu",
     )
@@ -88,7 +89,7 @@ class Compartilhar(BaseModel):
         de_agente = self.permissoes or self.fontes or self.por_dia
         de_cliente = self.acesso or self.etiqueta or self.pedidos or self.solicitar
         if self.agente and not self.permissoes:
-            raise ValueError("diga o que o agente pode: capturar, propor, ler")
+            raise ValueError("diga o que o agente pode: operar, capturar, enviar, propor, ler")
         if (self.cliente and de_agente) or (self.agente and de_cliente):
             raise ValueError(
                 "permissoes, fontes e por_dia são de agente; acesso, etiqueta e pedidos, de cliente"

@@ -30,10 +30,44 @@ PERFIS = {
     COMPLETO: "tudo o que o token pode usar",
 }
 _ANOTACOES = {
-    "leitura": ToolAnnotations(read_only_hint=True, destructive_hint=False),
+    # Leitura não apaga por definição: o aviso de que apaga só diz algo em quem grava.
+    "leitura": ToolAnnotations(read_only_hint=True),
     "registro": ToolAnnotations(read_only_hint=False, destructive_hint=False),
     "decisao": ToolAnnotations(read_only_hint=False, destructive_hint=True),
 }
+# O título sai do nome; aqui, só as palavras que perdem o acento ou são sigla no nome.
+_ACENTOS = {
+    "operacao": "operação",
+    "pendencia": "pendência",
+    "pendencias": "pendências",
+    "plantao": "plantão",
+    "proxima": "próxima",
+    "referencias": "referências",
+    "relacao": "relação",
+    "solicitacao": "solicitação",
+    "solicitacoes": "solicitações",
+    "sql": "SQL",
+    "referencia": "referência",
+    "versao": "versão",
+    "ia": "IA",
+}
+_TITULOS = {
+    "obter_processos": "Ler processos",
+    "andamentos_processo": "Andamentos do processo",
+    "documentos_processo": "Documentos do processo",
+    "ficha_processo": "Ficha do processo",
+    "ingerir_bruto": "Enviar captura",
+    "listar_sinais": "Problemas anotados",
+}
+
+
+def titulo(nome: str) -> str:
+    """Como a ferramenta aparece para a pessoa que autoriza cada uma: ``o_que_mudou`` vira
+    "O que mudou"."""
+    if nome in _TITULOS:
+        return _TITULOS[nome]
+    texto = " ".join(_ACENTOS.get(p, p) for p in nome.split("_"))
+    return texto[0].upper() + texto[1:]
 
 
 @dataclass(frozen=True)
@@ -44,6 +78,7 @@ class Ferramenta:
     perfis: frozenset[str]
     resumo: str
     saida: dict[str, Any] | None  # outputSchema, só em quem sempre responde com dados
+    longa: bool = False  # costuma passar do teto: anuncia ``parte`` (D-217)
 
 
 FERRAMENTAS: dict[str, Ferramenta] = {}
@@ -106,8 +141,12 @@ def declarar(
     *rotas: str,
     perfis: str = "",
     saida: dict[str, Any] | None = None,
+    apaga: bool = False,
+    longa: bool = False,
 ) -> Callable[[F], F]:
-    """``perfis``: nomes separados por espaço. Quem está na consulta está na curadoria."""
+    """``perfis``: nomes separados por espaço. Quem está na consulta está na curadoria.
+    ``apaga``: não decide nada, mas tem um argumento que desfaz o que foi gravado.
+    ``longa``: leitura sem paginação própria, que pode sair em partes."""
     nomes = frozenset(perfis.split())
     if ruins := nomes - PERFIS.keys():
         raise ValueError(f"perfil desconhecido: {', '.join(sorted(ruins))}")
@@ -118,11 +157,12 @@ def declarar(
         nome = funcao.__name__
         texto = " ".join((funcao.__doc__ or "").split())
         resumo = texto.split(". ")[0].rstrip(".") + "."
-        FERRAMENTAS[nome] = Ferramenta(nome, tipo, rotas, nomes, resumo, saida)
+        FERRAMENTAS[nome] = Ferramenta(nome, tipo, rotas, nomes, resumo, saida, longa)
         servidor.tool(
+            title=titulo(nome),
             # Até o Python 3.12, a docstring leva junto o recuo do código, que o agente pagaria.
             description=inspect.cleandoc(funcao.__doc__ or ""),
-            annotations=_ANOTACOES[tipo],
+            annotations=_ANOTACOES["decisao" if apaga else tipo],
             structured_output=False,
         )(funcao)
         return funcao
@@ -133,6 +173,7 @@ def declarar(
 # Do token (e do perfil) desta conexão: o que anunciar e o que dizer. Só esconde; quem autoriza
 # continua sendo a rota da API que cada ferramenta chama.
 VISIVEIS: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_visiveis", default=None)
+DE_AGENTE: ContextVar[bool] = ContextVar("conexao_de_agente", default=False)
 
 
 def onde_esta(nome: str) -> str:
@@ -140,6 +181,8 @@ def onde_esta(nome: str) -> str:
     vistas = VISIVEIS.get()
     if vistas is None or nome in vistas or nome not in FERRAMENTAS:
         return ""
+    if DE_AGENTE.get():
+        return " (fora do seu acesso: deixe para o curador)"
     perfis = FERRAMENTAS[nome].perfis
     return f" (aparece em /mcp?perfil={next((p for p in PERFIS if p in perfis), COMPLETO)})"
 

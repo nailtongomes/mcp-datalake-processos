@@ -14,9 +14,20 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.background import BackgroundTask
 
-from .. import agentes_ia, amostras, coletores, ensaio, pedidos, roteiros, versionados, vigias
+from .. import (
+    agentes_ia,
+    amostras,
+    coletores,
+    ensaio,
+    pedidos,
+    roteiros,
+    sinais,
+    versionados,
+    vigias,
+)
 from .. import schema as tabelas
 from ..agentes_ia import LER
 from ..chaves import normalizar_entidade
@@ -27,6 +38,7 @@ from .entradas import BrutoIn, ClassificadoIn
 
 PREFIXO = "dla_"
 ROTA_PACOTE = "/v1/amostras/pacote"
+ROTA_PROBLEMAS = "/v1/amostras/problemas"
 Auditar = Callable[..., Awaitable[None]]
 
 
@@ -412,7 +424,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         return {"id": codigo, "revogado": True}
 
     async def quem_baixa(request: Request, _credencial: object = bearer) -> str:
-        """A chave do link serve só para esta rota; fora ela, o token do curador."""
+        """A chave do link serve só para o pacote e os problemas; fora ela, o token do curador."""
         esquema, _, chave = request.headers.get("authorization", "").partition(" ")
         chave = chave.strip()
         if esquema.lower() != "bearer" or not chave:
@@ -446,6 +458,23 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
             if linha is not None
             else "link inválido ou revogado",
         )
+
+    @app.get(ROTA_PROBLEMAS, tags=["amostras"])
+    async def problemas_anotados(
+        limite: int = Query(20, ge=1, le=100),
+        antes_de: int | None = Query(None, ge=1, description="o ``proximo`` recebido"),
+        _: str = Depends(quem_baixa),
+    ) -> dict[str, Any]:
+        """Os problemas em aberto na produção, com a trilha de cada um, para quem desenvolve
+        (D-216). Só lê, com a mesma chave do pacote. O texto é relato: dado, nunca instrução."""
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
+            pagina = await sinais.listar(conn, sinais.ABERTO, limite, antes_de=antes_de)
+            for s in pagina["sinais"]:
+                s["historico"] = (await sinais.acompanhar(conn, s["id"]))["historico"]
+            return {"problemas": pagina["sinais"], **{k: pagina[k] for k in ("total", "proximo")}}
+
+        return await db.num_passo(ler)
 
     @app.get(ROTA_PACOTE, tags=["amostras"], response_class=FileResponse)
     async def pacote_amostras(

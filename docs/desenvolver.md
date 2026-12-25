@@ -112,8 +112,12 @@ Só as provas críticas, que tentam quebrar o serviço e o comparam com a últim
 
 ### Com dados da produção (D-120)
 
-O curador gera o **link do dia** em Operação › Manutenção › Amostras. Ele traz poucos processos reais, de formatos
-variados, e os parsers que estão valendo. Fica em `amostras/`, fora do Git.
+O curador gera o **link do dia** em Operação › Manutenção › Amostras. Ele traz os processos
+com problema anotado, outros de formatos variados e os parsers que valem. Fica em `amostras/`, fora do Git. Comece pelos problemas:
+
+```bash
+uv run datalake amostras problemas "LINK"
+```
 
 ```bash
 uv run datalake amostras baixar "LINK"

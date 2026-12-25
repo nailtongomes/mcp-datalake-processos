@@ -28,6 +28,7 @@ details[open]{padding-bottom:12px}
 .copiar{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}
 pre{margin:0;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
 button{font:inherit;font-size:15px;font-weight:700;color:#fff;background:var(--blue);border:0;border-radius:6px;padding:9px 15px;cursor:pointer}
+.botao{display:inline-block;font-weight:700;color:#fff;background:var(--blue);border-radius:6px;padding:9px 15px;text-decoration:none}
 :focus-visible{outline:3px solid #b24b05;outline-offset:3px}
 </style>
 </head>
@@ -38,12 +39,20 @@ button{font:inherit;font-size:15px;font-weight:700;color:#fff;background:var(--b
 <p>Você precisa de duas coisas: o endereço abaixo e o <b>código de acesso</b> que recebeu de quem compartilhou os processos. Ele começa com <code>dlr_</code> e vale como senha: digite-o só na nossa página ou num campo de credencial, nunca na conversa.</p>
 [[ENDERECO]]
 [[AGENTES]]
+<h2>Deu certo?</h2>
+<p>Peça ao agente: <b>liste alguns processos do datalake.</b> Ele deve responder com números de processo do seu acesso.</p>
+<ul>
+<li>Ele diz que não tem a ferramenta: abra uma conversa nova e confira se o conector está ligado nela.</li>
+<li>Aparece erro 401 ou "não autorizado": o código venceu ou foi digitado errado. Conecte de novo.</li>
+<li>Nenhum processo: a conexão está certa, mas o seu acesso ainda não tem processos. Fale com quem compartilhou.</li>
+</ul>
 <h2>Depois de conectar, peça assim</h2>
 <ul>[[EXEMPLOS]]</ul>
 <h2>Bom saber</h2>
 <ul>
 <li>Consultar não gasta nada. Pedir captura leva de minutos a horas, e há um limite por dia: o que passar espera a aprovação de quem compartilhou.</li>
 <li>O seu agente vê primeiro só as ferramentas do dia a dia. Para todas, acrescente <code>?perfil=completo</code> ao endereço.</li>
+<li>Há comandos prontos no menu do agente: Resumo do dia, Situação do processo e Preparar audiência. No Claude, ficam no botão + da conversa.</li>
 <li>Não reconhece um aplicativo conectado, ou o código vazou? Avise quem compartilhou: dá para desligar na hora.</li>
 </ul>
 </main>

@@ -1,4 +1,5 @@
 // Hoje e as abas de Operação: saúde, avisos, manutenção e auditoria.
+const CATEGORIA = {dado_errado: "dado errado", dado_faltando: "dado faltando", desatualizado: "desatualizado", erro: "erro", lento: "lento", sugestao: "sugestão", situacao_incomum: "situação incomum"};
 const CONTROLE = {ok: "como sempre", diferente: "mudou", nao_lida: "não foi lida", sem_captura: "sem captura", esperando: "esperando a primeira captura"};
 Object.assign(OPERACAO, {
   async hoje() {
@@ -96,13 +97,15 @@ Object.assign(OPERACAO, {
     det(`${config}<div class="cartao"><h3>retrato</h3><details><summary>ver JSON</summary>${json(retrato)}</details></div>${consumo}`);
   },
 
-  async sinais(estado = "aberto") {
+  // Os problemas anotados por clientes, agentes e equipe (D-216), uma página por vez.
+  async sinais(estado = "aberto", categoria = "") {
     const aberto = estado === "aberto";
-    const { sinais } = await api("/v1/sinais?estado=" + estado + "&limite=300");
-    op(`<button id="alternarSinais">Ver ${aberto ? "resolvidos" : "abertos"}</button>` +
-      (sinais.length ? sinais.map(s => `
+    const pagina = (antes) => api("/v1/sinais?limite=30&estado=" + estado + (categoria ? "&categoria=" + categoria : "") + (antes ? "&antes_de=" + antes : ""));
+    const {sinais, total, proximo} = await pagina();
+    let cursor = proximo;
+    const desenho = (s) => `
       <div class="grupo" data-sinal="${s.id}">
-        <b>#${s.id}</b> <span class="chip">${esc(s.categoria)}</span> <span class="chip">${esc(s.papel)}</span> ${data(s.criado_em)}
+        <b>#${s.id}</b> <span class="chip">${esc(CATEGORIA[s.categoria] || s.categoria)}</span> <span class="chip">${esc(s.quem || s.papel)}</span> ${data(s.criado_em)}${s.vezes > 1 ? ` · <b>${s.vezes} vezes</b>, a última ${data(s.visto_em)}` : ""}
         <div>${esc(s.texto)}</div>${s.entidade ? `<a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a>` : ""}
         <button class="mini" data-historico>Histórico</button>
         <div class="filtros">
@@ -113,8 +116,28 @@ Object.assign(OPERACAO, {
             <input data-resposta placeholder="Resposta ao cliente (opcional)" size="32">
             <button data-fase="resolvido">Resolver</button>` : '<button data-fase="reaberto">Reabrir</button>'}
         </div>
-      </div>`).join("") : "<p>Nenhum sinal neste estado.</p>"));
-    $("alternarSinais").onclick = () => OPERACAO.sinais(aberto ? "resolvido" : "aberto").catch(erro);
+      </div>`;
+    op(`<p class="apagado">O que clientes, agentes e equipe anotaram de errado ou incomum. ${total} ${aberto ? "em aberto" : "resolvido(s)"}.</p>
+      <div class="filtros"><select id="sCategoria" aria-label="categoria"><option value="">todas as categorias</option>${Object.entries(CATEGORIA).map(([k, v]) => `<option value="${k}" ${k === categoria ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <button id="alternarSinais">Ver ${aberto ? "resolvidos" : "abertos"}</button>
+        ${aberto && eu.papel === "curador" ? '<button id="sLink">Link para a IA de desenvolvimento</button>' : ""}</div><div id="segredo"></div>
+      <div id="sLista">${sinais.map(desenho).join("") || "<p>Nenhum problema aqui.</p>"}</div><button id="sMais" ${cursor ? "" : "hidden"}>Mostrar mais</button>`);
+    $("alternarSinais").onclick = () => OPERACAO.sinais(aberto ? "resolvido" : "aberto", categoria).catch(erro);
+    $("sCategoria").onchange = () => OPERACAO.sinais(estado, $("sCategoria").value).catch(erro);
+    $("sMais").onclick = async () => {
+      $("sMais").disabled = true;
+      try { const p = await pagina(cursor); $("sLista").insertAdjacentHTML("beforeend", p.sinais.map(desenho).join("")); cursor = p.proximo; $("sMais").hidden = !cursor; }
+      catch (e) { erro(e); }
+      $("sMais").disabled = false;
+    };
+    if ($("sLink")) $("sLink").onclick = async () => {
+      erro();
+      try {
+        const l = await enviar("/v1/amostras/links", {horas: 24});
+        $("segredo").innerHTML = `<p class="aviso alerta">Vale 24 horas e abre dados reais: cole só no chat de quem vai programar. Para cancelar: Manutenção, Amostras.</p><textarea id="sTexto" readonly rows="6">${mensagemDoLink(l)}</textarea><button id="sCopiar">Copiar mensagem</button>`;
+        $("sCopiar").onclick = () => copiarDe($("sCopiar"), $("sTexto"));
+      } catch (e) { erro(e); }
+    };
     $("painelOp").onclick = async (ev) => {
       const el = ev.target;
       const bloco = el.closest("[data-sinal]");

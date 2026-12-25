@@ -236,7 +236,7 @@ Object.assign(OPERACAO, {
   // Amostras (D-120): o link do dia, para o ambiente de desenvolvimento.
   async amostras() {
     op(`<div class="cartao"><h3>Link do dia</h3>
-        <p>Processos reais, um de cada formato, com os parsers que valem aqui. Cole a mensagem no chat do agente que vai programar: ele baixa, reproduz e compara sem tocar na produção.</p>
+        <p>Os problemas anotados e processos reais, um de cada formato, com os parsers que valem aqui. Cole a mensagem no chat do agente que vai programar: ele lê os problemas, baixa, reproduz e compara sem tocar na produção.</p>
         <p class="aviso alerta">Vai sem máscara: quem tiver o link baixa os dados até ele vencer.</p>
         <div class="filtros"><select id="amHoras" aria-label="validade"><option value="8">8 horas</option><option value="24" selected>24 horas</option><option value="72">3 dias</option></select><button class="primario" id="amGerar">Gerar link</button></div>
         <div id="segredo"></div></div>
@@ -251,7 +251,7 @@ Object.assign(OPERACAO, {
       try {
         const l = await enviar("/v1/amostras/links", {horas: +$("amHoras").value});
         await reler();
-        $("segredo").innerHTML = `<textarea id="amTexto" readonly rows="4">Amostras da produção (dados reais, até ${data(l.expira_em)}). No repositório do datalake, rode:\nuv run datalake amostras baixar "${esc(location.origin + l.caminho)}"\nuv run datalake amostras comparar</textarea><button id="amCopiar">Copiar mensagem</button>`;
+        $("segredo").innerHTML = `<textarea id="amTexto" readonly rows="6">${mensagemDoLink(l)}</textarea><button id="amCopiar">Copiar mensagem</button>`;
         $("amCopiar").onclick = () => copiarDe($("amCopiar"), $("amTexto"));
       } catch (e) { erro(e); }
     };

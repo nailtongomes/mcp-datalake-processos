@@ -1,11 +1,12 @@
 // Acessos dos agentes de IA da equipe (D-176): o que cada um pode, onde, quanto por dia e o que fez.
 const PODE = {
+  operar: ["Cuidar do dia a dia", "consulta tudo, organiza, pede captura e anota problemas; decidir continua com você"],
   capturar: ["Atender pedidos", "pega pedidos de captura, entrega ou devolve com o motivo"],
   enviar: ["Enviar meus dados", "manda arquivos, planilhas e dados de uma pasta sua, mostra como ficariam e desfaz o que mandou"],
   propor: ["Consertar parsers", "testa e envia propostas; quem aprova é você"],
   ler: ["Ler os textos", "vê todos os processos e responde o que o texto diz"],
 };
-const GASTO = {pedidos: "pedidos", avulsas: "capturas avulsas", propostas: "scripts enviados", leituras: "leituras"};
+const GASTO = {solicitados: "capturas pedidas", pedidos: "pedidos", avulsas: "capturas avulsas", propostas: "scripts enviados", leituras: "leituras"};
 const marcarPode = (nome, marcadas) => Object.entries(PODE).map(([k, [rotulo, dica]]) =>
   `<label class="opcao"><input type="checkbox" name="${nome}" value="${k}" ${marcadas.includes(k) ? "checked" : ""}> ${rotulo} <span class="apagado">${dica}</span></label>`).join("");
 const lerPode = (nome) => [...document.querySelectorAll(`input[name="${nome}"]:checked`)].map((c) => c.value);
@@ -37,12 +38,17 @@ Object.assign(OPERACAO, {
     const formulario = (a) => {
       det(`<div class="cartao"><h2>${a ? `Mudar ${esc(a.agente)}` : "Novo agente"}</h2>
         ${a ? "" : '<label>Nome <input id="agNome" size="20" maxlength="30" placeholder="robo-rn" autocomplete="off"></label>'}
+        ${a ? "" : '<p><button class="mini" id="agOperador">Operador do dia a dia</button> <span class="apagado">marca o que um agente precisa para cadastrar, organizar e anotar problemas com você</span></p>'}
         ${marcarPode("agPode", a ? a.permissoes : ["capturar"])}
         <label>Fontes <input id="agFontes" size="26" placeholder="todas" value="${esc((a?.fontes || []).join(", "))}"></label>
         <p class="apagado">Separe por vírgula. <code>tjrn-*</code> vale para todas que começam assim. Limita pedidos, capturas e parsers.</p>
         <label>Limite por dia <input id="agDia" type="number" min="1" size="8" placeholder="sem limite" value="${a?.por_dia || ""}"></label>
         <p><button class="primario" id="agSalvar">${a ? "Salvar" : "Criar acesso"}</button>${a ? ' <button id="agNovo">Criar outro</button>' : ""}</p>
         <div id="segredo" aria-live="polite"></div></div>`);
+      if ($("agOperador")) $("agOperador").onclick = () => {
+        document.querySelectorAll('input[name="agPode"]').forEach((c) => { c.checked = ["operar", "enviar", "ler"].includes(c.value); });
+        $("agNome").value ||= "operador";
+      };
       if ($("agNovo")) $("agNovo").onclick = () => formulario(null);
       $("agSalvar").onclick = async () => {
         erro();

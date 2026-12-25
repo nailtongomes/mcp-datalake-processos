@@ -19,7 +19,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
-from ..agentes_ia import CAPTURAR, ENVIAR, LER, PROPOR, Agente
+from ..agentes_ia import CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -126,6 +126,24 @@ _ENTREGA = {
     "ver_envio",
     "desfazer_envio",
 }
+_CONSULTA = {
+    "obter_processos",
+    "listar_entidades",
+    "buscar_nos_textos",
+    "entidade",
+    "varias_fichas",
+    "andamentos",
+    "documentos",
+    "listar_arquivos",
+    "ler_arquivo",
+    "buscar_pessoas",
+    "ver_pessoa",
+    "processos_da_pessoa",
+    "ver_eventos",
+    "resumo_do_dia",
+    "audiencias",
+    "intimacoes",
+}
 ROTAS_DO_AGENTE = {
     CAPTURAR: frozenset(
         {
@@ -175,6 +193,24 @@ ROTAS_DO_AGENTE = {
             "buscar_nos_textos",
             "rota_pendentes",
             "classificar_leituras",
+        }
+    ),
+    # O braço direito do curador (D-215): vê tudo, organiza, pede e anota. Decidir fica fora.
+    OPERAR: frozenset(
+        {
+            *_CONSULTA,
+            "fazer_hoje",
+            "listar_conflitos",
+            "frescor",
+            "o_que_falta",
+            "colunas",
+            "contagem",
+            "listar_solicitacoes",
+            "pedir",
+            "etiquetar",
+            "anotar",
+            "listar_sinais",
+            "andamento_sinal",
         }
     ),
 }

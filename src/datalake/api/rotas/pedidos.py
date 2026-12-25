@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select
 
-from ... import conhecimento, consultas, faltas, pausas, pedidos
+from ... import agentes_ia, conhecimento, consultas, faltas, pausas, pedidos
 from ...analises import Filtro
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
@@ -199,6 +199,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 if corpo.se_mais_velho_que_dias is None
                 else corpo.se_mais_velho_que_dias * dia,
             )
+            if ident.agente:
+                await agentes_ia.gastar(conn, ident.agente, "solicitados", r["criados"])
             if corpo.simular:
                 # Conta com a regra de verdade (repetidos, recentes, rota) e desfaz.
                 await conn.rollback()

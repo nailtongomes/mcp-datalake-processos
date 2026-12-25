@@ -122,8 +122,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         limite: int | None = None,
         resumida: bool | None = None,
     ) -> str | CallToolResult:
-        """Como vai o serviço e a leitura das capturas. ``visao``: ``situacao``, a saúde em seis
-        sinais, fila, robôs parados e melhorias (``resumida=true``: só o semáforo e o urgente);
+        """Como vai o serviço e a leitura das capturas. ``visao``: ``situacao``, saúde, fila, robôs
+        parados e melhorias (``resumida=true``: só o semáforo e o urgente);
         ``resumo`` da esteira (``horas``);
         ``notas``, de 0 a 10 por fonte, com o que piorou (``dias``, ``fonte``);
         ``conferencia``, a fonte que veio cortada perto de outra (``fonte``); ``controles``, o
@@ -165,6 +165,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "historico_script",
         "scripts_locais",
         perfis="parsers",
+        longa=True,
     )
     async def consultar_script(
         ctx: Context,
@@ -195,7 +196,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             )
         return await texto(ctx, "/v1/operacao/scripts/" + quote(nome, safe=""))
 
-    @declarar(servidor, "leitura", "preparar_reparo", "pacote_reparo", perfis="parsers")
+    @declarar(servidor, "leitura", "preparar_reparo", "pacote_reparo", perfis="parsers", longa=True)
     async def preparar_reparo(
         ctx: Context,
         grupo_id: int | None = None,

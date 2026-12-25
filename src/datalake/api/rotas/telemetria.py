@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from ... import sinais, telemetria
+from ...agentes_ia import OPERAR
 from ...chaves import normalizar_entidade
 from .. import agentes
 from ..auth import Autenticador, Identidade, bearer, exigir
@@ -17,6 +18,7 @@ from ..entradas import (
     SINAIS_CLIENTE_POR_DIA,
     SINAL_CONTEXTO_MAX,
     AndamentoSinalIn,
+    Categoria,
     ResolucaoSinalIn,
     SinalIn,
 )
@@ -94,12 +96,26 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def registrar_sinal(
         corpo: SinalIn, ident: Identidade = Depends(exigir("robo", "leitor", "ia"))
     ) -> dict[str, Any]:
-        """Algo errado ou faltando numa ficha, na API ou no MCP: vira item de melhoria."""
+        """Algo errado, faltando ou incomum: entra na lista de problemas. Da equipe, o mesmo
+        problema de novo, com as mesmas palavras, soma no que já está aberto (D-216)."""
         entidade = normalizar_entidade(corpo.entidade) if corpo.entidade else None
-        if ident.compartilhado and len(json.dumps(corpo.contexto)) > SINAL_CONTEXTO_MAX:
+        contado = ident.compartilhado or ident.agente is not None
+        if contado and len(json.dumps(corpo.contexto)) > SINAL_CONTEXTO_MAX:
             raise HTTPException(413, "contexto grande demais: descreva em texto")
+        parecidos: list[dict[str, Any]] = []
         async with servicos.db.escrita() as conn:
-            if ident.compartilhado and (
+            da_equipe = ident.papel in sinais.EQUIPE
+            ja = (
+                await sinais.igual_aberto(conn, corpo.categoria, corpo.texto, entidade)
+                if da_equipe
+                else None
+            )
+            if ja is not None:
+                await sinais.registrar_evento(
+                    conn, ja, ident.impressao, sinais.REPETIDO, dono=ident.dono_sinais
+                )
+                return {"id": ja, "estado": sinais.ABERTO, "repetido": True}
+            if contado and (
                 await sinais.recentes(conn, ident.impressao, time.time() - 86_400)
                 >= SINAIS_CLIENTE_POR_DIA
             ):
@@ -115,27 +131,53 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 contexto=corpo.contexto,
             )
             await sinais.registrar_evento(
-                conn, sinal_id, ident.impressao, sinais.ABERTO, dono=ident.dono_sinais
+                conn,
+                sinal_id,
+                ident.impressao,
+                sinais.ABERTO,
+                responsavel=ident.agente.quem if ident.agente else None,
+                dono=ident.dono_sinais,
             )
+            if entidade and da_equipe and ident.pode(OPERAR):
+                parecidos = await sinais.abertos_de(conn, entidade, sinal_id)
         cache_telemetria.clear()
-        return {"id": sinal_id, "estado": sinais.ABERTO}
+        saida: dict[str, Any] = {"id": sinal_id, "estado": sinais.ABERTO}
+        return saida | ({"mesmo_processo": parecidos} if parecidos else {})
 
     @app.get("/v1/sinais", tags=["telemetria"])
     async def listar_sinais(
         estado: Literal["aberto", "resolvido"] | None = "aberto",
         limite: int = Query(100, ge=1, le=1000),
+        categoria: Categoria | None = None,
+        entidade: str | None = Query(None, max_length=200, description="os de um processo"),
+        antes_de: int | None = Query(None, ge=1, description="o ``proximo`` recebido"),
+        curto: bool = Query(False, description="só o começo de cada texto, sem o contexto"),
         _: Identidade = operacao,
     ) -> dict[str, Any]:
+        """A lista de problemas, do mais novo para o mais antigo, em páginas. O texto inteiro e o
+        que já foi feito em cada um: ``GET /v1/sinais/{id}``."""
         async with servicos.db.leitura() as conn:
-            return {"sinais": await sinais.listar(conn, estado, limite)}
+            return await sinais.listar(
+                conn,
+                estado,
+                limite,
+                categoria=categoria,
+                entidade=normalizar_entidade(entidade) if entidade else None,
+                antes_de=antes_de,
+                curto=curto,
+            )
 
     @app.get("/v1/sinais/{sinal_id}")
     async def historico_sinal(
         sinal_id: int, ident: Identidade = leitura_operacional("ia", "leitor", "robo")
     ) -> dict[str, Any]:
-        dono = ident.dono_sinais if ident.papel in ("leitor", "robo") or ident.agente else None
+        """Quem avisou vê o andamento do que é dele; a equipe, o problema inteiro."""
+        de_agente = ident.agente is not None and not ident.pode(OPERAR)
+        so_o_seu = ident.papel in ("leitor", "robo") or de_agente
         async with servicos.db.leitura() as conn:
-            return await sinais.acompanhar(conn, sinal_id, dono)
+            if so_o_seu:
+                return await sinais.acompanhar(conn, sinal_id, ident.dono_sinais)
+            return await sinais.detalhe(conn, sinal_id)
 
     @app.post("/v1/sinais/{sinal_id}/andamentos")
     async def andamento_sinal(

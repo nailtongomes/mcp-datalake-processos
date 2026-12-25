@@ -282,9 +282,11 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "fichas_em_espera",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
-        assert t["annotations"]["destructiveHint"] == (
+        assert t["annotations"].get("destructiveHint", False) == (
             t["name"]
             in {
+                "acompanhar_lote",  # desfaz uma remessa
+                "definir_formato",  # remove o formato gravado
                 "decidir_versao",
                 "manter_atualizado",
                 "resolver_conflitos",

@@ -15,8 +15,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/telemetria` | **público** | Retrato agregado + melhorias priorizadas; `?falhar=true`: 503 no crítico (D-41) |
 | `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
 | `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55) |
-| `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão ou sugestão (D-42) |
-| `GET /v1/sinais?estado=` · `POST /v1/sinais/{id}/resolver` | ia | Ler e resolver os sinais |
+| `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão, sugestão ou situação incomum (D-42, D-216) |
+| `GET /v1/sinais?estado=&categoria=&entidade=&antes_de=&curto=` · `POST /v1/sinais/{id}/resolver` | ia | A lista de problemas, em páginas, e resolver um |
 | `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`, `historico`. `202` |
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |

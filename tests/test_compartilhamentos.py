@@ -31,9 +31,9 @@ def headers(r: dict[str, Any]) -> dict[str, str]:
     return {"Authorization": "Bearer " + r["token"]}
 
 
-def rpc(c: Cliente, r: dict[str, Any], metodo: str, **params: Any) -> Any:
+def rpc(c: Cliente, r: dict[str, Any], metodo: str, perfil: str = "", **params: Any) -> Any:
     return c.http.post(
-        "/mcp",
+        "/mcp" + (f"?perfil={perfil}" if perfil else ""),
         headers={**ACEITA, **headers(r)},
         json=dict(jsonrpc="2.0", id=1, method=metodo, params=params),
     )
