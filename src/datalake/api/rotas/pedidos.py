@@ -36,28 +36,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     navegador = c.navegador
     ia = c.ia
 
-    @app.get("/v1/pedidos/catalogo", tags=["pedidos"])
-    async def catalogo_pedidos(_: Identidade = navegador) -> dict[str, Any]:
-        """Peças que se podem pedir e os sistemas de cada tribunal (do pacote)."""
-        bib = servicos.biblioteca
-        return {
-            "pecas": {
-                n: {
-                    "tipos": list(p.tipos),
-                    "item": dict(p.item),
-                    "alvo": p.alvo,
-                    **({"por_tipo": {t: dict(i) for t, i in p.por_tipo}} if p.por_tipo else {}),
-                    **({"exceto_fontes": list(p.exceto_fontes)} if p.exceto_fontes else {}),
-                }
-                for n, p in sorted(bib.pecas.items())
-            },
-            "tribunais": {
-                t: [{k: v for k, v in vars(r).items() if v not in (None, ())} for r in rotas]
-                for t, rotas in sorted(bib.tribunais.items())
-            },
-            "sistemas": dict(sorted(bib.sistemas.items())),
-        }
-
     async def _carteira_do_leitor(corpo: PedidosIn, ident: Identidade) -> str | None:
         """Leitor pede para a própria carteira (D-71): os processos ganham a etiqueta de uma
         visão dele e, quando capturados, aparecem para ele. Outro software que pedir o mesmo

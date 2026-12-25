@@ -396,76 +396,6 @@ async def buscar(
     return {"itens": itens, "proximo": proximo}
 
 
-async def homonimos(
-    conn: AsyncConnection, limite: int = 100, depois_de: str | None = None
-) -> dict[str, Any]:
-    """Nomes que aparecem com mais de uma chave, ou com e sem chave: a fila do curador.
-
-    Não une nada: mostra onde um nome sozinho poderia colar duas pessoas (ou separar uma)."""
-    agrupado = (
-        select(
-            vinculos.c.nome_norm,
-            func.count(func.distinct(vinculos.c.chave)).label("chaves"),
-            func.sum((vinculos.c.chave.is_(None)).cast(type_=vinculos.c.id.type)).label(
-                "sem_chave"
-            ),
-            func.count(func.distinct(vinculos.c.entidade)).label("processos"),
-        )
-        .where(
-            vinculos.c.papel != "busca",
-            vinculos.c.nome_norm.is_not(None),
-            vinculos.c.principal.is_(None),
-        )
-        .group_by(vinculos.c.nome_norm)
-    )
-    if depois_de:
-        agrupado = agrupado.where(vinculos.c.nome_norm > depois_de)
-    sub = agrupado.subquery()
-    linhas = (
-        await conn.execute(
-            select(sub)
-            .where((sub.c.chaves > 1) | ((sub.c.chaves >= 1) & (sub.c.sem_chave > 0)))
-            .order_by(sub.c.nome_norm)
-            .limit(limite + 1)
-        )
-    ).all()
-    pagina, mais = linhas[:limite], len(linhas) > limite
-    itens = []
-    for r in pagina:
-        chaves = (
-            await conn.execute(
-                select(
-                    vinculos.c.chave,
-                    func.max(vinculos.c.nome).label("nome"),
-                    func.count(func.distinct(vinculos.c.entidade)).label("processos"),
-                )
-                .where(
-                    vinculos.c.nome_norm == r.nome_norm,
-                    vinculos.c.papel != "busca",
-                    vinculos.c.principal.is_(None),
-                )
-                .group_by(vinculos.c.chave)
-            )
-        ).all()
-        # As inscrições de um advogado só não são homônimos: a própria ficha já as juntou.
-        mesmas = await _mesmas(conn, {c.chave for c in chaves if c.chave}, None)
-        if len({mesmas.get(c.chave, [c.chave])[0] if c.chave else None for c in chaves}) < 2:
-            continue
-        itens.append(
-            {
-                "nome": r.nome_norm,
-                "processos": r.processos,
-                "variantes": [
-                    {"chave": c.chave, "nome": c.nome, "processos": c.processos} for c in chaves
-                ],
-            }
-        )
-    return {
-        "itens": itens,
-        "proximo": pagina[-1].nome_norm if mais and pagina else None,
-    }
-
-
 async def contagem(conn: AsyncConnection) -> dict[str, int]:
     """Agregado para a telemetria (D-41): só números, nenhum nome ou documento."""
     por_tipo = dict(
@@ -733,7 +663,7 @@ async def registrar_varredura(
     tribunal = (info.get("tribunal") or "").upper() or None
     sistema = info.get("sistema")
     anteriores = await eventos.listar(
-        conn, cliente=None, tipos=["varredura"], pessoa=chave, limite=50, recentes_primeiro=True
+        conn, cliente=None, tipos=["varredura"], pessoa=chave, limite=50, recentes=True
     )
     anterior = next(
         (
@@ -775,7 +705,7 @@ async def varreduras(
         tipos=["varredura"],
         pessoa=chaves,
         limite=limite,
-        recentes_primeiro=True,
+        recentes=True,
     )
     return [
         {

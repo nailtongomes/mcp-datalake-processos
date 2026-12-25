@@ -1,10 +1,10 @@
 import json
-import time
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from datalake.api.auth import Autenticador
+from datalake.api.app import create_app
 from datalake.config import Settings, validar_tokens
 
 from .conftest import Cliente
@@ -12,16 +12,14 @@ from .test_mcp import _ferramenta
 from .test_qualidade import CHAVE, CNJ, _captura, _script
 
 
-def test_expira(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_papel_aposentado_nao_impede_a_subida_nem_abre_nada(settings: Settings) -> None:
     token = "temporario-de-teste-0123456789"
     settings.tokens = [f"amostras@2000000000:{token}"]
-    auth = Autenticador(settings)
-    monkeypatch.setattr(time, "time", lambda: 1999999999)
-    assert auth.identificar(token)
-    monkeypatch.setattr(time, "time", lambda: 2000000000)
-    assert not auth.identificar(token)
-    with pytest.raises(ValueError):
-        validar_tokens(["amostras@abc:" + token])
+    validar_tokens(settings.tokens)
+    with TestClient(create_app(settings, tarefas=False)) as http:
+        for rota in ("/v1/entidades", "/v1/grupos", "/v1/capacidades"):
+            r = http.get(rota, headers={"Authorization": f"Bearer {token}"})
+            assert r.status_code in (401, 403), rota
 
 
 def test_regressao(cliente: Cliente, pacote: Path, tmp_path: Path) -> None:
@@ -94,7 +92,7 @@ def test_triagem_referencias(cliente: Cliente, pacote: Path, arquivar: bool) -> 
         )
         assert [i["id"] for i in lista["itens"]] == ([rid] if estado == arquivar else [])
     assert not cliente.get(url + "?ficha_alterada=false").json()["itens"]
-    assert not cliente.get(f"{url}?antes_de={rid}").json()["itens"]
+    assert not cliente.get(f"{url}?depois_de={rid}").json()["itens"]
     assert cliente.get(url).json()["itens"] == [dict(item, arquivada=arquivar, ficha_alterada=True)]
 
 

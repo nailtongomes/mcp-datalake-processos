@@ -198,11 +198,9 @@ def test_leitor_so_ve_pessoas_da_carteira(cliente: Cliente) -> None:
     assert _nomes(cliente, f"/v1/entidades?documento={CPF}", "leitor_a") == [A]
     busca = cliente.get("/v1/pessoas?nome=joão da silva sauro", "leitor_a").json()["itens"]
     assert [(i["chave"], i["processos"]) for i in busca] == [(f"cpf:{CPF}", 1)]
-    # Homônimos são do curador: o leitor não vê.
-    assert cliente.get("/v1/pessoas/homonimos", "leitor_a").status_code == 403
 
 
-def test_nome_sozinho_nao_junta_pessoas_e_homonimos_vao_para_o_curador(cliente: Cliente) -> None:
+def test_nome_sozinho_nao_junta_pessoas(cliente: Cliente) -> None:
     cliente.enviar(f"jusbr:{A}:captura", _capa(A))
     cliente.enviar(f"jusbr:{B}:captura", _capa(B, cpf="39053344705"))  # outro João
     cliente.enviar(f"jusbr:{C}:captura", _capa(C, cpf=None))  # João sem documento
@@ -213,12 +211,6 @@ def test_nome_sozinho_nao_junta_pessoas_e_homonimos_vao_para_o_curador(cliente: 
         ("cpf:39053344705", 1),
         (f"cpf:{CPF}", 1),
     ]
-    homonimos = cliente.get("/v1/pessoas/homonimos", "ia").json()["itens"]
-    joao = next(h for h in homonimos if h["nome"] == "joao da silva sauro")
-    assert joao["processos"] == 3
-    assert {v["chave"] for v in joao["variantes"]} == {None, f"cpf:{CPF}", "cpf:39053344705"}
-    # A empresa (mesmo CNPJ nos três) não é homônimo.
-    assert all("empresa" not in h["nome"] for h in homonimos)
 
     pessoas = cliente.http.get("/v1/telemetria").json()["descoberta"]["pessoas"]
     assert pessoas["pessoas_cpf"] == 2 and pessoas["pessoas_cnpj"] == 1

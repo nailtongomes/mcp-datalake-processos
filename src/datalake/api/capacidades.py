@@ -76,17 +76,9 @@ def catalogo(
     # Com a telemetria pública, o leitor também lê; mas a ferramenta tem outras onze visões que não.
     if papel in ("curador", "supervisor", "ia"):
         permitidas.add("ver_telemetria_md")
-    if papel != "amostras":
-        permitidas.discard("amostras_recentes")
     if not consulta_sql.permitido(ident.rotulo, papel, settings.consulta_sql):
         permitidas -= {"consultar_sql", "consulta_esquema"}
     limites: dict[str, dict[str, Any]] = {}
-    if papel == "amostras":
-        limites["amostras_recentes"] = {
-            "dias_max": settings.amostras_dias,
-            "limite_max": settings.amostras_limite,
-            "expira_em": ident.expira_em,
-        }
     if papel == "supervisor":
         limites["pendencias"] = {"sanitizar": True}
         limites["inspecionar_captura"] = {"sanitizar": True}

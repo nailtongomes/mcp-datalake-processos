@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
+from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import coletores, pedidos
@@ -25,6 +26,10 @@ RelacaoDita = Literal[
     "automatico",
 ]
 TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
+# Toda lista continua do mesmo jeito: ``depois_de`` = o ``proximo`` recebido (D-239).
+Continuar = Annotated[
+    int, Query(ge=0, le=2**53, description="para continuar: o ``proximo`` recebido")
+]
 
 
 class BrutoIn(BaseModel):
@@ -178,11 +183,6 @@ class DescobertasIn(BaseModel):
         if self.varredura is not None and not self.busca:
             raise ValueError("varredura precisa de busca: cpf:..., cnpj:... ou oab:UF123")
         return self
-
-
-class ClassificacaoIn(BaseModel):
-    dados: dict[str, Any]
-    autor: str | None = Field(default=None, pattern=TEXTO_CURTO)
 
 
 class DevolvidoIn(BaseModel):

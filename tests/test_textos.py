@@ -124,7 +124,7 @@ def test_intimacoes_de_todos_os_processos(cliente: Cliente) -> None:
 
     assert quais(dias=5) == [CNJ]
     assert quais(oab="123456/RJ") == [CNJ, outro] and quais(oab="RJ1234") == []
-    assert quais(limite=1, inicio=1) == [outro]
+    assert quais(limite=1, depois_de=1) == [outro]
     assert cliente.get("/v1/intimacoes?oab=xx", "ia").status_code == 422
 
     # O cliente vê as da carteira dele.
@@ -229,7 +229,7 @@ def test_busca_em_paginas(cliente: Cliente) -> None:
     vistos: list[str] = []
     inicio: int | None = 0
     while inicio is not None:
-        r = cliente.get(f"/v1/textos?q=penhora&limite=2&inicio={inicio}", "ia").json()
+        r = cliente.get(f"/v1/textos?q=penhora&limite=2&depois_de={inicio}", "ia").json()
         assert r["candidatos"] == 5
         vistos += [i["numero"] for i in r["itens"]]
         inicio = r["proximo"]

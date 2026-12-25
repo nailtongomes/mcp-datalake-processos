@@ -30,7 +30,6 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 
 ## Guia executável
 
-- [Cliente Python 3.12 com httpx](/integrar.py): descobrir e enviar capturas
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
 - [Pasta do computador](/datalake.py): ligar uma pasta, ver como ficaria a ficha, enviar, consertar
   e desfazer
@@ -39,10 +38,8 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
-Baixe e revise o arquivo antes de executar. Use `uv run integrar.py URL`
-para descobrir rotas sem autenticação. Com DATALAKE_TOKEN no ambiente,
-acrescente capacidades, identidade, ferramentas ou consultar CNJ. Apenas enviar ARQUIVO
-grava uma captura. Use somente uma origem confiável.
+Baixe e revise o arquivo antes de executar. O token vai em DATALAKE_TOKEN, no
+ambiente. Use somente uma origem confiável.
 
 ## MCP
 
@@ -99,7 +96,6 @@ def integracoes() -> dict[str, Any]:
         },
         "capacidades": "/v1/capacidades",
         "guia": "/llms.txt",
-        "cliente_python": "/integrar.py",
         "cliente_consumo": "/consumir.py",
         "pasta_local": "/datalake.py",
         "captura_local": "/captura.py",
@@ -110,12 +106,6 @@ def integracoes() -> dict[str, Any]:
         "painel": "/ui",
         "conectar": "/conectar",
     }
-
-
-@router.get("/integrar.py", response_class=PlainTextResponse, tags=["descoberta"])
-def cliente_python() -> PlainTextResponse:
-    """Exemplo autônomo para baixar e revisar antes de executar."""
-    return _baixar("integrar.py")
 
 
 @router.get("/consumir.py", response_class=PlainTextResponse, tags=["descoberta"])

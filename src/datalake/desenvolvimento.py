@@ -84,7 +84,7 @@ def problemas(link: str, limite: int = 20, http: httpx.Client | None = None) -> 
                 r = cliente.get(
                     url.replace("/amostras/pacote", "/amostras/problemas"),
                     params={"limite": min(limite - len(saida), 50)}
-                    | ({"antes_de": depois} if depois else {}),
+                    | ({"depois_de": depois} if depois else {}),
                     headers={"Authorization": f"Bearer {chave}"},
                 )
             except httpx.HTTPError as exc:

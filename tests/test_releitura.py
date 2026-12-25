@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from datalake import reanalise
 from datalake.reanalise import perdas, perdas_da_saida
 
 from .conftest import PACOTE, Cliente
@@ -46,8 +47,8 @@ def _duas_fichas(cliente: Cliente, pacote: Path) -> None:
 
 
 def _total(cliente: Cliente) -> int:
-    total: int = cliente.get("/v1/qualidade/defasadas", "ia").json()["total"]
-    return total
+    s = cliente.servicos
+    return int(cliente.http.portal.call(reanalise.defasadas, s.db, s.biblioteca)["total"])
 
 
 def _hoje(cliente: Cliente, tipo: str) -> dict[str, Any] | None:
@@ -129,7 +130,6 @@ def test_sem_a_captura_original_diz_o_que_pedir(cliente: Cliente, pacote: Path) 
 def test_uma_ficha_que_quebra_nao_para_as_outras(
     cliente: Cliente, pacote: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from datalake import reanalise
 
     _duas_fichas(cliente, pacote)
     _script(pacote, 2, corrigido=True)

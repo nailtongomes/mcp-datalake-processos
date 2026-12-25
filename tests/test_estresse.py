@@ -233,7 +233,9 @@ def test_robos_clientes_ia_e_curador_ao_mesmo_tempo(servico: Servico, tmp_path: 
             r = await medir(http, papel, "cliente: listar", "GET", "/v1/entidades?limite=100")
             conferir(papel, r.text)
             numeros = [i["entidade"] for i in r.json()["itens"]]
-            r = await medir(http, papel, "cliente: eventos", "GET", f"/v1/eventos?desde={cursor}")
+            r = await medir(
+                http, papel, "cliente: eventos", "GET", f"/v1/eventos?depois_de={cursor}"
+            )
             conferir(papel, r.text)
             cursor = r.json()["proximo"]
             if not numeros:
@@ -638,7 +640,6 @@ def test_base_grande_com_robo_e_equipe(tmp_path: Path) -> None:
             "telemetria": "/v1/telemetria",
             "resumo": "/v1/resumo",
             "o que falta": "/v1/faltas",
-            "versões a reler": "/v1/qualidade/defasadas",
             "conflitos": "/v1/conflitos",
             "contagem": "/v1/analises/contagem?por=classe",
             "nota das fontes": "/v1/qualidade/fontes",

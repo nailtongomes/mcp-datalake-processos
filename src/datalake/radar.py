@@ -1,26 +1,23 @@
 """Radar de campos essenciais, relatório diário e amostras para reparo."""
 
 import asyncio
-import contextlib
 import hmac
 import json
-import logging
 import re
 import secrets
 import time
 from html.parser import HTMLParser
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, plantao
+from . import estados
 from .biblioteca import Biblioteca, fixtures
 from .chaves import CNJ_FORMATADO, digito_cnj
 from .consultas import monitoramento
-from .db import Database, inserir
 from .pipeline import NaoEncontrado, carregar_corpo
-from .schema import brutos, limpos, relatorios
+from .schema import brutos, limpos
 
 CAMPOS = ("partes", "movimentos", "movimentacoes", "classe", "assunto", "assuntos", "valor_causa")
 
@@ -314,37 +311,3 @@ async def pacote(
         if f.script == nome
     ]
     return dict(nome=nome, versao=s.versao, codigo=s.codigo, fixtures=casos, amostras=amostras)
-
-
-async def diario(db: Database, agora: float) -> dict[str, Any]:
-    fim = int(agora) // 86400 * 86400
-    t = relatorios.c
-    async with db.leitura() as conn:
-        salvo = await conn.scalar(select(t.dados).where(t.destino == "operacao", t.fim == fim))
-        if salvo:
-            return dict(salvo)
-        dados = await diagnostico(conn, agora)
-    async with db.escrita() as conn:
-        await conn.execute(
-            inserir(conn, relatorios)
-            .values(destino="operacao", fim=fim, dados=dados)
-            .on_conflict_do_nothing()
-        )
-        await conn.execute(
-            delete(relatorios).where(t.destino == "operacao", t.fim < fim - 30 * 86400)
-        )
-    return dados
-
-
-async def agendar(db: Database, parar: asyncio.Event) -> None:
-    processado = None
-    while not parar.is_set():
-        try:
-            boletim = await diario(db, time.time())
-            if db.settings.plantao_diario and processado != boletim["fim"]:
-                await plantao.executar(db, boletim, plantao.AUTOR)
-                processado = boletim["fim"]
-        except Exception:
-            logging.getLogger(__name__).error("falha ao gerar relatório operacional")
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(parar.wait(), 300)

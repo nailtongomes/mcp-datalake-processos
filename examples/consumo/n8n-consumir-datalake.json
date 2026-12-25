@@ -24,7 +24,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const memoria = $getWorkflowStaticData('global');\nreturn [{ json: { desde: memoria.cursor ?? 0 } }];"
+        "jsCode": "const memoria = $getWorkflowStaticData('global');\nreturn [{ json: { depois_de: memoria.cursor ?? 0 } }];"
       },
       "id": "c0a5e110-0002-4000-8000-000000000002",
       "name": "Ler cursor",
@@ -44,8 +44,8 @@
         "queryParameters": {
           "parameters": [
             {
-              "name": "desde",
-              "value": "={{ $json.desde }}"
+              "name": "depois_de",
+              "value": "={{ $json.depois_de }}"
             },
             {
               "name": "limite",

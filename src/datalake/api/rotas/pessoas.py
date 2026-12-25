@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from ... import contatos, pessoas
 from ...pipeline import NaoEncontrado
 from ..auth import Identidade
-from ..entradas import ContatosIn
+from ..entradas import ContatosIn, Continuar
 from .apoio import Contexto, auditar, chave_da_pessoa
 
 
@@ -26,7 +26,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def buscar_pessoas(
         nome: str = Query(..., min_length=3, max_length=200, description="nome completo"),
         limite: int = Query(50, ge=1, le=200),
-        inicio: int = Query(0, ge=0, le=20_000, description="o ``proximo`` recebido"),
+        depois_de: Continuar = 0,
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """Quem tem este nome: uma linha por chave forte e, à parte, quem só tem nome.
@@ -35,20 +35,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Advogado com mais de uma OAB é uma linha, com todas em ``oabs`` (D-109)."""
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            return await pessoas.buscar(conn, nome, ident.escopo, limite, inicio)
-
-        return await servicos.db.num_passo(ler)
-
-    @app.get("/v1/pessoas/homonimos", tags=["pessoas"])
-    async def ver_homonimos(
-        depois_de: str | None = Query(None, max_length=300),
-        limite: int = Query(100, ge=1, le=500),
-        _: Identidade = ia,
-    ) -> dict[str, Any]:
-        """Nomes com mais de um documento, ou com e sem documento: a fila do curador."""
-
-        async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            return await pessoas.homonimos(conn, limite, depois_de)
+            return await pessoas.buscar(conn, nome, ident.escopo, limite, depois_de)
 
         return await servicos.db.num_passo(ler)
 
@@ -94,22 +81,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
         r = await servicos.db.num_passo(ler)
         return r
-
-    @app.get("/v1/pessoas/{chave}/varreduras", tags=["pessoas"])
-    async def varreduras_da_pessoa(
-        chave: str, limite: int = Query(20, ge=1, le=200), ident: Identidade = leitor
-    ) -> dict[str, Any]:
-        """Histórico das varreduras por este CPF, CNPJ ou OAB (D-66), da mais nova para a mais
-        velha: total informado pela fonte, achados, novos e variação desde a anterior."""
-        alvo = chave_da_pessoa(chave)
-
-        async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            if ident.escopo is not None and await pessoas.pessoa(conn, alvo, ident.escopo) is None:
-                raise NaoEncontrado("nenhum processo com esta pessoa")
-            chaves = await pessoas.chaves_da_pessoa(conn, alvo, ident.escopo)
-            return {"chave": alvo, "varreduras": await pessoas.varreduras(conn, chaves, limite)}
-
-        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
     async def perfil_da_pessoa(

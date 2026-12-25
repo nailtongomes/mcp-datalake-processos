@@ -1,6 +1,6 @@
 import json
 
-from datalake import estados, plantao
+from datalake import consultas, estados
 
 from .conftest import Cliente
 from .test_conhecimento import CNJ_SOLTO, CONSOLIDADO
@@ -16,9 +16,9 @@ def test_acesso_e_limites(cliente: Cliente) -> None:
     for n in (0, 51):
         assert cliente.get(f"{URL}?limite={n}", "ia").status_code == 422
     dados = cliente.get(URL, "curador").json()
-    assert dados["total_grupos"] == dados["retidos"] == dados["plantao"]["abertos"] == 0
+    assert dados["total_grupos"] == dados["retidos"] == 0
     assert dados["grupos"] == []
-    assert set(estados.MOTIVOS) <= set(plantao._ORIENTACOES)
+    assert set(estados.MOTIVOS) <= set(consultas._ORIENTACOES)
 
 
 def test_diagnostico_prioriza_identidade(cliente: Cliente) -> None:
@@ -30,7 +30,6 @@ def test_diagnostico_prioriza_identidade(cliente: Cliente) -> None:
     texto = _ferramenta(cliente, "supervisor", "ver_operacao", visao="diagnostico", limite=1)
     assert all(x not in texto for x in (CNJ, CNJ_SOLTO, "texto privado", "MARIA"))
     d = json.loads(texto)
-    assert d["plantao"]["abertos"] == 1
     assert d["total_grupos"] == 2 and d["retidos"] == 3
     [g] = d["grupos"]
     assert g["prioridade"] == "alta" and g["ultimo_motivo"] == "entidade_divergente"

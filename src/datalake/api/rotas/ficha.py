@@ -17,7 +17,7 @@ from ...simples import ficha_simples
 from ...sintese import sintese
 from .. import compartilhar, consumo, obter
 from ..auth import Identidade, exigir
-from ..entradas import TEXTO_CURTO
+from ..entradas import TEXTO_CURTO, Continuar
 from .apoio import Contexto
 
 
@@ -52,7 +52,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         desde: str | None = Query(None, max_length=25, description="juntada a partir de"),
         ate: str | None = Query(None, max_length=25, description="juntada até (inclusive)"),
         limite: int = Query(200, ge=1, le=5000),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
+        depois_de: Continuar = 0,
         ident: Identidade = Depends(exigir("robo", "ia", "leitor")),
     ) -> dict[str, Any]:
         """Índice de documentos enxuto para o robô: ids em cada sistema, links estáveis e onde o
@@ -79,7 +79,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             desde=desde,
             ate=ate,
             limite=limite,
-            inicio=inicio,
+            inicio=depois_de,
         )
 
     @app.get("/v1/entidades/{entidade:path}/caso", tags=["navegação"])

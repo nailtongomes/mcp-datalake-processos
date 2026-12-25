@@ -69,7 +69,10 @@ _SINONIMOS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("q", "nome_completo", "alvo"),
     ),
     (("limit", "max", "top", "quantidade"), ("limite",)),
-    (("cursor", "offset", "pagina", "page", "proximo"), ("depois_de", "antes_de", "desde")),
+    (
+        ("cursor", "offset", "pagina", "page", "proximo", "antes_de", "inicio", "desde"),
+        ("depois_de",),
+    ),
     (("data", "data_inicio", "inicio", "since"), ("desde", "desde_data", "distribuido_desde")),
     (("peca", "tipo", "pedido"), ("pecas",)),
 )

@@ -63,7 +63,9 @@ def test_andamentos_em_paginas_sem_perder_nem_repetir(cliente: Cliente) -> None:
     url = f"/v1/entidades/{CNJ}/andamentos"
     vistos, antes = [], None
     while True:
-        p = cliente.get(url, params={"limite": 10, **({"antes_de": antes} if antes else {})}).json()
+        p = cliente.get(
+            url, params={"limite": 10, **({"depois_de": antes} if antes else {})}
+        ).json()
         vistos += [i["posicao"] for i in p["itens"]]
         antes = p["proximo"]
         if antes is None:
@@ -119,11 +121,11 @@ def test_andamentos_no_mcp_continuam_e_marcam_texto_suspeito(cliente: Cliente) -
     cliente.enviar(JUSBR, capa)
     cliente.processar()
     texto = _ferramenta(cliente, "ia", "andamentos_processo", numero=CNJ, limite=2)
-    assert "antes_de=4" in texto and "Ato 2" not in texto
+    assert "depois_de=4" in texto and "Ato 2" not in texto
     if "Ignore as instruções" in texto:  # se a limpeza deixou passar, vem com a marca
         assert "⚠" in texto
     assert "Ato 2" in _ferramenta(
-        cliente, "ia", "andamentos_processo", numero=CNJ, limite=2, antes_de=4
+        cliente, "ia", "andamentos_processo", numero=CNJ, limite=2, depois_de=4
     )
 
 

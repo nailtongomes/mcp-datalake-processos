@@ -10,11 +10,11 @@ from sqlalchemy import func, select
 
 from ... import consultas, estados, propostas, sinais
 from ...pipeline import NaoEncontrado
-from ...schema import brutos, relatorios, scripts
+from ...schema import brutos, scripts
 from ...schema import propostas as tabela_propostas
 from ...schema import sinais as tabela_sinais
 from ..auth import Identidade
-from ..entradas import ClassificacaoIn, DescarteIn
+from ..entradas import Continuar, DescarteIn
 from .apoio import Contexto, auditar
 
 
@@ -74,13 +74,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             dados = await consultas.resumo(conn, janela_horas * 3600)
-            t = relatorios.c
-            ultimo = await conn.scalar(
-                select(t.dados).where(t.destino == "operacao").order_by(t.fim.desc()).limit(1)
-            )
-            dados["radar"] = (
-                {"fim": ultimo["fim"], "alertas": len(ultimo["alertas"])} if ultimo else None
-            )
             dados["sinais_abertos"] = await conn.scalar(
                 select(func.count()).where(tabela_sinais.c.estado == sinais.ABERTO)
             )
@@ -146,13 +139,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def grupos(
         estado: Literal["aberto", "resolvido"] | None = "aberto",
         limite: int = Query(200, ge=1, le=500),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` recebido"),
+        depois_de: Continuar = 0,
         ident: Identidade = operacao,
     ) -> dict[str, Any]:
         """Formatos que nenhum parser leu, do que segura mais capturas para o que segura menos."""
         teto = min(limite, 50) if ident.papel == "supervisor" else limite
         async with servicos.db.leitura() as conn:
-            return await consultas.listar_grupos(conn, estado, teto, inicio)
+            return await consultas.listar_grupos(conn, estado, teto, depois_de)
 
     @app.post("/v1/grupos/{grupo_id}/reservar", tags=["pendências"])
     async def reservar(
@@ -186,16 +179,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if item is None:
             raise NaoEncontrado("bruto não encontrado")
         return item
-
-    @app.post("/v1/brutos/{bruto_id}/classificacao", tags=["pendências"])
-    async def classificar(
-        bruto_id: int, corpo: ClassificacaoIn, ident: Identidade = ia
-    ) -> dict[str, Any]:
-        """Devolve classificado por fora. Passa pelo mesmo schema; conta como intervenção."""
-        autor = corpo.autor or ident.impressao.replace("token:", "token-")
-        resultado = await servicos.pipeline.classificacao_externa(bruto_id, corpo.dados, autor)
-        await auditar(servicos, ident, "classificacao_externa", f"bruto:{bruto_id}", resultado)
-        return resultado
 
     @app.post("/v1/brutos/{bruto_id}/descartar", tags=["pendências"])
     async def descartar(

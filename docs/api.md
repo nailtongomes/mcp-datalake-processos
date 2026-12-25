@@ -16,7 +16,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
 | `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55) |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão, sugestão ou situação incomum (D-42, D-216) |
-| `GET /v1/sinais?estado=&categoria=&entidade=&antes_de=&curto=` · `POST /v1/sinais/{id}/resolver` | ia | A lista de problemas, em páginas, e resolver um |
+| `GET /v1/sinais?estado=&categoria=&entidade=&depois_de=&curto=` · `POST /v1/sinais/{id}/resolver` | ia | A lista de problemas, em páginas, e resolver um |
 | `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`, `historico`. `202` |
 | `POST /v1/brutos/{fonte}/{entidade}/{tipo}?origem=&motor=&etiquetas=&clientes=` | robo, ia | O corpo cru é a captura (HTML, texto, JSON); formato e charset pelo `Content-Type` (D-46) |
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
@@ -26,18 +26,15 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/envios/{codigo}/desfazer` | robo, ia, agente | `{aplicar}`: diz o que sairia; com `true`, tira. Repita enquanto `restam` não for zero |
 | `POST /v1/relacoes` | robo, ia | Planilha colada, CSV, array ou dataframe em `dados`, com `busca`, `fonte`, `etiquetas`, `colunas`, `simular`: até 5 mil processos viram ficha mínima; responde `novos`, `novas_buscas` e `recusados` (D-114) |
 | `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56). Com `varredura: {tribunal?, sistema?, total?}` (itens podem faltar): registra a varredura, com novos e variação (D-66) |
-| `GET /v1/pessoas/{chave}/varreduras` | leitor, ia | Histórico das varreduras por CPF, CNPJ ou OAB (D-66) |
-| `GET /v1/pessoas?nome=&limite=&inicio=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57); `proximo` |
+| `GET /v1/pessoas?nome=&limite=&depois_de=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57); `proximo` |
 | `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
-| `GET /v1/pessoas/homonimos` | ia | Nomes com mais de um documento, ou com e sem: fila do curador |
 | `GET /v1/pessoas/{chave}/perfil?finalidade=&contatos=` | leitor, ia | Polos, tribunais, classes, desfechos, ritmo por ano e mês, contrapartes, advogados ou clientes, sinais de litigância e (ia) contatos (D-59) |
 | `POST /v1/contatos:lote` | robo, ia | Até 5 mil `{pessoa, tipo, valor, fonte, entidade?, evidencia?, confianca?, coletado_em?}` (D-58) |
 | `GET /v1/pessoas/{chave}/contatos?finalidade=` | leitor, ia | Contatos com as fontes (leitor: de quem está na carteira); cada leitura é auditada (D-64) |
 | `DELETE /v1/contatos/{id}` · `DELETE /v1/pessoas/{chave}/contatos` | ia · curador | Corrigir um contato · eliminação a pedido do titular |
 | `GET /v1/receitas?formato=md\|json` · `/v1/receitas/{caso}` | robo, leitor, ia | Como fazer cada tarefa, com o pedido pronto (D-62) |
-| `GET /v1/limpos?desde=&tipo=&fonte=&entidade=` | leitor, ia | Fila incremental para jobs (guarde `proximo`) |
 | `GET /v1/entidades?q=&etiqueta=&conflitos=&sem_etiqueta=&novidades_desde=&alterado_desde=&tem=&minima=&apenas_parciais=&documento=&oab=&polo=&tribunal=&classe=&distribuido_desde=&distribuido_ate=&valor_min=&valor_max=&parado_ha_dias=&sem_atualizacao_dias=&fase=&depois_de=` | leitor, ia | Lista de entidades consolidadas (leitor: só a carteira, com as etiquetas das visões dele, D-64; recortes novos, D-70) |
-| `GET /v1/eventos?desde=&desde_data=&antes_de=&recentes=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo`. Do mais novo para o mais antigo: `recentes=true`, e depois `antes_de` com o `anterior` (D-221) |
+| `GET /v1/eventos?depois_de=&desde_data=&recentes=&tipo=&entidade=&pessoa=&etiqueta=` | leitor, ia | O que mudou (D-66): processo novo, campo antes/depois, marco, andamentos novos, pessoa que entrou/saiu, contato novo, varredura. Cursor `proximo`. Do mais novo para o mais antigo: `recentes=true`, e depois `antes_de` com o `anterior` (D-221) |
 | `GET /v1/eventos/resumo?horas=&desde_data=&etiqueta=` | leitor, ia | O dia numa chamada (D-156): um processo por linha, no grupo da novidade mais importante |
 | `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `incompleta` (sem capa ou andamentos), `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70). Leitor: só a carteira; o resto é `inexistente` (D-197) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
@@ -76,14 +73,12 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: anexa um PDF baixado, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | curador | Volta para a prioridade das fontes |
-| `POST /v1/entidades:reconsolidar` | curador | Recalcula entidades com regras antigas (também roda ao recarregar a biblioteca) |
 | `GET /v1/chaves/{chave}/versoes` | leitor, ia | Histórico de versões limpas |
 | `GET /v1/biblioteca`, `GET /v1/tipos/{tipo}/schema` | leitor, ia | Tipos, schemas e scripts ativos |
 | `GET /v1/resumo?janela_horas=24` | ia | Texto do dia e métricas (D-13) |
-| `GET /v1/grupos?estado=aberto&limite=&inicio=` | ia | Pendências agrupadas, da que segura mais capturas para a que segura menos, com exemplo e último erro; `proximo` |
+| `GET /v1/grupos?estado=aberto&limite=&depois_de=` | ia | Pendências agrupadas, da que segura mais capturas para a que segura menos, com exemplo e último erro; `proximo` |
 | `POST /v1/grupos/{id}/reservar?n=10` | ia | Bloco para tratar fora, com o schema (D-12) |
 | `GET /v1/brutos/{id}?conteudo=true` | ia | O bruto (restrito) |
-| `POST /v1/brutos/{id}/classificacao` | ia | Devolve o dado classificado por fora; validado pelo schema |
 | `GET /v1/pendencias/exportar?tipo=&grupo_id=&motivo=&depois_de=&limite=` | ia | Pendências com o conteúdo em JSONL; a 1ª linha traz os schemas e `proximo_depois_de` (D-48) |
 | `POST /v1/pendencias/devolver` | ia | `{"itens": [{"bruto_id", "dados"}], "script": {"nome", "codigo"}?}`: publica o que passar no schema e avalia o script |
 | `POST /v1/propostas` | ia | `{"nome", "codigo", "grupo_id"?, "exemplos"?}`: script novo ou corrigido, avaliado sem mudar nada. Só é aprovável se rodou de verdade (exemplo, fixture ou pendência) e sem uso proibido (D-73) |
@@ -101,13 +96,11 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
 | `POST /v1/entidades/{entidade}/reanalisar` | ia simula, curador aplica | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
 | `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `fonte`, `aplicar` e `limite` (até 200); há mais: `proximo` volta em `depois_de` (D-109) |
-| `GET /v1/qualidade/defasadas?script=&fonte=&depois_de=` | ia | Entidades cuja versão vigente veio de versão velha de script |
 | `GET /v1/audiencias?dias=30&de=&etiqueta=` | leitor, ia | Audiências marcadas no período, com hora, local ou link e o trecho (D-170) |
 | `GET /v1/intimacoes` | leitor, ia | Publicações com prazo escrito, para quem é e o trecho (D-157) |
-| `GET /v1/qualidade/conferencia?fonte=&etiqueta=&inicio=` | ia | Processos em que uma fonte veio cortada perto de outra (D-171) |
+| `GET /v1/qualidade/conferencia?fonte=&etiqueta=&depois_de=` | ia | Processos em que uma fonte veio cortada perto de outra (D-171) |
 | `GET` · `PUT /v1/controles` · `DELETE .../{fonte}` | ia · trocar, aceitar e tirar: curador | O processo de controle de cada fonte (D-172) |
 | `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo` · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
-| `GET /v1/pedidos/catalogo` | robo, ia | Peças que se podem pedir e sistemas por tribunal |
 | `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191) |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
@@ -152,8 +145,8 @@ Texto ou HTML grande demais é cortado e marcado (`truncado_de_bytes`), não rec
 grande demais volta 422 pedindo para mandar em partes.
 
 O resto (classificar, consolidar a ficha, guardar o que não tem script, refazer depois) é do
-serviço (D-40). [`examples/robo_simples.py`](../examples/robo_simples.py) tem a mesma chamada com
-arquivo local para quando a rede cair.
+serviço (D-40). O robô modelo (`/robo.py`) já faz essa chamada, e
+o `/captura.py` guarda no disco o que ainda não foi entregue.
 
 ## Pedidos aos robôs (D-35) e PDF fora da API (D-36)
 
@@ -243,8 +236,7 @@ curl "$URL/v1/pessoas/oab:RN12345/processos" -H "$AUTH_IA"
 ```
 
 Pessoas e advogados só se juntam entre processos por **chave forte**: CPF ou CNPJ com dígito
-verificador válido, ou OAB com UF. Nome sozinho não junta ninguém; os nomes com mais de um
-documento (ou com e sem) ficam em `GET /v1/pessoas/homonimos` para o curador. Os mesmos
+verificador válido, ou OAB com UF. Nome sozinho não junta ninguém. Os mesmos
 filtros (`documento`, `oab`, `polo`) valem na lista, na tabela, na contagem, na etiquetagem em
 bloco e nos pedidos. Token de cliente só vê pessoas dentro da carteira dele.
 
@@ -295,8 +287,9 @@ no serviço, iguais para todos os scripts:
   piorou.
 
 ```bash
-# quais fichas ainda usam versão velha de script, e o que mudaria (sem gravar)
-curl -H "Authorization: Bearer $IA" localhost:8000/v1/qualidade/defasadas
+# o que mudaria nas fichas que ainda usam versão velha de script, e numa só (sem gravar)
+curl -X POST -H "Authorization: Bearer $IA" -H "Content-Type: application/json" -d '{"defasadas": true}' \
+     localhost:8000/v1/reanalises:lote
 curl -X POST -H "Authorization: Bearer $IA" localhost:8000/v1/entidades/<cnj>/reanalisar
 # aplicar em todas as defasadas
 curl -X POST -H "Authorization: Bearer $CURADOR" -H "Content-Type: application/json" -d '{"defasadas": true, "aplicar": true}' \

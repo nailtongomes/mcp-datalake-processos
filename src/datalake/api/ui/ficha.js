@@ -38,8 +38,8 @@ async function conflitosEmLote(depois) {
 }
 
 // Parser novo leria menos do que a ficha tem (D-149): o curador vê o que sai e decide uma vez.
-async function fichasEmEspera(inicio = 0) {
-  const r = await api("/v1/reanalises/em-espera?limite=50&inicio=" + inicio);
+async function fichasEmEspera(depois = 0) {
+  const r = await api("/v1/reanalises/em-espera?limite=50&depois_de=" + depois);
   const curador = eu.papel === "curador"; const s = r.sem_captura;
   det(`${r.total ? `<div class="cartao"><h2>O que o parser novo tiraria</h2>
     <p class="apagado">Um parser mudou e, relidas, estas fichas ficariam sem algum dado. Pode ser limpeza (duplicata, advogado listado como parte) ou perda de verdade. O resto já foi atualizado.</p>

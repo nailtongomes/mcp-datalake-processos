@@ -176,15 +176,6 @@ def test_catalogo_invalido_e_recusado(
 # --- Ponta a ponta ------------------------------------------------------------------------
 
 
-def test_catalogo_exposto(cliente: Cliente) -> None:
-    c = cliente.get("/v1/pedidos/catalogo", "robo").json()
-    assert set(c["pecas"]) >= {"capa", "peticao_inicial", "documento", "copia_integral"}
-    assert c["pecas"]["documento"]["alvo"] == "documento"
-    assert c["pecas"]["copia_integral"]["item"] == {"escopo": "integral"}
-    assert c["tribunais"]["8.19"][0] == {"sistema": "eproc-tjxx", "desde_ano": 2026}
-    assert c["sistemas"]["tjma-1g-pje"]["login"].startswith("https://")
-
-
 def test_fluxo_catalogo_reserva_e_atendimento_pela_esteira(cliente: Cliente) -> None:
     r = _pedir(
         cliente,
@@ -516,7 +507,7 @@ def test_validacoes_e_permissoes(cliente: Cliente) -> None:
         r = cliente.post("/v1/pedidos:reservar", papel, json={"sistema": "pje-tjxx-1g"})
         assert r.status_code == 403
         assert _responder_como(cliente, papel) == 403
-    for url in ("/v1/pedidos", "/v1/pedidos/resumo", "/v1/pedidos/catalogo"):
+    for url in ("/v1/pedidos", "/v1/pedidos/resumo"):
         assert cliente.get(url, "leitor_a").status_code == 403
         assert cliente.get(url, "robo").status_code == 200
     assert cliente.http.get("/v1/pedidos").status_code == 401

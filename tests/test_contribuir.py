@@ -195,8 +195,10 @@ def test_a_correcao_da_equipe_tambem_poe_na_carteira(cliente: Cliente) -> None:
     r = mandar(cliente, a, item(NOVO, tipo="capa"))
     [x] = cliente.http.get(f"{ROTA}/{r['contribuicao']}", headers=headers(a)).json()["itens"]
     dados = {"numero": CNJ, "classe": "Monitória"}
-    ok = cliente.post(f"/v1/brutos/{x['id']}/classificacao", "ia", json={"dados": dados})
-    assert ok.status_code == 200, ok.text
+    ok = cliente.post(
+        "/v1/pendencias/devolver", "ia", json={"itens": [{"bruto_id": x["id"], "dados": dados}]}
+    )
+    assert ok.json()["publicados"] == 1, ok.text
     assert cliente.http.get(f"/v1/entidades/{CNJ}", headers=headers(a)).status_code == 200
 
 

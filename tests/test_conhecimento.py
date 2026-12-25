@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from datalake.biblioteca import carregar
+from datalake.conhecimento import reconsolidar
 from datalake.consolidacao import Registro, consolidar
 
 from .conftest import PACOTE, Cliente, fixture_texto
@@ -209,12 +210,11 @@ def test_etiquetas_em_bloco_e_visao_de_cliente(cliente: Cliente) -> None:
     ]
 
 
-def test_reconsolidar_e_ui(cliente: Cliente) -> None:
+def test_reconsolidar_sem_mudanca_nao_grava(cliente: Cliente) -> None:
     cliente.enviar(f"n8n:{CNJ}:captura", CONSOLIDADO)
     cliente.processar()
-    assert cliente.post("/v1/entidades:reconsolidar").json() == {"reconsolidadas": 0}
-    ui = cliente.http.get("/ui")
-    assert ui.status_code == 200 and "datalake" in ui.text
+    s = cliente.servicos
+    assert cliente.http.portal.call(reconsolidar, s.db, s.biblioteca) == 0
 
 
 # --- Consolidação (função pura) ---------------------------------------------------------------

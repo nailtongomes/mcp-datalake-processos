@@ -318,10 +318,9 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
                 token.encode(),
                 Identidade(
                     nome,
-                    None if nome == "amostras" else cliente or None,
+                    cliente or None,
                     impressao(token),
                     hashlib.sha256(entrada.encode()).hexdigest(),
-                    int(cliente) if nome == "amostras" and cliente else None,
                 ),
             )
         )
@@ -520,8 +519,6 @@ class Autenticador:
         achado = None
         for valor, ident in self._tokens:  # percorre todos: tempo constante
             if hmac.compare_digest(valor, recebido):
-                if ident.papel == "amostras" and self.erro_arquivo:
-                    return None
                 achado = ident
         if achado and achado.expira_em is not None and time.time() >= achado.expira_em:
             return None

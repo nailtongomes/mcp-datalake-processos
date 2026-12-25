@@ -186,8 +186,8 @@ TELAS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], bool]]] = {
         lambda r: r["total"] > 40 and not r["cortado"],
     ),
     "eventos mais antigos": (
-        lambda c: eventos.listar(c, cliente=None, antes_de=2_000, limite=50),
-        lambda r: r["itens"][0]["id"] == 1_999 and r["anterior"] == 1_950,
+        lambda c: eventos.listar(c, cliente=None, depois_de=2_000, limite=50, recentes=True),
+        lambda r: r["itens"][0]["id"] == 1_999 and r["proximo"] == 1_950,
     ),
     "caso inteiro": (
         lambda c: ligacoes.caso(c, numero(1), None),

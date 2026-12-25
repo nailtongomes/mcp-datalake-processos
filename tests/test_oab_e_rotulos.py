@@ -80,7 +80,6 @@ def test_junta_os_processos_de_cada_oab(cliente: Cliente) -> None:
     assert [(a["chave"], a["processos"]) for a in parte["advogados_do_lado_dela"]] == [
         (f"oab:{RN}", 3)
     ]
-    assert cliente.get("/v1/pessoas/homonimos", "ia").json()["itens"] == []
 
 
 def test_ligacao_de_outra_carteira_nao_aparece(cliente: Cliente) -> None:
@@ -108,8 +107,6 @@ def test_homonimos_de_verdade_continuam_separados(cliente: Cliente) -> None:
     _advogada(cliente, A, RN)
     _advogada(cliente, B, PB)
     assert sorted(i["chave"] for i in _pessoas(cliente)) == [f"oab:{PB}", f"oab:{RN}"]
-    [h] = cliente.get("/v1/pessoas/homonimos", "ia").json()["itens"]
-    assert {v["chave"] for v in h["variantes"]} == {f"oab:{PB}", f"oab:{RN}"}
 
 
 def test_contatos_e_eliminacao_valem_para_todas_as_oabs(cliente: Cliente) -> None:
@@ -316,8 +313,8 @@ def test_reanalise_em_lote_por_fonte_e_cursor(cliente: Cliente) -> None:
     assert (r["aplicado"], r["total"], r["proximo"]) == (False, 3, B)
     r = cliente.post("/v1/reanalises:lote", "ia", json={**corpo, "depois_de": B}).json()
     assert [i["entidade"] for i in r["itens"]] == [C] and r["proximo"] is None
-    r = cliente.get("/v1/qualidade/defasadas", "ia", params={"fonte": "pje"}).json()
-    assert r["entidades"] == [A]
+    r = cliente.post("/v1/reanalises:lote", "ia", json={"fonte": "pje"}).json()
+    assert [i["entidade"] for i in r["itens"]] == [A]
     assert cliente.post("/v1/reanalises:lote", "ia", json={}).status_code == 422
     # Lista explícita com filtro continua somando, como antes.
     r = cliente.post(

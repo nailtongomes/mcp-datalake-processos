@@ -36,7 +36,7 @@ from ..simples import ficha_simples
 from ..sintese import sintese
 from ..verificacao import a_avisar
 from .auth import Identidade, exigir
-from .entradas import Remessa
+from .entradas import Continuar, Remessa
 from .rotas.apoio import conferir_entrega, conferir_etiquetas, usar_envio
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
@@ -226,7 +226,8 @@ def registrar(
         desde: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         ate: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         limite: int = Query(50, ge=1, le=500),
-        antes_de: int | None = Query(None, ge=1, description="o ``proximo`` da página anterior"),
+        depois_de: Continuar = 0,
+        antes_de: int = Query(0, ge=0, include_in_schema=False),  # o nome antigo (D-239)
         ident: Identidade = consumidor,
     ) -> dict[str, Any]:
         """Todos os andamentos (ou publicações) do processo, do mais novo para o mais antigo, em
@@ -244,7 +245,14 @@ def registrar(
         if c is None:
             raise NaoEncontrado("nada publicado para esta entidade")
         return leitura.andamentos(
-            nome, c, lista=lista, q=q, desde=desde, ate=ate, limite=limite, antes_de=antes_de
+            nome,
+            c,
+            lista=lista,
+            q=q,
+            desde=desde,
+            ate=ate,
+            limite=limite,
+            antes_de=depois_de or antes_de,
         )
 
     @app.get("/v1/fichas", tags=["consumo"], response_model=None)

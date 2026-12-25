@@ -114,13 +114,12 @@ jobs:
           # Assegura que o pacote instalado inclui o portal e o cliente da release.
           curl -fsS localhost:8080/ > /tmp/datalake-home.html
           grep -q '/integracoes.json' /tmp/datalake-home.html
-          curl -fsS localhost:8080/integrar.py | cmp - src/datalake/api/integrar.py
           curl -fsS localhost:8080/consumir.py | cmp - src/datalake/api/consumir.py
           curl -fsS localhost:8080/v1/eficiencia | grep -q '"situacao"'
           docker exec -e DATALAKE_TOKEN=token-de-teste-0123456789abcdef datalake-ci \
             python -m datalake.api.consumir http://127.0.0.1:8080 sincronizar /tmp/processos
-          docker exec -e DATALAKE_TOKEN=token-de-teste-0123456789abcdef datalake-ci \
-            python -m datalake.api.integrar http://127.0.0.1:8080 capacidades > /tmp/capacidades.json
+          curl -fsS localhost:8080/v1/capacidades \
+            -H 'Authorization: Bearer token-de-teste-0123456789abcdef' > /tmp/capacidades.json
           python - <<'PYTHON'
           import json
           with open("/tmp/capacidades.json") as arquivo:

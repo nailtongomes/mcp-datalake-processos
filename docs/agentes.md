@@ -119,34 +119,22 @@ datalake ingerir acervo/manifesto.jsonl --url https://seu-dominio --historico --
 
 O token vai na variável `DATALAKE_INGESTAO_TOKEN`. Se um lote falhar, confira os números já recebidos antes de repetir.
 
-## Plantão
+## Quedas e consertos
 
-Opcional, e desligado de fábrica. `DATALAKE_RADAR_DIARIO=true` guarda um boletim por dia; `DATALAKE_PLANTAO_DIARIO=true` também abre
-um aviso para cada queda: fonte que passou a falhar ou a preencher menos. O serviço só organiza a fila; quem investiga é o
-agente.
-
-1. `ver_operacao(visao="plantao")` traz os avisos por gravidade. `visao="falhas"` e `visao="radar"` detalham.
-2. Investigue com `preparar_reparo` e anote com `reportar_problema(sinal_id=…)`.
+1. `o_que_fazer_hoje` já diz qual fonte piorou. `ver_operacao(visao="radar")` mostra o campo que sumiu, e `visao="falhas"`, o que
+   ninguém entendeu.
+2. Investigue com `preparar_reparo` e anote com `reportar_problema`, que devolve o número do aviso.
 3. Reproduziu? `propor_script` com o `sinal_id` do aviso, para os dois ficarem ligados.
 4. Leve ao curador o alcance, a causa provável e o número da proposta. A decisão é dele.
 
 Para quem só acompanha existe o papel `supervisor` no `.env` do servidor: lê a operação inteira e não grava, não propõe e
-não decide. O papel `amostras` só baixa capturas recentes para quem desenvolve, com teto (`DATALAKE_AMOSTRAS_DIAS` e
-`DATALAKE_AMOSTRAS_LIMITE`); hoje o **link do dia** faz isso sem token novo.
+não decide. Quem desenvolve recebe o **link do dia**, sem token novo.
 
 ## Integrar por programa
 
-A instância se descreve sem token em `/llms.txt`, `/integracoes.json` e `/openapi.json`. O `integrar.py` lista as
-rotas e testa um acesso:
+A instância se descreve sem token em `/llms.txt`, `/integracoes.json` e `/openapi.json`. Com o token, `GET /v1/capacidades` diz o
+que o acesso alcança. Os programas prontos (`/consumir.py`, `/datalake.py`, `/captura.py`, `/robo.py`) são um arquivo só cada:
+baixe, leia e rode com `uv run`.
 
-```bash
-curl -fsS "$URL/integrar.py" -o integrar.py
-```
-
-```bash
-uv run integrar.py "$URL"
-```
-
-Com `DATALAKE_TOKEN` no ambiente, `capacidades` e `ferramentas` mostram o que o acesso alcança. `enviar captura.json` **grava**:
-experimente antes com dado de teste. O 202 diz que chegou; a leitura vem depois, e `acompanhar_lote` mostra o destino.
-Em falha de rede ou 5xx, confira se chegou antes de reenviar.
+O 202 de um envio diz que chegou; a leitura vem depois, e `acompanhar_lote` mostra o destino. Em falha de rede ou 5xx, confira se
+chegou antes de reenviar.

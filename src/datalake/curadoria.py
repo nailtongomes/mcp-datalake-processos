@@ -23,7 +23,7 @@ from . import (
     consultas,
     controles,
     pausas,
-    plantao,
+    propostas,
     regras,
     releitura,
     tarefas,
@@ -514,10 +514,9 @@ async def hoje(
             )
         )
 
-    decisoes = (await plantao.resumo(conn, EXEMPLOS))["decisoes"]
+    total, ids = await propostas.a_decidir(conn, EXEMPLOS)
     # Aponta a leitura, não a aprovação: decidir sem ver os testes é o que se quer evitar.
-    if total := decisoes["parsers"]["total"]:
-        ids = decisoes["parsers"]["ids"]
+    if total:
         titulo = "Scripts testados esperando aprovação"
         lido = {"proposta_id": ids[0]}
         itens.append(

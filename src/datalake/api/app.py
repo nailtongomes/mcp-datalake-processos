@@ -24,7 +24,6 @@ from .. import (
     backup,
     pedidos,
     profundidade,
-    radar,
     remoto,
     sinais,
     telemetria,
@@ -137,8 +136,6 @@ def create_app(
         await pilha.enter_async_context(mcp.session_manager.run())
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
-        if tarefas and (settings.radar_diario or settings.plantao_diario):
-            rodando.append(asyncio.create_task(radar.agendar(servicos.db, parar)))
         if tarefas and settings.worker_enabled:
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))

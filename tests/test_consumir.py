@@ -171,7 +171,7 @@ def test_fluxo_n8n_ligado_e_com_rotas_que_existem(cliente: Cliente) -> None:
     assert set(re.findall(r"\$\('([^']+)'\)", codigo)) <= set(nomes)
     assert "Bearer " not in codigo  # o token fica na credencial do n8n
     _base(cliente)
-    valores = {"numeros": CNJ, "desde": "0"}
+    valores = {"numeros": CNJ, "depois_de": "0"}
     for no in fluxo["nodes"]:
         if not no["type"].endswith("httpRequest"):
             continue

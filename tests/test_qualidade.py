@@ -279,14 +279,8 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
 
     _script(pacote, 2, corrigido=True)
     cliente.post("/v1/biblioteca/recarregar")
-    d = cliente.get("/v1/qualidade/defasadas", "ia").json()
-    assert d == {
-        "por_script": {"robo_teste_json@2": 1},
-        "total": 1,
-        "esperando": 0,
-        "entidades": [CNJ],
-        "proximo": None,
-    }
+    d = cliente.post("/v1/reanalises:lote", "ia", json={"defasadas": True}).json()
+    assert (d["total"], d["proximo"]) == (1, None) and d["itens"][0]["entidade"] == CNJ
 
     sim = cliente.post(f"/v1/entidades/{CNJ}/reanalisar", "ia").json()
     assert sim["aplicado"] is False
@@ -318,7 +312,8 @@ def test_reanalise_simula_aplica_e_corrige_a_ficha(cliente: Cliente, pacote: Pat
         f"/v1/entidades/{CNJ}/reanalisar", "curador", json={"aplicar": True}
     ).json()
     assert de_novo["resumo"]["igual"] == 2 and de_novo["gravadas"] == 0
-    assert cliente.get("/v1/qualidade/defasadas", "ia").json()["total"] == 0
+    lote = cliente.post("/v1/reanalises:lote", "ia", json={"defasadas": True}).json()
+    assert lote["total"] == 0
     acoes = [a["acao"] for a in cliente.get("/v1/auditoria").json()["itens"]]
     assert acoes.count("reanalise") == 2
 

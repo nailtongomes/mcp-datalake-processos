@@ -9,15 +9,17 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import insert, select
 
-from ... import arquivo_frio, estados, plantao, radar, referencias, reparo
+from ... import arquivo_frio, consultas, estados, radar, referencias, reparo
 from ...agentes_ia import LER
 from ...chaves import normalizar_entidade
 from ...pipeline import NaoEncontrado, carregar_corpo
-from ...schema import auditoria, brutos, conteudos, entidades, relatorios
+from ...schema import auditoria, brutos, conteudos, entidades
 from ...schema import referencias as tabela_referencias
 from ..auth import Identidade
-from ..entradas import DescarteIn
+from ..entradas import Continuar, DescarteIn
 from .apoio import Contexto, auditar
+
+CATALOGO = 100  # referências por página
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -31,21 +33,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         limite: int = Query(10, ge=1, le=50), _: Identidade = operacao
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
-            return await plantao.diagnostico(conn, limite)
-
-    @app.get("/v1/operacao/plantao")
-    async def resumo_plantao(
-        limite: int = Query(20, ge=1, le=100), _: Identidade = operacao
-    ) -> dict[str, Any]:
-        """Fila priorizada e decisões pendentes do curador."""
-        async with servicos.db.leitura() as conn:
-            return await plantao.resumo(conn, limite)
-
-    @app.post("/v1/operacao/plantao")
-    async def iniciar_plantao(ident: Identidade = ia) -> dict[str, Any]:
-        """Processa o último fechamento diário uma única vez."""
-        boletim = await radar.diario(servicos.db, time.time())
-        return await plantao.executar(servicos.db, boletim, ident.impressao)
+            return await consultas.grupos_presos(conn, limite)
 
     @app.get("/v1/operacao/radar")
     async def ver_radar(
@@ -56,23 +44,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         async with servicos.db.leitura() as conn:
             return await radar.diagnostico(conn, time.time(), horas, minimo, queda_pp)
-
-    @app.get("/v1/operacao/relatorios")
-    async def relatorios_radar(_: Identidade = operacao) -> dict[str, Any]:
-        t = relatorios.c
-        async with servicos.db.leitura() as conn:
-            return {
-                "relatorios": list(
-                    (
-                        await conn.execute(
-                            select(t.dados)
-                            .where(t.destino == "operacao")
-                            .order_by(t.fim.desc())
-                            .limit(7)
-                        )
-                    ).scalars()
-                )
-            }
 
     @app.get("/v1/operacao/reparo/{nome}")
     async def pacote_reparo(
@@ -193,7 +164,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         fonte: str | None = None,
         tipo: str | None = None,
         formato: str | None = None,
-        antes_de: int | None = None,
+        depois_de: Continuar = 0,
         script: str | None = None,
         arquivada: bool | None = None,
         ficha_alterada: bool | None = None,
@@ -228,10 +199,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         for coluna, valor in ((t.fonte, fonte), (t.tipo, tipo), (t.formato, formato)):
             if valor is not None:
                 q = q.where(coluna == valor)
-        if antes_de is not None:
-            q = q.where(t.id < antes_de)
+        if depois_de:
+            q = q.where(t.id < depois_de)
         async with servicos.db.leitura() as conn:
-            linhas = (await conn.execute(q.order_by(t.id.desc()).limit(100))).mappings().all()
+            linhas = (await conn.execute(q.order_by(t.id.desc()).limit(CATALOGO))).mappings().all()
         hashes = {r["hash_bruto"] for r in linhas if not r["no_banco"] and r["hash_bruto"]}
         base = servicos.settings.arquivo_frio
         frios = (
@@ -243,7 +214,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             h = item.pop("hash_bruto")
             item["origem_corpo"] = "banco" if item.pop("no_banco") else frios.get(h, "ausente")
             itens.append(item)
-        return {"itens": itens}
+        return {"itens": itens, "proximo": itens[-1]["id"] if len(itens) == CATALOGO else None}
 
     @app.get("/v1/operacao/grupos/{grupo_id}/reparo")
     async def preparar_reparo(

@@ -14,6 +14,7 @@ from ..chaves import normalizar_oab
 from ..servicos import Servicos
 from .agentes import DATA
 from .auth import Identidade, exigir
+from .entradas import Continuar
 
 DIA = 86_400
 BRASIL = timezone(timedelta(hours=-3))  # à noite, em UTC já é amanhã
@@ -35,7 +36,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         etiqueta: str | None = Query(None, max_length=800),
         desde: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         limite: int = Query(20, ge=1, le=50),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
+        depois_de: Continuar = 0,
         ident: Identidade = consumidor,
     ) -> dict[str, Any]:
         """Procura dentro das publicações, dos andamentos e do texto dos arquivos (petição inicial
@@ -51,7 +52,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 etiqueta=etiqueta,
                 desde=desde,
                 limite=limite,
-                inicio=inicio,
+                inicio=depois_de,
             )
 
         return await db.num_passo(ler)
@@ -62,7 +63,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         etiqueta: str | None = Query(None, max_length=800),
         oab: str | None = Query(None, max_length=20, description="advogado citado: RN12345"),
         limite: int = Query(50, ge=1, le=200, description="processos por página"),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
+        depois_de: Continuar = 0,
         ident: Identidade = consumidor,
     ) -> dict[str, Any]:
         """Publicações que pedem ação: o prazo **como está escrito**, para quem é, quem foi
@@ -81,7 +82,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 etiqueta=etiqueta,
                 oab=advogado,
                 limite=limite,
-                inicio=inicio,
+                inicio=depois_de,
             )
 
         return await db.num_passo(ler)
@@ -92,7 +93,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         de: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, no lugar de hoje"),
         etiqueta: str | None = Query(None, max_length=800),
         limite: int = Query(100, ge=1, le=500),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
+        depois_de: Continuar = 0,
         ident: Identidade = consumidor,
     ) -> dict[str, Any]:
         """A agenda: data, hora, tipo, local ou link e o trecho de onde saiu, da mais próxima para
@@ -109,7 +110,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 ate=(inicio_em + timedelta(days=dias)).isoformat(),
                 etiqueta=etiqueta,
                 limite=limite,
-                inicio=inicio,
+                inicio=depois_de,
             )
 
         return await db.num_passo(ler)

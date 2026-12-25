@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DIA = 86_400
 
-PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor", "amostras")
+PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor")
 
 
 TOKEN_MINIMO = 24  # secrets.token_urlsafe(32) dá 43
@@ -39,14 +39,10 @@ def validar_tokens(entradas: list[str]) -> None:
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
         nome = papel.split("@", 1)[0]
+        if nome == "amostras":  # papel aposentado (D-238): não abre nada e não impede a subida
+            continue
         if nome not in PAPEIS or not token:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
-        if (
-            nome == "amostras"
-            and papel != "amostras"
-            and not re.fullmatch(r"amostras@[0-9]{10,11}", papel)
-        ):
-            raise ValueError("use amostras ou amostras@timestamp Unix de expiração")
         if nome == "supervisor":
             if not re.fullmatch(r"supervisor@[a-z0-9_-]{1,48}", papel):
                 raise ValueError("use supervisor@nome com letras minúsculas, números, _ ou -")
@@ -149,8 +145,6 @@ class Settings(BaseSettings):
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
-    plantao_diario: bool = False
-    radar_diario: bool = False
     manutencao_intervalo_seconds: int = DIA
     # D-68: antes de sair do banco, o corpo vai para esta pasta (disco, volume do MinIO/S3
     # montado). Com ela, a reanálise alcança o passado inteiro e a retenção no banco pode

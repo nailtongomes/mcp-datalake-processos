@@ -3,7 +3,7 @@
 async function pendencias() {
   erro();
   try {
-    await emPaginas($("grupos"), comInicio("/v1/grupos?estado=aberto&limite=50"), ({grupos}) => grupos.length ? grupos.map((g) => `
+    await emPaginas($("grupos"), seguindo("/v1/grupos?estado=aberto&limite=50"), ({grupos}) => grupos.length ? grupos.map((g) => `
       <div class="grupo" data-grupo="${g.id}">
         <div><b>grupo #${g.id}</b> <span class="chip conflito">${esc(g.motivo)}</span> <span class="chip">${esc(g.fonte)}</span> <span class="chip">${esc(g.tipo)}</span> <span class="chip">${esc(g.formato)}</span></div>
         <div class="apagado">${g.itens} item(ns) parado(s) · há ${idade(g.idade_seconds)}${g.reaberturas ? ` · reaberto ${g.reaberturas}x` : ""}</div>
@@ -50,7 +50,7 @@ async function buscar(doZero) {
 // Dentro das publicações, dos andamentos e das petições (D-158): um processo por linha, com o trecho.
 const ONDE = {publicacoes: "publicação", andamentos: "andamento", arquivos: "arquivo"};
 async function buscarNosTextos() {
-  const p = new URLSearchParams({q: $("q").value.trim(), limite: "20", inicio: String(cursor || 0)});
+  const p = new URLSearchParams({q: $("q").value.trim(), limite: "20", depois_de: String(cursor || 0)});
   if (p.get("q").length < 2) return erro("Diga o que procurar nos textos.");
   if ($("etiqueta").value) p.set("etiqueta", $("etiqueta").value);
   if ($("novidades").value) p.set("desde", $("novidades").value);

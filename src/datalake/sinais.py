@@ -119,7 +119,7 @@ async def listar(
     *,
     categoria: str | None = None,
     entidade: str | None = None,
-    antes_de: int | None = None,
+    antes_de: int = 0,
     curto: bool = False,
 ) -> dict[str, Any]:
     """Uma página, do mais novo para o mais antigo. ``vezes`` conta a primeira e as repetidas;
@@ -132,7 +132,7 @@ async def listar(
     ]
     total = await conn.scalar(select(func.count()).select_from(sinais).where(*filtro))
     pagina = select(sinais).where(*filtro).order_by(s.id.desc()).limit(limite + 1)
-    if antes_de is not None:
+    if antes_de:
         pagina = pagina.where(s.id < antes_de)
     linhas = [dict(r) for r in (await conn.execute(pagina)).mappings()]
     mais, linhas = len(linhas) > limite, linhas[:limite]
