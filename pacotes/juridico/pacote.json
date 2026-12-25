@@ -90,7 +90,7 @@
       },
       {
         "marco": "recurso",
-        "padrao": "apelacao|agravo|recurso (?:inominado|especial|extraordinario|ordinario|de revista)"
+        "padrao": "apelacao|agravo|recurso (?:inominado|especial|extraordinario|ordinario|de revista)|^(?!.{0,120}\\b(?:nao|sem|prazo|nenhum)\\b.{0,60}\\brecurso\\b).{0,120}\\b(?:interposto (?:o )?recurso|recurso interposto)\\b"
       },
       {
         "marco": "mudança de classe",
@@ -371,7 +371,7 @@
       },
       {
         "indicador": "recurso",
-        "padrao": "apelacao|recurso inominado|agravo|recurso especial|embargos de declaracao|remetidos os autos para (a )?(segunda instancia|instancia superior)",
+        "padrao": "apelacao|recurso inominado|agravo|recurso especial|embargos de declaracao|remetidos os autos para (a )?(segunda instancia|instancia superior)|^(?!.{0,120}\\b(?:nao|sem|prazo|nenhum)\\b.{0,60}\\brecurso\\b).{0,120}\\b(?:interposto (?:o )?recurso|recurso interposto)\\b",
         "ignorar": "contrarrazoes|tempestividade",
         "em": [
           "movimentos"
@@ -615,7 +615,8 @@
           "trânsito em julgado"
         ],
         "campo": {
-          "grau": "^(?:g2|tr|sup)$"
+          "grau": "^(?:g2|tr|sup)$",
+          "classe": "^(?:agravo|apelacao|recurso (?:inominado|especial|extraordinario|ordinario|de revista|em sentido estrito))\\b"
         }
       },
       {

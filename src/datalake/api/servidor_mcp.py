@@ -15,6 +15,7 @@ import json
 from collections.abc import Awaitable, Callable, MutableMapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qs, quote
 
@@ -30,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import __version__
+from .. import __version__, uso
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from . import comandos
 from .auth import Autenticador, Identidade
@@ -269,6 +270,16 @@ class _Servidor(MCPServer[Any]):
         return [p for p in await super().list_prompts() if comandos.visivel(p.name)]
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        erro = True
+        try:
+            r = await self._chamar(name, arguments, context)
+            erro = bool(getattr(r, "is_error", False))
+            return r
+        finally:
+            if contar := uso.NO_MCP.get():
+                contar(name if name in FERRAMENTAS or name in SUBSTITUIDAS else uso.OUTRA, erro)
+
+    async def _chamar(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         """Argumento errado volta em uma linha, sem o texto e o link do pydantic. O que não existe
         também é erro (D-142): ignorado em silêncio, um filtro errado devolvia a base inteira."""
         if (agora := SUBSTITUIDAS.get(name)) and name not in FERRAMENTAS:
@@ -322,7 +333,7 @@ def _dia_em_texto(dia: dict[str, Any]) -> str:
     desde = datetime.fromtimestamp(dia["desde"], UTC).strftime("%Y-%m-%d %H:%M")
     if not dia["total"]:
         return f"Nada mudou desde {desde} UTC."
-    linhas = [f"Desde {desde} UTC, {dia['total']} processo(s) com novidade."]
+    linhas = [f"Desde {desde} UTC, {dia['total']} processo(s) com algo novo na base."]
     for g in dia["grupos"]:
         linhas += ["", f"## {g['titulo']} ({g['total']})"]
         linhas += [f"- {i['alvo']}: {'; '.join(i['o_que'])}" for i in g["itens"]]
@@ -416,9 +427,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         AAAA-MM-DD, andamento ou publicação novos. ``conflitos``: só com fontes que divergem.
         ``fase``: Conhecimento, Recursal, Cumprimento de Sentença, Acordo, Arquivado.
         ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo`` (ativo, passivo,
-        outros). ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem andamento.
-        ``sem_atualizacao_dias``: ficha velha, peça captura. ``minima``: nada capturado ainda.
-        ``apenas_parciais``: a captura avisou que faltam páginas. ``falta``: sem este dado
+        outros). ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem andamento nem
+        publicação. ``sem_atualizacao_dias``: ficha velha, peça captura. ``minima``: nada capturado
+        ainda. ``apenas_parciais``: a captura avisou que faltam páginas. ``falta``: sem este dado
         (códigos em o_que_falta). Pagine com ``depois_de`` = o último CNJ recebido."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
@@ -464,7 +475,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         for i in itens:
             extra = [str(v) for v in (i.get("resumo") or {}).values() if v not in (None, "")]
             if i.get("partes"):
-                extra.append("partes: " + ", ".join(p for p in i["partes"] if p))
+                polos = i["polos"]
+                nomes = [
+                    f"{p} ({polo})" if polo else p
+                    for p, polo in zip(i["partes"], polos, strict=True)
+                    if p
+                ]
+                extra.append("partes: " + ", ".join(nomes))
+            if parado_ha_dias is not None and i.get("ultimo_evento"):
+                extra.append(f"último andamento ou publicação: {i['ultimo_evento'][:10]}")
             if i.get("fase"):
                 extra.append(f"fase: {i['fase']}")
             if i.get("indicadores"):
@@ -1042,6 +1061,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         achados = r.json()
         status, r = await api.chamar(ctx, "GET", f"{caminho}/arquivos")
         achados["arquivos"] = r.json()["arquivos"] if status == 200 else []
+        if not achados["arquivos"]:
+            achados["dica"] = (
+                "Nenhum PDF na base: ele vem com a captura da peça peticao_inicial ou "
+                "copia_integral."
+            )
         return com_dados(json.dumps(achados, ensure_ascii=False), achados)
 
     @declarar(servidor, "leitura", "contagem", "colunas", perfis="consulta")
@@ -1302,7 +1326,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             item |= {"conteudo": conteudo, "motor": motor, "capturado_em": capturado_em}
             corpo = {"itens": [item], "ficha": True}
             status, r = await api.chamar(ctx, "POST", "/v1/testes/captura", json=corpo)
-            return ensaio_em_texto(r.json()) if status == 200 else erro(r)
+            if status != 200:
+                return erro(r)
+            texto = ensaio_em_texto(r.json())
+            if r.json()["itens"][0].get("motivo") == "sem_script":
+                texto += (
+                    "\nJá tem os dados separados (número, classe, valor, partes)? Mande em "
+                    "enviar_relacao: ela também simula antes de gravar."
+                )
+            return texto
         return await postar(
             ctx,
             "/v1/brutos",
@@ -1448,12 +1480,12 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         publicacao: dict[str, Any] | None = None,
         numero: str | None = None,
     ) -> str | CallToolResult:
-        """Pede a captura de até 100 processos pelo CNJ (``numeros``; o errado volta como
-        invalido e os outros seguem) ou de uma ``publicacao`` do DJEN. ``pecas``: dados (capa e
-        andamentos, o padrão), peticao_inicial, copia_integral (PDF). Repetir não duplica, e o que
-        está em dia volta pronto; ``atualizar`` força captura nova. Acima do limite diário, o
-        pedido espera a aprovação do curador. ``etiqueta``: só se você tiver mais de uma. Leva de
-        minutos a horas: acompanhe com listar_solicitacoes."""
+        """Pede a captura de até 100 processos, que entram na carteira, pelo CNJ (``numeros``;
+        o errado volta como invalido e os outros seguem) ou de uma ``publicacao`` do DJEN.
+        ``pecas``: dados (capa e andamentos, o padrão), peticao_inicial, copia_integral (PDF).
+        Repetir não duplica, e o que está em dia volta pronto; ``atualizar`` força captura nova.
+        Acima do limite diário, o pedido espera a aprovação do curador. ``etiqueta``: só se você
+        tiver mais de uma. Leva de minutos a horas: acompanhe com listar_solicitacoes."""
         if not pecas and not publicacao:  # dito por extenso, o pedido em revisão já aparece
             pecas = ["dados"]  # em obter_processos como capa e andamentos a caminho
         pedido = {"pecas": pecas or [], "etiqueta": etiqueta, "atualizar": atualizar}
@@ -1686,9 +1718,14 @@ class _Protegido:
     cada ferramenta pela rota da API que ela chama."""
 
     def __init__(
-        self, app: ASGI, autenticador: Autenticador, listar: Callable[[Identidade], frozenset[str]]
+        self,
+        app: ASGI,
+        autenticador: Autenticador,
+        listar: Callable[[Identidade], frozenset[str]],
+        contador: uso.Contador,
     ) -> None:
         self.app = app
+        self.contador = contador
         self.autenticador = autenticador
         self.listar = listar
 
@@ -1749,6 +1786,7 @@ class _Protegido:
             base = BASE.set(origem(Request(scope)))
             de_agente = DE_AGENTE.set(ident.agente is not None)
             antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
+            contar = uso.NO_MCP.set(partial(self.contador.contar, ident, uso.MCP))
             validade = ident.aviso_validade
             permitido = ident.agente.permissoes if ident.agente else None
             texto = _guia.set(
@@ -1761,6 +1799,7 @@ class _Protegido:
                 DE_AGENTE.reset(de_agente)
                 VISIVEIS.reset(antes)
                 _guia.reset(texto)
+                uso.NO_MCP.reset(contar)
             return
         await self.app(scope, receive, send)
 
@@ -1770,8 +1809,11 @@ class RotaMcp(Route):
     do proxy HTTPS o redirecionamento sairia como http:// e alguns clientes não seguem)."""
 
     def __init__(
-        self, app: ASGI, autenticador: Autenticador, listar: Callable[[Identidade], frozenset[str]]
+        self,
+        app: ASGI,
+        autenticador: Autenticador,
+        listar: Callable[[Identidade], frozenset[str]],
+        contador: uso.Contador,
     ) -> None:
-        super().__init__(
-            "/mcp", _Protegido(app, autenticador, listar), methods=["GET", "POST", "DELETE"]
-        )
+        protegido = _Protegido(app, autenticador, listar, contador)
+        super().__init__("/mcp", protegido, methods=["GET", "POST", "DELETE"])

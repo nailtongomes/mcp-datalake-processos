@@ -193,7 +193,7 @@ def test_posso_confiar_no_topo_da_ficha(cliente: Cliente) -> None:
     _base(cliente)
     _com_andamentos(cliente)
     md = cliente.get(f"/v1/entidades/{CNJ}?formato=md", "leitor_a").text
-    assert "Posso confiar? Sim, está em dia" in "\n".join(md.splitlines()[:6])
+    assert "Posso confiar? Sim, a captura está em dia" in "\n".join(md.splitlines()[:6])
 
     velha = time.time() - 45 * DIA
     _executar(cliente, update(brutos).values(ultimo_recebimento=velha))

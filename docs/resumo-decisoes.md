@@ -34,7 +34,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Publicação é reconhecida por data e texto (D-123).
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
-- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho (D-23, D-27, D-147).
+- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho (D-23, D-27, D-147, D-242).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
 - Marca de gratuidade na capa e gratuidade concedida são campos diferentes (D-153).
 - Dinheiro vai para uma seção só, com a origem, sem somar (D-33).
@@ -140,6 +140,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 - Token fraco impede a subida. Há limite por minuto e freio para código errado (D-55, D-77, D-196).
 - Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
+- As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).
+- O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza (D-241).
 - Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha (D-42, D-81, D-216, D-229).
 - Disco cheio é espera, e memória avisa antes de acabar (D-194, D-223).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).

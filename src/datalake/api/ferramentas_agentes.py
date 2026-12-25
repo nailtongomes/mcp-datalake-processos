@@ -178,7 +178,9 @@ def _prazos(d: dict[str, Any]) -> list[str]:
                 f"- {i['data']} {i['numero']}: {p['prazo']}{para}: “{_texto(p['trecho'], 260)}”"
             )
         if i["intimados"]:
-            linhas[-1] += f" Intimados: {_texto('; '.join(i['intimados'][:3]), 160)}"
+            linhas.append(
+                f"  Intimados na publicação: {_texto('; '.join(i['intimados'][:3]), 160)}"
+            )
     return [*linhas, "Prazo escrito na publicação; confira o vencimento nos autos."]
 
 
@@ -321,6 +323,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 linhas.append(
                     f"- sem {i['o_que']} (falta={i['codigo']}): {i['processos']}; "
                     f"vale pedir em {i['da_para_pedir']} (peças: {', '.join(i['pecas'])})"
+                    + (f": {', '.join(i['numeros'])}" if i["numeros"] else "")
                 )
         return "\n".join(linhas) if len(linhas) > 1 else linhas[0] + " Nada falta."
 

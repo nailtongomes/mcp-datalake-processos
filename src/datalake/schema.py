@@ -631,13 +631,17 @@ trilha_sinais = Table(
 )
 Index("ix_trilha_sinal", trilha_sinais.c.sinal_id, trilha_sinais.c.id)
 
-# Sem uso desde a 0.37.0 (D-238). Sai do banco na próxima migration que houver.
-relatorios = Table(
-    "relatorios",
+# Quantas vezes cada acesso chamou cada rota ou ferramenta, por dia (D-241). Só contagem.
+usos = Table(
+    "usos",
     metadata,
-    Column("destino", String(80), primary_key=True),
-    Column("fim", BigInteger, primary_key=True),
-    Column("dados", JSON, nullable=False),
+    Column("dia", String(10), primary_key=True),  # AAAA-MM-DD, horário de Brasília
+    Column("token", String(20), primary_key=True),  # a impressão, nunca o token
+    Column("canal", String(4), primary_key=True),  # api, mcp
+    Column("nome", String(200), primary_key=True),  # GET /v1/entidades/{entidade}, ou a ferramenta
+    Column("quem", String(100), nullable=False),
+    Column("n", Integer, nullable=False),
+    Column("erros", Integer, nullable=False),
 )
 
 referencias = Table(

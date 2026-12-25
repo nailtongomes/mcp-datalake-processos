@@ -27,7 +27,7 @@ Object.assign(OPERACAO, {
     };
     op(`<p class="apagado">Um acesso por agente. Ele só alcança o que você marcar, e aqui aparece o que entregou.</p>
       ${agentes.map((a) => `<div class="grupo"><div><b>${esc(a.agente)}</b> ${a.permissoes.map((p) => `<span class="chip">${esc(PODE[p][0])}</span>`).join(" ")} ${a.vencido ? '<span class="chip conflito">vencido</span>' : ""}</div>
-        <div class="apagado">${a.fontes.length ? `só em ${esc(a.fontes.join(", "))}` : "todas as fontes"} · ${esc(hoje(a))} · ${a.usos} chamadas · vale até ${new Date(a.expira * 1000).toLocaleDateString("pt-BR")}</div>${marcaDoAcesso(a)}
+        <div class="apagado">${a.fontes.length ? `só em ${esc(a.fontes.join(", "))}` : "todas as fontes"} · ${esc(hoje(a))} · ${a.usos} chamadas em 30 dias · vale até ${new Date(a.expira * 1000).toLocaleDateString("pt-BR")}</div>${marcaDoAcesso(a)}
         ${feito(a).map((t) => `<div>${esc(t)}</div>`).join("") || '<div class="apagado">Nada feito nos últimos 30 dias.</div>'}
         ${a.aplicativos.map((c) => `<div>${esc(c.aplicativo)} <span class="apagado">${esc(c.destino)}</span> <button class="mini" data-desligar="${c.id}" data-nome="${esc(c.aplicativo)}">desligar</button></div>`).join("")}
         <div class="alt"><button class="mini" data-mudar="${a.id}">mudar</button> <button class="mini" data-renovar="${a.id}">renovar</button> <button class="mini" data-revogar="${a.id}" data-nome="${esc(a.agente)}">revogar</button></div></div>`).join("") || '<p class="apagado">Nenhum agente ainda: crie o primeiro acesso ao lado.</p>'}

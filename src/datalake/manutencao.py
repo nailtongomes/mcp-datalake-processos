@@ -20,7 +20,7 @@ from typing import Any
 
 from sqlalchemy import and_, delete, exists, func, select, update
 
-from . import arquivo_frio, estados
+from . import arquivo_frio, estados, uso
 from .compactado import MINIMO
 from .config import DIA, Settings
 from .conhecimento import EXTERNO
@@ -226,6 +226,7 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
     antigos = eventos.c.quando < agora - db.settings.retencao_eventos_dias * DIA
     podados = await _em_lotes(db, eventos.c.id, antigos, delete(eventos))
     async with db.escrita(fundo=True) as conn:
+        await uso.podar(conn, db.settings.retencao_eventos_dias)
         resultado = {
             "brutos_marcados": marcados,
             "corpos_apagados": apagados,

@@ -30,7 +30,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 | **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
 | **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Integração (formato e webhook) |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
-| **Operação** | Saúde (com os problemas anotados e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
+| **Operação** | Saúde (com os problemas anotados, o processo de controle e o que cada acesso usa) · Manutenção (com amostras, auditoria e SQL) |
 
 ## Dar acesso a um cliente
 

@@ -64,7 +64,7 @@ FORA = (
     "sinais",
     "trilha_sinais",
     "propostas",
-    "relatorios",
+    "usos",
     "auditoria",
     "coletores",
     "roteiros",

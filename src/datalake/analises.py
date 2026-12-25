@@ -129,7 +129,10 @@ class Filtro:
         if self.polo and self.polo not in POLOS:
             raise ValueError(f"polo: {' | '.join(POLOS)}")
         if self.polo and not (self.documento or self.oab):
-            raise ValueError("polo vai junto com documento ou oab")
+            raise ValueError(
+                "polo vai junto com documento ou oab; com nome, tire o polo: a resposta diz o polo "
+                "de cada parte"
+            )
         self.chaves_pessoa()
         if self.falta:
             faltas.condicao(self.falta)

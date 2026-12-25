@@ -649,8 +649,6 @@ class Anterior:
         if anterior:
             s.env["PYTHONPATH"] = str(cls.codigo / "src")
             s.env["DATALAKE_PACOTES"] = str(cls.codigo / "pacotes" / "juridico")
-            # Até a 0.36.0 isto era variável; nesta versão, quem desliga é o ``SERVIR``.
-            s.env["DATALAKE_TELEMETRIA_CACHE_SECONDS"] = "0"
         return s
 
 

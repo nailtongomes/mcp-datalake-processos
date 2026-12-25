@@ -319,7 +319,7 @@ GRUPOS = {
     "pedidos": "Pedidos que terminaram",
     "publicacoes": "Publicações novas",
     "conflitos": "Fontes que discordam",
-    "processos_novos": "Processos novos",
+    "processos_novos": "Entraram na base",
     "andamentos": "Andamentos novos",
     "dados": "Dados que mudaram",
     "outros": "Documentos, contatos e buscas",

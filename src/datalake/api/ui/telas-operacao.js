@@ -83,8 +83,12 @@ Object.assign(OPERACAO, {
     const { melhorias, ...retrato } = t;
     let consumo = "";
     try {
-      const c = await api("/v1/telemetria/consumo");
-      consumo = `<div class="cartao"><h3>consumo por token desde ${esc(quando(c.desde))} · teto ${c.limite_por_minuto || "desligado"}/min</h3>
+      const c = await api("/v1/telemetria/consumo"), u = c.uso, nunca = [...u.sem_uso.ferramentas, ...u.sem_uso.rotas];
+      consumo = `<div class="cartao"><h3>o que cada acesso usa · ${u.dias} dias</h3><p class="apagado">Só contagem, desde ${esc(u.contando_desde.split("-").reverse().join("/"))}. Nunca o número do processo nem a pergunta.</p>
+        <div class="rola"><table><thead><tr><th>Quem</th><th>Chamadas</th><th>Com erro</th><th>Mais usados</th></tr></thead><tbody>${u.acessos.map((a) =>
+          `<tr><td>${esc(a.nome || a.quem)}${a.nome ? `<br><span class="apagado">${esc(a.quem)}</span>` : ""}</td><td>${a.n}</td><td>${a.erros}</td><td class="apagado">${a.mais_usados.map((i) => `${esc(i.nome)} (${i.n})`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
+        <details><summary>${nunca.length} que ninguém chamou</summary><p class="apagado">${nunca.map(esc).join("<br>")}</p></details></div>
+        <div class="cartao"><h3>consumo por token desde ${esc(quando(c.desde))} · teto ${c.limite_por_minuto || "desligado"}/min</h3>
         <table><thead><tr><th>Quem</th><th>Token</th><th>Requisições</th><th>Pico/min</th><th>Barrados</th><th>IPs</th></tr></thead><tbody>${c.tokens.map((t) =>
           `<tr><td>${esc(t.quem)}</td><td class="apagado">${esc(t.token)}</td><td>${t.n}</td><td>${t.pico_minuto}</td><td>${t.barrados ? `<span class="chip conflito">${t.barrados}</span>` : 0}</td><td class="apagado">${Object.keys(t.ips).map(esc).join(", ")}</td></tr>`).join("")}</tbody></table>
         ${Object.keys(c.falhas_autenticacao).length ? `<p class="apagado">tokens inválidos por IP: ${Object.entries(c.falhas_autenticacao).map(([ip, n]) => `${esc(ip)} ${n}`).join(" · ")}</p>` : ""}</div>`;

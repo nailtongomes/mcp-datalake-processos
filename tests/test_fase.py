@@ -45,6 +45,7 @@ def _fase(*andamentos: tuple[str, ...], **k) -> str:
 
 
 INICIO = ("2024-01-10", "Distribuído por sorteio")
+INICIAL = "Conhecimento"
 SENTENCA = ("2025-02-01", "Julgado procedente o pedido")
 
 
@@ -61,6 +62,12 @@ SENTENCA = ("2025-02-01", "Julgado procedente o pedido")
         ([INICIO, SENTENCA, ("2025-03-01", "Juntada de Petição de apelação")], "Recursal"),
         ([INICIO, SENTENCA, ("2025-03-01", "Juntada de Petição de recurso inominado")], "Recursal"),
         ([INICIO, ("2025-03-01", "Conhecido o recurso e não provido", "G2")], "Recursal"),
+        ([INICIO, SENTENCA, ("2025-03-01", "Interposto recurso")], "Recursal"),
+        ([INICIO, SENTENCA, ("2025-03-01", "Recurso interposto pela ré")], "Recursal"),
+        ([INICIO, SENTENCA, ("2025-03-01", "Recurso interposto. Prazo em curso")], "Recursal"),
+        # Prazo que correu e recurso que ninguém interpôs não são recurso.
+        ([INICIO, SENTENCA, ("2025-03-01", "Decorrido prazo sem recurso interposto")], INICIAL),
+        ([INICIO, SENTENCA, ("2025-03-01", "Certifico que não foi interposto recurso")], INICIAL),
         # O processo voltou do tribunal ou transitou: não está mais em recurso.
         (
             [
@@ -137,6 +144,10 @@ def test_fase(andamentos: list[tuple[str, ...]], fase: str) -> None:
 def test_fase_usa_a_capa_e_a_publicacao() -> None:
     assert _fase(INICIO, capa={"classe": "Cumprimento de sentença"}) == "Cumprimento de Sentença"
     assert _fase(INICIO, capa={"classe": "Procedimento Comum Cível", "grau": "G2"}) == "Recursal"
+    # O processo que já nasce no tribunal é o próprio recurso, mesmo sem o grau na capa (D-242).
+    assert _fase(INICIO, capa={"classe": "Agravo de Instrumento"}) == "Recursal"
+    voltou = ("2025-03-01", "Transitado em Julgado em 01/03/2025")
+    assert _fase(INICIO, voltou, capa={"classe": "Procedimento Comum Cível"}) == "Conhecimento"
     # A sentença só saiu no diário; o recurso, nos andamentos.
     pubs = (("2025-02-01", "Ante o exposto, julgo improcedente o pedido inicial."),)
     assert _fase(INICIO, ("2025-02-20", "Juntada de Petição de apelação"), pubs=pubs) == "Recursal"

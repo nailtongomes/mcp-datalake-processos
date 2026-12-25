@@ -564,6 +564,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         if ident is None:
             medidor.falha_autenticacao(ip_de(request))
             raise HTTPException(401, await autenticador.motivo_recusa(token.strip()))
+        request.state.ident = ident  # para contar o uso, inclusive o que for recusado (D-241)
         if ident.aviso_validade:
             request.state.token_dias = ident.dias_restantes
         if ident.compartilhado:

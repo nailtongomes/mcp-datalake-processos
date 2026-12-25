@@ -129,6 +129,9 @@ async def pedidos_de(conn: AsyncConnection, codigo: str, filtro: Filtro) -> list
     return [(r.entidade, r.peca) for r in await conn.execute(q)]
 
 
+MOSTRA = 10  # até quantos processos a conta diz quais são
+
+
 async def da_carteira(conn: AsyncConnection, filtro: Filtro, cliente: str | None) -> dict[str, Any]:
     """Quantos processos do recorte estão sem cada dado, e em quantos dá para pedir."""
     recorte = filtro.aplicar(select(entidades.c.entidade), cliente)
@@ -137,6 +140,14 @@ async def da_carteira(conn: AsyncConnection, filtro: Filtro, cliente: str | None
         q = q.where(lacunas.c.entidade.in_(recorte))
     contas = {c: (n, pedir) for c, n, pedir in await conn.execute(q.group_by(lacunas.c.codigo))}
     total = await conn.scalar(select(func.count()).select_from(recorte.subquery()))
+    poucos = [c for c, (n, _) in contas.items() if n <= MOSTRA]
+    numeros: dict[str, list[str]] = {}
+    if poucos:  # com poucos, dizer quais poupa a segunda pergunta
+        quais = select(lacunas.c.codigo, lacunas.c.entidade).where(lacunas.c.codigo.in_(poucos))
+        if recorte.whereclause is not None:
+            quais = quais.where(lacunas.c.entidade.in_(recorte))
+        for codigo, nome in await conn.execute(quais.order_by(lacunas.c.entidade)):
+            numeros.setdefault(codigo, []).append(nome)
     itens = [
         {
             "codigo": f.codigo,
@@ -144,6 +155,7 @@ async def da_carteira(conn: AsyncConnection, filtro: Filtro, cliente: str | None
             "processos": contas.get(f.codigo, (0, 0))[0],
             "da_para_pedir": contas.get(f.codigo, (0, 0))[1],
             "pecas": list(f.pecas),
+            "numeros": numeros.get(f.codigo, []),
         }
         for f in FALTAS.values()
     ]

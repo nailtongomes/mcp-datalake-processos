@@ -10,17 +10,19 @@ from __future__ import annotations
 import ast
 import json
 import re
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 
+from . import carteira_sintetica as cs
 from .conftest import FIXTURES, Cliente
 from .test_autonomia import _cnj
 from .test_compartilhamentos import rpc
 from .test_consumo_cliente import emitir
 from .test_entrega import capturar_capa
 from .test_esteira import CNJ
-from .test_mcp import _base
+from .test_mcp import _base, _ferramenta
 
 FORA = "0000001-13.2024.8.20.0001"
 POR_TOKEN = 3.2  # caracteres por token em português com JSON, arredondado contra nós
@@ -164,3 +166,140 @@ def test_errei_o_argumento(agente: Agente) -> None:
     certo = re.search(r"nome não existe \(seria (\w+)\?\)", texto)
     assert certo and CNJ in agente.usar("buscar_processos", **{certo[1]: "empresa exemplo"})
     agente.gastou(2, 300)
+
+
+# --- As perguntas em que dois agentes tropeçaram (D-242) --------------------------------------
+
+EXECUCAO, RECURSO, PEDIDO, NOVO = (cs.numero(3000 + i) for i in range(4))
+AGRAVO = cs.agravo_de(2900)
+
+
+@pytest.fixture
+def escritorio(cliente: Cliente) -> Agente:
+    """A carteira de um escritório: execução, juizado em recurso, ação com agravo e audiência."""
+    hoje = date.today()
+    capa = cs._capa(NOVO, "4ª Vara Cível da Comarca da Capital", valor_causa=50_000.0)
+    marcada = f"Audiência de conciliação designada para {hoje + timedelta(5):%d/%m/%Y} às 14:00"
+    movimentos = [
+        {"id": "m0", "data_hora": f"{hoje - timedelta(60)}T10:00:00", "descricao": "Distribuído"},
+        {"id": "m1", "data_hora": f"{hoje - timedelta(4)}T10:00:00", "descricao": marcada},
+    ]
+    itens = [
+        *cs.execucao_antiga(EXECUCAO),
+        *cs.juizado_em_recurso(RECURSO),
+        *cs.com_agravo(PEDIDO, AGRAVO),
+        *cs.agravo(AGRAVO, PEDIDO),
+        ("pdpj", NOVO, "capa", capa),
+        ("pdpj", NOVO, "movimentacao", {"movimentos": movimentos}),
+    ]
+    corpo = [
+        {"fonte": f, "entidade": n, "tipo": t, "dados": d, "etiquetas": ["cliente_a"]}
+        for f, n, t, d in itens
+    ]
+    r = cliente.post("/v1/classificados:lote", "ia", json={"itens": corpo})
+    assert r.status_code == 200 and not r.json()["recusados"], r.text
+    cliente.processar()
+    return Agente(cliente, emitir(cliente, pedidos="direto"))
+
+
+def test_tenho_audiencia_esta_semana(escritorio: Agente) -> None:
+    texto = escritorio.usar("agenda", ver="audiencias")
+    assert "às 14:00" in texto and NOVO in texto
+    escritorio.gastou(1, 300)
+
+
+def test_que_prazos_estao_abertos_e_para_quem(escritorio: Agente) -> None:
+    """Os intimados são da publicação inteira: colados no prazo, pareciam os donos dele."""
+    texto_da_publicacao = "Intime-se a parte autora para se manifestar no prazo de 15 dias."
+    [p] = cs.publicacoes([(str(date.today()), texto_da_publicacao)], "4ª Vara Cível")
+    p["destinatarios"] = ["BANCO EXEMPLO S.A."]
+    cs.gravar(escritorio.c, [("djen", NOVO, "publicacao", {"publicacoes": [p]})])
+    escritorio.c.processar()
+    linhas = escritorio.usar("agenda", ver="prazos").splitlines()
+    [n] = [n for n, x in enumerate(linhas) if NOVO in x]
+    assert "15 dias" in linhas[n] and "Intimados" not in linhas[n]
+    assert linhas[n + 1].strip().startswith("Intimados na publicação: BANCO EXEMPLO")
+    escritorio.gastou(1, 900)
+
+
+def test_houve_recurso(escritorio: Agente) -> None:
+    texto = escritorio.usar("obter_processos", numeros=[RECURSO], formato="sintese")
+    assert "Recursal" in texto and "recurso: “Interposto recurso”" in texto
+    assert "formato=completa" in texto
+    assert "## " in escritorio.usar("obter_processos", numeros=[RECURSO], formato="completa")
+
+
+def test_o_que_esta_em_recurso(escritorio: Agente) -> None:
+    """O agravo é ele mesmo um recurso; a ação de onde ele saiu segue no primeiro grau."""
+    texto = escritorio.usar("buscar_processos", fase="Recursal")
+    assert RECURSO in texto and AGRAVO in texto and PEDIDO not in texto
+    escritorio.gastou(1, 400)
+
+
+def test_de_que_lado_esta_o_banco(escritorio: Agente) -> None:
+    texto = escritorio.usar("buscar_processos", q="banco exemplo")
+    assert "BANCO EXEMPLO S.A. (passivo)" in texto
+    erro = escritorio.usar("buscar_processos", erro=True, q="banco exemplo", polo="passivo")
+    assert "tire o polo" in erro
+    escritorio.gastou(2, 900)
+
+
+def test_o_que_esta_parado_e_desde_quando(escritorio: Agente) -> None:
+    texto = escritorio.usar("buscar_processos", parado_ha_dias=90)
+    achados = [x for x in texto.splitlines() if x.startswith("- ")]
+    assert achados and all("último andamento ou publicação: 20" in x for x in achados)
+    assert NOVO not in texto
+    escritorio.gastou(1, 700)
+
+
+def test_posso_confiar(escritorio: Agente) -> None:
+    """Em dia está a captura: o agente lia que o processo estava em dia."""
+    texto = escritorio.usar("obter_processos", numeros=[NOVO], formato="sintese")
+    assert "está em dia" not in texto or "a captura está em dia" in texto
+
+
+def test_pedi_e_nenhum_robo_atende(escritorio: Agente) -> None:
+    um = json.loads(escritorio.usar("solicitar_captura", numero=FORA))
+    assert um["situacao"] == "capturando" and "nenhum robô" in um["aviso"]
+    assert "copia_integral" in escritorio.usar("documentos_processo", numero=NOVO)
+    varios = json.loads(escritorio.usar("solicitar_captura", numeros=[FORA, _cnj(100)]))
+    assert list(varios["parados"].values()) == [2]
+    escritorio.gastou(3, 600)
+
+
+def test_o_que_entrou_na_base(escritorio: Agente) -> None:
+    """Entrar na base não é fato novo no processo."""
+    texto = escritorio.usar("o_que_mudou", resumo=True)
+    assert "com algo novo na base" in texto and "## Entraram na base (5)" in texto
+    escritorio.gastou(1, 900)
+
+
+def test_a_equipe_pergunta_o_que_falta_e_em_quais(escritorio: Agente) -> None:
+    dados = [{"numero": FORA}]
+    _ferramenta(escritorio.c, "ia", "enviar_relacao", dados=dados, fonte="planilha", aplicar=True)
+    escritorio.c.processar()
+    faltas = _ferramenta(escritorio.c, "ia", "o_que_falta").splitlines()[1:]
+    assert faltas and all(x.endswith(f": {FORA}") for x in faltas), faltas
+
+
+def test_a_equipe_quer_a_previa_do_que_ja_separou(escritorio: Agente) -> None:
+    """Dado já separado não é captura: a resposta diz por onde ele entra, e lá há prévia."""
+    dados = {"numero": FORA, "classe": "Execução", "valor da causa": "10,00"}
+    texto = _ferramenta(
+        escritorio.c,
+        "ia",
+        "ingerir_bruto",
+        chave=f"planilha:{FORA}:capa",
+        conteudo={"feito": FORA, "rito": "x"},
+        simular=True,
+    )
+    assert "enviar_relacao" in texto
+    texto = _ferramenta(escritorio.c, "ia", "enviar_relacao", dados=[dados], fonte="planilha")
+    assert "Simulação, nada gravado" in texto and FORA in texto
+
+
+def test_a_equipe_pergunta_o_que_ninguem_usa(escritorio: Agente) -> None:
+    escritorio.usar("buscar_processos", q="banco")
+    uso = json.loads(_ferramenta(escritorio.c, "ia", "ver_operacao", visao="uso"))
+    assert isinstance(uso["sem_uso"]["rotas"], int) and "não quer dizer" in uso["aviso"]
+    assert "buscar_processos" not in uso["sem_uso"]["ferramentas"]

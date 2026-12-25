@@ -129,7 +129,7 @@ function salvarArquivo(texto, nome) {
 
 function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
 const BOLA = {verde: "🟢", amarelo: "🟡", vermelho: "🔴", sem_dados: "⚪"};
-const CONFIA = {em_dia: ["confirmado", "Sim, está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
+const CONFIA = {em_dia: ["confirmado", "Sim, a captura está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
 function confianca(c) {
   if (!c) return "";
   const [cor, texto] = CONFIA[c.situacao];
