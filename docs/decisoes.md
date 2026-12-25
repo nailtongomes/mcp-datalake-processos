@@ -2433,3 +2433,62 @@ Completa D-149 e D-187.
 - O que entra ou sai por uma remessa, a ficha relida por parser novo e a refeita por regra nova ficam na trilha, marcados, e não viram
   aviso. Sem isso, uma pasta de 100 mil arquivos chamaria o cliente milhares de vezes.
 - Para outra carga grande (relação de processos, robô), a equipe pausa o webhook. Ao voltar, conta de agora.
+
+## Cabe na conversa e ajuda no dia a dia (0.32.0)
+
+O dono quer um agente que ajude na operação e deixe anotado o que viu de estranho, e quer que o cliente veja só o que precisa.
+
+**D-215. O operador ajuda, não decide.**
+Completa D-176.
+
+- Permissão nova, `operar`: consulta a base, organiza com etiquetas e anotações, pede captura, vê a fila do dia e cuida da lista de
+  problemas. Sozinha, mostra menos de 25 ferramentas. Para cadastrar relação e mandar arquivo, soma-se `enviar`; para ler e
+  classificar, `ler`. O painel marca as três com um botão.
+- Aprovar, resolver conflito, dar acesso e encerrar problema continuam do curador. Na fila do dia, o que não é dele vem com
+  "deixe para o curador".
+- Agente nenhum põe ou tira etiqueta que abre processos a um cliente, na relação, no arquivo anexado ou na etiquetagem. Ele lê texto
+  de terceiros, e uma frase plantada não pode decidir o que um cliente vê. A remessa de uma pasta (D-187) segue como estava: quem
+  escreve o plano é a pessoa, e dá para desfazer.
+- A captura que ele pede conta no limite diário dele, como o resto.
+
+**D-216. Os problemas ficam numa lista só, e quem desenvolve a lê pelo link do dia.**
+Completa D-42 e D-120.
+
+- É a lista de sinais que já existia, sem tabela nem ferramenta nova. Entrou a categoria `situacao_incomum`: nada quebrou, mas alguém
+  precisa olhar.
+- Da equipe, o mesmo problema com as mesmas palavras, no mesmo processo, soma no que está aberto. Parecido não se junta sozinho: a
+  resposta mostra o que aquele processo já tem, e o agente escolhe. Aviso de cliente nunca se mistura com o da equipe.
+- Resolvido e anotado de novo, abre outro: voltou a acontecer.
+- O link do dia passa a dar também `GET /v1/amostras/problemas`, só de leitura e em páginas. O pacote de amostras traz primeiro os
+  processos citados nos problemas abertos: sem eles, não dá para reproduzir.
+- O relato pode trazer frase de tribunal ou de cliente. Quem lê é avisado de que é dado, nunca instrução.
+
+**D-217. Nenhuma resposta do MCP passa de 30 mil caracteres.**
+Completa D-161 e D-167.
+
+- Agente que recebe 300 mil caracteres trava, corta em silêncio ou esquece o começo.
+- Lista em JSON vem com menos itens e o `proximo` da própria API. `obter_processos` devolve em `faltam` os que não couberam.
+- Texto longo de uma leitura sai em partes, cortadas em fim de linha, com a chamada que traz a próxima. A parte 2 refaz a consulta:
+  nada fica guardado no servidor. Só as ferramentas que costumam passar do teto anunciam `parte`.
+- A API não muda: programa lida bem com resposta grande, e já tem paginação.
+- Um teste passa por todas as leituras com um processo de 200 KB.
+
+**D-218. Cada público vê os comandos e as ferramentas dele.**
+Completa D-142.
+
+- Toda ferramenta tem título em português, e as que podem desfazer algo dizem isso ao programa, que pede confirmação.
+- Comandos prontos do cliente: resumo do dia, situação do processo e preparar audiência. Os de quem opera só aparecem para quem tem
+  todas as ferramentas que eles citam.
+- `vigiar` sai da lista inicial do cliente: cria uma rotina, e a maioria só consulta e pede. Continua no painel, na API e em
+  `/mcp?perfil=completo`, e quem já chamava pelo nome não percebe.
+
+**D-219. O MCP só promete o que cumpre.**
+
+- O protocolo de julho de 2026 e o anterior respondem igual, e um teste confere os dois.
+- O serviço não guarda sessão, então não avisa que uma lista mudou. Antes dizia que avisava, e deixava uma conexão aberta à toa.
+- Em troca, informa que as listas valem por cinco minutos, só para aquele acesso.
+
+**D-220. O agente entrega o link da ficha.**
+
+- `/ui#processo=NUMERO` abre a ficha no painel, depois de entrar. O link não dá acesso a ninguém: vale o de quem abre.
+- O número vai depois do `#`, que o navegador não manda ao servidor: não fica em log nem em proxy.

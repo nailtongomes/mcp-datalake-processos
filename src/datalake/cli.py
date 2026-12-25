@@ -484,6 +484,9 @@ def _amostras(args: argparse.Namespace) -> int:
     for nome in ("httpx", "alembic"):  # o resultado impresso já diz tudo
         logging.getLogger(nome).setLevel(logging.WARNING)
     try:
+        if args.acao == "problemas":
+            print(dev.problemas(args.link, args.limite))
+            return 0
         if args.acao == "baixar":
             pacote = dev.baixar(args.link, args.pasta)
             m = dev.ler_manifesto(pacote)
@@ -591,6 +594,9 @@ def main(argv: list[str] | None = None) -> int:
     acoes = am.add_subparsers(dest="acao", required=True)
     acao = acoes.add_parser("baixar", help="baixa o pacote pelo link do dia")
     acao.add_argument("link", help='entre aspas: o link traz um "#"')
+    prob = acoes.add_parser("problemas", help="o que a operação anotou de errado na produção")
+    prob.add_argument("link", help="o mesmo link do dia, entre aspas")
+    prob.add_argument("--limite", type=int, default=20)
     comp = acoes.add_parser(
         "comparar", help="o código daqui contra o da produção; 1 se perder dado"
     )
@@ -603,7 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     prom.add_argument("nome", help="o parser, como aparece em comparar")
     prom.add_argument("--casos", type=int, default=2, help="quantas capturas viram teste")
-    for x in (acao, comp, sobe, prom):
+    for x in (acao, prob, comp, sobe, prom):
         x.add_argument("--pasta", type=Path, default=Path("amostras"))
         x.set_defaults(func=_amostras)
     for nome, ajuda in (

@@ -25,7 +25,7 @@ from ..pipeline import NaoEncontrado
 from ..schema import auditoria, entidades
 from ..servicos import Servicos
 from .auth import Identidade, exigir
-from .rotas.apoio import conferir_entrega
+from .rotas.apoio import conferir_entrega, conferir_etiquetas
 
 CLIENTE = r"^[A-Za-z0-9._@-]{1,80}$"
 INICIAL = "Petição inicial"
@@ -416,6 +416,9 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             tipo, conteudo = "peticao-inicial", {**item, "peca": corpo.peca}
             del conteudo["escopo"]
         entrada = Entrada(f"{corpo.fonte}:{nome}:{tipo}", conteudo, etiquetas=corpo.etiquetas)
+        await conferir_etiquetas(
+            servicos, ident, conhecimento.etiquetas_da_captura(corpo.etiquetas)[0]
+        )
         await conferir_entrega(servicos, ident, [entrada])
         [r] = await ingerir(
             db,

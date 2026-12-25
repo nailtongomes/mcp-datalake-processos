@@ -84,8 +84,11 @@ async function iniciarCliente() {
     const { indicadores } = await api("/v1/analises/colunas");
     $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
   } catch (e) { /* sem análises */ }
-  trocar("inicio");
+  const pedido = doLink();
+  trocar(pedido ? "base" : "inicio");
+  if (pedido) procurar(pedido).catch(erro);
 }
+addEventListener("hashchange", () => { if (token && eu && eu.papel !== "supervisor") { const n = doLink(); if (n) { trocar("base"); (eu.papel === "leitor" ? procurar(n) : abrir(n)).catch(erro); } } });
 
 // Uma caixa só: número abre (ou oferece pedir); o resto é busca.
 async function procurar(texto) {

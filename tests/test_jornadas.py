@@ -29,10 +29,11 @@ POR_TOKEN = 3.2  # caracteres por token em português com JSON, arredondado cont
 class Agente:
     """Conta as chamadas e o que entrou no contexto, e só usa o que a lista oferece."""
 
-    def __init__(self, c: Cliente, acesso: dict[str, Any]) -> None:
+    def __init__(self, c: Cliente, acesso: dict[str, Any], perfil: str = "") -> None:
         self.c, self.acesso = c, acesso
         self.chamadas = self.lidos = 0
-        self.lista = {t["name"] for t in rpc(c, acesso, "tools/list").json()["result"]["tools"]}
+        lista = rpc(c, acesso, "tools/list", perfil=perfil).json()["result"]["tools"]
+        self.lista = {t["name"] for t in lista}
 
     def usar(self, nome: str, /, erro: bool = False, **args: Any) -> str:
         assert nome in self.lista, f"{nome} não está na lista do cliente"
@@ -138,6 +139,8 @@ def test_peticao_inicial(agente: Agente) -> None:
 
 
 def test_avise_de_processo_novo(agente: Agente) -> None:
+    """Vigiar é de quem liga todas as ferramentas (D-218)."""
+    agente = Agente(agente.c, agente.acesso, "completo")
     assert "RN1234" in agente.usar("vigiar", alvo="RN1234")
     [v] = agente.c.get("/v1/vigias", "ia").json()["itens"]
     achado = {"coletor": "djen", "numeros": [FORA]}

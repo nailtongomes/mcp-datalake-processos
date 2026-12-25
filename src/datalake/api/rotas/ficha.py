@@ -52,6 +52,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         desde: str | None = Query(None, max_length=25, description="juntada a partir de"),
         ate: str | None = Query(None, max_length=25, description="juntada até (inclusive)"),
         limite: int = Query(200, ge=1, le=5000),
+        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` da resposta"),
         ident: Identidade = Depends(exigir("robo", "ia", "leitor")),
     ) -> dict[str, Any]:
         """Índice de documentos enxuto para o robô: ids em cada sistema, links estáveis e onde o
@@ -70,7 +71,15 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if c is None:
             raise NaoEncontrado("nada consolidado para esta entidade")
         return consultas.filtrar_documentos(
-            nome, c, tipo=tipo, q=q, ident=id, desde=desde, ate=ate, limite=limite
+            nome,
+            c,
+            tipo=tipo,
+            q=q,
+            ident=id,
+            desde=desde,
+            ate=ate,
+            limite=limite,
+            inicio=inicio,
         )
 
     @app.get("/v1/localizar", tags=["navegação"])

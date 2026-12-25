@@ -30,7 +30,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 | **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
 | **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Integração (formato e webhook) |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
-| **Operação** | Saúde (com avisos e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
+| **Operação** | Saúde (com os problemas anotados e o processo de controle) · Manutenção (com amostras, auditoria e SQL) |
 
 ## Dar acesso a um cliente
 
@@ -42,12 +42,12 @@ processo a ele; o serviço avisa antes.
 
 ## Pôr um agente de IA para trabalhar
 
-Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: atender pedidos, enviar dados
-seus, consertar parsers ou ler os textos. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: cuidar do dia a dia, atender pedidos,
+enviar dados seus, consertar parsers ou ler os textos. O botão **Operador do dia a dia** marca o que serve para ajudar você: ele cadastra, organiza e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
-Ele pergunta qual é a próxima tarefa, faz e repete até não haver mais nada. O que não conseguir volta para **Hoje**, com o
+Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até não haver mais nada. O que não conseguirem volta para **Hoje**, com o
 motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
-entregou e acertou em 30 dias.
+entregou e acertou em 30 dias. O que eles acharem de errado fica em **Operação › Saúde › Problemas**, com um botão que leva a lista à IA de desenvolvimento.
 
 Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você.
 

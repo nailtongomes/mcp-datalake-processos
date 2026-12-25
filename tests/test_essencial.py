@@ -35,7 +35,6 @@ ESSENCIAIS = {
     "o_que_mudou",
     "solicitar_captura",
     "listar_solicitacoes",
-    "vigiar",
 }
 
 
@@ -57,7 +56,8 @@ def test_o_cliente_comeca_pelo_essencial(cliente: Cliente) -> None:
     # Quem não pede captura não vê o que não pode usar.
     b = emitir(cliente, "b", pedidos="nao")
     visiveis = ferramentas(cliente, b["token"])
-    assert not {"solicitar_captura", "vigiar"} & visiveis and "obter_processos" in visiveis
+    assert "solicitar_captura" not in visiveis and "obter_processos" in visiveis
+    assert "vigiar" not in ferramentas(cliente, b["token"], "completo")
 
 
 def test_a_lista_do_cliente_cabe_em_poucos_tokens(cliente: Cliente) -> None:
@@ -185,7 +185,7 @@ def test_json_vem_estruturado(cliente: Cliente) -> None:
 def test_quem_anuncia_esquema_de_saida_o_cumpre(cliente: Cliente) -> None:
     _base(cliente)
     a = emitir(cliente, pedidos="direto")
-    lista = rpc(cliente, a, "tools/list").json()["result"]["tools"]
+    lista = rpc(cliente, a, "tools/list", perfil="completo").json()["result"]["tools"]
     com = {t["name"]: t["outputSchema"]["properties"] for t in lista if t.get("outputSchema")}
     assert set(com) == {
         "documentos_processo",

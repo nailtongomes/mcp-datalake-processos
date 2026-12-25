@@ -596,6 +596,7 @@ def filtrar_documentos(
     desde: str | None = None,
     ate: str | None = None,
     limite: int = 200,
+    inicio: int = 0,
 ) -> dict[str, Any]:
     listas = c.get("listas", {})
     docs = listas.get("documentos", [])
@@ -640,7 +641,8 @@ def filtrar_documentos(
         "acessos": c.get("listas", {}).get("acessos", []),
         "total": total,
         "encontrados": len(docs),
-        "documentos": docs[:limite],
+        "documentos": docs[inicio : inicio + limite],
+        "proximo": inicio + limite if inicio + limite < len(docs) else None,
     }
 
 

@@ -29,7 +29,8 @@ Enquanto espera, cada peça traz a `situacao`, o `motivo` em português e, quand
 daquele tribunal. Com `parada: true` não há previsão: o tribunal está fora do ar ou ninguém o está atendendo agora.
 
 Ao agente, peça em português: “pegue o processo 0801234-56.2024.8.20.0001 e resuma”, “o que mudou na minha carteira desde
-segunda?”, “quais audiências tenho nos próximos 15 dias?”.
+segunda?”, “quais audiências tenho nos próximos 15 dias?”. No menu do agente há três comandos prontos: Resumo do dia, Situação do processo e
+Preparar audiência. Resposta longa vem em partes, e ele sabe pedir a próxima.
 
 ## Acompanhar
 
@@ -38,7 +39,7 @@ segunda?”, “quais audiências tenho nos próximos 15 dias?”.
 | O que mudou? | Novidades | `o_que_mudou` | `GET /v1/eventos/resumo` |
 | Que audiências vêm aí? | Início, Novidades | `agenda` | `GET /v1/audiencias?dias=30` |
 | Que intimações têm prazo? | Novidades | `agenda(ver="prazos")` | `GET /v1/intimacoes` |
-| Entrou processo novo da minha OAB, CPF, CNPJ ou nome? | Vigiar | `vigiar` | `PUT /v1/vigias` |
+| Entrou processo novo da minha OAB, CPF, CNPJ ou nome? | Vigiar | `vigiar`, em `/mcp?perfil=completo` | `PUT /v1/vigias` |
 
 Para manter uma cópia local sem baixar de novo o que não mudou, use o cliente pronto:
 

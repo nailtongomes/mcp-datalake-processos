@@ -21,7 +21,7 @@ from ..entradas import (
     ResolucaoIn,
     VisaoIn,
 )
-from .apoio import Contexto, auditar
+from .apoio import Contexto, auditar, conferir_etiquetas
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -35,6 +35,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def etiquetar(corpo: EtiquetagemIn, ident: Identidade = ia) -> dict[str, int]:
         """Aplica (ou remove) etiquetas em bloco. Entidade ainda sem dados pode ser etiquetada."""
         alvo = [normalizar_entidade(e) for e in corpo.entidades]
+        await conferir_etiquetas(servicos, ident, corpo.etiquetas)
         async with servicos.db.escrita() as conn:
             if corpo.avisar_clientes and not corpo.remover:
                 abre = await curadoria.clientes_que_veem(conn, corpo.etiquetas)

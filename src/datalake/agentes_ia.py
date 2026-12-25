@@ -27,11 +27,13 @@ from .schema import pedidos as fila
 DIA = 86_400
 PREFIXO = "agente:"
 CAPTURAR, ENVIAR, PROPOR, LER = "capturar", "enviar", "propor", "ler"
+OPERAR = "operar"
 PERMISSOES = {
     CAPTURAR: "pegar pedidos, capturar e entregar",
     ENVIAR: "mandar páginas, planilhas e documentos que já tem",
     PROPOR: "consertar e propor parser, coletor e roteiro",
     LER: "ler fichas e textos e devolver o que entendeu",
+    OPERAR: "cuidar do dia a dia: consultar, organizar, pedir captura e anotar problemas",
 }
 # O que conta no limite do dia. Entregar o que foi pedido não gasta: pegar o pedido já gastou.
 GASTOS = {
@@ -39,6 +41,7 @@ GASTOS = {
     "avulsas": "capturas que ninguém pediu",
     "propostas": "parsers, coletores e roteiros enviados",
     "leituras": "processos lidos",
+    "solicitados": "capturas que ele pediu",
 }
 
 

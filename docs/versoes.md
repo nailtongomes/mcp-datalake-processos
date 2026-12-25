@@ -2,6 +2,48 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.32.0 • Cabe na conversa e ajuda no dia a dia
+
+Decisões: D-215 a D-220.
+
+### Um agente para a operação
+
+- **Criar:** em **Clientes › Acessos › Agentes de IA**, use o botão **Operador do dia a dia**.
+- **O que faz:** consulta, cadastra, organiza, pede captura e anota problemas. Decidir continua com você.
+- **O que não faz:** pôr ou tirar etiqueta de cliente, aprovar, resolver conflito ou dar acesso.
+
+### A lista de problemas
+
+- Fica em **Operação › Saúde › Problemas**, com filtro, quem anotou e quantas vezes se repetiu.
+- O agente anota com `reportar_problema`. A categoria `situacao_incomum` serve para o que não quebrou, mas precisa de um olhar.
+- O botão **Link para a IA de desenvolvimento** copia a mensagem pronta para colar no chat de quem programa. A IA lê os problemas e
+  baixa os processos citados neles.
+
+```bash
+uv run datalake amostras problemas "LINK"
+```
+
+### Respostas que cabem
+
+- Nenhuma resposta do MCP passa de 30 mil caracteres. O que é longo vem em partes, com a chamada para continuar.
+- `documentos_processo` ganhou `inicio`, e `listar_sinais`, `numero` e `antes_de`.
+- `GET /v1/sinais` ganhou `categoria`, `entidade`, `antes_de`, `curto`, `total` e `proximo`; `GET /v1/entidades/{cnj}/documentos`,
+  `inicio` e `proximo`; `POST /v1/processos`, `teto`.
+
+### Mais fácil para o cliente
+
+- Títulos em português em todas as ferramentas, e comandos prontos: **Resumo do dia**, **Situação do processo** e **Preparar
+  audiência**.
+- As respostas trazem o link que abre a ficha no painel.
+- `/conectar` tem um botão que abre o Claude já preenchido, o passo a passo do Claude Tag e uma seção para quando não dá certo.
+- `vigiar` saiu da lista inicial do cliente. Continua no painel, na API e em `/mcp?perfil=completo`.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Sem migração e sem variável nova.
+
+Se você já tem um agente ligado, nada muda nele. Para ter o operador, crie um acesso novo ou marque **Cuidar do dia a dia** no atual.
+
 ## 0.31.0 • O sistema do cliente é avisado
 
 Decisões: D-212 a D-214. Resolve a issue 88.

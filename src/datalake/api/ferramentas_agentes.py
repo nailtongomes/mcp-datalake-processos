@@ -20,6 +20,7 @@ from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, suspeito
 from .classificador import Leitura
 from .declaracao import com_dados, declarar, objeto, onde_esta
+from .respostas import TETO, com_link, link_da_ficha
 from .servidor_mcp import Api, Limite, cnj_no_caminho, como_pedir, erro, falha
 
 MAX_NUMEROS = 500
@@ -178,6 +179,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         params = {k: v for k, v in filtros.items() if v not in (None, "")}
         return (await api.chamar(ctx, "GET", caminho, params=params))[1]
 
+    async def em_paginas(
+        ctx: Context, caminho: str, *, limite: int, **filtros: Any
+    ) -> httpx.Response:
+        params = {k: v for k, v in filtros.items() if v not in (None, "")}
+        return (await api.pagina(ctx, caminho, {**params, "limite": limite}))[1]
+
     async def postar(ctx: Context, caminho: str, dados: dict[str, Any]) -> httpx.Response:
         return (await api.chamar(ctx, "POST", caminho, json=dados))[1]
 
@@ -202,6 +209,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             "/v1/processos",
             {
                 "numeros": lista,
+                # Cada processo gasta um pouco mesmo sem ficha; o que não couber volta em faltam.
+                "teto": max(5_000, TETO - 1_000 - 250 * len(lista)),
                 "pecas": pecas or [],
                 "max_dias": max_dias,
                 "pedir": False,
@@ -213,7 +222,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if r.status_code != 200:
             return erro(r)
         if formato == "json":
-            return com_dados(r.text, r.json())
+            dados = {**r.json(), "painel": link_da_ficha()}
+            return com_dados(json.dumps(dados, ensure_ascii=False), dados)
         d = r.json()
         # Muitos sem nada: uma linha para todos, porque os números já vêm na dica do fim.
         vazios = [
@@ -229,8 +239,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if falta := [i["numero"] for i in d["itens"] if i["situacao"] == "nao_pedido"]:
             partes.append(como_pedir(falta))
         if d["faltam"]:
-            partes.append(f"A ficha não coube; peça à parte: {', '.join(d['faltam'])}.")
-        return "\n\n".join(partes)
+            partes.append(
+                f"A ficha não coube; continue daqui, com numeros={json.dumps(d['faltam'])}."
+            )
+        com_ficha = [i["numero"] for i in d["itens"] if "ficha" in i]
+        texto = "\n\n".join(partes)
+        if not com_ficha:
+            return texto
+        return com_link(texto, com_ficha[0]) if len(com_ficha) == 1 else com_link(texto)
 
     async def _na_base(ctx: Context, numeros: list[str], dias: float) -> str | CallToolResult:
         if not 1 <= len(numeros) <= 5000:
@@ -351,7 +367,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "vigiar",
         "listar_vigias",
         "parar_de_vigiar",
-        perfis="essencial curadoria",
+        perfis="curadoria",
         saida=objeto(itens="array", id="integer", estado="string", aviso="string"),
     )
     async def vigiar(
@@ -403,16 +419,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         o mais antigo. Use quando a ficha não basta: ela só traz os principais. ``q``: palavras
         que precisam aparecer (sem acento); ``desde``/``ate``: AAAA-MM-DD, inclusive. Para
         continuar, ``antes_de`` = o número que vier no fim. ``formato="json"``: textos inteiros."""
-        r = await ler(
-            ctx,
-            f"/v1/entidades/{cnj_no_caminho(numero)}/andamentos",
-            lista=lista,
-            q=q,
-            desde=desde,
-            ate=ate,
-            limite=max(1, min(limite, 200)),
-            antes_de=antes_de,
-        )
+        filtros = {"lista": lista, "q": q, "desde": desde, "ate": ate, "antes_de": antes_de}
+        caminho = f"/v1/entidades/{cnj_no_caminho(numero)}/andamentos"
+        limite = max(1, min(limite, 200))
+        if formato == "json":
+            r = await em_paginas(ctx, caminho, limite=limite, **filtros)
+        else:
+            r = await ler(ctx, caminho, limite=limite, **filtros)
         if r.status_code != 200:
             return erro(r)
         if formato == "json":
@@ -450,7 +463,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if ver == "audiencias" and oab:
             raise ToolError("oab só vale em ver=prazos; nas audiências, use etiqueta")
         filtros = {"dias": dias, "etiqueta": etiqueta, "oab": oab, "inicio": inicio or None}
-        r = await ler(ctx, "/v1/audiencias" if ver == "audiencias" else "/v1/intimacoes", **filtros)
+        caminho = "/v1/audiencias" if ver == "audiencias" else "/v1/intimacoes"
+        if formato == "json":
+            r = await em_paginas(ctx, caminho, limite=100, **filtros)
+        else:
+            r = await ler(ctx, caminho, **filtros)
         if r.status_code != 200:
             return erro(r)
         d = r.json()
@@ -462,7 +479,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         return "\n".join(linhas)
 
     @declarar(
-        servidor, "leitura", "entidade", "varias_fichas", "ficha_ab2l", perfis="consulta parsers"
+        servidor,
+        "leitura",
+        "entidade",
+        "varias_fichas",
+        "ficha_ab2l",
+        perfis="consulta parsers",
+        longa=True,
     )
     async def ficha_processo(
         ctx: Context,
@@ -487,7 +510,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 r = await ler(ctx, caminho + "/ab2l")
             else:
                 r = await ler(ctx, caminho, formato=formato)
-            return r.text if r.status_code == 200 else erro(r)
+            if r.status_code != 200:
+                return erro(r)
+            return com_link(r.text, numero.strip()) if formato in ("md", "sintese") else r.text
         r = await ler(
             ctx,
             "/v1/fichas",
@@ -561,7 +586,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         motivo e certeza. ``padroes`` mostra o que se repete em muitos processos (vale regra ou
         correção de script, não decisão um a um). Sugestão de certeza baixa pede leitura da
         ficha. Decida com resolver_conflitos."""
-        r = await ler(
+        r = await em_paginas(
             ctx,
             "/v1/conflitos",
             campo=campo,
@@ -664,7 +689,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['sem_mudanca']} já estava(m) assim."
         )
 
-    @declarar(servidor, "leitura", "rota_pendentes", perfis="curadoria")
+    @declarar(servidor, "leitura", "rota_pendentes", perfis="curadoria", longa=True)
     async def casos_para_ia(
         ctx: Context,
         por: Literal["conflito", "falta", "nunca_lido", "sugestao"] | None = None,

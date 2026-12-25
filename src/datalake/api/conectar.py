@@ -10,6 +10,7 @@ import html
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -26,6 +27,7 @@ class Agente:
     passos: tuple[str, ...]
     copiar: str = ""
     grupo: str = "Assistentes"
+    abrir: str = ""  # link que já abre a tela do programa com tudo preenchido
 
 
 CODIGO = "Na página que abrir, digite o código de acesso e toque em Conectar."
@@ -33,9 +35,23 @@ AGENTES = (
     Agente(
         "Claude",
         (
-            "Em Configurações, abra Conectores e escolha Adicionar conector personalizado.",
-            "Cole o endereço abaixo e toque em Adicionar, depois em Conectar.",
-            CODIGO + " Vale para o site, o computador e o celular.",
+            "Toque em Abrir no Claude: a tela já vem preenchida. Toque em Adicionar e em Conectar.",
+            CODIGO + " Vale para o site, o computador, o celular e o Claude Duet.",
+            "Se o botão não abrir: em Configurações, Conectores, Adicionar conector personalizado, "
+            "cole o endereço abaixo.",
+        ),
+        "{mcp}",
+        abrir="https://claude.ai/customize/connectors?modal=add-custom-connector"
+        "&connectorName=Datalake&connectorUrl={mcp_url}",
+    ),
+    Agente(
+        "Claude Tag, no Slack",
+        (
+            "Quem administra a organização abre Configurações da organização, Claude Tag, "
+            "conectores do Claude, e adiciona um conector personalizado com o endereço abaixo.",
+            CODIGO + " Se a tela pedir um cabeçalho, use Authorization com Bearer e o código.",
+            "Todos no canal usam a mesma conexão. Peça um código só para o canal, com os "
+            "processos que todos ali podem ver e pedidos de captura com revisão.",
         ),
         "{mcp}",
     ),
@@ -142,6 +158,7 @@ EXEMPLOS = (
 
 
 def _preencher(texto: str, base: str) -> str:
+    texto = texto.replace("{mcp_url}", quote(f"{base}/mcp", safe=""))
     return html.escape(texto.replace("{mcp}", f"{base}/mcp").replace("{base}", base))
 
 
@@ -156,9 +173,15 @@ def pagina(base: str, nonce: str) -> str:
     grupos: dict[str, list[str]] = {}
     for a in AGENTES:
         passos = "".join(f"<li>{_preencher(p, base)}</li>" for p in a.passos)
+        passos = f"<ol>{passos}</ol>"
         trecho = _bloco(_preencher(a.copiar, base)) if a.copiar else ""
+        if a.abrir:
+            passos = (
+                f'<p><a class="botao" href="{_preencher(a.abrir, base)}" target="_blank" '
+                f'rel="noopener noreferrer">Abrir no Claude</a></p>{passos}'
+            )
         grupos.setdefault(a.grupo, []).append(
-            f"<details><summary>{html.escape(a.nome)}</summary><ol>{passos}</ol>{trecho}</details>"
+            f"<details><summary>{html.escape(a.nome)}</summary>{passos}{trecho}</details>"
         )
     return (
         _MOLDE.replace("[[NONCE]]", nonce)

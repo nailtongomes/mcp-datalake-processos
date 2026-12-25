@@ -31,6 +31,16 @@ Na dúvida, `minhas_capacidades()` diz o que o token pode. Toda chamada é confe
 Para a fila inteira, `o_que_fazer_hoje`. Para o estado do serviço, `ver_operacao(visao="situacao")`, ou `GET /v1/telemetria.md`, que não
 pede token: a lista `melhorias` vem por gravidade, com os números e o que fazer.
 
+## Ajudar no dia a dia
+
+Com a permissão **Cuidar do dia a dia**, comece por `o_que_fazer_hoje` ou pelo comando pronto **Tocar o dia**. Faça o que as suas
+ferramentas alcançam e separe o que é decisão. Etiqueta de cliente só o curador põe ou tira.
+
+Viu algo errado ou estranho? `reportar_problema`, um por chamada, com o número, o que esperava e o que veio. Se nada quebrou,
+`categoria="situacao_incomum"`. Antes, veja em `listar_sinais(numero="…")` se já está lá; se for o mesmo, anote nele com `sinal_id`.
+
+Resposta longa vem em partes: repita a chamada com a `parte` que o fim dela indicar, só se precisar do resto.
+
 ## Consertar um parser
 
 ### Na sua máquina

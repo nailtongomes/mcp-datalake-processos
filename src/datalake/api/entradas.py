@@ -495,8 +495,19 @@ SINAIS_CLIENTE_POR_DIA = 50
 SINAL_CONTEXTO_MAX = 4_000
 
 
+Categoria = Literal[
+    "dado_errado",
+    "dado_faltando",
+    "desatualizado",
+    "erro",
+    "lento",
+    "sugestao",
+    "situacao_incomum",
+]
+
+
 class SinalIn(BaseModel):
-    categoria: Literal["dado_errado", "dado_faltando", "desatualizado", "erro", "lento", "sugestao"]
+    categoria: Categoria
     texto: str = Field(min_length=3, max_length=4000, description="o que está errado ou falta")
     entidade: str | None = Field(default=None, max_length=200)
     chave: str | None = Field(default=None, max_length=300)

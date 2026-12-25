@@ -37,7 +37,7 @@ from ..sintese import sintese
 from ..verificacao import a_avisar
 from .auth import Identidade, exigir
 from .entradas import Remessa
-from .rotas.apoio import conferir_entrega, usar_envio
+from .rotas.apoio import conferir_entrega, conferir_etiquetas, usar_envio
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
@@ -131,6 +131,10 @@ def registrar(
             motivo = r.recusados[0]["motivo"] if r.recusados else "a relação está vazia"
             raise HTTPException(422, f"nenhum processo na relação: {motivo}")
         rotulos = {n: list(dict.fromkeys([*gerais, *r.etiquetas.get(n, [])])) for n in r.itens}
+        if not corpo.simular:
+            await conferir_etiquetas(
+                servicos, ident, sorted({e for es in rotulos.values() for e in es})
+            )
         async with db.leitura() as conn:
             situacao = await relacoes.comparar(conn, r.itens)
             abre = await curadoria.clientes_que_veem(

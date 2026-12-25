@@ -15,7 +15,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import acompanhar, conhecimento, consultas, controles, entrega, faltas, leitura, pedidos
+from .. import (
+    acompanhar,
+    agentes_ia,
+    conhecimento,
+    consultas,
+    controles,
+    entrega,
+    faltas,
+    leitura,
+    pedidos,
+)
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
 from ..ficha import ficha_markdown
@@ -43,6 +53,12 @@ class Obter(Pedida):
     )
     formato: Literal["simples", "md", "sintese", "resumo", "nenhum"] = Field(
         default="simples", description="como vem a ficha; nenhum: só a situação"
+    )
+    teto: int = Field(
+        default=TETO,
+        ge=1_000,
+        le=TETO,
+        description="caracteres de ficha nesta resposta; o que passar volta em faltam",
     )
 
 
@@ -142,12 +158,14 @@ def registrar(
         """Põe na fila o que falta, pelo caminho de quem pede. Devolve um aviso, se houver."""
         if ident.escopo is None:
             async with db.escrita() as conn:
-                await pedidos.criar(
+                r = await pedidos.criar(
                     conn,
                     servicos.biblioteca,
                     [pedidos.Novo(nome, p) for p in faltando],
                     ident.impressao,
                 )
+                if ident.agente:
+                    await agentes_ia.gastar(conn, ident.agente, "solicitados", r["criados"])
             servicos.sinal_pedidos.avisar()
             return None
         r = await solicitar(
@@ -253,7 +271,7 @@ def registrar(
             item = await um(texto, corpo, ident, pecas)
             if "ficha" in item:
                 tamanho = len(json.dumps(item["ficha"], ensure_ascii=False, default=str))
-                if gasto and gasto + tamanho > TETO:
+                if gasto and gasto + tamanho > min(corpo.teto, TETO):
                     del item["ficha"]
                     faltam.append(item["numero"])
                 gasto += tamanho

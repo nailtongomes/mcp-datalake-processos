@@ -5,7 +5,8 @@ Vai como está na produção, **sem máscara**: é o que permite reproduzir um p
 isso só sai por um link do curador que vence em horas, e do lado de lá fica fora do Git.
 
 Os processos são escolhidos pela variedade: para cada combinação de fonte, tipo, formato e script,
-os mais recentes; depois os que têm referência salva e os de mais conflito. Ficam de fora as
+os mais recentes; antes deles, os que têm problema anotado e aberto, e depois os que têm referência
+salva e os de mais conflito. Ficam de fora as
 tabelas de acesso (tokens, clientes, pedidos deles) e a auditoria.
 """
 
@@ -31,6 +32,7 @@ POR_FORMATO = 2
 MAX_PROCESSOS = 50
 MAX_BYTES = 40_000_000  # corpos, já comprimidos
 COM_CONFLITO = 10
+COM_PROBLEMA = 20
 PREFIXO = ".amostras-"
 
 # Copiadas por processo (coluna ``entidade``).
@@ -119,7 +121,17 @@ def _escolher(
             (COM_CONFLITO,),
         )
     ]
-    ordem = [*primeiros, *referencias, *conflitos, *(e for e, _ in variedade)]
+    # O problema anotado na produção (D-216) só se conserta com o processo dele na mão.
+    problemas = [
+        r[0]
+        for r in origem.execute(
+            "SELECT s.entidade FROM sinais s WHERE s.estado = 'aberto' AND EXISTS "
+            "(SELECT 1 FROM brutos b WHERE b.entidade = s.entidade) "
+            "GROUP BY s.entidade ORDER BY max(s.id) DESC LIMIT ?",
+            (COM_PROBLEMA,),
+        )
+    ]
+    ordem = [*problemas, *primeiros, *referencias, *conflitos, *(e for e, _ in variedade)]
     return list(dict.fromkeys(ordem))[:maximo]
 
 
