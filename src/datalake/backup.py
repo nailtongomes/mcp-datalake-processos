@@ -25,6 +25,8 @@ from .config import Settings
 
 PREFIXO = "datalake-"
 BLOCO = 1024 * 1024
+PEDACO = 8 * BLOCO  # quanto o backup escreve antes de esperar o disco
+PASSOS = 2_000  # instruções do SQLite entre uma olhada e outra no tamanho da cópia
 NIVEL = 3  # o 6 encolhe só mais uns 5% e leva 50% mais tempo
 SOBRA = 86_400  # arquivo provisório mais velho que isto é resto de uma queda
 
@@ -63,9 +65,35 @@ def tamanho(arquivo: Path) -> int:
     return sum(map(len, _blocos(arquivo)))
 
 
+class AosPoucos:
+    """Leva o arquivo ao disco a cada ``PEDACO`` escrito (D-230). Sem isto o sistema guarda a cópia
+    inteira na memória e a despeja de uma vez: a gravação do banco que vem junto espera por tudo.
+
+    Fechar o arquivo aqui solta as travas do SQLite nele. Na cópia, que é só deste backup, não faz
+    diferença; no banco em uso, faria."""
+
+    def __init__(self, arquivo: Path) -> None:
+        self.arquivo = arquivo
+        self.levado = 0
+
+    def __call__(self) -> int:
+        try:
+            tamanho = self.arquivo.stat().st_size
+        except FileNotFoundError:
+            return 0
+        if tamanho - self.levado >= PEDACO:
+            with self.arquivo.open("rb+") as f:
+                os.fsync(f.fileno())
+            self.levado = tamanho
+        return 0  # outro valor interromperia o SQLite
+
+
 def descompactar(arquivo: Path, destino: Path) -> None:
     with destino.open("wb") as f:
-        f.writelines(_blocos(arquivo))
+        aos_poucos = AosPoucos(destino)
+        for bloco in _blocos(arquivo):
+            f.write(bloco)
+            aos_poucos()
 
 
 @contextmanager
@@ -152,10 +180,15 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
         with closing(
             sqlite3.connect(banco, timeout=settings.sqlite_busy_timeout_ms / 1000)
         ) as conn:
+            # A cópia para por um instante a cada pedaço, até ele chegar ao disco.
+            conn.set_progress_handler(AosPoucos(copia), PASSOS)
             conn.execute("VACUUM INTO ?", (str(copia),))
         info = verificar(copia)
+        aos_poucos = AosPoucos(pacote)
         with copia.open("rb") as de, gzip.open(pacote, "wb", compresslevel=NIVEL) as para:
-            shutil.copyfileobj(de, para, BLOCO)
+            while bloco := de.read(BLOCO):
+                para.write(bloco)
+                aos_poucos()
         aberto_bytes = copia.stat().st_size
         if sum(map(len, _blocos(pacote))) != aberto_bytes:
             raise BackupInvalido("o backup compactado não confere com a cópia")

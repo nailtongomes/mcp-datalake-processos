@@ -41,6 +41,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/eventos/resumo?horas=&desde_data=&etiqueta=` | leitor, ia | O dia numa chamada (D-156): um processo por linha, no grupo da novidade mais importante |
 | `POST /v1/entidades:frescor` | robo, leitor, ia | Até 5 mil CNJs: `inexistente`, `minima`, `incompleta` (sem capa ou andamentos), `velha` (última captura há mais de `dias`), `fresca`, com pedidos abertos (D-70). Leitor: só a carteira; o resto é `inexistente` (D-197) |
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
+| `GET /v1/entidades/{entidade}/caso?niveis=` | leitor, ia | O processo e os ligados a ele, direto ou por outro, em ordem de árvore: até 3 níveis e 50 processos; `cortado` diz que há mais (D-227) |
+| `POST /v1/ligacoes` | ia | `{"itens": [{"numero", "ligado", "relacao", "motivo"?}]}`: liga à mão; `relacao` também aceita `separado` (não é ligado) e `automatico` (volta ao que a fonte diz) (D-226) |
 | `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
 | `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (recusa se abre visão de cliente, sem `forcar`) |

@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from sqlalchemy import event
 
-from datalake import consultas, curadoria, eventos, telemetria, textos
+from datalake import consultas, curadoria, eventos, ligacoes, telemetria, textos
 from datalake.analises import Filtro
 
 from .carteira_sintetica import numero
@@ -27,7 +27,9 @@ from .conftest import Cliente
 PROCESSOS, EVENTOS = 1_500, 4_500
 HOJE = date.today()
 SO_ELES = "ix_entidades_com_conflito"  # só guarda os que têm conflito: ler inteiro é o certo
-VARREDURA = re.compile(rf"SCAN (entidades|eventos)\b(?! USING (COVERING )?INDEX {SO_ELES})")
+VARREDURA = re.compile(
+    rf"SCAN (entidades|eventos|ligacoes)\b(?! USING (COVERING )?INDEX {SO_ELES})"
+)
 
 
 def _ficha(i: int) -> dict[str, Any]:
@@ -95,6 +97,13 @@ def grande(cliente: Cliente, request: pytest.FixtureRequest) -> Cliente:
                     )
                     for i in range(EVENTOS)
                 ],
+            )
+            # O 1 tem uma corrente de recursos e é citado por muitos.
+            pares = [(i, i + 1) for i in range(1, 5)] + [(i, 1) for i in range(100, 900)]
+            await conn.exec_driver_sql(
+                "INSERT INTO ligacoes (entidade, ligado, relacao, certeza)"
+                " VALUES (?, ?, 'recurso', 'fonte')",
+                [(numero(a), numero(b)) for a, b in pares],
             )
             if request.param == "com estatísticas":
                 await conn.exec_driver_sql("ANALYZE")
@@ -179,6 +188,10 @@ TELAS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], bool]]] = {
     "eventos mais antigos": (
         lambda c: eventos.listar(c, cliente=None, antes_de=2_000, limite=50),
         lambda r: r["itens"][0]["id"] == 1_999 and r["anterior"] == 1_950,
+    ),
+    "caso inteiro": (
+        lambda c: ligacoes.caso(c, numero(1), None),
+        lambda r: r["cortado"] and r["itens"][1]["numero"] == numero(2),
     ),
     "busca nos textos": (
         lambda c: textos.buscar(c, "alvará", cliente=None, limite=5),

@@ -219,6 +219,8 @@ async def nota_entidade(
             nota["consolidado"].get("listas", {}).get("movimentos", []), publicacoes, guardar=10
         )
         nota["ligados"] = await ligacoes.do_processo(conn, entidade, leitor)
+        if leitor is None and (separados := await ligacoes.separados(conn, entidade)):
+            nota["separados"] = separados
     if leitor is not None:
         proprias = await etiquetas_do_cliente(conn, leitor)
         nota["etiquetas"] = [e for e in nota.get("etiquetas", []) if e in proprias]

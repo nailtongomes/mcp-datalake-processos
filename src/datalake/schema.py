@@ -825,6 +825,20 @@ ligacoes = Table(
 )
 Index("ix_ligacoes_ligado", ligacoes.c.ligado)
 
+# O que a equipe disse sobre um par (D-226): vale mais que ``ligacoes`` e não é refeito. Uma linha
+# por par, com o menor número em ``entidade``; ``relacao``: o que ``ligado`` é dele, ou "separado".
+ligacoes_decididas = Table(
+    "ligacoes_decididas",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("ligado", String(200), primary_key=True),
+    Column("relacao", String(20), nullable=False),
+    Column("motivo", Text, nullable=True),
+    Column("autor", String(40), nullable=False),  # impressão do token
+    Column("decidido_em", Float, nullable=False),
+)
+Index("ix_ligacoes_decididas_ligado", ligacoes_decididas.c.ligado)
+
 # O que falta em cada ficha (D-116, D-201), refeito a cada consolidação: contar a base inteira não
 # abre ficha nenhuma. ``peca``: a que ainda pode trazer o dado; nula, quem podia já foi consultado.
 # ``codigo`` "minima" marca a ficha que só tem a descoberta.

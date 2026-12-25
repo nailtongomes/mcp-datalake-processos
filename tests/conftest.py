@@ -159,8 +159,9 @@ _DV_CORRIGIDO = {
 }
 
 
-def desfazer_0028(conn: sqlite3.Connection) -> None:
-    """Os índices de antes da 0028, para um teste que finge um banco mais antigo."""
+def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
+    """O banco de antes da 0028, para um teste que finge um mais antigo."""
+    conn.execute("DROP TABLE ligacoes_decididas")
     for nome in ("com_conflito", "audiencia", "tribunal", "novidade"):
         conn.execute(f"DROP INDEX ix_entidades_{nome}")
     conn.execute("CREATE INDEX ix_entidades_conflitos ON entidades (conflitos)")

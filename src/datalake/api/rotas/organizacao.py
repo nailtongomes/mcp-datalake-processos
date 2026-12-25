@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import analises, conhecimento, consulta_sql, curadoria
+from ... import analises, conhecimento, consulta_sql, curadoria, ligacoes
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
 from ...schema import entidades, etiquetas, visoes
@@ -18,6 +18,7 @@ from ..entradas import (
     AnotacoesIn,
     EtiquetagemFiltroIn,
     EtiquetagemIn,
+    LigacoesIn,
     ResolucaoIn,
     VisaoIn,
 )
@@ -120,6 +121,17 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         await auditar(servicos, ident, "anotar", None, r)
         if bases:
             r["desatualizadas"] = sorted(desatualizadas)[:500]
+        return r
+
+    @app.post("/v1/ligacoes", tags=["organização"])
+    async def corrigir_ligacoes(corpo: LigacoesIn, ident: Identidade = ia) -> dict[str, Any]:
+        """Liga dois processos, diz que não são ligados (``separado``) ou desfaz a correção
+        (``automatico``). Vale nos dois sentidos e continua valendo depois de nova captura. O
+        cliente só vê o ligado que também é dele (D-226)."""
+        itens = [i.model_dump() for i in corpo.itens]
+        async with servicos.db.escrita() as conn:
+            r = await ligacoes.corrigir(conn, itens, ident.impressao)
+        await auditar(servicos, ident, "corrigir_ligacoes", None, {**r, "itens": itens})
         return r
 
     @app.delete("/v1/anotacoes/{anotacao_id}", tags=["anotações"])

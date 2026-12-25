@@ -29,6 +29,7 @@ CATEGORIAS = (
 REPETIDO = "repetido"
 CORTE = 280  # caracteres de cada texto na lista; inteiro, só no detalhe
 EQUIPE = ("ia", "curador")
+SISTEMA = "sistema"  # o que o próprio serviço anota (D-229)
 ABERTO = "aberto"
 RESOLVIDO = "resolvido"
 
@@ -71,12 +72,27 @@ async def igual_aberto(
     mesmo = s.entidade.is_(None) if entidade is None else s.entidade == entidade
     linhas = await conn.execute(
         select(s.id, s.texto)
-        .where(s.estado == ABERTO, s.categoria == categoria, s.papel.in_(EQUIPE), mesmo)
+        .where(s.estado == ABERTO, s.categoria == categoria, s.papel.in_((*EQUIPE, SISTEMA)), mesmo)
         .order_by(s.id.desc())
         .limit(500)
     )
     alvo = " ".join(normalizar(texto).split())
     return next((i for i, t in linhas if " ".join(normalizar(t).split()) == alvo), None)
+
+
+async def do_sistema(
+    conn: AsyncConnection, categoria: str, texto: str, contexto: dict[str, Any]
+) -> int:
+    """Problema que o serviço percebeu sozinho. Já aberto: soma mais uma vez, com a medida nova."""
+    sinal_id = await igual_aberto(conn, categoria, texto, None)
+    fase = ABERTO if sinal_id is None else REPETIDO
+    if sinal_id is None:
+        sinal_id = await registrar(conn, categoria, texto, SISTEMA, SISTEMA, contexto=contexto)
+    else:
+        mudou = update(sinais).where(sinais.c.id == sinal_id, sinais.c.papel == SISTEMA)
+        await conn.execute(mudou.values(contexto=contexto))
+    await registrar_evento(conn, sinal_id, SISTEMA, fase, responsavel=SISTEMA)
+    return sinal_id
 
 
 async def abertos_de(conn: AsyncConnection, entidade: str, fora: int) -> list[dict[str, Any]]:

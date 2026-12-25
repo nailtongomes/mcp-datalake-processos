@@ -107,7 +107,7 @@ Object.assign(OPERACAO, {
     const desenho = (s) => `
       <div class="grupo" data-sinal="${s.id}">
         <b>#${s.id}</b> <span class="chip">${esc(CATEGORIA[s.categoria] || s.categoria)}</span> <span class="chip">${esc(s.quem || s.papel)}</span> ${data(s.criado_em)}${s.vezes > 1 ? ` · <b>${s.vezes} vezes</b>, a última ${data(s.visto_em)}` : ""}
-        <div>${esc(s.texto)}</div>${s.entidade ? `<a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a>` : ""}
+        <div>${esc(s.texto)}</div>${s.contexto && s.contexto.pior_ms ? `<div class="apagado">${s.contexto.vezes} vezes em ${s.contexto.em_minutos} min: média de ${segundos(s.contexto.media_ms)}, a pior com ${segundos(s.contexto.pior_ms)}, na versão ${esc(s.contexto.versao)}</div>` : ""}${s.entidade ? `<a href="#" data-abrir="${esc(s.entidade)}">${esc(s.entidade)}</a>` : ""}
         <button class="mini" data-historico>Histórico</button>
         <div class="filtros">
           <input data-nota placeholder="Nota interna ou motivo" size="30">

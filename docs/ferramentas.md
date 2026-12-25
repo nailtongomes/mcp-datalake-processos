@@ -32,7 +32,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `acompanhar_lote` | grava | completo | O destino do que foi enviado: na ficha (e o que falta nela), pendente e por quê. |
 | `amostras_recentes` | lê | completo | Somente token amostras. |
 | `anexar_arquivo` | grava | curadoria | Robô, IA ou curador. |
-| `anotar_processos` | grava | curadoria | (ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, valor estimado, próximo ato). |
+| `anotar_processos` | grava | curadoria | (ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, próximo ato), separado do dado do tribunal, com a `fonte` (ex.: ia-triagem) e a evidência. |
 | `capturas_pendentes` | lê | curadoria, parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando para rodar na sua máquina. |
 | `casos_para_ia` | lê | curadoria | (ia ou curador) Processos em que ler o texto ajuda, onde as regras não chegam: fontes em `conflito`, campo em `falta`, processo que nenhuma IA leu. |
 | `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
@@ -62,7 +62,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
-| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta` ou `parciais=true` (fichas em que faltaram páginas) ou `falta` (só o que pode trazer este dado, com o código de o_que_falta) ou `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")); nestes dois a peça já está dita, e os três últimos somam `etiqueta`. |
+| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta`, `parciais=true` (faltaram páginas), `falta` (só o que pode trazer este dado, com o código de o_que_falta) ou `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")); nestes dois a peça já está dita, e os três últimos somam `etiqueta`. |
 | `pendencias` | lê | parsers | (ia ou supervisor) Capturas que nenhum parser entendeu, agrupadas pela forma: id do grupo, tipo, fonte, formato, quantas e o erro. |
 | `preparar_reparo` | lê | parsers | O que é preciso para consertar um parser, com amostras mascaradas. |
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |

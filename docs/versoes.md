@@ -2,6 +2,33 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.34.0 • O caso inteiro
+
+Decisões: D-226 a D-230. Resolve o que faltava da issue 93. A 0.33.0 não teve imagem própria: as mudanças dela chegam nesta.
+
+### Processos ligados
+
+- **Corrigir:** na ficha, ligue dois processos, troque a relação ou marque **não é ligado**. A correção continua valendo quando a ficha
+  é refeita. O operador também pode, por `anotar_processos`.
+- **Ver o caso inteiro:** principal, recursos e incidentes numa lista só, com até 3 níveis e 50 processos. Na API,
+  `GET /v1/entidades/{entidade}/caso`; no agente, `obter_processos` com `formato="caso"`.
+- **Pedir o que falta:** o ligado que não está na base ganha o botão **pedir captura**. Nada é pedido sozinho.
+
+### Consulta lenta se anota sozinha
+
+A rota que passar de 1 segundo cinco vezes em uma hora entra em **Operação › Saúde › Problemas**, com o tempo e sem dado do processo.
+
+### Backup não segura mais a captura
+
+Durante o backup diário, uma captura podia esperar alguns segundos pelo disco. Num disco de 120 MB/s, a pior foi de 4,1 s para 0,1 s.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Vindo da 0.32.0, rodam sozinhas duas migrações, a 0028 (índices) e a 0029 (uma tabela nova). Sem
+variável nova. Leia também o que muda na API na 0.33.0, logo abaixo.
+
+Quem usa a API direto: em `ligados`, `certeza` pode vir como `equipe`, além de `fonte` e `texto`.
+
 ## 0.33.0 • Trezentos mil processos
 
 Decisões: D-221 a D-225. Resolve parte da issue 93.

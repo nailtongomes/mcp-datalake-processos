@@ -2558,3 +2558,49 @@ Completa D-02.
 - Agora a transação é aberta antes do primeiro comando. Caiu, volta tudo ao que era, e a próxima subida recomeça.
 - A prova `atualizacao_interrompida` achou isto derrubando o serviço cinco vezes durante a subida. Um teste interrompe a migração em
   cada comando dela.
+
+## O caso inteiro (0.34.0)
+
+**D-226. A equipe corrige a ligação, e a correção fica.**
+Completa D-159.
+
+- `ligacoes` é refeita a cada captura; uma correção escrita ali sumiria. O que a equipe diz mora em `ligacoes_decididas`, uma linha por
+  par, e vale mais que a fonte e que o texto. Aparece como `certeza: equipe`.
+- Dá para ligar, trocar a relação, dizer que não é ligado e voltar ao automático. Um dos dois números precisa ter ficha. Numa lista, um
+  item errado não deixa gravar nenhum.
+- O operador pode: não muda quem vê o quê. O cliente só vê a ligação feita à mão quando o outro processo também é dele.
+- O “não é ligado” aparece só para a equipe, que pode desfazer.
+
+**D-227. O caso inteiro vem numa chamada, com teto.**
+Completa D-159 e D-217.
+
+- `GET /v1/entidades/{entidade}/caso` traz o processo e os que se ligam a ele, direto ou por outro: até 3 níveis e 50 processos.
+  `cortado` diz que há mais.
+- O caminho não segue por “relacionado”, nem por apenso que só o texto cita: dali em diante costuma ser outro caso.
+- O cliente só passa pelos processos que ele vê. O que está depois de um processo de fora não aparece.
+- No MCP não há ferramenta nova: é `obter_processos` com `formato="caso"`.
+
+**D-228. O ligado que falta é pedido por gente, um clique por processo.**
+Completa D-159 e segue D-136.
+
+- O processo ligado que não está na base mostra **pedir captura**. Nenhuma ficha é criada e nenhum pedido é feito sozinho.
+- O pedido segue o caminho de sempre: permissão, limite e aprovação de quem pede.
+
+**D-229. Consulta lenta vira problema anotado.**
+Completa D-189 e D-216.
+
+- A rota de leitura que passar de 1 segundo cinco vezes em uma hora entra em **Problemas**, uma vez por dia. Se já há um aberto da mesma
+  rota, soma nele.
+- Guarda a rota como foi declarada (`/v1/entidades/{entidade}`), a média e o pior tempo. O endereço pedido, que pode ter número de
+  processo ou nome, não é guardado.
+- Pacote para baixar fica de fora: demora por natureza. Gravação também: a demora dela costuma ser espera na fila, que a telemetria já
+  mede.
+
+**D-230. O backup vai ao disco aos poucos.**
+Completa D-43 e D-211.
+
+- O sistema guardava a cópia inteira na memória e a despejava no disco de uma vez. A captura que chegasse nesse instante esperava por
+  tudo.
+- A cópia e o pacote compactado agora esperam o disco a cada 8 MB. Vale também para reabrir o backup e montar o pacote do R2.
+- Num disco de 120 MB/s, com banco de 960 MB, a pior captura durante o backup foi de 4,1 s para 0,1 s, e o backup levou o mesmo tempo.
+- Quem achou foi o teste de estresse do CI, que falhou por isso depois da 0.33.0. O limite dele não mudou.

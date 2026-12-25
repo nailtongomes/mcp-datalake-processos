@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -236,3 +238,35 @@ def test_comando_diz_por_que_nao_encolheu(
     monkeypatch.setattr(shutil, "disk_usage", lambda _: uso._replace(free=0))
     assert _pelo_comando(settings, monkeypatch, "--parado") == 1
     assert "MB livres em disco" in capsys.readouterr().err
+
+
+def test_backup_vai_ao_disco_aos_poucos(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escrita inteira na memória e despejada de uma vez, a cópia segurava a captura que chegasse
+    na hora (D-230). Nem a cópia, nem o pacote, nem o banco reaberto podem acumular."""
+    banco = settings.arquivo_banco
+    assert banco is not None
+    with closing(sqlite3.connect(banco)) as conn:
+        conn.execute("CREATE TABLE enchimento (x BLOB)")
+        conn.executemany(
+            "INSERT INTO enchimento VALUES (?)", [(os.urandom(3000),) for _ in range(4000)]
+        )
+        conn.commit()
+    monkeypatch.setattr(backup, "PEDACO", 1024 * 1024)
+    levados: dict[str, list[int]] = {}
+    de_verdade = os.fsync
+
+    def anotar(fd: int) -> None:
+        nome = Path(os.readlink(f"/proc/self/fd/{fd}")).name
+        levados.setdefault(nome.split(".", 1)[1], []).append(os.fstat(fd).st_size)
+        de_verdade(fd)
+
+    monkeypatch.setattr(os, "fsync", anotar)
+    feito = backup.fazer(settings)
+    backup.descompactar(Path(feito["arquivo"]), tmp_path / "x.reaberto")
+    assert set(levados) == {"parcial", "parcial.gz", "reaberto"}
+    for nome, tamanhos in levados.items():
+        total = feito["bytes"] if nome == "parcial.gz" else feito["bytes_aberto"]
+        passos = [b - a for a, b in zip([0, *tamanhos], [*tamanhos, total], strict=True)]
+        assert max(passos) <= 4 * 1024 * 1024, (nome, passos)

@@ -129,6 +129,7 @@ async function iniciar() {
   } catch (e) { erro(e); }
 }
 
+const segundos = (ms) => `${(ms / 1000).toLocaleString("pt-BR", {maximumFractionDigits: 1})} s`;
 function duracao(s) {
   if (s == null) return "–";
   if (s < 90) return `${Math.round(s)} s`;

@@ -68,6 +68,15 @@ _SEM_TEMPO = (
     "/v1/consultas",
     "/v1/telemetria",
 )
+# Consulta lenta vira problema anotado (D-229). Pacote para baixar demora por natureza.
+_PACOTES = (
+    "/v1/amostras",
+    "/v1/operacao/grupos/",
+    "/v1/operacao/kit",
+    "/v1/operacao/lote",
+    "/v1/operacao/reparo/",
+)
+LENTA_MS, LENTA_VEZES = 1_000, 5  # passou disto, tantas vezes em uma hora
 VENCE_EM_DIAS = 14
 MOTIVOS_SCRIPT = ("excecao", "timeout", "schema_invalido", "ambiguo", "entidade_divergente")
 MOTIVOS_FORMATO = ("sem_script", "sem_schema")
@@ -91,6 +100,8 @@ class _Rota:
     soma_ms: float = 0.0
     max_ms: float = 0.0
     status: Counter[str] = field(default_factory=Counter)
+    lentas: deque[tuple[float, float]] = field(default_factory=lambda: deque(maxlen=LENTA_VEZES))
+    anotada_em: float = 0.0
 
 
 @dataclass
@@ -180,6 +191,32 @@ class Medidor:
         r.status[f"{status // 100}xx"] += 1
         if rota.startswith("/v1/") and not rota.startswith(_SEM_TEMPO):
             self.ultimas.append((ms, status >= 500))
+
+    def lenta(
+        self, metodo: str, rota: str, status: int, ms: float, agora: float | None = None
+    ) -> dict[str, Any] | None:
+        """O que anotar em Problemas quando uma consulta passa de um segundo pela quinta vez em uma
+        hora. Uma vez por dia e por rota, e só a rota declarada: o endereço pedido pode ter CNJ."""
+        if metodo != "GET" or ms <= LENTA_MS or status >= 500 or not rota.startswith("/v1/"):
+            return None
+        if rota.startswith((*_SEM_TEMPO, *_PACOTES)):
+            return None
+        agora = time.time() if agora is None else agora
+        r = self.rotas[f"{metodo} {rota}"]
+        r.lentas.append((agora, ms))
+        if len(r.lentas) < LENTA_VEZES or agora - r.lentas[0][0] > HORA:
+            return None
+        if agora - r.anotada_em < DIA:
+            return None
+        r.anotada_em = agora
+        tempos = [t for _, t in r.lentas]
+        return {
+            "rota": f"{metodo} {rota}",
+            "vezes": len(tempos),
+            "em_minutos": round((agora - r.lentas[0][0]) / 60),
+            "media_ms": round(sum(tempos) / len(tempos)),
+            "pior_ms": round(max(tempos)),
+        }
 
     def recusa(self, rota: str, motivo: str) -> None:
         chave = (rota, mascarar(motivo))
