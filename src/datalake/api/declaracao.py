@@ -125,7 +125,7 @@ SUBSTITUIDAS = {
     "reanalisar_defasadas": "reanalisar(defasadas=true)",
     "reanalisar_processo": "reanalisar(numero=...)",
     "abrir_plantao": "o_que_fazer_hoje(), que já traz os avisos e o que piorou",
-    "amostras_recentes": "pendencias(grupo_id=...), ou o link do dia em Manutenção",
+    "amostras_recentes": "pendencias(grupo_id=...), ou o link do dia das amostras",
     "relatorios_radar": 'ver_operacao(visao="radar")',
     "remover_formato": "definir_formato(remover=true)",
     "resolver_conflito": "resolver_conflitos(itens=[...], motivo=..., valor_novo=true)",

@@ -73,6 +73,9 @@ def test_andamentos_em_paginas_sem_perder_nem_repetir(cliente: Cliente) -> None:
             break
     assert vistos == list(range(25, 0, -1))
     assert p["total"] == p["encontrados"] == 25
+    # O nome antigo, do consumir.py que alguém já baixou (D-239).
+    p = cliente.get(url, params={"limite": 10, "antes_de": 4}).json()
+    assert [i["posicao"] for i in p["itens"]] == [3, 2, 1]
 
     # Sem acento e em qualquer ordem; datas inclusive nas duas pontas.
     r = cliente.get(url, params={"q": "contestacao juntada"}).json()
