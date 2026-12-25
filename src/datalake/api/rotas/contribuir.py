@@ -1,0 +1,347 @@
+"""O software de um cliente manda o que obteve e recebe a ficha na hora (D-232, D-233)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections import Counter
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from sqlalchemy import delete, exists, select
+from sqlalchemy.exc import DBAPIError
+
+from ... import conhecimento, consultas, ensaio, envios, estados, faltas, leitura
+from ...chaves import FONTE_DESCOBERTA, FONTE_USUARIO, documento_forte, normalizar_entidade
+from ...ingestao import CONTRIBUICAO, Entrada, Preparado, ingerir
+from ...pipeline import Resultado, diz_segredo
+from ...schema import brutos
+from ...schema import envios as tabela_envios
+from ...simples import ficha_simples
+from ..auth import Identidade, _ate_virar, exigir
+from ..compartilhar import cnj_invalido, rotulo_da_carteira
+from ..entradas import TEXTO_CURTO
+from ..obter import TETO
+from .apoio import Contexto
+from .envios import DesfazerIn
+
+log = logging.getLogger(__name__)
+
+MAX_ITENS = 30
+NA_FICHA, GUARDADA, LENDO, RECUSADA = "na_ficha", "guardada", "lendo", "recusada"
+# Nomes que decidem a ficha ou que só o serviço dá: um software não fala por eles.
+RESERVADAS = frozenset({"curador", FONTE_DESCOBERTA, FONTE_USUARIO})
+
+
+def _sem_documento(usuario: str) -> str:
+    if documento_forte(usuario):
+        raise ValueError("mande o código interno do usuário, e não o CPF ou CNPJ")
+    return usuario
+
+
+class ItemIn(BaseModel):
+    """Uma página, publicação ou resposta de API, como foi obtida."""
+
+    model_config = ConfigDict(extra="forbid")
+    numero: str = Field(max_length=60, description="CNJ do processo, com ou sem pontuação")
+    fonte: str = Field(
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+        description="sistema de origem: tjrn-pje-1g, tjsc-eproc-1g, djen",
+    )
+    conteudo: str | dict[str, Any] | list[Any] = Field(
+        description="HTML, texto ou JSON (texto ou objeto), sem recortar"
+    )
+    anexo_do_usuario: bool = Field(
+        default=False,
+        description="true: arquivo que uma pessoa anexou, e não o que o seu sistema baixou da "
+        "fonte. Só preenche o que falta na ficha",
+    )
+    tipo: str | None = Field(
+        default=None,
+        max_length=80,
+        description=f"vazio: tenta {', '.join(ensaio.PAGINAS)}. Diga em peticao-inicial",
+    )
+    formato: Literal["html", "json", "texto"] | None = Field(default=None, description="vazio: vê")
+    motor: str | None = Field(default=None, pattern=TEXTO_CURTO, description="pje, eproc, djen")
+    url: str | None = Field(default=None, max_length=2000, description="de onde veio")
+    capturado_em: datetime | None = Field(
+        default=None, description="quando a fonte foi lida; vazio: agora"
+    )
+
+
+class ContribuicaoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario: Annotated[
+        str,
+        Field(
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            description="código interno de quem usa o seu software: sem nome, CPF ou e-mail",
+        ),
+        AfterValidator(_sem_documento),
+    ]
+    itens: list[ItemIn] = Field(min_length=1, max_length=MAX_ITENS)
+    etiqueta: str | None = Field(
+        default=None, max_length=80, description="só se o seu acesso tiver mais de uma"
+    )
+
+
+class Cota:
+    """Itens por minuto de cada usuário e do software inteiro. Um não gasta a vez do outro."""
+
+    def __init__(self, por_usuario: int, por_software: int) -> None:
+        self.por_usuario, self.por_software = por_usuario, por_software
+        self._minuto = 0
+        self._usos: Counter[tuple[str, str]] = Counter()
+
+    def gastar(self, software: str, usuario: str, n: int) -> None:
+        minuto = int(time.time() // 60)
+        if minuto != self._minuto:
+            self._minuto = minuto
+            self._usos.clear()
+        for chave, teto, de_quem in (
+            ((software, usuario), self.por_usuario, "deste usuário"),
+            ((software, ""), self.por_software, "deste software"),
+        ):
+            if teto and self._usos[chave] + n > teto:
+                raise HTTPException(
+                    429,
+                    f"mais de {teto} itens por minuto {de_quem}: nada desta chamada foi gravado; "
+                    "repita no próximo minuto",
+                    headers=_ate_virar(),
+                )
+        self._usos[software, usuario] += n
+        self._usos[software, ""] += n
+
+
+def _so_dele(ident: Identidade) -> str | None:
+    """O curador vê e desfaz qualquer contribuição; o software, só as próprias."""
+    if ident.papel == "curador":
+        return None
+    if not ident.contribui:
+        raise HTTPException(403, "este acesso só lê: peça a permissão de contribuir")
+    return ident.impressao
+
+
+def _da_contribuicao(codigo: str) -> str:
+    if not codigo.startswith(CONTRIBUICAO):
+        raise HTTPException(404, f"não há contribuição {codigo} deste acesso")
+    return codigo
+
+
+def registrar(app: FastAPI, c: Contexto) -> None:
+    servicos, settings, db = c.servicos, c.settings, c.servicos.db
+    # A leitura divide os processos com quem publica as capturas: um fica sempre livre para elas.
+    vagas = asyncio.Semaphore(max(1, settings.executor_processos - 1))
+    cota = Cota(settings.contribuicao_por_usuario, settings.contribuicao_por_software)
+    leitor = Depends(exigir("leitor"))
+
+    async def ler(item: ItemIn, envio: str) -> tuple[Preparado, Resultado]:
+        """A página lida, sem gravar. ``ValueError``: não serve como captura, com o motivo."""
+        numero, fonte = normalizar_entidade(item.numero), item.fonte.lower()
+        if motivo := cnj_invalido(numero):
+            raise ValueError(motivo)
+        if fonte in RESERVADAS:
+            raise ValueError(f"fonte {fonte!r} é reservada: diga o sistema de onde a página veio")
+        bib = servicos.biblioteca
+        if item.tipo and item.tipo not in {s.tipo for s in bib.scripts.values()}:
+            raise ValueError(f"tipo {item.tipo!r} não existe: omita, ou use peticao-inicial")
+        origem = item.url
+        if item.anexo_do_usuario:
+            origem = f"anexo de usuário, que diz ser de {fonte}"
+            fonte = FONTE_USUARIO
+        entrada = Entrada(
+            chave=fonte,
+            conteudo=item.conteudo,
+            origem=origem,
+            motor=item.motor,
+            formato=item.formato,
+            capturado_em=item.capturado_em,
+            envio=envio,
+        )
+        async with vagas:
+            return await ensaio.ler_pagina(
+                bib, servicos.executor, settings, entrada, numero, item.tipo
+            )
+
+    async def gravar(
+        lidos: list[tuple[Preparado, Resultado]], ident: Identidade, rotulo: str | None
+    ) -> list[int]:
+        """Um processo por vez: o que derrubar um não tira os outros."""
+        try:
+            return await servicos.pipeline.contribuir(lidos, ident.impressao, rotulo)
+        except DBAPIError:
+            raise
+        except Exception:
+            # Nada se perde: entra como captura comum, e a esteira tenta de novo e diz por quê.
+            log.exception("contribuição guardada para a esteira")
+            for p, _ in lidos:
+                p.entrada.etiquetas = [rotulo] if rotulo else []
+            r = await ingerir(db, [p.entrada for p, _ in lidos], ident.impressao)
+            servicos.pipeline.acordar.set()
+            return [x["id"] for x in r]
+
+    async def ficha(
+        nome: str, lidos: list[tuple[Preparado, Resultado]], ident: Identidade
+    ) -> dict[str, Any]:
+        """O que a base sabe do processo ou, em segredo, só o que veio nesta chamada (D-233)."""
+        async with db.leitura() as conn:
+            segredo = any(diz_segredo(r) for _, r in lidos)
+            segredo = segredo or await conhecimento.em_segredo(conn, nome)
+            assert ident.escopo is not None
+            carteira = await conhecimento.visivel(conn, nome, ident.escopo)
+            nota: dict[str, Any] = {}
+            if carteira and not segredo:
+                nota = await consultas.nota_entidade(
+                    conn, nome, cliente=ident.escopo, bib=servicos.biblioteca
+                )
+                if nota.get("consolidado"):
+                    nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
+                    nota["falta"] = faltas.da_ficha(nota)
+        saida: dict[str, Any] = {
+            "numero": nome,
+            "em_segredo": segredo,
+            "na_carteira": carteira,
+            "ficha": ficha_simples(nota) if nota.get("consolidado") else None,
+        }
+        if segredo:
+            bons = [(p.entrada, p.chave.fonte, nome, r) for p, r in lidos if r.motivo is None]
+            saida["ficha"] = await asyncio.to_thread(
+                ensaio.so_do_que_veio, servicos.biblioteca, nome, bons
+            )
+            saida["aviso"] = (
+                "segredo de justiça: a ficha traz só o que veio nesta chamada, e o processo não "
+                "entra na carteira"
+            )
+        return saida
+
+    @app.post("/v1/contribuicoes", tags=["consumo"], response_model=None)
+    async def contribuir(corpo: ContribuicaoIn, ident: Identidade = leitor) -> JSONResponse:
+        """Mande o que o seu software obteve de um ou mais processos, até 30 itens, e receba a
+        ficha de cada um na hora. O que chega é gravado e melhora a base; o que não deu para ler
+        fica guardado e vira tarefa da equipe. O processo entra na sua carteira.
+
+        Um item ruim não derruba os outros: veja ``situacao`` em ``itens``. Repetir a mesma chamada
+        não duplica nada. Precisa da permissão de contribuir (D-232)."""
+        if _so_dele(ident) is None or ident.escopo is None:
+            raise HTTPException(403, "contribuir é do acesso de um cliente; use /v1/brutos:lote")
+        async with db.leitura() as conn:
+            rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
+        cota.gastar(str(ident.cliente), corpo.usuario, len(corpo.itens))
+        async with db.escrita() as conn:
+            envio = await envios.criar(
+                conn,
+                f"usuário {corpo.usuario}",
+                ident.impressao,
+                ident.rotulo,
+                CONTRIBUICAO,
+                [rotulo] if rotulo else [],
+            )
+        leituras = await asyncio.gather(
+            *(ler(i, envio) for i in corpo.itens), return_exceptions=True
+        )
+        itens: list[dict[str, Any]] = []
+        por_processo: dict[str, list[tuple[int, Preparado, Resultado]]] = {}
+        for n, (item, lida) in enumerate(zip(corpo.itens, leituras, strict=True)):
+            dito: dict[str, Any] = {"item": n, "numero": normalizar_entidade(item.numero)}
+            itens.append(dito)
+            if isinstance(lida, ValueError):
+                dito |= {"situacao": RECUSADA, "motivo": "invalido", "dica": str(lida)}
+            elif isinstance(lida, BaseException):
+                raise lida
+            else:
+                p, r = lida
+                por_processo.setdefault(p.chave.entidade, []).append((n, p, r))
+                dito |= {"tipo": p.chave.tipo, "motivo": r.motivo, "dica": None}
+                if r.script:
+                    dito["parser"] = f"{r.script}@{r.script_versao}"
+                if r.motivo:
+                    dito["dica"] = ensaio.DICAS_DO_SOFTWARE.get(r.motivo) or r.erro
+        ids: dict[int, int] = {}
+        for grupo in por_processo.values():
+            feitos = await gravar([(p, r) for _, p, r in grupo], ident, rotulo)
+            ids |= dict(zip((n for n, _, _ in grupo), feitos, strict=True))
+        b = brutos.c
+        async with db.escrita() as conn:
+            q = await conn.execute(select(b.id, b.estado).where(b.id.in_(set(ids.values()))))
+            destino = {r.id: r.estado for r in q}
+            usada = await conn.scalar(select(exists().where(b.envio == envio)))
+            if not usada:  # tudo já estava aqui, ou nada serviu: não há o que desfazer
+                await conn.execute(delete(tabela_envios).where(tabela_envios.c.codigo == envio))
+        for n, codigo in ids.items():
+            estado = destino[codigo]
+            itens[n]["situacao"] = (
+                NA_FICHA
+                if estado in estados.TRATADOS
+                else LENDO
+                if estado in (estados.RECEBIDO, estados.CLASSIFICANDO)
+                else RECUSADA
+                if estado == estados.DESCARTADO
+                else GUARDADA
+            )
+            if estado == estados.DESCARTADO:
+                itens[n]["dica"] = "a fonte devolveu login, erro ou captcha: capture de novo"
+        processos, gasto = [], 0
+        for nome, grupo in por_processo.items():
+            pronto = await ficha(nome, [(p, r) for _, p, r in grupo], ident)
+            tamanho = len(json.dumps(pronto["ficha"], ensure_ascii=False, default=str))
+            if gasto and gasto + tamanho > TETO:
+                pronto["ficha"] = None
+                pronto["aviso"] = "a ficha não coube nesta resposta: leia em GET /v1/entidades/" + (
+                    f"{nome}?formato=simples"
+                    if not pronto["em_segredo"]
+                    else "; em segredo, repita a chamada só com este processo"
+                )
+            gasto += tamanho
+            processos.append(pronto)
+        return JSONResponse(
+            {
+                "contribuicao": envio if usada else None,
+                "contagem": dict(Counter(i["situacao"] for i in itens)),
+                "processos": processos,
+                "itens": itens,
+            }
+        )
+
+    @app.get("/v1/contribuicoes", tags=["consumo"])
+    async def listar_contribuicoes(
+        limite: int = Query(30, ge=1, le=200), ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        """As contribuições mais novas: de que usuário, quanto entrou na ficha e o que espera."""
+        async with db.leitura() as conn:
+            return {
+                "contribuicoes": await envios.listar(
+                    conn, _so_dele(ident), limite, contribuicoes=True
+                )
+            }
+
+    @app.get("/v1/contribuicoes/{codigo}", tags=["consumo"])
+    async def ver_contribuicao(codigo: str, ident: Identidade = leitor) -> dict[str, Any]:
+        """O destino de cada item: ``ficha``, ``pendente`` (com o motivo), ``lendo`` ou
+        ``descartado``."""
+        quem = _so_dele(ident)
+        async with db.leitura() as conn:
+            return await envios.situacao(conn, _da_contribuicao(codigo), quem, 0, MAX_ITENS)
+
+    @app.post("/v1/contribuicoes/{codigo}/desfazer", tags=["consumo"])
+    async def desfazer_contribuicao(
+        codigo: str, corpo: DesfazerIn, ident: Identidade = leitor
+    ) -> dict[str, Any]:
+        """Tira da base o que aquela chamada trouxe e refaz as fichas com o resto. Sem ``aplicar``,
+        só diz o que sairia. Não tem volta: para ter de novo, mande de novo."""
+        r = await envios.desfazer(
+            db,
+            servicos.biblioteca,
+            servicos.executor,
+            _da_contribuicao(codigo),
+            quem=_so_dele(ident),
+            autor=ident.rotulo,
+            aplicar=corpo.aplicar,
+        )
+        if corpo.aplicar:
+            servicos.sinal_pedidos.avisar()  # pedido que ela atendia voltou à fila
+        return r

@@ -82,6 +82,12 @@ de para de nomes, códigos, datas e valores, e mostra o que conferir antes de gr
 - Agente: `definir_formato(exemplo={...})`; confira e repita com `aplicar=true`.
 - API: `PUT /v1/modelo`. Depois, `?formato=modelo` na ficha, ou `modelo_csv` para planilha.
 
+## Mandar o que o meu sistema obteve
+
+Se o seu software já baixa páginas do tribunal ou publicações, ele pode mandar para cá e receber a ficha completa na mesma chamada.
+Precisa da permissão de contribuir, que a equipe liga sem trocar o código. O passo a passo está em
+[Conectar um software como contribuidor](../README.md#conectar-um-software-como-contribuidor).
+
 ## Confiar no dado
 
 - Cada valor diz de que fonte veio, e a ficha diz a data da última captura e o que falta.

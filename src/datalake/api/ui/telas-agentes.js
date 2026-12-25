@@ -5,9 +5,8 @@ const PODE = {
   enviar: ["Enviar meus dados", "manda arquivos, planilhas e dados de uma pasta sua, mostra como ficariam e desfaz o que mandou"],
   propor: ["Consertar parsers", "testa e envia propostas; quem aprova é você"],
   ler: ["Ler os textos", "vê todos os processos e responde o que o texto diz"],
-  analisar: ["Só analisar", "manda uma página pela API e recebe a ficha dela; não vê a base nem grava. Vai sozinha"],
 };
-const GASTO = {solicitados: "capturas pedidas", pedidos: "pedidos", avulsas: "capturas avulsas", propostas: "scripts enviados", leituras: "leituras", analises: "análises"};
+const GASTO = {solicitados: "capturas pedidas", pedidos: "pedidos", avulsas: "capturas avulsas", propostas: "scripts enviados", leituras: "leituras"};
 const marcarPode = (nome, marcadas) => Object.entries(PODE).map(([k, [rotulo, dica]]) =>
   `<label class="opcao"><input type="checkbox" name="${nome}" value="${k}" ${marcadas.includes(k) ? "checked" : ""}> ${rotulo} <span class="apagado">${dica}</span></label>`).join("");
 const lerPode = (nome) => [...document.querySelectorAll(`input[name="${nome}"]:checked`)].map((c) => c.value);
@@ -29,7 +28,7 @@ Object.assign(OPERACAO, {
     op(`<p class="apagado">Um acesso por agente. Ele só alcança o que você marcar, e aqui aparece o que entregou.</p>
       ${agentes.map((a) => `<div class="grupo"><div><b>${esc(a.agente)}</b> ${a.permissoes.map((p) => `<span class="chip">${esc(PODE[p][0])}</span>`).join(" ")} ${a.vencido ? '<span class="chip conflito">vencido</span>' : ""}</div>
         <div class="apagado">${a.fontes.length ? `só em ${esc(a.fontes.join(", "))}` : "todas as fontes"} · ${esc(hoje(a))} · ${a.usos} chamadas · vale até ${new Date(a.expira * 1000).toLocaleDateString("pt-BR")}</div>
-        ${feito(a).map((t) => `<div>${esc(t)}</div>`).join("") || (a.permissoes.includes("analisar") ? "" : '<div class="apagado">Nada feito nos últimos 30 dias.</div>')}
+        ${feito(a).map((t) => `<div>${esc(t)}</div>`).join("") || '<div class="apagado">Nada feito nos últimos 30 dias.</div>'}
         ${a.aplicativos.map((c) => `<div>${esc(c.aplicativo)} <span class="apagado">${esc(c.destino)}</span> <button class="mini" data-desligar="${c.id}" data-nome="${esc(c.aplicativo)}">desligar</button></div>`).join("")}
         <div class="alt"><button class="mini" data-mudar="${a.id}">mudar</button> <button class="mini" data-renovar="${a.id}">renovar</button> <button class="mini" data-revogar="${a.id}" data-nome="${esc(a.agente)}">revogar</button></div></div>`).join("") || '<p class="apagado">Nenhum agente ainda: crie o primeiro acesso ao lado.</p>'}
       ${envios.length ? `<h3>Remessas</h3><p class="apagado">O que chegou junto de uma pasta. Desfazer tira da base só o que ela trouxe.</p>` : ""}
@@ -46,9 +45,6 @@ Object.assign(OPERACAO, {
         <label>Limite por dia <input id="agDia" type="number" min="1" size="8" placeholder="sem limite" value="${a?.por_dia || ""}"></label>
         <p><button class="primario" id="agSalvar">${a ? "Salvar" : "Criar acesso"}</button>${a ? ' <button id="agNovo">Criar outro</button>' : ""}</p>
         <div id="segredo" aria-live="polite"></div></div>`);
-      document.querySelectorAll('input[name="agPode"]').forEach((c) => { c.onchange = () => {
-        if (c.checked) document.querySelectorAll('input[name="agPode"]').forEach((o) => { if (o !== c && (c.value === "analisar" || o.value === "analisar")) o.checked = false; });
-      }; });
       if ($("agOperador")) $("agOperador").onclick = () => {
         document.querySelectorAll('input[name="agPode"]').forEach((c) => { c.checked = ["operar", "enviar", "ler"].includes(c.value); });
         $("agNome").value ||= "operador";

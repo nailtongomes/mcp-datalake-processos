@@ -19,7 +19,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
-from ..agentes_ia import ANALISAR, CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
+from ..agentes_ia import CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -90,6 +90,11 @@ ESCRITAS_COMPARTILHADAS = frozenset(
 )
 SOLICITAR_COMPARTILHADO = frozenset(
     {"solicitar_captura", "solicitar_lote", "vigiar", "parar_de_vigiar"}
+)
+
+# O software do cliente que manda dados e desfaz o que mandou (D-232).
+CONTRIBUIR_COMPARTILHADO = frozenset(
+    {"contribuir", "listar_contribuicoes", "ver_contribuicao", "desfazer_contribuicao"}
 )
 
 # O que cada permissão de um agente da equipe abre (D-176). Rota nova não entra sozinha, e nenhuma
@@ -216,10 +221,7 @@ ROTAS_DO_AGENTE = {
             "andamento_sinal",
         }
     ),
-    ANALISAR: frozenset({"analisar_ficha"}),
 }
-# Quem só analisa não pega tarefa nem anota problema: isso lê e grava na base (D-233).
-SO_ANALISA = ROTAS_DO_AGENTE[ANALISAR] | {"quem_sou", "minhas_capacidades"}
 
 
 def _dia(instante: float | None) -> str:
@@ -238,6 +240,7 @@ class Identidade:
     compartilhado: bool = False
     pedidos: str = "revisar"  # nao | revisar | direto (D-104)
     geral: bool = False  # visão geral do cliente (D-104)
+    contribui: bool = False  # o software do cliente também manda dados (D-232)
     agente: Agente | None = None  # acesso de um agente da equipe (D-176)
 
     @property
@@ -285,8 +288,6 @@ class Identidade:
     def rotas(self) -> frozenset[str]:
         """As rotas de um agente: o básico e o das permissões dele."""
         assert self.agente is not None
-        if self.agente.pode(ANALISAR):
-            return SO_ANALISA
         return DO_AGENTE.union(*(ROTAS_DO_AGENTE[p] for p in self.agente.permissoes))
 
     @property
@@ -457,6 +458,7 @@ class Autenticador:
                 t.expira,
                 t.solicitar,
                 t.agente,
+                t.contribuir,
                 v.etiqueta.label("geral"),
             )
             .select_from(
@@ -491,6 +493,7 @@ class Autenticador:
             True,
             PEDIDOS[r.solicitar],
             r.geral is not None,
+            contribui=bool(r.contribuir),
         )
 
     async def motivo_recusa(self, token: str) -> str:
@@ -567,7 +570,12 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
             pedido = ident.solicitar and rota in SOLICITAR_COMPARTILHADO
-            if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
+            if rota in CONTRIBUIR_COMPARTILHADO and not ident.contribui:
+                raise HTTPException(
+                    403, "este acesso só lê: peça a permissão de contribuir a quem o forneceu"
+                )
+            contribuicao = rota in CONTRIBUIR_COMPARTILHADO
+            if not (leitura or pedido or contribuicao or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
         if ident.agente:
             if request.scope["endpoint"].__name__ not in ident.rotas:
@@ -579,10 +587,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             _recusar_desconhecidos(request)
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
         n = medidor.consumo(ident, ip_de(request))
-        settings = request.app.state.settings
-        limite = settings.limite_por_minuto
-        if ident.agente and ident.agente.pode(ANALISAR):
-            limite = settings.analise_por_minuto
+        limite = request.app.state.settings.limite_por_minuto
         if limite and n > limite and ident.papel != "curador":
             medidor.barrado(ident)
             raise HTTPException(

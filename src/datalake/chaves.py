@@ -78,6 +78,8 @@ def numero_errado(entidade: str) -> bool:
 
 # Fonte do serviço de descoberta: provisória no pacote jurídico (D-56).
 FONTE_DESCOBERTA = "descoberta"
+# Arquivo que o usuário de um software anexou (D-233): pode ter sido alterado no caminho.
+FONTE_USUARIO = "enviado-por-usuario"
 _OAB_UF_NUM = re.compile(r"^(?:OAB)?([A-Z]{2})(\d{1,7}[A-Z]?)$")
 _OAB_NUM_UF = re.compile(r"^(?:OAB)?(\d{1,7}[A-Z]?)([A-Z]{2})$")
 UFS = frozenset(

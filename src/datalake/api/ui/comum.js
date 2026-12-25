@@ -19,16 +19,21 @@ ${location.origin}/conectar
 Para ver pelo navegador, entre com o mesmo código: ${location.origin}/ui
 Para o seu sistema, as rotas estão em: ${location.origin}/docs/cliente
 O código vale como senha: não cole na conversa com o agente.`;
+// O mesmo, para quem programa o software que também manda dados (D-232).
+const conexaoSoftware = (segredo) => `Endereço: ${location.origin}
+Código de acesso: ${segredo}
+
+O software manda o que baixou do tribunal ou do DJEN e recebe a ficha pronta:
+POST ${location.origin}/v1/contribuicoes
+Authorization: Bearer <código de acesso>
+{"usuario": "código interno de quem usa", "itens": [{"numero": "CNJ do processo", "fonte": "tjrn-pje-1g", "conteudo": "a página inteira"}]}
+
+Para só ler, sem mandar nada: POST ${location.origin}/v1/processos
+Todas as rotas, com cada campo descrito: ${location.origin}/docs/cliente
+O passo a passo: https://github.com/nailtongomes/mcp-datalake-processos#conectar-um-software-como-contribuidor
+O código vale como senha: guarde no servidor do software, nunca no navegador nem no aplicativo.`;
 const instrucaoAgente = (r) => {
   const pode = (p) => r.permissoes.includes(p), partes = [];
-  if (pode("analisar")) return `Token: ${r.token}
-Endereço: POST ${location.origin}/v1/analises/ficha (o token vai no cabeçalho Authorization: Bearer)
-
-Mande a página como foi capturada e receba a ficha dela:
-{"fonte": "tjrn-pje-1g", "conteudo": "<html>...</html>"}
-
-O campo "situacao" diz se deu certo, e "diagnostico", o que faltou. Nada é gravado, e este acesso não vê a base.
-O token vale como senha: guarde-o na configuração do sistema, não na conversa.`;
   if (pode("enviar")) partes.push(`Para mandar uma pasta do seu computador, abra o terminal nela, rode o comando e cole o token quando ele pedir:
 uv run ${location.origin}/datalake.py ligar
 Depois peça à IA nessa pasta: mande isto para o datalake e ajuste o que precisar.`);

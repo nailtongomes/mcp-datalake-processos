@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import atendimento, coletores, estados, eventos, pausas
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
-from .chaves import CNJ_FORMATADO
+from .chaves import CNJ_FORMATADO, FONTE_USUARIO
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
 
 ABERTO = "aberto"
@@ -193,7 +193,7 @@ def casa(
     peca: Peca, alvo: str, tipo: str, dados: Any, schema: Schema | None, fonte: str = ""
 ) -> bool:
     """A captura (um fragmento ``tipo``/``dados`` da ``fonte``) traz a peça pedida?"""
-    if tipo not in peca.tipos or fonte in peca.exceto_fontes:
+    if tipo not in peca.tipos or fonte in peca.exceto_fontes or fonte == FONTE_USUARIO:
         return False
     exigido = peca.exigido(tipo)
     if not exigido and not peca.alvo:

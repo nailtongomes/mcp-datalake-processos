@@ -192,10 +192,6 @@ testar_script e propor_script com um exemplo. Corrija sem perder campo que o atu
 Leitura: responda só o que o trecho sustenta, copiando a frase, com classificar_processos e
 aplicar=true. Nada a dizer: sem_achados=true, e o processo sai da fila.
 """,
-    "analisar": """\
-Este acesso só analisa, e por HTTP: POST /v1/analises/ficha com {"fonte", "conteudo"} devolve a
-ficha do que você mandou. Nada é gravado, e a base não aparece. Por aqui não há mais o que fazer.
-""",
 }
 
 _CAPACIDADES = """\
@@ -214,7 +210,7 @@ _SECOES = {
 def guia(cliente: bool = False, perfil: str = COMPLETO, agente: Iterable[str] | None = None) -> str:
     if agente is not None:
         pode = set(agente)
-        ciclo = _CICLO if pode - {"operar", "analisar"} else ""
+        ciclo = _CICLO if pode - {"operar"} else ""
         # Quem opera começa pelo dia; as outras seções vêm depois, em ordem fixa.
         secoes = [_DO_AGENTE[p] for p in _DO_AGENTE if p in pode]
         return _ABERTURA + _AGENTE + "".join(secoes) + ciclo + _CUIDADOS

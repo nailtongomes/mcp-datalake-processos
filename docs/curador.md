@@ -35,7 +35,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 ## Dar acesso a um cliente
 
 Em **Clientes › Acessos**, crie o acesso: visão geral ou só o que tem a etiqueta dele, e se os pedidos vão direto ou passam
-por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo.
+por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo. Software que também manda dados: marque a opção, siga o [README](../README.md#conectar-um-software-como-contribuidor) e veja ou desfaça o que ele mandou embaixo dos tokens.
 
 Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
 processo a ele; o serviço avisa antes.
@@ -43,7 +43,7 @@ processo a ele; o serviço avisa antes.
 ## Pôr um agente de IA para trabalhar
 
 Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode: cuidar do dia a dia, atender pedidos,
-enviar dados seus, consertar parsers ou ler os textos. **Só analisar** é para outro sistema: ele manda uma página, recebe a ficha dela e não vê nem muda a base. O botão **Operador do dia a dia** marca o que serve para ajudar você: ele cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+enviar dados seus, consertar parsers ou ler os textos. O botão **Operador do dia a dia** marca o que serve para ajudar você: ele cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
 Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até não haver mais nada. O que não conseguirem volta para **Hoje**, com o
 motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente

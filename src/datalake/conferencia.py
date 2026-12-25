@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from .chaves import FONTE_USUARIO
 from .consolidacao import Registro
 
 SEGUIDOS = 5  # instantes seguidos que faltam no meio ou no começo
@@ -32,7 +33,7 @@ def _grau(item: dict[str, Any]) -> str | None:
 def _por_fonte(registros: list[Registro]) -> dict[str, dict[str, Any]]:
     fontes: dict[str, dict[str, Any]] = {}
     for r in registros:
-        if r.tipo != "movimentacao" or not isinstance(r.dados, dict):
+        if r.tipo != "movimentacao" or r.fonte == FONTE_USUARIO or not isinstance(r.dados, dict):
             continue
         f = fontes.setdefault(r.fonte, {"instantes": {}, "total": 0, "em": 0.0})
         f["em"] = max(f["em"], r.publicado_em or 0.0)

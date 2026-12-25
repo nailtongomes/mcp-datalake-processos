@@ -34,15 +34,8 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
-Permissao = Literal["operar", "capturar", "enviar", "propor", "ler", "analisar"]
+Permissao = Literal["operar", "capturar", "enviar", "propor", "ler"]
 Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
-
-
-def conferir_sozinha(permissoes: list[Permissao] | None) -> None:
-    if permissoes and "analisar" in permissoes and len(set(permissoes)) > 1:
-        raise ValueError(
-            "analisar vai sozinha: o acesso não alcança mais nada. Para as outras, crie outro"
-        )
 
 
 class Compartilhar(BaseModel):
@@ -60,8 +53,7 @@ class Compartilhar(BaseModel):
         description="do agente. operar: o dia a dia (consultar, etiquetar, anotar, pedir captura e "
         "registrar problemas); capturar: pegar pedidos e entregar; enviar: mandar dados "
         "que já tem (pasta, planilha), que ele mesmo desfaz; propor: parser, coletor e "
-        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu; "
-        "analisar: só a ficha do que mandar, sem ver a base; vai sozinha",
+        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu",
     )
     fontes: list[Fonte] = Field(
         default_factory=list,
@@ -89,6 +81,10 @@ class Compartilhar(BaseModel):
         description="nao; revisar: a equipe aprova cada pedido; direto: vai para os robôs",
     )
     solicitar: bool = Field(default=False, description="0.5.0: true equivale a pedidos=revisar")
+    contribuir: bool = Field(
+        default=False,
+        description="o software do cliente também manda o que obteve, em POST /v1/contribuicoes",
+    )
 
     @model_validator(mode="after")
     def _um_ou_outro(self) -> Self:
@@ -96,14 +92,13 @@ class Compartilhar(BaseModel):
             raise ValueError("informe cliente ou agente")
         de_agente = self.permissoes or self.fontes or self.por_dia
         de_cliente = self.acesso or self.etiqueta or self.pedidos or self.solicitar
+        de_cliente = de_cliente or self.contribuir
         if self.agente and not self.permissoes:
-            raise ValueError(
-                "diga o que o agente pode: operar, capturar, enviar, propor, ler ou analisar"
-            )
-        conferir_sozinha(self.permissoes)
+            raise ValueError("diga o que o agente pode: operar, capturar, enviar, propor, ler")
         if (self.cliente and de_agente) or (self.agente and de_cliente):
             raise ValueError(
-                "permissoes, fontes e por_dia são de agente; acesso, etiqueta e pedidos, de cliente"
+                "permissoes, fontes e por_dia são de agente; acesso, etiqueta, pedidos e "
+                "contribuir, de cliente"
             )
         return self
 
@@ -115,15 +110,11 @@ class Alterar(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dias: int | None = Field(default=None, ge=1, le=365, description="renova a partir de hoje")
     pedidos: Modo | None = None
+    contribuir: bool | None = None
     nome: str | None = Field(default=None, max_length=80)
     permissoes: list[Permissao] | None = Field(default=None, min_length=1)
     fontes: list[Fonte] | None = Field(default=None, max_length=50, description="[]: todas")
     por_dia: int | None = Field(default=None, ge=0, le=100_000, description="0: sem limite")
-
-    @model_validator(mode="after")
-    def _sozinha(self) -> Self:
-        conferir_sozinha(self.permissoes)
-        return self
 
     def do_agente(self) -> dict[str, Any]:
         d = self.model_dump(include={"permissoes", "fontes", "por_dia"}, exclude_none=True)
@@ -373,11 +364,8 @@ def registrar(
             **dados,
             "conexao": {
                 "cabecalho": f"Authorization: Bearer {token}",
-                **(
-                    {"rota": "POST /v1/analises/ficha"}
-                    if agentes_ia.ANALISAR in corpo.permissoes
-                    else {"mcp": "/mcp", "comece_por": "proxima_tarefa"}
-                ),
+                "mcp": "/mcp",
+                "comece_por": "proxima_tarefa",
             },
         }
 
@@ -432,6 +420,7 @@ def registrar(
                         solicitar=PEDIDOS.index(corpo.modo()),
                         revogado=0,
                         nome=corpo.nome,
+                        contribuir=int(corpo.contribuir),
                     )
                     .returning(t.id)
                 )
@@ -445,6 +434,7 @@ def registrar(
             expira_em=expira,
             solicitar=corpo.modo() != "nao",
             pedidos=corpo.modo(),
+            contribuir=corpo.contribuir,
             acesso="geral" if geral else "etiqueta",
             etiquetas=sorted(etiquetas),
             conexao={
@@ -469,9 +459,7 @@ def registrar(
             )
             rows = (
                 await conn.execute(
-                    select(t.id, t.cliente, t.expira, t.solicitar, t.nome, t.digest, t.agente)
-                    .where(t.revogado == 0)
-                    .order_by(t.id.desc())
+                    select(compartilhamentos).where(t.revogado == 0).order_by(t.id.desc())
                 )
             ).all()
             ligados = await conexoes.do_compartilhamento(conn)
@@ -514,6 +502,7 @@ def registrar(
                     "vencendo": agora < r.expira <= agora + AVISAR_DIAS * DIA,
                     "solicitar": int(r.solicitar > 0),
                     "pedidos": PEDIDOS[r.solicitar],
+                    "contribuir": bool(r.contribuir),
                     "acesso": "geral" if r.cliente in gerais else "etiqueta",
                     "usos": uso.n if uso else 0,
                     "aplicativos": ligados.get(r.id, []),
@@ -525,8 +514,9 @@ def registrar(
     async def alterar_compartilhamento(
         codigo: int, corpo: Alterar, ident: Identidade = curador
     ) -> dict[str, Any]:
-        """Renova, muda o modo de pedidos ou o nome sem trocar o token. No de um agente, também
-        ``permissoes``, ``fontes`` e ``por_dia``; vale na chamada seguinte."""
+        """Renova, muda o modo de pedidos, a permissão de contribuir ou o nome sem trocar o token.
+        No de um agente, também ``permissoes``, ``fontes`` e ``por_dia``. Vale na chamada
+        seguinte."""
         valores: dict[str, Any] = {}
         if corpo.dias is not None:
             valores["expira"] = int(time.time()) + corpo.dias * DIA
@@ -534,16 +524,19 @@ def registrar(
             valores["solicitar"] = PEDIDOS.index(corpo.pedidos)
         if corpo.nome is not None:
             valores["nome"] = corpo.nome
+        if corpo.contribuir is not None:
+            valores["contribuir"] = int(corpo.contribuir)
         agente = corpo.do_agente()
         if not valores and not agente:
-            raise HTTPException(422, "informe dias, pedidos ou nome")
+            raise HTTPException(422, "informe dias, pedidos, contribuir ou nome")
         async with db.escrita() as conn:
             atual = (
                 await conn.execute(select(t.agente).where(t.id == codigo, t.revogado == 0))
             ).first()
             if atual is None:
                 raise HTTPException(404, "credencial não encontrada")
-            if (agente and not atual.agente) or (corpo.pedidos and atual.agente):
+            de_cliente = corpo.pedidos or corpo.contribuir is not None
+            if (agente and not atual.agente) or (de_cliente and atual.agente):
                 raise HTTPException(422, "isto não se aplica a este tipo de acesso")
             if agente:
                 valores["agente"] = {**atual.agente, **agente}
@@ -552,7 +545,7 @@ def registrar(
                     update(compartilhamentos)
                     .where(t.id == codigo, t.revogado == 0)
                     .values(**valores)
-                    .returning(t.cliente, t.expira, t.solicitar, t.nome, t.agente)
+                    .returning(*t)
                 )
             ).one()
             await registrar_acao(conn, ident, "alterar_compartilhamento", codigo, r.cliente)
@@ -565,6 +558,7 @@ def registrar(
             "nome": r.nome,
             "expira_em": r.expira,
             "pedidos": PEDIDOS[r.solicitar],
+            "contribuir": bool(r.contribuir),
         }
 
     @app.post("/v1/compartilhamentos/{codigo}/revogar")

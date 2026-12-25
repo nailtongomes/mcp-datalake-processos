@@ -125,7 +125,6 @@ class Medidor:
         self.iniciado_em = time.time()
         self.rotas: dict[str, _Rota] = defaultdict(_Rota)
         self.recusas: Counter[tuple[str, str]] = Counter()
-        self.nao_reconhecidas: Counter[str] = Counter()  # análise que nenhum parser leu (D-233)
         self.tokens: dict[str, _Consumo] = {}
         self.falhas: Counter[str] = Counter()  # token inválido, por IP
         self.ultimas: deque[tuple[float, bool]] = deque(maxlen=2_000)  # (ms, erro interno)
@@ -224,10 +223,6 @@ class Medidor:
         if chave in self.recusas or len(self.recusas) < 500:  # teto contra lixo variado
             self.recusas[chave] += 1
 
-    def nao_reconhecida(self, fonte: str) -> None:
-        if fonte in self.nao_reconhecidas or len(self.nao_reconhecidas) < 500:
-            self.nao_reconhecidas[fonte] += 1
-
     def recentes(self) -> dict[str, Any]:
         """Tempo de resposta das últimas requisições: a média desde a subida esconde a piora."""
         tempos = [ms for ms, _ in self.ultimas]
@@ -258,7 +253,6 @@ class Medidor:
             "desde": _iso(self.iniciado_em),
             "rotas": rotas[:40],
             "recusas": recusas,
-            "nao_reconhecidas": dict(self.nao_reconhecidas.most_common(30)),
             "recentes": self.recentes(),
             "consumo": self.consumo_por_papel(),
             "falhas_autenticacao": sum(self.falhas.values()),
@@ -894,19 +888,6 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                         "captura não entra; etiqueta ignorada: entra sem a etiqueta).",
                         r,
                         r["rota"],
-                    )
-                )
-        for fonte, n in http.get("nao_reconhecidas", {}).items():
-            if n >= 5:
-                saida.append(
-                    _m(
-                        "analise_sem_parser",
-                        "media",
-                        f"{fonte}: {n} páginas analisadas que nenhum parser leu",
-                        "A página não fica guardada: peça uma a quem mandou e envie como captura, "
-                        "para virar pendência e parser novo.",
-                        {"sistema": fonte, "n": n},
-                        "/v1/analises/ficha",
                     )
                 )
         for r in http["rotas"]:

@@ -38,7 +38,9 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Aceitar aplicativo identificado por endereço (CIMD) | O servidor teria de buscar uma página escolhida por outra pessoa | Um agente em uso só conseguir entrar assim | D-140 |
 | O servidor fazer a captura | O tribunal pode barrar o endereço da VPS, e credencial não entra no serviço. A captura roda na máquina de quem tem acesso | O dono do serviço mudar essa escolha | D-121, D-134 |
 | Código Python por cliente para mudar o formato | Ninguém usava, e era código para manter. O formato nasce de um exemplo preenchido | Um cliente real precisar de conta que o exemplo não expresse | D-165 |
-| Ferramenta do MCP para analisar sem gravar | A página inteira passaria pela conversa do agente. Quem usa é software, pela API | Um agente em uso só conseguir analisar pelo MCP | D-233 |
+| Rota pública, sem código de acesso, para mandar e consultar | Quem usa de graça não devolve nada, e a cota por endereço de rede é fácil de contornar. Quem contribui é software de confiança, com acesso próprio | O dono do serviço quiser divulgá-lo | D-232 |
+| Analisar uma página sem gravar, para o software | Várias publicações e páginas do mesmo processo juntas fazem ficha melhor do que cada uma sozinha, e o que não foi lido precisa ficar para o conserto. Quem quer só ensaiar tem `POST /v1/testes/captura` | Um cliente real não puder deixar os dados guardados | D-232 |
+| Ferramenta MCP para contribuir | A página inteira passaria pela conversa do agente, e quem manda é um software, pela API | Um agente em uso precisar mandar páginas sem ter como chamar a API | D-205, D-232 |
 
 ## Operação
 

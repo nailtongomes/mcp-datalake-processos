@@ -113,14 +113,6 @@ class Settings(BaseSettings):
     max_lote_itens: int = 500
     trecho_chars: int = 400
 
-    # --- Análise sem gravar (D-232, D-233) ---------------------------------
-    # Corpo de POST /v1/analises/ficha: acima disso, 413 antes de ler o resto.
-    analise_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
-    # Chamadas por minuto de um token que só analisa. 0 = sem teto.
-    analise_por_minuto: int = Field(default=30, ge=0)
-    # Conta por sistema as páginas que nenhum parser leu. Só o número, em memória.
-    analise_contar: bool = True
-
     # --- Classificação ---------------------------------------------------
     # Pares fonte:tipo habilitados para descarte auditado de páginas curtas de erro.
     descartar_ruido_html: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -137,6 +129,10 @@ class Settings(BaseSettings):
     solicitacoes_diretas_por_dia: int = Field(default=100, ge=0)
     # Quantos pedidos de um cliente podem esperar decisão ao mesmo tempo; o próximo é recusado.
     solicitacoes_esperando_por_cliente: int = Field(default=300, ge=1)
+    # Itens por minuto que o software de um cliente manda (D-232): por usuário dele e ao todo.
+    # 0 = sem limite.
+    contribuicao_por_usuario: int = Field(default=90, ge=0)
+    contribuicao_por_software: int = Field(default=900, ge=0)
     # Vigias que o cliente cria sem aprovação, e quantos processos novos cada uma pode trazer
     # assim. O que passar espera o curador (D-144).
     vigias_por_cliente: int = Field(default=5, ge=0)

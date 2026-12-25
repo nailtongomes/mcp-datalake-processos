@@ -22,7 +22,6 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/brutos:lote` | robo, ia | Até 500 itens; um inválido não derruba os outros |
 | `POST /v1/classificados:lote` | ia | Serviço de IA externo publica até 500 `{fonte, entidade, tipo, dados, autor?, etiquetas?}` já no schema do tipo: consolida na hora; o inválido volta em `recusados` (D-65) |
 | `POST /v1/testes/captura` | robo, ia, agente | Prévia de até 20 itens crus ou com `dados`; com `ficha: true`, como ficariam os cinco primeiros processos. Não grava (D-185) |
-| `POST /v1/analises/ficha` | robo, ia, agente que só analisa | Uma página crua `{fonte, conteudo, numero?, tipo?, motor?}` vira ficha no formato `simples`, sem gravar nem ler a base. `situacao`: `completa`, `parcial`, `nao_lida` ou `nao_reconhecida`; `diagnostico` diz o parser e o que faltou. Até 2 MB (D-232) |
 | `POST /v1/envios` · `GET /v1/envios` · `GET .../{codigo}` | robo, ia, agente | Abre a remessa `{nome}`; mande o código em `envio` nos três envios em lote. Lista e diz o destino de cada captura (D-187) |
 | `POST /v1/envios/{codigo}/desfazer` | robo, ia, agente | `{aplicar}`: diz o que sairia; com `true`, tira. Repita enquanto `restam` não for zero |
 | `POST /v1/relacoes` | robo, ia | Planilha colada, CSV, array ou dataframe em `dados`, com `busca`, `fonte`, `etiquetas`, `colunas`, `simular`: até 5 mil processos viram ficha mínima; responde `novos`, `novas_buscas` e `recusados` (D-114) |
@@ -66,9 +65,11 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}`; etiqueta `*`: visão geral (D-104) |
-| `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "dias"?}`; renovar mantém o segredo (D-104) |
+| `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "contribuir"?: true, "dias"?}`; renovar mantém o segredo (D-104) |
 | `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
 | `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
+| `POST /v1/contribuicoes` | leitor com `contribuir` | `{usuario, itens: [{numero, fonte, conteudo, anexo_do_usuario?, tipo?, formato?, motor?, url?, capturado_em?}], etiqueta?}`: até 30; grava e devolve a ficha de cada processo na hora (D-232) |
+| `GET /v1/contribuicoes?limite=` · `GET .../{codigo}` · `POST .../{codigo}/desfazer` | leitor com `contribuir` (as próprias) · curador | O que cada chamada trouxe, o destino de cada item e como tirar: `{aplicar}` (D-232) |
 | `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O formato do cliente, a partir de um `exemplo` preenchido ou de uma tabela `de_para` (ou de um JSON Schema); ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas`, que também aceita `modelo_csv` (D-105, D-165) |
 | `PUT /v1/webhook` · `GET` · `DELETE` · `POST /v1/webhook:testar` | leitor (o próprio) · ia, curador (`?cliente=`) | Onde o sistema do cliente recebe o aviso de mudança: `{"url", "por_aviso"?, "pausado"?, "trocar_segredo"?}` (D-212) |
 | `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106); `.../texto`: o texto, em pedaços (D-151) |
@@ -114,7 +115,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/tarefas:proxima` | robo, ia, agente | `{tipo?, sistema?, n?, exceto?}`: a tarefa mais útil de agora, reservada, com `por_que` e `como`; `tarefa: null` quando não há (D-178) |
 | `POST /v1/tarefas:devolver` | robo, ia, agente | `{ids, resultado}` para pedidos, `{chave, motivo}` para o resto; `{reabrir: [...]}` retoma uma fonte ou uma tarefa |
 | `GET /v1/operacao/kit?grupo_id=\|script=\|tipo=` | ia, agente | O que o `/reparo.py` baixa: parser, schema e casos (D-179) |
-| `POST /v1/compartilhamentos` com `agente` | curador | Acesso de um agente: `{agente, permissoes, fontes?, por_dia?, dias?}` (D-176). `analisar` vai sozinha: só alcança `/v1/analises/ficha` (D-233) |
+| `POST /v1/compartilhamentos` com `agente` | curador | Acesso de um agente: `{agente, permissoes, fontes?, por_dia?, dias?}` (D-176) |
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
 | `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |

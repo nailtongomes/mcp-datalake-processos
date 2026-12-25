@@ -2,8 +2,8 @@
 
 A amostra passa pelo mesmo caminho de uma captura de verdade (preparo, escolha do parser, schema,
 número do processo) e nada é gravado: nem a captura, nem a ficha, nem a pendência. Com
-``prever``, mostra também a ficha que sairia (D-185). ``analisar`` faz o mesmo para quem só quer a
-ficha do que mandou, e nem abre o banco (D-232).
+``prever``, mostra também a ficha que sairia (D-185). ``ler_pagina`` e ``so_do_que_veio`` servem ao
+software que contribui (D-232).
 """
 
 from __future__ import annotations
@@ -15,22 +15,24 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import audiencias, conhecimento, faltas, ligacoes, prazos
-from .biblioteca import Biblioteca, ler_caminho
-from .chaves import normalizar_entidade, parse_chave, problema_cnj
+from .biblioteca import Biblioteca
+from .chaves import parse_chave
 from .config import Settings
 from .consolidacao import Registro, consolidar
 from .executor import Executor
-from .ingestao import Entrada, ItemInvalido, Preparado, preparar
-from .pipeline import Resultado, _mesclar, fonte_do_fragmento, validar
+from .ingestao import Entrada, Preparado, preparar
+from .pipeline import INTERROMPIDO, Resultado, _mesclar, fonte_do_fragmento, validar
 from .simples import ficha_simples
 
 MAX_AMOSTRAS = 20
 MAX_FICHAS = 5
-# Sem o tipo, a análise tenta estes: o parser deles prova que é a página dele. Os outros aceitam
-# quase qualquer texto ou JSON, e um formato novo pareceria reconhecido.
-PAGINAS = ("captura", "capa", "publicacao")
-SEM_NUMERO = "sem-numero"
+# Quando quem manda não diz o tipo, tenta estes: o parser deles prova que é a página dele. Os outros
+# aceitam quase qualquer texto ou JSON, e um formato novo pareceria reconhecido.
+# Publicação vem primeiro: é como os robôs mandam o DJEN, e o nome que ele dá a cada parte só entra
+# na ficha quando nenhuma capa trouxe as partes (medido em capturas reais: evita parte repetida).
+PAGINAS = ("publicacao", "captura", "capa")
 _DICAS = {
+    INTERROMPIDO: "outro item derrubou a leitura: mande este de novo",
     "invalido": "a captura seria recusada na entrada",
     "sem_script": "nenhum parser reconhece este formato: envie a captura, que vira pendência, e "
     "proponha um com preparar_reparo e propor_script",
@@ -39,18 +41,17 @@ _DICAS = {
     "entidade_divergente": "o número dentro do conteúdo não é o da captura",
     "cnj_invalido": "o número do processo tem dígito errado",
 }
-COMPLETA, PARCIAL, NAO_LIDA = "completa", "parcial", "nao_lida"
-NAO_RECONHECIDA = "nao_reconhecida"
-_DICAS_ANALISE = {
+DICAS_DO_SOFTWARE = {
     **_DICAS,
-    "sem_script": "nenhum parser lê este formato ainda. Mande a quem cuida do datalake o sistema, "
-    "o formato e a assinatura; confira também se veio a página do processo, e não a de login",
+    INTERROMPIDO: "ficou guardada e será lida em instantes: repita a chamada para ver a ficha",
+    "sem_script": "nenhum parser lê este formato ainda: ficou guardado, e a equipe recebeu a "
+    "pendência. Confira se veio a página do processo, e não a de login. Petição inicial precisa "
+    "de tipo peticao-inicial",
     "ambiguo": "mais de um parser disputa este formato: informe tipo ou motor",
     "entidade_divergente": "o número dentro do conteúdo não é o que você informou",
-    "excecao": "o parser reconheceu o formato e falhou ao ler: a página pode ter mudado",
-    "timeout": "a leitura passou do tempo: mande um trecho menor",
+    "excecao": "o parser reconheceu o formato e falhou ao ler: a equipe recebeu a pendência",
+    "timeout": "a leitura passou do tempo: a equipe recebeu a pendência",
     "implausivel": "o parser leu, mas o resultado não parece um processo",
-    "sem_dados": "o formato é conhecido, mas a resposta da fonte veio sem dado do processo",
 }
 
 
@@ -85,6 +86,8 @@ async def _ler(
         lido = await executor.executar(texto, candidatos)
         if lido["status"] == "interrompido":  # outro item derrubou o processo: não é culpa deste
             lido = await executor.executar(texto, candidatos)
+        if lido["status"] == "interrompido":
+            return Resultado(motivo=INTERROMPIDO)
     return await asyncio.to_thread(
         validar,
         bib.schemas,
@@ -229,88 +232,38 @@ async def prever(
     return [await _prever(conn, bib, n, por_processo[n]) for n in nomes]
 
 
-def _numero(r: Resultado) -> str | None:
-    """O número do processo que está no próprio conteúdo."""
-    for f in r.fragmentos or []:
-        campo = f.schema.campos.get("numero")
-        valor = ler_caminho(f.dados, campo.caminho) if campo and not campo.lista else None
-        if isinstance(valor, str) and valor.strip():
-            return normalizar_entidade(valor)
-    return None
-
-
-async def analisar(
+async def ler_pagina(
     bib: Biblioteca,
     executor: Executor,
     settings: Settings,
-    fonte: str,
     entrada: Entrada,
-    numero: str | None = None,
-    tipo: str | None = None,
-) -> dict[str, Any]:
-    """A ficha só do que veio nesta chamada, e o que não deu para ler (D-232). Não recebe conexão:
-    não há como misturar, mostrar nem gravar o que está na base."""
-    entrada.chave = f"{fonte}:{numero or SEM_NUMERO}:{tipo or PAGINAS[0]}"
+    numero: str,
+    tipo: str | None,
+) -> tuple[Preparado, Resultado]:
+    """Lê uma página sem gravar. A chave da entrada chega só com a fonte e sai completa."""
+    fonte = entrada.chave
+    entrada.chave = f"{fonte}:{numero}:{tipo or PAGINAS[0]}"
     p = await asyncio.to_thread(preparar, entrada, settings)
-    if tipo and tipo not in bib.schemas:
-        raise ItemInvalido(f"tipo {tipo!r} não existe: omita, ou use um de GET /v1/biblioteca")
-    pedido = p.chave.entidade if numero else None
-    r, lido_como = Resultado(motivo="sem_script"), None
-    for t in [p.chave.tipo] if tipo else PAGINAS:
+    r = Resultado(motivo="sem_script")
+    for t in [tipo] if tipo else PAGINAS:
         if not bib.candidatos(t, p.formato, entrada.motor):
             continue
-        r = await _ler(p, t, pedido, None, bib, executor)
+        r = await _ler(p, t, numero, None, bib, executor)
         if r.motivo != "sem_script":
-            lido_como = t
+            entrada.chave = f"{fonte}:{numero}:{t}"
+            p.chave = parse_chave(entrada.chave)
             break
-    diagnostico: dict[str, Any] = {
-        "formato": p.formato,
-        "assinatura": p.assinatura[:12],
-        "tipo": lido_como,
-        "parser": f"{r.script}@{r.script_versao}" if r.script else None,
-        "motivo": r.motivo,
-        "erro": r.erro,
-        "dica": _DICAS_ANALISE.get(r.motivo or ""),
-        "traz": {},
-        "avisos": r.avisos[:10],
-        "falta": [],
-    }
-    saida = {"situacao": NAO_LIDA, "diagnostico": diagnostico, "ficha": None}
-    if p.truncado_de:
-        diagnostico["avisos"].append(f"cortado: só os primeiros {len(p.corpo)} bytes foram lidos")
-    if r.motivo == "sem_script":
-        lidos = {
-            s.nome
-            for s in bib.scripts.values()
-            if s.tipo in ([tipo] if tipo else PAGINAS)
-            and (not s.formatos or p.formato in s.formatos)
-        }
-        diagnostico["conhecidos"] = sorted(lidos)
-        if not tipo:
-            diagnostico["dica"] += ". Se é uma petição inicial, mande tipo peticao-inicial"
-        return {**saida, "situacao": NAO_RECONHECIDA}
-    if r.motivo is None and not r.fragmentos:
-        diagnostico |= {"motivo": "sem_dados", "dica": _DICAS_ANALISE["sem_dados"]}
-    if diagnostico["motivo"]:
-        return saida
-    achado = pedido or _numero(r)
-    nome = achado or SEM_NUMERO
-    if not pedido and achado and (problema := problema_cnj(achado)):
-        diagnostico["avisos"].append(f"número do processo: {problema}")
+    return p, r
 
-    def montar() -> dict[str, Any]:
-        regs = _juntar({}, bib, nome, [(entrada, p.chave.fonte, nome, r)])
-        return _ficha(nome, regs, consolidar(list(regs.values()), bib))
 
-    ficha = await asyncio.to_thread(montar)
-    if not achado:
-        ficha["numero"] = None
-        ficha["falta"].insert(
-            0, {"codigo": "numero", "o_que": "o número do processo", "peca": None}
-        )
-    diagnostico["traz"] = {f.tipo: _traz(f.dados) for f in r.fragmentos or []}
-    diagnostico["falta"] = [f["o_que"] for f in ficha["falta"]]
-    return {**saida, "situacao": PARCIAL if ficha["falta"] else COMPLETA, "ficha": ficha}
+def so_do_que_veio(bib: Biblioteca, nome: str, lidos: list[Lido]) -> dict[str, Any] | None:
+    """A ficha só do que chegou nesta chamada. Não recebe conexão: em segredo de justiça, não há
+    como mostrar o que outro mandou (D-233)."""
+    regs = _juntar({}, bib, nome, lidos)
+    if not regs:
+        return None
+    # O que falta num processo em segredo não se resolve pedindo (D-114).
+    return {**_ficha(nome, regs, consolidar(list(regs.values()), bib)), "falta": []}
 
 
 def resumo(teste: dict[str, Any]) -> dict[str, Any]:

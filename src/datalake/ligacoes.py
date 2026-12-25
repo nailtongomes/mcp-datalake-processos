@@ -147,7 +147,7 @@ def achar(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def lidos(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, Any]]:
-    """Os ligados que o próprio conteúdo diz, sem consultar se estão na base (D-232)."""
+    """Os ligados que o próprio conteúdo diz, sem consultar se estão na base (D-233)."""
     return [
         {"numero": x["ligado"], **{k: x[k] for k in ("relacao", "tipo", "certeza")}}
         for x in achar(entidade, consolidado)

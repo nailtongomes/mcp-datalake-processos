@@ -1379,11 +1379,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         acesso: Literal["etiqueta", "geral"] | None = None,
         etiqueta: str | None = None,
         pedidos: Literal["nao", "revisar", "direto"] | None = None,
+        contribuir: bool | None = None,
         nome: str | None = None,
         dias: int | None = None,
         agente: str | None = None,
-        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler", "analisar"]]
-        | None = None,
+        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler"]] | None = None,
         fontes: list[str] | None = None,
         por_dia: int | None = None,
         revogar: bool = False,
@@ -1392,15 +1392,17 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         painel) para um cliente. Só ``cliente`` basta: ele vê os processos com a etiqueta
         cliente_<nome>, atuais e futuros, por 30 ``dias``. ``etiqueta``: outra etiqueta para
         cliente novo. ``acesso="geral"``: a base inteira, em todos os tokens dele; confirme com o
-        curador. ``pedidos``: se pode pedir captura (direto aos robôs ou com revisão). ``nome``:
-        de quem é o token. Para um agente seu, no lugar de cliente: ``agente``, ``permissoes`` e,
-        se quiser, ``fontes`` (tjrn-*; []: todas) e ``por_dia`` (0: sem limite). O segredo aparece
-        uma vez só: fora de logs e canais públicos.
-        Com ``codigo``: renova por ``dias`` a partir de hoje e muda pedidos, nome, permissoes,
-        fontes ou por_dia, sem trocar o token em uso. ``revogar=true``: encerra na hora."""
+        curador. ``pedidos``: se pode pedir captura (direto aos robôs ou com revisão).
+        ``contribuir``: o software dele também manda dados. ``nome``: de quem é.
+        Para um agente seu, no lugar de cliente: ``agente``, ``permissoes`` e, se quiser,
+        ``fontes`` (tjrn-*; []: todas) e ``por_dia`` (0: sem limite). O segredo aparece uma vez:
+        fora de logs.
+        Com ``codigo``: renova por ``dias`` a partir de hoje e muda o que vier, sem trocar
+        o token. ``revogar=true``: encerra na hora."""
         novo = {
             "dias": dias,
             "pedidos": pedidos,
+            "contribuir": contribuir,
             "nome": nome,
             "permissoes": permissoes,
             "fontes": fontes,
@@ -1414,6 +1416,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 )
             novo |= {"dias": 30 if dias is None else dias}
             novo |= {"permissoes": permissoes or [], "fontes": fontes or []}
+            novo |= {"contribuir": bool(contribuir)}
             quem = {"cliente": cliente, "agente": agente, "acesso": acesso, "etiqueta": etiqueta}
             return await postar(ctx, "/v1/compartilhamentos", **quem, **novo)
         if cliente or agente or acesso or etiqueta:

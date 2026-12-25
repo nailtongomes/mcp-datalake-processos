@@ -447,6 +447,12 @@ async def etiquetar(
     return res.rowcount or 0
 
 
+async def em_segredo(conn: AsyncConnection, entidade: str) -> bool:
+    """Alguma fonte diz que o processo corre em segredo de justiça."""
+    q = select(func.json_extract(entidades.c.resumo, "$.campos.segredo_justica"))
+    return bool(await conn.scalar(q.where(entidades.c.entidade == entidade)))
+
+
 async def etiquetas_de(conn: AsyncConnection, nomes: list[str]) -> dict[str, list[str]]:
     saida: dict[str, list[str]] = {n: [] for n in nomes}
     if not nomes:

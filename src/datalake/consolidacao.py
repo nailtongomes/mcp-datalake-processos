@@ -45,6 +45,7 @@ from .biblioteca import (
     RegraIndicador,
     ler_caminho,
 )
+from .chaves import FONTE_USUARIO
 
 _NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
@@ -1115,6 +1116,44 @@ def _so_novidade(
 
 
 def consolidar(
+    registros: list[Registro],
+    bib: Biblioteca,
+    resolucoes: dict[str, dict[str, Any]] | None = None,
+    anotacoes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A ficha do que as fontes trazem. O arquivo que um usuário anexou é lido à parte e só
+    preenche o que ficou vazio: alterado, não chega perto do dado do tribunal (D-233)."""
+    anexos = [r for r in registros if r.fonte == FONTE_USUARIO]
+    if not anexos:
+        return _consolidar(registros, bib, resolucoes, anotacoes)
+    fontes = [r for r in registros if r.fonte != FONTE_USUARIO]
+    ficha = _consolidar(fontes, bib, resolucoes, anotacoes)
+    dos_anexos = _consolidar(anexos, bib)
+    for nome, info in dos_anexos["campos"].items():
+        ficha["campos"].setdefault(nome, info)
+    # O endereço do processo nos sistemas decide aonde o robô vai: não sai de um anexo.
+    cheias = {
+        nome
+        for nome, itens in dos_anexos["listas"].items()
+        if itens and nome != "acessos" and not ficha["listas"].get(nome)
+    }
+    ficha["listas"] |= {nome: dos_anexos["listas"][nome] for nome in cheias}
+    for nome, info in dos_anexos["indicadores"].items():
+        if info.get("lista") in cheias:
+            ficha["indicadores"].setdefault(nome, info)
+    if bib.marcos and bib.marcos.lista in cheias:
+        ficha["marcos"] = dos_anexos["marcos"]
+    ficha["fontes"] = sorted({*ficha["fontes"], FONTE_USUARIO})
+    # O que só o anexo trouxe continua valendo a pena pedir ao tribunal.
+    das_pecas = {t for p in bib.pecas.values() for t in p.tipos}
+    so_anexo = ({r.tipo for r in anexos} - {r.tipo for r in fontes}) & das_pecas
+    if parciais := sorted({*ficha.get("parciais", []), *so_anexo}):
+        ficha["parciais"] = parciais
+    ficha["financeiro"] = _financeiro(ficha["campos"], ficha["indicadores"], ficha["anotacoes"])
+    return ficha
+
+
+def _consolidar(
     registros: list[Registro],
     bib: Biblioteca,
     resolucoes: dict[str, dict[str, Any]] | None = None,

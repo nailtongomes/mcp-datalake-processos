@@ -139,13 +139,14 @@ Object.assign(OPERACAO, {
       <label class="opcao"><input type="radio" name="acesso" value="geral"> Visão geral: a base inteira</label>
       <p class="apagado" id="acessoInfo"></p>
       <label>Pedidos de captura <select id="modoPedidos"><option value="direto">vão direto aos robôs</option><option value="revisar" selected>passam pela sua revisão</option><option value="nao">não pode pedir</option></select></label>
+      <label class="opcao"><input type="checkbox" id="contribuiToken"> É um software que também manda dados (contribuidor)</label>
       <label>Validade <select id="diasToken"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365" selected>1 ano</option></select></label>
       <details><summary>Mais opções</summary>
         <label>Etiqueta (cliente novo) <input id="etiquetaToken" list="etiquetasConhecidas" size="22" placeholder="cliente_nome"></label>
         <label>Nome do token <input id="nomeToken" size="22" maxlength="80" placeholder="ERP, Claude, painel"></label></details>
       <button class="primario" id="emitirToken">Criar acesso</button>
       <div id="segredo" aria-live="polite"></div></div>
-      <div class="cartao"><h3>Tokens</h3><div id="ativos"></div></div>`);
+      <div class="cartao"><h3>Tokens</h3><div id="ativos"></div><div id="contribuicoes"></div></div>`);
     const doCliente = () => $("destinoToken").value.trim();
     const geral = () => document.querySelector('input[name="acesso"]:checked').value === "geral";
     const explicar = () => {
@@ -161,10 +162,17 @@ Object.assign(OPERACAO, {
       if (!$("ativos")) return;
       const linha = (t, vencido) => `<tr><td>#${t.id} <b>${esc(t.cliente)}</b>${t.nome ? `<br><span class="apagado">${esc(t.nome)}</span>` : ""}</td>
         <td>${vencido ? '<span class="chip conflito">vencido</span>' : t.vencendo ? `<span class="chip conflito">${t.dias_restantes === 0 ? "vence hoje" : `vence em ${t.dias_restantes} dia(s)`}</span>` : ""} ${new Date(t.expira * 1000).toLocaleDateString("pt-BR")}<br><span class="apagado">${t.usos} chamadas</span>${(t.aplicativos || []).map((a) => `<div>${esc(a.aplicativo)} <span class="apagado">${esc(a.destino)}, desde ${new Date(a.criada_em * 1000).toLocaleDateString("pt-BR")}</span> <button class="mini" data-desligar="${a.id}" data-nome="${esc(a.aplicativo)}">desligar</button></div>`).join("")}</td>
-        <td><select data-pedidos="${t.id}" title="pedidos de captura">${[["direto", "direto"], ["revisar", "com revisão"], ["nao", "não pede"]].map(([v, r]) => `<option value="${v}" ${v === t.pedidos ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+        <td><select data-pedidos="${t.id}" title="pedidos de captura">${[["direto", "direto"], ["revisar", "com revisão"], ["nao", "não pede"]].map(([v, r]) => `<option value="${v}" ${v === t.pedidos ? "selected" : ""}>${r}</option>`).join("")}</select>
+          <label class="opcao" title="o software dele manda o que obteve, em /v1/contribuicoes"><input type="checkbox" data-contribuir="${t.id}" ${t.contribuir ? "checked" : ""}> contribui</label></td>
         <td><button class="mini" data-renovar="${t.id}" title="mais 1 ano a partir de hoje, com o mesmo token">Renovar</button> <button class="mini" data-revogar="${t.id}">Revogar</button></td></tr>`;
       const linhas = [...ativos.map((t) => linha(t, false)), ...vencidos.map((t) => linha(t, true))].join("");
       $("ativos").innerHTML = linhas ? `<table><thead><tr><th>Cliente</th><th>Validade</th><th>Pedidos</th><th></th></tr></thead><tbody>${linhas}</tbody></table>` : "Nenhum token emitido.";
+      // As chamadas dos softwares que mandam dados: o que entrou de cada uma, e como tirar.
+      const feitas = [...ativos, ...vencidos].some((t) => t.contribuir) ? (await api("/v1/contribuicoes?limite=20")).contribuicoes : [];
+      if (!$("contribuicoes")) return;
+      $("contribuicoes").innerHTML = feitas.length ? `<details><summary>O que os softwares mandaram</summary><table>${feitas.map((x) => `<tr><td><b>${esc(x.autor.replace("leitor@", ""))}</b> · ${esc(x.nome)}<br><span class="apagado">${data(x.criado_em)}</span></td>
+        <td>${x.desfeito_em ? "desfeita" : `${x.contagem.na_ficha} na ficha${x.contagem.pendentes ? `, ${x.contagem.pendentes} para conserto` : ""} · ${x.contagem.processos} processo(s)`}</td>
+        <td>${x.desfeito_em ? "" : `<button class="mini" data-desfazer="${esc(x.codigo)}">desfazer</button>`}</td></tr>`).join("")}</table></details>` : "";
     };
     $("emitirToken").onclick = async () => {
       const cliente = doCliente(); erro();
@@ -172,14 +180,14 @@ Object.assign(OPERACAO, {
       if (geral() && !confirm("Dar a " + cliente + " a visão da base inteira?")) return;
       $("emitirToken").disabled = true;
       try {
-        const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value,
+        const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value, contribuir: $("contribuiToken").checked,
           ...(geral() ? {acesso: "geral"} : {}), ...(!geral() && !$("etiquetaToken").disabled && $("etiquetaToken").value.trim() ? {etiqueta: $("etiquetaToken").value.trim()} : {}),
           ...($("nomeToken").value.trim() ? {nome: $("nomeToken").value.trim()} : {})});
         if (!clientes.includes(cliente)) await OPERACAO.visoes(); else await reler();
         $("segredo").innerHTML = `<p><b>Acesso #${r.id} de ${esc(cliente)}.</b> O código aparece só agora: copie a mensagem e envie por um canal seguro.</p>
           <textarea readonly rows="11" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar mensagem</button>
           <textarea readonly rows="1" id="valorToken" aria-label="Código de acesso" style="min-height:0;margin-top:10px"></textarea><button id="copiarToken">Copiar só o código</button> <button id="ocultarToken">Ocultar</button>`;
-        $("valorToken").value = r.token; $("valorConexao").value = conexao(r.token);
+        $("valorToken").value = r.token; $("valorConexao").value = (r.contribuir ? conexaoSoftware : conexao)(r.token);
         $("copiarToken").onclick = () => copiarDe($("copiarToken"), $("valorToken"));
         $("copiarConexao").onclick = () => copiarDe($("copiarConexao"), $("valorConexao"));
         $("ocultarToken").onclick = () => { $("segredo").replaceChildren(); };
@@ -201,9 +209,18 @@ Object.assign(OPERACAO, {
       } catch(e) { erro(e); }
     };
     $("ativos").onchange = async ev => {
-      const id = ev.target.dataset.pedidos; if (!id) return; erro();
-      try { await enviar("/v1/compartilhamentos/" + id, {pedidos: ev.target.value}, "PATCH"); } catch(e) { erro(e); }
+      const {pedidos, contribuir} = ev.target.dataset; if (!pedidos && !contribuir) return; erro();
+      try { await enviar("/v1/compartilhamentos/" + (pedidos || contribuir), pedidos ? {pedidos: ev.target.value} : {contribuir: ev.target.checked}, "PATCH"); } catch(e) { erro(e); }
       await reler().catch(erro);
+    };
+    $("contribuicoes").onclick = async ev => {
+      const codigo = ev.target.dataset.desfazer; if (!codigo) return; erro();
+      try {
+        const rota = `/v1/contribuicoes/${codigo}/desfazer`, sai = await enviar(rota, {});
+        if (!confirm(`Tirar da base ${sai.contagem.capturas} item(ns) desta chamada? ${sai.somem} processo(s) só existem por ela. Não tem volta.`)) return;
+        while ((await enviar(rota, {aplicar: true})).restam);
+        await reler();
+      } catch(e) { erro(e); }
     };
     $("destinoToken").oninput = () => { $("segredo").replaceChildren(); document.querySelector('input[name="acesso"][value="etiqueta"]').checked = true; explicar(); };
     $("etiquetaToken").oninput = explicar;

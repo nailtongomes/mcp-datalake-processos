@@ -26,15 +26,6 @@ SEM_CONFERIR = 1024 * 1024  # daqui em diante, só com um código que vale
 MINIMO_POR_SEGUNDO = 1024  # depois da folga, abaixo disso a conexão está parada, não lenta
 
 
-ANALISE = "/v1/analises/ficha"
-
-
-def teto(settings: Settings, caminho: str) -> int:
-    """O maior corpo que a rota recebe. A análise sem gravar tem o dela (D-233)."""
-    geral = settings.max_requisicao_bytes
-    return min(geral, settings.analise_max_bytes) if caminho == ANALISE else geral
-
-
 class Interrompida(Exception):
     def __init__(self, status: int, detalhe: str) -> None:
         super().__init__(detalhe)
@@ -75,9 +66,9 @@ class Porteiro:
                 raise Interrompida(408, "o corpo da requisição não chegou inteiro a tempo") from exc
             recebido += len(parte.get("body") or b"")
             acabou = parte["type"] != "http.request" or not parte.get("more_body")
-            maximo = teto(self.settings, scope["path"])
-            if recebido > maximo:
-                raise Interrompida(413, f"requisição maior que {maximo} bytes")
+            teto = self.settings.max_requisicao_bytes
+            if recebido > teto:
+                raise Interrompida(413, f"requisição maior que {teto} bytes")
             if recebido > SEM_CONFERIR and not conferido:
                 if not await self._tem_codigo(scope):
                     raise Interrompida(401, "envie Authorization: Bearer <token>")

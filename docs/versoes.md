@@ -2,34 +2,31 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
-## 0.35.0 • Analisar sem gravar
+## 0.35.0 • O software que contribui
 
-Decisões: D-232 e D-233. Resolve a issue 94.
+Decisões: D-232 e D-233. Resolve a issue 94 com uma solução diferente da pedida: o que chega fica guardado e melhora a base.
 
-### Uma página entra, a ficha sai
+### Conecte o seu software
 
-- `POST /v1/analises/ficha` recebe HTML, texto ou JSON e devolve a ficha no formato `simples`. Nada do que veio é gravado, e a base não é
-  consultada.
-- A resposta diz a `situacao` (completa, parcial, não lida ou não reconhecida), que parser leu e o que faltou.
+- **Mande e receba na hora:** um software de gestão manda até 30 páginas ou publicações por chamada, em `POST /v1/contribuicoes`, e
+  recebe a ficha de cada processo com tudo o que a base sabe. O passo a passo está no
+  [README](../README.md#conectar-um-software-como-contribuidor).
+- **Permissão nova, em Clientes › Acessos:** marque **É um software que também manda dados** ao criar, ou **contribui** num token que
+  já existe. O código não muda.
+- **Nada se perde:** o que nenhum parser lê fica guardado e entra na fila de conserto, com o motivo.
+- **Cota:** 90 itens por minuto para cada usuário do software e 900 para o software inteiro.
+- **Desfazer:** cada chamada tem um código. O software desfaz as dele; você, qualquer uma, embaixo dos tokens.
 
-### Um acesso que só faz isso
+### Cuidados
 
-- Em **Clientes › Acessos › Agentes de IA**, marque **Só analisar**. O token não lê, não busca e não grava.
-- Limites próprios: 2 MB por chamada, 30 por minuto e, se você quiser, por dia e por fonte.
-
-### O que nenhum parser leu
-
-A telemetria conta, por sistema, as páginas analisadas que não foram reconhecidas. Só o número. Com cinco do mesmo sistema, vira melhoria
-em **Operação › Saúde**.
-
-### Prévia mais completa
-
-A prévia de `POST /v1/testes/captura` agora mostra também intimações com prazo, audiências e processos ligados.
+- **Segredo de justiça:** a resposta traz só o que veio na chamada, e o processo não entra na carteira do software.
+- **Arquivo anexado por usuário:** só preenche o que falta, aparece como `enviado-por-usuario` e nunca passa por cima do tribunal.
+- **Termos de uso:** o software precisa avisar os usuários de que os dados também alimentam esta base. Há um texto pronto no README.
 
 ### Atualização
 
-Faça o backup, baixe a imagem e suba. Sem migração. Três variáveis novas, opcionais: `DATALAKE_ANALISE_MAX_BYTES`,
-`DATALAKE_ANALISE_POR_MINUTO` e `DATALAKE_ANALISE_CONTAR`.
+Faça o backup, baixe a imagem e suba. Roda sozinha uma migração, a 0030, que acrescenta uma coluna aos acessos. Duas variáveis novas,
+opcionais: `DATALAKE_CONTRIBUICAO_POR_USUARIO` (90) e `DATALAKE_CONTRIBUICAO_POR_SOFTWARE` (900). Quem já é cliente continua só lendo.
 
 ## 0.34.0 • O caso inteiro
 
