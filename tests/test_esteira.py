@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from .conftest import Cliente, cabecalho, fixture_texto
 
@@ -71,11 +72,6 @@ def test_novo_limpo_e_consumo(cliente: Cliente) -> None:
 
     # Entidade sem máscara cai na mesma nota.
     assert cliente.get("/v1/entidades/08012341220248200001", "leitor_a").status_code == 200
-
-    feed = cliente.get("/v1/limpos?limite=1", "ia").json()
-    assert len(feed["itens"]) == 1
-    resto = cliente.get(f"/v1/limpos?desde={feed['proximo']}", "ia").json()
-    assert len(resto["itens"]) == 1 and resto["itens"][0]["id"] > feed["proximo"]
 
 
 def test_repetido_sem_mudanca_e_nova_versao(cliente: Cliente) -> None:
@@ -203,10 +199,13 @@ def test_classificacao_externa(cliente: Cliente) -> None:
     # Reservado: não sai de novo para outro agente.
     assert cliente.post(f"/v1/grupos/{grupo['id']}/reservar", "ia").json()["itens"] == []
 
-    ruim = cliente.post(
-        f"/v1/brutos/{item['id']}/classificacao", "ia", json={"dados": {"numero": "x"}}
-    )
-    assert ruim.status_code == 422
+    def devolver(dados: dict[str, Any]) -> dict[str, Any]:
+        corpo = {"itens": [{"bruto_id": item["id"], "dados": dados}], "autor": "n8n-claude"}
+        r = cliente.post("/v1/pendencias/devolver", "ia", json=corpo)
+        assert r.status_code == 200, r.text
+        return dict(r.json()["itens"][0])
+
+    assert not devolver({"numero": "x"})["ok"]
 
     dados = {
         "numero": CNJ,
@@ -214,19 +213,13 @@ def test_classificacao_externa(cliente: Cliente) -> None:
         "orgao_julgador": "3ª Vara Cível",
         "partes": [{"polo": "ativo", "nome": "MARIA DE TESTE"}],
     }
-    ok = cliente.post(
-        f"/v1/brutos/{item['id']}/classificacao", "ia", json={"dados": dados, "autor": "n8n-claude"}
-    )
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["estado"] == "limpo"
+    assert devolver(dados)["estado"] == "limpo"
     versao = cliente.get(f"/v1/chaves/{CAPA}/versoes", "ia").json()["versoes"][0]
     assert versao["script"] == {"nome": "externo:n8n-claude", "versao": 0}
     assert cliente.get("/v1/grupos", "ia").json()["grupos"] == []
-    # Não pendente: 409.
-    de_novo = cliente.post(f"/v1/brutos/{item['id']}/classificacao", "ia", json={"dados": dados})
-    assert de_novo.status_code == 409
+    assert not devolver(dados)["ok"]  # não está mais pendente
     acoes = [a["acao"] for a in cliente.get("/v1/auditoria").json()["itens"]]
-    assert "classificacao_externa" in acoes and "reservar" in acoes
+    assert "devolver_lote" in acoes and "reservar" in acoes
 
 
 def test_descartar_pendencia(cliente: Cliente) -> None:
@@ -270,22 +263,21 @@ def test_versao_igual_com_codigo_diferente_e_recusada(cliente: Cliente, pacote: 
 
 def test_escopo_por_cliente(cliente: Cliente) -> None:
     cliente.enviar(CAPA, HTML, clientes=["a"])
-    cliente.enviar(PUB, DJEN, clientes=["b"])
     cliente.processar()
-    tipos_a = [x["tipo"] for x in cliente.get("/v1/limpos", "leitor_a").json()["itens"]]
-    tipos_b = [x["tipo"] for x in cliente.get("/v1/limpos", "leitor_b").json()["itens"]]
-    assert tipos_a == ["capa"] and tipos_b == ["publicacao"]
-    assert "pendentes" not in cliente.get(f"/v1/entidades/{CNJ}", "leitor_a").json()
+    ficha = f"/v1/entidades/{CNJ}"
+    assert "pendentes" not in cliente.get(ficha, "leitor_a").json()
+    assert cliente.get(ficha, "leitor_b").status_code == 404
     # Outro robô captura a mesma chave para o cliente b: o acesso se acumula.
     cliente.enviar(CAPA, HTML, clientes=["b"])
-    assert len(cliente.get("/v1/limpos", "leitor_b").json()["itens"]) == 2
+    assert cliente.get(ficha, "leitor_b").json()["tipos"] == ["capa"]
+    assert cliente.get(ficha, "leitor_a").status_code == 200
 
 
 def test_papeis(cliente: Cliente) -> None:
     h = cliente.http
-    assert h.get("/v1/limpos").status_code == 401
-    assert h.get("/v1/limpos", headers={"Authorization": "Bearer errado"}).status_code == 401
-    assert h.get("/v1/limpos", headers=cabecalho("robo")).status_code == 403
+    assert h.get("/v1/entidades").status_code == 401
+    assert h.get("/v1/entidades", headers={"Authorization": "Bearer errado"}).status_code == 401
+    assert h.get("/v1/entidades", headers=cabecalho("robo")).status_code == 403
     corpo = {"chave": CAPA, "conteudo": HTML}
     assert h.post("/v1/brutos", json=corpo, headers=cabecalho("leitor_a")).status_code == 403
     assert h.get("/v1/grupos", headers=cabecalho("leitor_a")).status_code == 403

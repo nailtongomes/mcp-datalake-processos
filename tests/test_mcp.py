@@ -74,7 +74,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     # Curador e cliente têm outras; a lista mostra só o que o token pode chamar (D-107).
     so_de_outros = {
-        "amostras_recentes",
         "compartilhar",
         "consultar_sql",
         "decidir_proposta",
@@ -115,8 +114,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "salvar_referencia",
         "listar_referencias",
         "ver_operacao",
-        "abrir_plantao",
-        "amostras_recentes",
         "listar_sinais",
         "consultar_script",
         "buscar_processos",
@@ -275,7 +272,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "propor_script",
             "decidir_proposta",
             "classificar_processos",
-            "abrir_plantao",
             "reportar_problema",
             "decidir_pendencia",
             "reanalisar",

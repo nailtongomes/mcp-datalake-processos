@@ -109,37 +109,6 @@ def _limpo(linha: Any) -> dict[str, Any]:
     }
 
 
-async def listar_limpos(
-    conn: AsyncConnection,
-    *,
-    cliente: str | None,
-    desde: int = 0,
-    tipo: str | None = None,
-    fonte: str | None = None,
-    entidade: str | None = None,
-    limite: int = 100,
-) -> dict[str, Any]:
-    """Fila incremental para jobs: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez."""
-    q = (
-        select(*_COLS_LIMPO)
-        .join(brutos, brutos.c.id == limpos.c.bruto_id)
-        .where(limpos.c.id > desde)
-        .order_by(limpos.c.id)
-        .limit(limite)
-    )
-    for coluna, valor in (
-        (limpos.c.tipo, tipo),
-        (limpos.c.fonte, fonte),
-        (limpos.c.entidade, entidade),
-    ):
-        if valor:
-            q = q.where(coluna == valor)
-    if (escopo := _escopo(cliente)) is not None:
-        q = q.where(escopo)
-    itens = [_limpo(linha) for linha in (await conn.execute(q)).all()]
-    return {"itens": itens, "proximo": itens[-1]["id"] if itens else desde}
-
-
 async def nota_entidade(
     conn: AsyncConnection, entidade: str, *, cliente: str | None, bib: Biblioteca
 ) -> dict[str, Any]:
@@ -911,3 +880,73 @@ async def fontes_incompletas(
         "itens": itens[inicio : inicio + limite],
         "proximo": inicio + limite if inicio + limite < len(itens) else None,
     }
+
+
+# O motivo é o último registrado pelo grupo. Não reproduzir erros ou conteúdo externo.
+_ORIENTACOES = {
+    "sem_script": (
+        "Nenhum parser reconheceu a captura",
+        "Confira o formato e as regras de reconhecimento",
+    ),
+    "sem_schema": ("Tipo sem schema", "Confira o tipo enviado e a biblioteca"),
+    "ambiguo": ("Mais de um parser reconheceu a captura", "Compare as regras de reconhecimento"),
+    "excecao": ("Falha de execução", "Confira o erro e reproduza com a amostra mascarada"),
+    "timeout": ("Tempo de execução excedido", "Investigue o custo do parser na amostra"),
+    "schema_invalido": ("Saída incompatível com o schema", "Compare campos e tipos com o schema"),
+    "entidade_divergente": (
+        "Identidade divergente",
+        "Verifique a chave e a origem antes de reprocessar",
+    ),
+    "implausivel": ("Dados em quarentena", "Confira se a página contém erro ou sessão expirada"),
+    "cnj_invalido": ("Número CNJ inválido", "Confira o número na fonte de origem"),
+}
+_RISCO_IDENTIDADE = ("entidade_divergente", "cnj_invalido")
+
+
+async def grupos_presos(conn: AsyncConnection, limite: int) -> dict[str, Any]:
+    g, b = grupos.c, brutos.c
+    risco = case((g.motivo.in_(_RISCO_IDENTIDADE), 1), else_=0)
+    volume = func.count()
+    q = (
+        select(
+            g.id,
+            g.fonte,
+            g.tipo,
+            g.formato,
+            g.motivo,
+            volume.label("itens"),
+            func.count().over().label("total"),
+            func.sum(volume).over().label("retidos"),
+        )
+        .select_from(grupos.join(brutos, b.grupo_id == g.id))
+        .where(b.estado.in_(estados.PENDENTES))
+        .group_by(g.id, g.fonte, g.tipo, g.formato, g.motivo)
+        .order_by(risco.desc(), volume.desc(), func.min(b.recebido_em), g.id)
+        .limit(limite)
+    )
+    linhas = (await conn.execute(q)).all()
+    pendencias = []
+    for r in linhas:
+        causa, acao = _ORIENTACOES.get(r.motivo, ("Motivo desconhecido", "Confira a amostra"))
+        pendencias.append(
+            dict(
+                grupo_id=r.id,
+                fonte=r.fonte,
+                tipo=r.tipo,
+                formato=r.formato,
+                itens=r.itens,
+                prioridade="alta" if r.motivo in _RISCO_IDENTIDADE else "normal",
+                ultimo_motivo=r.motivo,
+                causa_provavel=causa,
+                acao=acao,
+                proxima_chamada=dict(
+                    ferramenta="pendencias",
+                    argumentos=dict(grupo_id=r.id, n=2, sanitizar=True),
+                ),
+            )
+        )
+    return dict(
+        total_grupos=linhas[0].total if linhas else 0,
+        retidos=linhas[0].retidos if linhas else 0,
+        grupos=pendencias,
+    )

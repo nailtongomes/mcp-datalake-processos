@@ -24,7 +24,6 @@ from .. import (
     backup,
     pedidos,
     profundidade,
-    radar,
     remoto,
     sinais,
     telemetria,
@@ -32,7 +31,7 @@ from .. import (
 )
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
-from ..config import Settings
+from ..config import DIA, Settings
 from ..db import disco_cheio
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
@@ -91,7 +90,6 @@ async def _anotar_lenta(servicos: Servicos, lenta: dict[str, Any]) -> None:
 
 
 async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
-    intervalo = servicos.settings.manutencao_intervalo_seconds
     while not parar.is_set():
         try:
             resultado = await descartar_corpos(servicos.db)
@@ -111,13 +109,13 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
                 await _auditar_sistema(servicos, "backup", {"arquivo": feito["arquivo"]})
             except Exception:
                 log.exception("falha no backup")
-        espera = intervalo
+        espera = DIA
         try:
             if fora := await asyncio.to_thread(remoto.rotina, servicos.settings):
                 log.info("backup remoto: %s", fora)
                 await _auditar_sistema(servicos, "backup_remoto", fora)
         except Exception as exc:
-            espera = min(intervalo, 3600)  # rede ou chave: tenta de novo em uma hora
+            espera = 3600  # rede ou chave: tenta de novo em uma hora
             log.error("falha no backup remoto: %s", exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(parar.wait(), espera)
@@ -137,9 +135,7 @@ def create_app(
         await pilha.enter_async_context(mcp.session_manager.run())
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
-        if tarefas and (settings.radar_diario or settings.plantao_diario):
-            rodando.append(asyncio.create_task(radar.agendar(servicos.db, parar)))
-        if tarefas and settings.worker_enabled:
+        if tarefas:
             rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
             rodando.append(asyncio.create_task(obter.laco(servicos, parar)))

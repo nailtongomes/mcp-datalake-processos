@@ -28,35 +28,14 @@ from ..entradas import (
 )
 from .apoio import Contexto, auditar
 
+ESPERA_MAXIMA = 30  # segundos que o robô aguarda por pedido novo na mesma chamada
+
 
 def registrar(app: FastAPI, c: Contexto) -> None:
     servicos = c.servicos
-    settings = c.settings
     robo = c.robo
     navegador = c.navegador
     ia = c.ia
-
-    @app.get("/v1/pedidos/catalogo", tags=["pedidos"])
-    async def catalogo_pedidos(_: Identidade = navegador) -> dict[str, Any]:
-        """Peças que se podem pedir e os sistemas de cada tribunal (do pacote)."""
-        bib = servicos.biblioteca
-        return {
-            "pecas": {
-                n: {
-                    "tipos": list(p.tipos),
-                    "item": dict(p.item),
-                    "alvo": p.alvo,
-                    **({"por_tipo": {t: dict(i) for t, i in p.por_tipo}} if p.por_tipo else {}),
-                    **({"exceto_fontes": list(p.exceto_fontes)} if p.exceto_fontes else {}),
-                }
-                for n, p in sorted(bib.pecas.items())
-            },
-            "tribunais": {
-                t: [{k: v for k, v in vars(r).items() if v not in (None, ())} for r in rotas]
-                for t, rotas in sorted(bib.tribunais.items())
-            },
-            "sistemas": dict(sorted(bib.sistemas.items())),
-        }
 
     async def _carteira_do_leitor(corpo: PedidosIn, ident: Identidade) -> str | None:
         """Leitor pede para a própria carteira (D-71): os processos ganham a etiqueta de uma
@@ -219,7 +198,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """O worker logado num sistema pega um bloco. Atender = enviar a captura pelo
         ``POST /v1/brutos`` (o pedido fecha sozinho); não deu = ``/responder``. Com ``espera``,
         a chamada aguarda até esse tempo por pedido novo em vez de o robô consultar em laço."""
-        prazo = time.monotonic() + min(corpo.espera, settings.pedidos_espera_max_seconds)
+        prazo = time.monotonic() + min(corpo.espera, ESPERA_MAXIMA)
         while True:
             evento = servicos.sinal_pedidos.atual()
             itens = await c.reservar(
@@ -232,7 +211,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 pausa = next((p for p in parou if p["sistema"] == corpo.sistema), None)
                 return {
                     "pedidos": itens,
-                    "reserva_seconds": settings.pedidos_reserva_seconds,
+                    "reserva_seconds": pedidos.RESERVA_SEGUNDOS,
                     **({"pausa": pausa} if pausa else {}),
                 }
             with contextlib.suppress(TimeoutError):
@@ -255,7 +234,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     corpo.resultado,
                     corpo.sistema,
                     corpo.motivo,
-                    settings.pedidos_max_tentativas,
                     ident.quem,
                     so_de=ident.quem if ident.agente else None,
                 )
@@ -278,7 +256,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         """Saúde da fila: por estado, filas por sistema e tempo até atender."""
         async with servicos.db.escrita() as conn:  # varre reservas vencidas antes de contar
-            await pedidos.varrer(conn, time.time(), settings.pedidos_max_tentativas)
+            await pedidos.varrer(conn, time.time())
         async with servicos.db.leitura() as conn:
             return await pedidos.resumo(conn, dias * 86_400)
 

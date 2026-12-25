@@ -110,25 +110,25 @@ class Datalake:
 
     def andamentos(self, numero: str, **filtros: Any) -> Iterator[dict[str, Any]]:
         """Do mais novo para o mais antigo. Filtros: lista, q, desde, ate."""
-        antes = None
+        depois = None
         while True:
             pagina = self._ler(
-                f"/v1/entidades/{numero}/andamentos", limite=200, antes_de=antes, **filtros
+                f"/v1/entidades/{numero}/andamentos", limite=200, depois_de=depois, **filtros
             )
             yield from pagina["itens"]
-            antes = pagina["proximo"]
-            if not antes:
+            depois = pagina["proximo"]
+            if not depois:
                 return
 
-    def mudancas(self, desde: int = 0, **filtros: Any) -> tuple[list[dict[str, Any]], int]:
+    def mudancas(self, depois_de: int = 0, **filtros: Any) -> tuple[list[dict[str, Any]], int]:
         """Eventos depois do cursor e o cursor novo. Guarde o cursor só depois de tratar."""
         itens: list[dict[str, Any]] = []
         while True:
-            pagina = self._ler("/v1/eventos", desde=desde, limite=1000, **filtros)
+            pagina = self._ler("/v1/eventos", depois_de=depois_de, limite=1000, **filtros)
             itens += pagina["itens"]
-            desde = pagina["proximo"]
+            depois_de = pagina["proximo"]
             if len(pagina["itens"]) < 1000:
-                return itens, desde
+                return itens, depois_de
 
     def obter(
         self, numeros: list[str], pecas: list[str] | None = None, **opcoes: Any
@@ -209,7 +209,7 @@ def executar(d: Datalake, args: argparse.Namespace) -> Any:
         filtros = {"lista": args.lista, "q": args.q, "desde": args.desde, "ate": args.ate}
         return list(d.andamentos(_numero(args.cnj), **filtros))
     if args.comando == "mudancas":
-        itens, proximo = d.mudancas(args.desde)
+        itens, proximo = d.mudancas(args.depois_de)
         return {"itens": itens, "proximo": proximo}
     if args.comando == "solicitar":
         return d.solicitar([_numero(args.cnj)], args.pecas)
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--desde", help="AAAA-MM-DD")
     p.add_argument("--ate", help="AAAA-MM-DD")
     p = sub.add_parser("mudancas", help="O que mudou depois do cursor")
-    p.add_argument("--desde", type=int, default=0, help="o proximo da chamada anterior")
+    p.add_argument("--depois-de", type=int, default=0, help="o proximo da chamada anterior")
     p = sub.add_parser("solicitar", help="PEDE uma captura")
     p.add_argument("cnj")
     p.add_argument("pecas", nargs="+", help="dados, peticao_inicial, copia_integral")

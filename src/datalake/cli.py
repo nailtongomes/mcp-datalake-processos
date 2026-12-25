@@ -375,7 +375,7 @@ def _ferramentas(_: argparse.Namespace) -> int:
     from .config import Settings
 
     # Montar o servidor é o que declara as ferramentas.
-    criar_servidor_mcp(create_app(Settings(tokens=[], worker_enabled=False), tarefas=False))
+    criar_servidor_mcp(create_app(Settings(tokens=[]), tarefas=False))
     print(em_markdown(), end="")
     return 0
 
@@ -384,7 +384,7 @@ def _openapi(_: argparse.Namespace) -> int:
     from .api.app import create_app
     from .config import Settings
 
-    app = create_app(Settings(tokens=[], worker_enabled=False), tarefas=False)
+    app = create_app(Settings(tokens=[]), tarefas=False)
     print(json.dumps(app.openapi(), ensure_ascii=False, indent=1))
     return 0
 

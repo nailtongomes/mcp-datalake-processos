@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from ... import conhecimento, consultas, eventos
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..auth import Identidade
-from ..entradas import FrescorIn
+from ..entradas import Continuar, FrescorIn
 from .apoio import Contexto, chave_da_pessoa
 from .filtros import FiltroQuery
 
@@ -21,30 +21,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     consulta = c.consulta
     leitor = c.leitor
     todos = c.todos
-
-    @app.get("/v1/limpos", tags=["consumo"])
-    async def limpos(
-        desde: int = 0,
-        tipo: str | None = None,
-        fonte: str | None = None,
-        entidade: str | None = None,
-        limite: int = Query(100, ge=1, le=1000),
-        ident: Identidade = leitor,
-    ) -> dict[str, Any]:
-        """Fila incremental: guarde ``proximo`` e chame de novo com ``desde=proximo``."""
-
-        async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            return await consultas.listar_limpos(
-                conn,
-                cliente=ident.escopo,
-                desde=desde,
-                tipo=tipo,
-                fonte=fonte,
-                entidade=entidade,
-                limite=limite,
-            )
-
-        return await servicos.db.num_passo(ler)
 
     def tipos_de_evento(tipo: str | None, ident: Identidade) -> list[str]:
         tipos = [t.strip() for t in (tipo or "").split(",") if t.strip()]
@@ -91,7 +67,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.get("/v1/eventos", tags=["consumo"])
     async def ver_eventos(
-        desde: int = Query(0, ge=0, description="cursor: o ``proximo`` da chamada anterior"),
+        depois_de: Continuar = 0,
+        desde: int = Query(0, ge=0, include_in_schema=False),  # o nome antigo (D-239)
         desde_data: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
         tipo: str | None = Query(
             None,
@@ -102,19 +79,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         pessoa: str | None = Query(None, max_length=140, description="cpf:, cnpj: ou oab:"),
         etiqueta: str | None = Query(None, max_length=80),
         limite: int = Query(200, ge=1, le=1000),
-        recentes: bool = Query(
-            False, description="mais novos primeiro (painel); feed: deixe false"
-        ),
-        antes_de: int | None = Query(
-            None, ge=1, description="mais antigos que este: o ``anterior`` recebido"
-        ),
+        recentes: bool = Query(False, description="mais novos primeiro; feed: deixe false"),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """O que mudou (D-66): processo novo, ficha que enriqueceu, campo que mudou, marco,
         andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
         varredura; para o cliente, também o pedido dele que terminou (``pedido_concluido``, D-108).
-        Feed incremental: guarde ``proximo`` e chame de novo com ``desde``. Para ler de trás para a
-        frente, ``recentes=true`` e depois ``antes_de`` = ``anterior``, até vir nulo."""
+        Guarde ``proximo`` e chame de novo com ``depois_de``: no feed, ele nunca vem nulo. Com
+        ``recentes=true``, lê do mais novo para o mais antigo, até ``proximo`` vir nulo."""
         tipos = tipos_de_evento(tipo, ident)
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
@@ -124,15 +96,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             return await eventos.listar(
                 conn,
                 cliente=ident.escopo,
-                desde=desde,
+                depois_de=depois_de or desde,
                 desde_data=desde_data,
                 tipos=tipos,
                 entidade=normalizar_entidade(entidade) if entidade else None,
                 pessoa=chave_da_pessoa(pessoa) if pessoa else None,
                 etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
                 limite=limite,
-                recentes_primeiro=recentes,
-                antes_de=antes_de,
+                recentes=recentes,
             )
 
         return await servicos.db.num_passo(ler)

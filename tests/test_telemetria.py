@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from datalake import backup, telemetria
+from datalake.api.rotas import apoio
 from datalake.config import Settings
 from datalake.db import head_revision
 
@@ -25,8 +26,8 @@ HTML_NOVO = """<html><body><section class="capa">
 
 
 @pytest.fixture(autouse=True)
-def _sem_cache(settings: Settings) -> None:
-    settings.telemetria_cache_seconds = 0
+def _sem_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(apoio, "CACHE_TELEMETRIA", 0)
 
 
 def _telemetria(cliente: Cliente, **params: Any) -> Any:

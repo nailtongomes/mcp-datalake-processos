@@ -2,6 +2,45 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.37.0 • Menos para manter
+
+Decisões: D-238 a D-240. Nada de novo: esta versão só tira e unifica. São mais de mil linhas de código a menos, sem contar os testes.
+
+### Uma forma só de continuar uma lista
+
+- **Toda lista:** mande em `depois_de` o `proximo` que veio na resposta. Vazio é o fim. Vale na API e no MCP, no lugar de `inicio`,
+  `antes_de` e do número em `desde`.
+- `desde` agora é sempre uma data.
+- Em `GET /v1/eventos?recentes=true`, `proximo` passa a ser a página seguinte, e `anterior` saiu.
+
+### O que saiu, e o que usar no lugar
+
+| Saiu | Use |
+|---|---|
+| `/v1/operacao/plantao`, `/v1/operacao/relatorios`, `abrir_plantao` | `o_que_fazer_hoje` e `ver_operacao(visao="radar")` |
+| `/v1/amostras`, `amostras_recentes`, papel `amostras` | O link do dia, em **Operação › Manutenção › Amostras** |
+| `/v1/limpos` | `/v1/eventos` e `/v1/entidades?alterado_desde=` |
+| `/v1/pedidos/catalogo` | O erro do pedido já lista as peças que existem |
+| `/v1/pessoas/homonimos` | `/v1/pessoas?nome=`, com uma linha por documento |
+| `/v1/pessoas/{chave}/varreduras` | `/v1/pessoas/{chave}/perfil` |
+| `/v1/qualidade/defasadas` | `POST /v1/reanalises:lote` com `{"defasadas": true}`, que só simula |
+| `POST /v1/entidades:reconsolidar` | Roda sozinho |
+| `POST /v1/brutos/{id}/classificacao` | `POST /v1/pendencias/devolver` |
+| `/integrar.py` e dois robôs de exemplo | `/consumir.py`, `/datalake.py` e `/v1/capacidades` |
+
+### Menos variáveis
+
+- De 68 para 50. As 18 que saíram não estavam documentadas; o valor delas continua o mesmo, dentro do código.
+- O `.env.example` agora começa pelas duas que você preenche e mostra todas as outras, com o valor que já vale.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. **Não há migração, e o seu `.env` serve como está.** Se você ou um robô seu usa a API direto:
+
+- Baixe de novo o `consumir.py` e o fluxo do n8n quando puder. Os antigos continuam funcionando.
+- Troque `inicio` e `antes_de` por `depois_de` nos seus programas. O nome antigo recebe um erro que diz o certo.
+- Peça ao agente conectado por MCP para recarregar as ferramentas, ou abra uma conversa nova.
+
 ## 0.36.0 • O acesso que se organiza sozinho
 
 Decisões: D-234 a D-237.

@@ -207,6 +207,9 @@ def _consulta(consulta: dict[str, str]) -> str:
     return "&".join(f"{quote(k, safe='')}={quote(v, safe='')}" for k, v in sorted(consulta.items()))
 
 
+PASTA = "datalake"
+
+
 class Deposito:
     def __init__(self, s: Settings, http: httpx.Client | None = None) -> None:
         if motivo := problema(s):
@@ -214,7 +217,6 @@ class Deposito:
         assert s.backup_s3_endpoint and s.backup_s3_bucket and s.backup_s3_chave_id
         assert s.backup_s3_chave_secreta
         self.base = f"{s.backup_s3_endpoint.rstrip('/')}/{quote(s.backup_s3_bucket)}"
-        self.pasta = s.backup_s3_pasta.strip("/")
         self.credencial = {
             "chave_id": s.backup_s3_chave_id,
             "segredo": s.backup_s3_chave_secreta.get_secret_value(),
@@ -231,7 +233,7 @@ class Deposito:
         resumo: str = VAZIO,
         receber: Path | None = None,
     ) -> str:
-        url = self.base + (f"/{quote(self.pasta)}/{quote(nome)}" if nome else "")
+        url = self.base + (f"/{quote(PASTA)}/{quote(nome)}" if nome else "")
         consulta = consulta or {}
         completa = f"{url}?{_consulta(consulta)}" if consulta else url
         motivo = ""
@@ -280,7 +282,7 @@ class Deposito:
         """Os pacotes, do mais novo para o mais velho. O que não for nosso não aparece."""
         saida, continua = [], ""
         while True:
-            consulta = {"list-type": "2", "prefix": f"{self.pasta}/"}
+            consulta = {"list-type": "2", "prefix": f"{PASTA}/"}
             if continua:
                 consulta["continuation-token"] = continua
             xml = self._chamar("GET", consulta=consulta)

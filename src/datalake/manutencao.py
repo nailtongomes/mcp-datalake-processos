@@ -24,7 +24,7 @@ from . import arquivo_frio, estados
 from .compactado import MINIMO
 from .config import DIA, Settings
 from .conhecimento import EXTERNO
-from .db import Database
+from .db import ESPERA_SEGUNDOS, Database
 from .schema import auditoria, brutos, conteudos, entidades, eventos, limpos
 
 LOTE = 200  # linhas por gravação: entre uma e outra, quem espera resposta passa na frente
@@ -186,9 +186,7 @@ def devolver_espaco(settings: Settings, parado: bool = False) -> dict[str, Any]:
     if banco is None or not banco.is_file():
         raise SemEspaco("só para SQLite em arquivo")
     inicio = time.time()
-    conn = sqlite3.connect(
-        banco, timeout=settings.sqlite_busy_timeout_ms / 1000, isolation_level=None
-    )
+    conn = sqlite3.connect(banco, timeout=ESPERA_SEGUNDOS, isolation_level=None)
     try:
         paginas, livres, bytes_ = (
             conn.execute(f"PRAGMA {p}").fetchone()[0]

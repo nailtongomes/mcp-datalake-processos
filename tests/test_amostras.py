@@ -80,7 +80,7 @@ def test_link_so_do_curador_e_so_para_o_pacote(producao: Cliente) -> None:
         assert producao.get("/v1/amostras/pacote", papel).status_code == 403
     chave = _link(producao).partition("#")[2]
     cab = {"Authorization": f"Bearer {chave}"}
-    for rota in ("/v1/entidades", "/v1/quem-sou", "/v1/coletores", "/v1/amostras", "/v1/auditoria"):
+    for rota in ("/v1/entidades", "/v1/quem-sou", "/v1/coletores", "/v1/auditoria"):
         assert producao.http.get(rota, headers=cab).status_code == 401
     assert producao.http.post("/mcp", headers=cab, json={}).status_code == 401
     r = producao.http.get("/v1/amostras/pacote")

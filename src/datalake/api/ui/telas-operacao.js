@@ -101,7 +101,7 @@ Object.assign(OPERACAO, {
   // Os problemas anotados por clientes, agentes e equipe (D-216), uma página por vez.
   async sinais(estado = "aberto", categoria = "") {
     const aberto = estado === "aberto";
-    const pagina = (antes) => api("/v1/sinais?limite=30&estado=" + estado + (categoria ? "&categoria=" + categoria : "") + (antes ? "&antes_de=" + antes : ""));
+    const pagina = (depois) => api("/v1/sinais?limite=30&estado=" + estado + (categoria ? "&categoria=" + categoria : "") + (depois ? "&depois_de=" + depois : ""));
     const {sinais, total, proximo} = await pagina();
     let cursor = proximo;
     const desenho = (s) => `

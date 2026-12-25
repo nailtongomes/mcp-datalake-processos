@@ -1,14 +1,12 @@
 """Fluxo de integração pública até o consumo de uma captura reparada."""
 
 import json
-from pathlib import Path
 
 import pytest
 
 from datalake import __version__
-from datalake.api import integrar
 
-from .conftest import TOKENS, Cliente
+from .conftest import Cliente
 from .test_esteira import CAPA, CNJ, HTML_NOVO, SCRIPT_NOVO
 from .test_mcp import _ferramenta
 
@@ -31,18 +29,17 @@ def test_telemetria_privada_sem_cache_compartilhado(cliente: Cliente, rota: str)
     assert "access-control-allow-origin" not in privada.headers
 
 
-def test_reparo_ponta_a_ponta(cliente: Cliente, tmp_path: Path) -> None:
+def test_reparo_ponta_a_ponta(cliente: Cliente) -> None:
     http = cliente.http
     catalogo = http.get("/integracoes.json").json()
     assert http.get(catalogo["api"]["openapi"]).json()["info"]["version"] == __version__
     assert http.get(catalogo["capacidades"]).status_code == 401
-    perfil = integrar.executar(http, "capacidades", None, TOKENS["ia"])
+    perfil = cliente.get("/v1/capacidades", "ia").json()
     assert "preparar_reparo" in perfil["ferramentas"]
     assert "decidir_proposta" not in perfil["ferramentas"]
 
-    arquivo = tmp_path / "captura.json"
-    arquivo.write_text(json.dumps({"chave": CAPA, "conteudo": HTML_NOVO, "clientes": ["a"]}))
-    bid = integrar.executar(http, "enviar", str(arquivo), TOKENS["robo"])["id"]
+    captura = {"chave": CAPA, "conteudo": HTML_NOVO, "clientes": ["a"]}
+    bid = cliente.post("/v1/brutos", "robo", json=captura).json()["id"]
     cliente.processar()
     [grupo] = json.loads(_ferramenta(cliente, "supervisor", "ver_operacao", visao="diagnostico"))[
         "grupos"
@@ -73,7 +70,7 @@ def test_reparo_ponta_a_ponta(cliente: Cliente, tmp_path: Path) -> None:
     lote = json.loads(_ferramenta(cliente, "ia", "acompanhar_lote", ids=[bid]))
     assert lote["contagem"]["processados"] == 1
     assert cliente.get(url, "ia").status_code == 404
-    assert integrar.executar(http, "consultar", CNJ, TOKENS["leitor_a"])["tipos"] == ["capa"]
+    assert set(cliente.get(f"/v1/entidades/{CNJ}", "leitor_a").json()["tipos"]) == {"capa"}
     assert cliente.get(f"/v1/entidades/{CNJ}", "leitor_b").status_code == 404
     _ferramenta(cliente, "curador", "salvar_referencia", bruto_id=bid)
     [ref] = json.loads(

@@ -99,7 +99,7 @@ def test_lista_e_a_do_token(cliente: Cliente, papel: str) -> None:
 def test_quem_cura_nao_ve_o_que_e_so_do_cliente(cliente: Cliente) -> None:
     """E o inverso: a lista curta não tira nada de quem usava."""
     ia, curador = (ferramentas(cliente, TOKENS[p], "completo") for p in ("ia", "curador"))
-    assert set(FERRAMENTAS) - curador == {"amostras_recentes", "solicitar_captura"}
+    assert set(FERRAMENTAS) - curador == {"solicitar_captura"}
     assert {"ingerir_bruto", "propor_script", "decidir_solicitacao", "testar_script"} <= ia
     assert not {"decidir_proposta", "compartilhar"} & ia
 
@@ -338,14 +338,14 @@ def test_paginacao_antiga_continua_e_a_nova_nao_pula(cliente: Cliente) -> None:
         vistos += pagina
         if proximo is None:
             break
-        cursor = {"antes_de": proximo}
+        cursor = {"depois_de": proximo}
     assert vistos == list(range(45, 0, -1))
-    # No MCP, sem argumento vem o mais novo; com depois_de, como antes.
+    # No MCP, sempre do mais novo para o mais antigo.
     mcp = json.loads(chamar(cliente, a, "listar_solicitacoes"))
     assert [i["id"] for i in mcp["itens"]] == list(range(45, 25, -1)) and mcp["proximo"] == 26
     assert mcp["itens"][0]["pedido_em"].startswith("2023-11-14T")
-    mcp = json.loads(chamar(cliente, a, "listar_solicitacoes", depois_de=43))
-    assert [i["id"] for i in mcp["itens"]] == [44, 45]
+    mcp = json.loads(chamar(cliente, a, "listar_solicitacoes", depois_de=26))
+    assert [i["id"] for i in mcp["itens"]] == list(range(25, 5, -1))
 
 
 def test_filtro_por_numero_nao_mostra_o_de_outro(cliente: Cliente) -> None:
@@ -482,7 +482,7 @@ def test_fim_sem_captura_avisa_uma_vez(
         from datalake import pedidos
 
         async with cliente.servicos.db.escrita() as conn:
-            await pedidos.varrer(conn, time.time(), 3)
+            await pedidos.varrer(conn, time.time())
 
     for _ in range(2):
         cliente.http.portal.call(varrer)  # type: ignore[union-attr]

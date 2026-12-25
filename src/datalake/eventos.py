@@ -247,15 +247,12 @@ def recorte(
     q: Any,
     *,
     cliente: str | None,
-    desde: int = 0,
     desde_data: str | None = None,
     tipos: list[str] | None = None,
     entidade: str | None = None,
     pessoa: str | list[str] | None = None,
     etiqueta: str | None = None,
 ) -> Any:
-    if desde:
-        q = q.where(eventos.c.id > desde)
     if desde_data:
         q = _a_partir_de(q, _desde_data(desde_data))
     if tipos:
@@ -282,45 +279,37 @@ async def listar(
     conn: AsyncConnection,
     *,
     cliente: str | None,
-    desde: int = 0,
+    depois_de: int = 0,
     desde_data: str | None = None,
     tipos: list[str] | None = None,
     entidade: str | None = None,
     pessoa: str | list[str] | None = None,
     etiqueta: str | None = None,
     limite: int = 200,
-    recentes_primeiro: bool = False,
-    antes_de: int | None = None,
+    recentes: bool = False,
 ) -> dict[str, Any]:
-    """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez.
-
-    Do mais novo para o mais antigo (``recentes_primeiro`` ou ``antes_de``), a página seguinte é
-    ``antes_de=anterior``; ``proximo`` continua sendo por onde o feed segue (D-221)."""
-    de_tras = recentes_primeiro or antes_de is not None
+    """Feed incremental: guarde ``proximo`` e peça ``depois_de=proximo`` na próxima vez. Com
+    ``recentes``, do mais novo para o mais antigo, até ``proximo`` vir nulo (D-221, D-239)."""
     q = recorte(
         select(eventos),
         cliente=cliente,
-        desde=desde,
         desde_data=desde_data,
         tipos=tipos,
         entidade=entidade,
         pessoa=pessoa,
         etiqueta=etiqueta,
     )
-    if antes_de is not None:
-        q = q.where(eventos.c.id < antes_de)
-    q = q.order_by(desc(eventos.c.id) if de_tras else eventos.c.id).limit(limite + de_tras)
+    if depois_de:
+        q = q.where(eventos.c.id < depois_de if recentes else eventos.c.id > depois_de)
+    q = q.order_by(desc(eventos.c.id) if recentes else eventos.c.id).limit(limite + recentes)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]
     ha_mais, itens = len(itens) > limite, itens[:limite]
     for i in itens:
         i.pop("silencioso")
         if (dono := i.pop("cliente")) and cliente is None:
             i["cliente"] = dono
-    proximo = max((i["id"] for i in itens), default=desde)
-    saida = {"itens": itens, "proximo": proximo}
-    if de_tras:
-        saida["anterior"] = itens[-1]["id"] if ha_mais else None
-    return saida
+    ultimo = itens[-1]["id"] if itens else depois_de
+    return {"itens": itens, "proximo": None if recentes and not ha_mais else ultimo}
 
 
 # Do que pede atenção primeiro ao que só enriquece a ficha (D-156).

@@ -185,7 +185,7 @@ def test_a_lista_vem_curta_em_paginas(cliente: Cliente, operador: dict[str, Any]
     vistos: list[int] = []
     antes: int | None = None
     while True:
-        params = {"limite": 10, "curto": "true"} | ({"antes_de": antes} if antes else {})
+        params = {"limite": 10, "curto": "true"} | ({"depois_de": antes} if antes else {})
         pagina = cliente.get(SINAIS, params=params).json()
         assert pagina["total"] == 25
         vistos += [s["id"] for s in pagina["sinais"]]

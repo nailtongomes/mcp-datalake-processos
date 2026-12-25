@@ -70,7 +70,6 @@ _SEM_TEMPO = (
 )
 # Consulta lenta vira problema anotado (D-229). Pacote para baixar demora por natureza.
 _PACOTES = (
-    "/v1/amostras",
     "/v1/operacao/grupos/",
     "/v1/operacao/kit",
     "/v1/operacao/lote",

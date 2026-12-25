@@ -203,9 +203,8 @@ async def novidades(
     q = eventos.recorte(
         select(ev.id, ev.quando, ev.tipo, ev.entidade, ev.detalhes),
         cliente=carteira,
-        desde=cursor,
         tipos=TIPOS,
-    ).where(ev.id <= teto, ev.silencioso.is_(None), ev.entidade.is_not(None))
+    ).where(ev.id > cursor, ev.id <= teto, ev.silencioso.is_(None), ev.entidade.is_not(None))
     linhas = (await conn.execute(q.order_by(ev.id).limit(EVENTOS_POR_VEZ))).all()
     if not linhas:
         return vazio

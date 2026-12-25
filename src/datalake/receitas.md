@@ -62,10 +62,10 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
   movimentacao, publicacao, captura para um envelope com vários pedaços).
 - Corpo cru também vale: `POST /v1/brutos/{fonte}/{cnj}/{tipo}` com o HTML/JSON no corpo.
 - Até 500 de uma vez: `POST /v1/brutos:lote` com `{"itens": [...]}`.
-- Python: copie `examples/cliente_robo.py` (guarda localmente se o serviço cair).
+- Robô pronto para adaptar: `/robo.py`. Para capturar da sua máquina e reenviar se a rede cair: `/captura.py`.
 - **Acompanhar**: a etiqueta põe o processo na carteira; depois leia as novidades com
-  `GET /v1/entidades?etiqueta=acompanhamento&novidades_desde=2026-12-01` ou a fila incremental
-  `GET /v1/limpos?desde=<proximo>` (guarde `proximo`). Para refazer a captura de tempos em
+  `GET /v1/entidades?etiqueta=acompanhamento&novidades_desde=2026-12-01` ou a trilha
+  `GET /v1/eventos` (receita `eventos`). Para refazer a captura de tempos em
   tempos, veja a receita `pedidos`.
 - Conferir: `GET /v1/entidades/{cnj}` mostra a ficha; se o dado não aparecer, ele está em
   pendências (`pendentes` na resposta) esperando script.
@@ -143,7 +143,7 @@ curl -X POST $URL/v1/descobertas:lote -H "$AUTH" -H 'Content-Type: application/j
 - **Registre a varredura** (D-66): mande `"varredura": {"tribunal": "TJRN", "total": 37}` no
   mesmo lote (ou só ela, sem itens, quando a busca não achou nada). A resposta diz quantos são
   novos para a pessoa e para a base e a variação desde a última varredura daquele tribunal.
-  Histórico: `GET /v1/pessoas/cpf:52998224725/varreduras`. Antes de varrer de novo, olhe ali.
+  As últimas: `GET /v1/pessoas/cpf:52998224725/perfil`. Antes de varrer de novo, olhe ali.
 
 ## `pessoa` — O que tenho sobre um CPF ou CNPJ (acordo, litigância, contato)
 
@@ -401,7 +401,7 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
   `itens_novos` (andamentos, publicações, documentos), `conflito_novo`, `pessoa_entrou`,
   `pessoa_saiu`, `contato_novo` (sem o valor), `varredura`, `processo_removido` e, só para o
   cliente que pediu, `pedido_concluido` (`resultado` diz como terminou).
-- Integração contínua: guarde `proximo` e chame com `desde=proximo` (cursor que não volta).
+- Integração contínua: guarde `proximo` e chame com `depois_de=proximo` (cursor que não volta).
 - Leitor vê os eventos da carteira dele. No MCP: `o_que_mudou`.
 - Para uma pessoa ler: `GET /v1/eventos/resumo` (últimas 24 h, ou `desde_data`), um processo por
   linha, do mais importante para o menos. No MCP: `o_que_mudou(resumo=true)`.
@@ -409,8 +409,8 @@ curl "$URL/v1/eventos?pessoa=oab:RN12345&tipo=pessoa_entrou" -H "$AUTH"   # proc
   o trecho. O vencimento não é calculado. No MCP: `agenda(ver="prazos")`.
 - As audiências: `GET /v1/audiencias?dias=30`, com hora, local ou link e o trecho. A remarcada e a
   cancelada continuam na lista, com `situacao`. No MCP: `agenda(ver="audiencias")`.
-- Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo),
-  `?alterado_desde=` (ficha mudou) e a fila de versões `GET /v1/limpos?desde=0`.
+- Ainda valem: `GET /v1/entidades?novidades_desde=AAAA-MM-DD` (andamento novo) e
+  `?alterado_desde=` (ficha mudou).
 
 ## `frescor` — Antes de capturar: o que a base já tem e de quando
 
@@ -696,7 +696,7 @@ liberou para você; etiqueta compartilhada é vista igual por todos que a têm.
 ```bash
 curl -s "$URL/v1/carteira" -H "$AUTH"      # etiquetas, processos de cada uma, SQL liberado?
 curl -s "$URL/v1/entidades?etiqueta=cliente_acme&limite=100" -H "$AUTH"
-curl -s "$URL/v1/eventos?etiqueta=cliente_acme&desde=0" -H "$AUTH"   # guarde "proximo"
+curl -s "$URL/v1/eventos?etiqueta=cliente_acme" -H "$AUTH"   # guarde "proximo"
 ```
 
 - No navegador: `$URL/ui` com o mesmo token mostra a carteira, os processos, as novidades e,
@@ -735,8 +735,8 @@ lote:
 ```bash
 curl -X POST $URL/v1/solicitacoes:lote -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"numeros": ["0801234-56.2024.8.20.0001", "..."], "pecas": ["dados"]}'
-curl -s "$URL/v1/solicitacoes?recentes=true" -H "$AUTH"   # mais novos primeiro; antes_de=proximo
-curl -s "$URL/v1/eventos?tipo=pedido_concluido&desde=0" -H "$AUTH"   # avisa quando terminar
+curl -s "$URL/v1/solicitacoes?recentes=true" -H "$AUTH"   # mais novos primeiro; depois_de=proximo
+curl -s "$URL/v1/eventos?tipo=pedido_concluido" -H "$AUTH"   # avisa quando terminar
 ```
 
 - Repetir enquanto está aberto devolve o mesmo protocolo.
@@ -793,7 +793,7 @@ curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application
   Aplicar (somente curador, inclusive em lote): `{"aplicar": true}`.
 - Em lote, tudo que veio de versão velha de um script:
   `POST /v1/reanalises:lote` com `{"script": "captura_jusbr_json", "aplicar": true}`
-  (até 200 por chamada; repita até não sobrar defasada: `GET /v1/qualidade/defasadas`).
+  (até 200 por chamada; repita com `depois_de` = `proximo` até ele vir vazio).
 - O replay precisa do corpo. Com `DATALAKE_ARQUIVO_FRIO` (D-68), o corpo descartado do banco
   fica numa pasta e a reanálise alcança o passado inteiro; sem ela, só os últimos
   `DATALAKE_RETENCAO_BRUTO_SECONDS` (180 dias). Chave `incompleta` na resposta = faltou corpo:

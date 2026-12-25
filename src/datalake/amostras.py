@@ -25,7 +25,7 @@ from typing import Any
 from . import __version__, arquivo_frio, estados
 from .biblioteca import Biblioteca
 from .config import Settings
-from .db import current_revision, migrate
+from .db import ESPERA_SEGUNDOS, current_revision, migrate
 
 FORMATO = 1
 POR_FORMATO = 2
@@ -191,7 +191,7 @@ def recortar(
     if banco is None:
         raise SemAmostras("amostras só para SQLite em arquivo")
     migrate(settings.model_copy(update={"database_url": f"sqlite+aiosqlite:///{destino}"}))
-    conn = sqlite3.connect(destino, timeout=settings.sqlite_busy_timeout_ms / 1000, uri=True)
+    conn = sqlite3.connect(destino, timeout=ESPERA_SEGUNDOS, uri=True)
     try:
         conn.execute("PRAGMA journal_mode=DELETE")  # o pacote leva um arquivo só
         conn.execute("ATTACH DATABASE ? AS origem", (f"{banco.resolve().as_uri()}?mode=ro",))

@@ -336,7 +336,7 @@ class Andamentos(BaseModel):
     total: int
     encontrados: int
     itens: list[dict[str, Any]]
-    proximo: int | None = Field(description="mande em antes_de; nulo: acabou")
+    proximo: int | None = Field(description="mande em depois_de; nulo: acabou")
 
 
 class Arquivos(BaseModel):

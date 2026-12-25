@@ -56,7 +56,7 @@ Object.assign(OPERACAO, {
     };
     const carregar = async () => {
       const estado = filtro.value;
-      const {itens, proximo} = await api("/v1/solicitacoes?recentes=true" + (cursor ? "&antes_de=" + cursor : "") + (estado ? "&estado=" + estado : ""));
+      const {itens, proximo} = await api("/v1/solicitacoes?recentes=true" + (cursor ? "&depois_de=" + cursor : "") + (estado ? "&estado=" + estado : ""));
       if ($("estadoFila") !== filtro || estado !== filtro.value) return;
       if (painel !== "solicitacoes") return;
       if (!cursor && !itens.length) $("pedidosLista").textContent = "Nenhum pedido aqui.";
@@ -270,8 +270,8 @@ Object.assign(OPERACAO, {
       if (nov) {
         try {
           det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3><div id="kNovidades"></div></div>`);
-          await emPaginas($("kNovidades"), (antes) => "/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {}), ...(antes ? {antes_de: antes} : {})}),
-            (r, primeira) => r.itens.map(novidade).join("") || (primeira ? `<p class="apagado">nada novo</p>` : ""), {cursor: (r) => r.anterior, rotulo: "mais antigas"});
+          await emPaginas($("kNovidades"), (depois) => "/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {}), ...(depois ? {depois_de: depois} : {})}),
+            (r, primeira) => r.itens.map(novidade).join("") || (primeira ? `<p class="apagado">nada novo</p>` : ""), {rotulo: "mais antigas"});
           $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
         } catch (e) { erro(e); }
       }

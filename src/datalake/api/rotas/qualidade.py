@@ -7,12 +7,12 @@ from typing import Annotated, Any
 from fastapi import FastAPI, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import conhecimento, consultas, controles, reanalise, releitura
+from ... import consultas, controles, reanalise, releitura
 from ...chaves import normalizar_entidade
 from ...pipeline import NaoEncontrado
 from ..auth import Identidade
 from ..compartilhar import cnj_invalido
-from ..entradas import TEXTO_CURTO, ControleIn, ReanaliseIn, ReanaliseLoteIn, ReleituraIn
+from ..entradas import Continuar, ControleIn, ReanaliseIn, ReanaliseLoteIn, ReleituraIn
 from .apoio import Contexto, auditar
 
 
@@ -38,14 +38,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         fonte: str | None = Query(None, max_length=120, description="só esta fonte"),
         etiqueta: str | None = Query(None, max_length=800),
         limite: int = Query(50, ge=1, le=1000),
-        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` recebido"),
+        depois_de: Continuar = 0,
         _: Identidade = operacao,
     ) -> dict[str, Any]:
         """Processos em que uma fonte mostra um trecho de andamentos e a outra não: a captura veio
         cortada (D-171). Para pedir de novo: ``POST /v1/pedidos:lote`` com ``incompletas``."""
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            return await consultas.fontes_incompletas(conn, fonte, etiqueta, limite, inicio=inicio)
+            return await consultas.fontes_incompletas(
+                conn, fonte, etiqueta, limite, inicio=depois_de
+            )
 
         return await servicos.db.num_passo(ler)
 
@@ -151,13 +153,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/reanalises/em-espera", tags=["qualidade"])
     async def fichas_em_espera(
         limite: Annotated[int, Query(ge=1, le=500)] = 50,
-        inicio: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+        depois_de: Continuar = 0,
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Fichas que a releitura com parser novo não atualizou sozinha, porque sairia algum dado
         delas, e as que não têm mais a captura original (D-149)."""
         async with servicos.db.leitura() as conn:
-            return await releitura.pendentes(conn, limite, inicio)
+            return await releitura.pendentes(conn, limite, depois_de)
 
     @app.post("/v1/reanalises/em-espera", tags=["qualidade"])
     async def decidir_fichas_em_espera(
@@ -174,22 +176,3 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             entidades=[normalizar_entidade(e) for e in corpo.entidades],
             quem=ident.impressao,
         )
-
-    @app.get("/v1/qualidade/defasadas", tags=["qualidade"])
-    async def defasadas(
-        script: str | None = None,
-        limite: Annotated[int, Query(ge=1, le=1000)] = 200,
-        fonte: str | None = Query(None, pattern=TEXTO_CURTO),
-        depois_de: str | None = Query(None, max_length=200),
-        _: Identidade = ia,
-    ) -> dict[str, Any]:
-        """Entidades cuja ficha ainda usa saída de uma versão velha de script (D-39)."""
-        return await reanalise.defasadas(
-            servicos.db, servicos.biblioteca, script, limite, fonte=fonte, depois_de=depois_de
-        )
-
-    @app.post("/v1/entidades:reconsolidar", tags=["organização"])
-    async def reconsolidar(ident: Identidade = curador) -> dict[str, int]:
-        n = await conhecimento.reconsolidar(servicos.db, servicos.biblioteca)
-        await auditar(servicos, ident, "reconsolidar", None, {"entidades": n})
-        return {"reconsolidadas": n}

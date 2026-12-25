@@ -19,6 +19,7 @@ from ..entradas import (
     SINAL_CONTEXTO_MAX,
     AndamentoSinalIn,
     Categoria,
+    Continuar,
     ResolucaoSinalIn,
     SinalIn,
 )
@@ -150,7 +151,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         limite: int = Query(100, ge=1, le=1000),
         categoria: Categoria | None = None,
         entidade: str | None = Query(None, max_length=200, description="os de um processo"),
-        antes_de: int | None = Query(None, ge=1, description="o ``proximo`` recebido"),
+        depois_de: Continuar = 0,
         curto: bool = Query(False, description="só o começo de cada texto, sem o contexto"),
         _: Identidade = operacao,
     ) -> dict[str, Any]:
@@ -163,7 +164,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 limite,
                 categoria=categoria,
                 entidade=normalizar_entidade(entidade) if entidade else None,
-                antes_de=antes_de,
+                antes_de=depois_de,
                 curto=curto,
             )
 

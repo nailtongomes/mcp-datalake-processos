@@ -157,13 +157,13 @@ def test_lista_em_json_continua_do_ponto_certo(cliente: Cliente, cheio: list[str
         paginas += 1
         if not d["proximo"]:
             break
-        args["antes_de"] = d["proximo"]
+        args["depois_de"] = d["proximo"]
     assert paginas > 2 and len(vistos) == len(set(vistos)) == d["total"] >= 400
 
     docs: list[Any] = []
     inicio = 0
     while inicio is not None:
-        r = usar(cliente, "documentos_processo", numero=GRANDE, limite=7, inicio=inicio)
+        r = usar(cliente, "documentos_processo", numero=GRANDE, limite=7, depois_de=inicio)
         d = r["structuredContent"]
         docs += d["documentos"]
         inicio = d["proximo"]
@@ -196,7 +196,7 @@ def test_cada_ferramenta_tem_titulo_em_portugues(cliente: Cliente) -> None:
     titulos = [t["title"] for t in lista]
     assert len(set(titulos)) == len(titulos) and all(t[0].isupper() for t in titulos)
     assert titulo("ver_operacao") == "Ver operação" and titulo("consultar_sql") == "Consultar SQL"
-    sem_acento = r"_|\w(cao|coes|encia|encias)\b|\b(versao|proxima|plantao|ia|sql)\b"
+    sem_acento = r"_|\w(cao|coes|encia|encias)\b|\b(versao|proxima|ia|sql)\b"
     assert not re.search(sem_acento, " ".join(titulos))
 
 
@@ -214,7 +214,7 @@ def test_comandos_prontos_por_publico(cliente: Cliente) -> None:
     equipe = nomes(_rpc(cliente, "curador", "prompts/list", {}, "completo"))
     assert equipe == PRECISA.keys() and do_cliente < equipe
     operador = nomes(rpc(cliente, agente(cliente, "op", "operar"), "prompts/list"))
-    assert "tocar_o_dia" in operador and "plantao_operacional" not in operador
+    assert "tocar_o_dia" in operador
     assert all(ferramentas <= FERRAMENTAS.keys() for ferramentas in PRECISA.values())
 
     # O roteiro só cita ferramenta que existe, com argumento que ela aceita.

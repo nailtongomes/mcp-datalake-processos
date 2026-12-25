@@ -246,7 +246,7 @@ def test_a_agenda_da_base(cliente: Cliente) -> None:
     assert r["itens"][1]["local"] == VARA[:-1] and r["itens"][1]["hora"] == "14:00"
     pagina = cliente.get("/v1/audiencias?dias=120&limite=2", "ia").json()
     assert pagina["proximo"] == 2
-    [resto] = cliente.get("/v1/audiencias?dias=120&limite=2&inicio=2", "ia").json()["itens"]
+    [resto] = cliente.get("/v1/audiencias?dias=120&limite=2&depois_de=2", "ia").json()["itens"]
     assert resto["numero"] == c
     assert cliente.get(f"/v1/audiencias?de={_dia(60)}&dias=60", "ia").json()["total"] == 1
     assert cliente.get("/v1/audiencias?de=2027-02-31", "ia").status_code == 422

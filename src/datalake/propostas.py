@@ -24,7 +24,7 @@ import dataclasses
 import time
 from typing import Any
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import ColumnElement, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
@@ -537,3 +537,20 @@ async def exportar(
             item["conteudo"] = await carregar_corpo(conn, item.pop("hash_bruto"))
             saida.append(item)
     return saida
+
+
+def _decidivel() -> ColumnElement[bool]:
+    """Proposta que o curador pode aprovar: sem bloqueio, ou só com a perda a aceitar (D-150)."""
+    a = propostas.c.avaliacao
+    return and_(
+        or_(a["aprovavel"].as_boolean().is_(True), a["so_perda"].as_boolean().is_(True)),
+        a["_entradas"]["amostra"].as_integer().is_not(None),
+    )
+
+
+async def a_decidir(conn: AsyncConnection, limite: int) -> tuple[int, list[int]]:
+    """Quantas propostas esperam o curador, e as primeiras."""
+    espera = (propostas.c.estado == AVALIADA) & _decidivel()
+    total = await conn.scalar(select(func.count()).select_from(propostas).where(espera))
+    ids = select(propostas.c.id).where(espera).order_by(propostas.c.id).limit(limite)
+    return total or 0, list((await conn.execute(ids)).scalars())

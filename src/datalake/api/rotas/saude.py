@@ -38,7 +38,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/capacidades", tags=["saúde"])
     async def minhas_capacidades(
         response: Response,
-        ident: Identidade = Depends(exigir("robo", "leitor", "ia", "supervisor", "amostras")),
+        ident: Identidade = Depends(exigir("robo", "leitor", "ia", "supervisor")),
     ) -> dict[str, Any]:
         """Ferramentas MCP do token atual, sujeitas ao escopo e às condições de cada recurso."""
         response.headers["Cache-Control"] = "private, no-store"

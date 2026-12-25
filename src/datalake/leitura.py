@@ -222,7 +222,7 @@ def andamentos(
     desde: str | None = None,
     ate: str | None = None,
     limite: int = 50,
-    antes_de: int | None = None,
+    antes_de: int = 0,
 ) -> dict[str, Any]:
     """Do mais novo para o mais antigo. ``posicao`` conta a partir do mais antigo: o que chegar
     depois entra no topo e não desloca a página seguinte de quem já começou a ler."""
@@ -241,7 +241,7 @@ def andamentos(
             if not all(p in texto for p in palavras):
                 continue
         achados.append({"posicao": posicao, **item})
-    pagina = [i for i in reversed(achados) if antes_de is None or i["posicao"] < antes_de]
+    pagina = [i for i in reversed(achados) if not antes_de or i["posicao"] < antes_de]
     mais = len(pagina) > limite
     pagina = pagina[:limite]
     if lista == "publicacoes":

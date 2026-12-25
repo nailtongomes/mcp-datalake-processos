@@ -81,6 +81,8 @@ RESPOSTAS = (
 )
 ROTAS = ("pedido", "endereco", "catalogo", "aberta")
 LOTE = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,79}$")
+RESERVA_SEGUNDOS = 15 * 60  # o robô tem esse prazo para capturar ou responder
+TENTATIVAS = 3  # erros e reservas vencidas; depois, "falhou"
 LOTE_CONSULTA = 500  # entidades por consulta na criação em massa
 
 
@@ -550,7 +552,7 @@ async def criar(
 # --- Varredura, reserva e resposta ---------------------------------------------------------
 
 
-async def varrer(conn: AsyncConnection, agora: float, max_tentativas: int) -> None:
+async def varrer(conn: AsyncConnection, agora: float) -> None:
     """Reserva vencida volta para a fila (conta como tentativa); tentativas esgotadas viram
     ``falhou``; validade vencida vira ``expirado``. Barato: usa o índice da fila."""
     await conn.execute(
@@ -566,7 +568,7 @@ async def varrer(conn: AsyncConnection, agora: float, max_tentativas: int) -> No
     )
     falhos = await conn.scalars(
         update(pedidos)
-        .where(pedidos.c.estado == ABERTO, pedidos.c.tentativas >= max_tentativas)
+        .where(pedidos.c.estado == ABERTO, pedidos.c.tentativas >= TENTATIVAS)
         .values(estado=FALHOU, atualizado_em=agora)
         .returning(pedidos.c.id)
     )
@@ -633,8 +635,6 @@ async def reservar(
     sistema: str,
     worker: str,
     n: int,
-    reserva_seconds: float,
-    max_tentativas: int,
     pecas: list[str] | None = None,
     tribunais: list[str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -643,7 +643,7 @@ async def reservar(
     descartou. Prioridade maior primeiro; depois os mais antigos. Fonte pausada não entrega nada
     (D-177)."""
     agora = time.time()
-    await varrer(conn, agora, max_tentativas)
+    await varrer(conn, agora)
     tw = tribunais_do_sistema(bib, sistema) | set(tribunais or [])
     await atendimento.marcar(conn, [sistema], worker, tw, agora)
     if any(p["sistema"] == sistema for p in await pausas.atuais(conn, agora)):
@@ -667,7 +667,7 @@ async def reservar(
     ).all()
     if not linhas:
         return []
-    ate = agora + reserva_seconds
+    ate = agora + RESERVA_SEGUNDOS
     await conn.execute(
         update(pedidos)
         .where(pedidos.c.id.in_([p.id for p in linhas]))
@@ -791,7 +791,6 @@ async def responder(
     resultado: str,
     sistema: str | None,
     motivo: str | None,
-    max_tentativas: int,
     quem: str = "robo",
     so_de: str | None = None,
 ) -> dict[str, Any]:
@@ -841,9 +840,7 @@ async def responder(
         valores.update(estado=ABERTO, reservado_por=None)
     elif resultado == "erro":
         tentativas = p.tentativas + 1
-        valores.update(
-            tentativas=tentativas, estado=FALHOU if tentativas >= max_tentativas else ABERTO
-        )
+        valores.update(tentativas=tentativas, estado=FALHOU if tentativas >= TENTATIVAS else ABERTO)
     else:
         valores["estado"] = SEM_ACESSO if resultado == "sem_acesso" else INEXISTENTE
     await conn.execute(update(pedidos).where(pedidos.c.id == pedido_id).values(**valores))

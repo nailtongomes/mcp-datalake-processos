@@ -176,15 +176,6 @@ def test_catalogo_invalido_e_recusado(
 # --- Ponta a ponta ------------------------------------------------------------------------
 
 
-def test_catalogo_exposto(cliente: Cliente) -> None:
-    c = cliente.get("/v1/pedidos/catalogo", "robo").json()
-    assert set(c["pecas"]) >= {"capa", "peticao_inicial", "documento", "copia_integral"}
-    assert c["pecas"]["documento"]["alvo"] == "documento"
-    assert c["pecas"]["copia_integral"]["item"] == {"escopo": "integral"}
-    assert c["tribunais"]["8.19"][0] == {"sistema": "eproc-tjxx", "desde_ano": 2026}
-    assert c["sistemas"]["tjma-1g-pje"]["login"].startswith("https://")
-
-
 def test_fluxo_catalogo_reserva_e_atendimento_pela_esteira(cliente: Cliente) -> None:
     r = _pedir(
         cliente,
@@ -429,8 +420,9 @@ def test_arquivo_recusa_local_sem_esquema_aceito(cliente: Cliente) -> None:
     assert "arquivos" not in listas
 
 
-def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
-    settings = cliente.servicos.settings
+def test_erros_reserva_vencida_e_validade(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
     [pid] = _pedir(cliente, [{"entidade": CNJ, "peca": "capa"}])["ids"]
     # Erro volta para a fila, até esgotar as tentativas.
     for esperado in ("aberto", "aberto", "falhou"):
@@ -441,7 +433,7 @@ def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
     assert _reservar(cliente, "pje-tjxx-1g") == []
 
     # Reserva vencida (robô caiu): volta para a fila e conta tentativa.
-    settings.pedidos_reserva_seconds = 0
+    monkeypatch.setattr(pedidos, "RESERVA_SEGUNDOS", 0)
     [pid] = _pedir(cliente, [{"entidade": CNJ, "peca": "movimentos"}])["ids"]
     assert [p["id"] for p in _reservar(cliente, "pje-tjxx-1g")] == [pid]
     time.sleep(0.01)
@@ -453,7 +445,7 @@ def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
     assert _pedido(cliente, pid)["tentativas"] == 2
 
     # Validade vencida: expira sem ser entregue.
-    settings.pedidos_reserva_seconds = 900
+    monkeypatch.undo()
     r = _pedir(cliente, [{"entidade": CNJ, "peca": "documentos"}], validade_dias=1e-6)
     [pid] = r["ids"]
     time.sleep(0.15)
@@ -516,7 +508,7 @@ def test_validacoes_e_permissoes(cliente: Cliente) -> None:
         r = cliente.post("/v1/pedidos:reservar", papel, json={"sistema": "pje-tjxx-1g"})
         assert r.status_code == 403
         assert _responder_como(cliente, papel) == 403
-    for url in ("/v1/pedidos", "/v1/pedidos/resumo", "/v1/pedidos/catalogo"):
+    for url in ("/v1/pedidos", "/v1/pedidos/resumo"):
         assert cliente.get(url, "leitor_a").status_code == 403
         assert cliente.get(url, "robo").status_code == 200
     assert cliente.http.get("/v1/pedidos").status_code == 401

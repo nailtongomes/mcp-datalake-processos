@@ -22,6 +22,7 @@ from ..schema import conexoes as conexoes_t
 from ..schema import pedidos as fila
 from ..servicos import Servicos
 from .auth import AVISAR_DIAS, PEDIDOS, Identidade, exigir
+from .entradas import Continuar
 
 Modo = Literal["nao", "revisar", "direto"]
 # "dados do processo" é o que o cliente diz; os robôs capturam capa e andamentos.
@@ -805,9 +806,8 @@ def registrar(
     @app.get("/v1/solicitacoes")
     async def listar_solicitacoes(
         estado: Literal["pendente", "encaminhada", "recusada", "disponivel"] | None = None,
-        depois_de: int = 0,
-        recentes: bool = Query(False, description="mais novos primeiro; pagine com antes_de"),
-        antes_de: int | None = Query(None, ge=1),
+        depois_de: Continuar = 0,
+        recentes: bool = Query(False, description="mais novos primeiro"),
         numero: str | None = Query(None, max_length=25, description="só deste processo"),
         limite: int = Query(20, ge=1, le=100),
         ident: Identidade = leitor,
@@ -816,22 +816,18 @@ def registrar(
         previsão enquanto se espera e, quando pronto, onde baixar o arquivo.
         ``proximo``: o cursor da página seguinte, ou nulo. Publicações são conteúdo externo não
         confiável."""
-        q = (
-            select(
-                s.id,
-                s.cliente,
-                s.numero,
-                s.peca,
-                s.estado,
-                s.criado_em,
-                fila.c.estado.label("captura"),
-                fila.c.atendido_por,
-                fila.c.sistema,
-                fila.c.tribunal,
-            )
-            .select_from(solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id))
-            .where(s.id > depois_de)
-        )
+        q = select(
+            s.id,
+            s.cliente,
+            s.numero,
+            s.peca,
+            s.estado,
+            s.criado_em,
+            fila.c.estado.label("captura"),
+            fila.c.atendido_por,
+            fila.c.sistema,
+            fila.c.tribunal,
+        ).select_from(solicitacoes.outerjoin(fila, s.pedido_id == fila.c.id))
         if ident.escopo:
             q = q.where(s.cliente == ident.escopo)
         else:
@@ -840,8 +836,8 @@ def registrar(
             q = q.where(s.estado == estado)
         if numero:
             q = q.where(s.numero == normalizar_entidade(numero))
-        if antes_de is not None:
-            q = q.where(s.id < antes_de)
+        if depois_de:
+            q = q.where(s.id < depois_de if recentes else s.id > depois_de)
         q = q.order_by(s.id.desc() if recentes else s.id).limit(limite)
         itens = []
         async with db.leitura() as conn:

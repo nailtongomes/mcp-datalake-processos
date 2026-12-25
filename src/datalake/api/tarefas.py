@@ -87,7 +87,7 @@ class DevolverIn(BaseModel):
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
-    servicos, settings = c.servicos, c.settings
+    servicos = c.servicos
     trabalhador = Depends(exigir("robo", "ia"))
 
     async def candidatas(
@@ -188,7 +188,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     f"este agente já fez as {ident.agente.por_dia} de hoje. Volte amanhã ou peça "
                     "mais ao curador"
                 )
-            await pedidos.varrer(conn, agora, settings.pedidos_max_tentativas)
+            await pedidos.varrer(conn, agora)
             if ident.pode(CAPTURAR) and corpo.tipo in (None, PEDIDOS) and ident.papel != "curador":
                 fontes = [corpo.sistema] if corpo.sistema else None
                 fontes = fontes or list(ident.agente.fontes if ident.agente else ()) or ["*"]
@@ -254,7 +254,6 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                             corpo.resultado,
                             None,
                             corpo.motivo,
-                            settings.pedidos_max_tentativas,
                             ident.quem,
                             so_de=ident.quem,
                         )

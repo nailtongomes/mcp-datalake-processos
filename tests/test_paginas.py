@@ -10,6 +10,7 @@ import pytest
 
 from .carteira_sintetica import numero
 from .conftest import Cliente
+from .test_mcp import _rpc
 
 
 def _sql(cliente: Cliente, sql: str, linhas: list[Any]) -> None:
@@ -25,8 +26,6 @@ def _andar(
     rota: str,
     lista: str,
     *,
-    manda: str = "inicio",
-    vem: str = "proximo",
     limite: int = 2,
     **filtros: Any,
 ) -> list[Any]:
@@ -39,9 +38,9 @@ def _andar(
         pagina = r.json()
         assert len(pagina[lista]) <= limite
         saida += pagina[lista]
-        if pagina[vem] is None:
+        if pagina["proximo"] is None:
             return saida
-        params[manda] = pagina[vem]
+        params["depois_de"] = pagina["proximo"]
     raise AssertionError("a lista não termina")
 
 
@@ -63,10 +62,7 @@ def com_eventos(cliente: Cliente) -> Cliente:
 
 
 def _voltar(cliente: Cliente, **filtros: Any) -> list[int]:
-    itens = _andar(
-        cliente, "/v1/eventos", "itens", manda="antes_de", vem="anterior", recentes=True, **filtros
-    )
-    return [i["id"] for i in itens]
+    return [i["id"] for i in _andar(cliente, "/v1/eventos", "itens", recentes=True, **filtros)]
 
 
 def test_eventos_voltam_no_tempo_sem_repetir(com_eventos: Cliente) -> None:
@@ -74,7 +70,6 @@ def test_eventos_voltam_no_tempo_sem_repetir(com_eventos: Cliente) -> None:
     assert _voltar(com_eventos, limite=11) == list(range(11, 0, -1))  # página cheia e última
     assert _voltar(com_eventos, tipo="campo_mudou") == [11, 9, 7, 5, 3, 1]
     assert _voltar(com_eventos, entidade=numero(1)) == [9, 6, 3]
-    assert _voltar(com_eventos, desde=4) == list(range(11, 4, -1))  # desde é o chão
 
 
 def test_evento_novo_no_meio_da_leitura_nao_desloca(com_eventos: Cliente) -> None:
@@ -84,20 +79,39 @@ def test_evento_novo_no_meio_da_leitura_nao_desloca(com_eventos: Cliente) -> Non
         "INSERT INTO eventos (id, quando, tipo, detalhes) VALUES (?, ?, 'varredura', '{}')",
         [(12, time.time())],
     )
-    # antes_de sozinho já lê do mais novo para o mais antigo.
-    dois = com_eventos.get("/v1/eventos", "curador", params={"antes_de": 9, "limite": 3}).json()
-    assert [i["id"] for i in um["itens"]] == [11, 10, 9] and um["anterior"] == 9
-    assert [i["id"] for i in dois["itens"]] == [8, 7, 6] and dois["anterior"] == 6
+    mais = {"recentes": True, "depois_de": 9, "limite": 3}
+    dois = com_eventos.get("/v1/eventos", "curador", params=mais).json()
+    assert [i["id"] for i in um["itens"]] == [11, 10, 9] and um["proximo"] == 9
+    assert [i["id"] for i in dois["itens"]] == [8, 7, 6] and dois["proximo"] == 6
 
 
 def test_o_feed_de_sempre_nao_mudou(com_eventos: Cliente) -> None:
-    r = com_eventos.get("/v1/eventos", "curador", params={"desde": 9}).json()
-    assert [i["id"] for i in r["itens"]] == [10, 11] and r["proximo"] == 11
-    assert set(r) == {"itens", "proximo"}
-    # Do painel para o feed: o proximo continua sendo o evento mais novo.
-    r = com_eventos.get("/v1/eventos", "curador", params={"recentes": True, "limite": 2}).json()
-    assert r["proximo"] == 11
-    assert com_eventos.get("/v1/eventos", params={"antes_de": 0}).status_code == 422
+    for nome in ("depois_de", "desde"):  # desde: o nome antigo, de quem já integrou (D-239)
+        r = com_eventos.get("/v1/eventos", "curador", params={nome: 9}).json()
+        assert [i["id"] for i in r["itens"]] == [10, 11] and r["proximo"] == 11
+        assert set(r) == {"itens", "proximo"}
+    # Em dia: o cursor fica onde está, para a próxima volta.
+    r = com_eventos.get("/v1/eventos", "curador", params={"depois_de": 11}).json()
+    assert r == {"itens": [], "proximo": 11}
+
+
+def test_nome_antigo_do_cursor_e_recusado_com_o_certo(cliente: Cliente) -> None:
+    # Ignorado, o robô releria a primeira página para sempre, também o da equipe.
+    for rota in ("/v1/pessoas?nome=ana&inicio=20", "/v1/sinais?antes_de=9"):
+        r = cliente.get(rota, "ia")
+        assert r.status_code == 422 and "depois_de" in r.json()["detail"], r.text
+
+
+def test_toda_lista_continua_do_mesmo_jeito(cliente: Cliente) -> None:
+    """Uma lista nova com outro nome para a mesma coisa reprova aqui (D-239)."""
+    texto_longo = ("/texto", "/reparo")  # onde ``inicio`` é a posição dentro de um texto
+    for caminho, metodos in cliente.http.get("/openapi.json").json()["paths"].items():
+        nomes = {p["name"] for p in metodos.get("get", {}).get("parameters", [])}
+        outros = nomes & {"inicio", "antes_de", "cursor", "pagina", "offset"}
+        assert not outros or caminho.endswith(texto_longo), (caminho, outros)
+    for ferramenta in _rpc(cliente, "curador", "tools/list", {}).json()["result"]["tools"]:
+        nomes = set(ferramenta["inputSchema"]["properties"])
+        assert not nomes & {"antes_de", "cursor", "pagina", "offset"}, ferramenta["name"]
 
 
 # --- As listas que vinham inteiras ou cortadas ------------------------------------------------
@@ -177,7 +191,9 @@ def test_fichas_em_espera_andam_as_duas_listas(cliente: Cliente) -> None:
     assert tudo["total"] == 3 and tudo["proximo"] is None
     esperam, sem, inicio = [], [], 0
     while inicio is not None:
-        r = cliente.get("/v1/reanalises/em-espera", params={"limite": 2, "inicio": inicio}).json()
+        r = cliente.get(
+            "/v1/reanalises/em-espera", params={"limite": 2, "depois_de": inicio}
+        ).json()
         esperam += r["itens"]
         sem += r["sem_captura"]["entidades"]
         inicio = r["proximo"]

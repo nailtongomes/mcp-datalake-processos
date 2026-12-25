@@ -55,7 +55,7 @@ def test_um_processo_por_linha_no_grupo_mais_importante(cliente: Cliente) -> Non
     ditos = {i["alvo"]: " | ".join(i["o_que"]) for g in dia["grupos"] for i in g["itens"]}
     assert "trânsito em julgado" in ditos[a] and "alegações finais" in ditos[b]
     # O cursor continua no feed completo.
-    assert cliente.get(f"/v1/eventos?desde={dia['proximo']}").json()["itens"] == []
+    assert cliente.get(f"/v1/eventos?depois_de={dia['proximo']}").json()["itens"] == []
 
 
 def test_mudou_e_voltou_nao_e_novidade() -> None:

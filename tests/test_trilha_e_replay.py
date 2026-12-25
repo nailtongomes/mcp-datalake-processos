@@ -77,7 +77,7 @@ def test_trilha_conta_o_que_mudou_sem_baixar_a_ficha(cliente: Cliente) -> None:
     nova["movimentos"].append({"dataHora": "2024-05-02T10:00:00", "descricao": "Conclusos"})
     cliente.enviar(f"jusbr:{A}:captura", nova)
     cliente.processar()
-    novos = _eventos(cliente, desde=cursor)
+    novos = _eventos(cliente, depois_de=cursor)
     por_tipo = {e["tipo"]: e for e in novos}
     assert por_tipo["campo_mudou"]["detalhes"] == {
         "campo": "valor_causa",
@@ -92,7 +92,7 @@ def test_trilha_conta_o_que_mudou_sem_baixar_a_ficha(cliente: Cliente) -> None:
     # Reenvio idêntico não gera evento.
     cliente.enviar(f"jusbr:{A}:captura", nova)
     cliente.processar()
-    assert _eventos(cliente, desde=max(e["id"] for e in novos)) == []
+    assert _eventos(cliente, depois_de=max(e["id"] for e in novos)) == []
     # Filtros: tipo, pessoa, etiqueta e data.
     assert {e["tipo"] for e in _eventos(cliente, tipo="campo_mudou,marco_novo")} <= {
         "campo_mudou",
@@ -141,9 +141,8 @@ def test_varredura_registra_contagem_novos_e_variacao(cliente: Cliente) -> None:
     )
     assert r.status_code == 200, r.text
     assert (r.json()["varredura"]["anterior"], r.json()["varredura"]["variacao"]) == (2, 3)
-    historico = cliente.get(f"/v1/pessoas/{CPF}/varreduras", "ia").json()["varreduras"]
+    historico = cliente.get(f"/v1/pessoas/{CPF}/perfil", "ia").json()["varreduras"]
     assert [h["total"] for h in historico] == [5, 2]
-    assert cliente.get(f"/v1/pessoas/{CPF}/perfil", "ia").json()["varreduras"][0]["total"] == 5
     # Sem busca ou sem itens e sem varredura: recusa.
     assert (
         cliente.post("/v1/descobertas:lote", "robo", json={"varredura": {"total": 1}}).status_code

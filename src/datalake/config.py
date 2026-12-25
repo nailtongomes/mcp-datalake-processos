@@ -1,18 +1,20 @@
-"""Configuração via variáveis de ambiente (prefixo ``DATALAKE_``)."""
+"""Configuração via variáveis de ambiente (prefixo ``DATALAKE_``). Entra aqui só o que alguém
+ajusta, e tudo o que entra está no ``deploy/.env.example``; o resto é constante no módulo que usa
+(D-240)."""
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DIA = 86_400
 
-PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor", "amostras")
+PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor")
 
 
 TOKEN_MINIMO = 24  # secrets.token_urlsafe(32) dá 43
@@ -39,14 +41,10 @@ def validar_tokens(entradas: list[str]) -> None:
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
         nome = papel.split("@", 1)[0]
+        if nome == "amostras":  # papel aposentado (D-238): não abre nada e não impede a subida
+            continue
         if nome not in PAPEIS or not token:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
-        if (
-            nome == "amostras"
-            and papel != "amostras"
-            and not re.fullmatch(r"amostras@[0-9]{10,11}", papel)
-        ):
-            raise ValueError("use amostras ou amostras@timestamp Unix de expiração")
         if nome == "supervisor":
             if not re.fullmatch(r"supervisor@[a-z0-9_-]{1,48}", papel):
                 raise ValueError("use supervisor@nome com letras minúsculas, números, _ ou -")
@@ -74,10 +72,6 @@ class Settings(BaseSettings):
     # --- Banco -----------------------------------------------------------
     database_url: str = "sqlite+aiosqlite:///./data/datalake.db"
     data_dir: Path = Path("./data")
-    auto_migrate: bool = True
-    sqlite_busy_timeout_ms: int = 5_000
-    # FULL: o 202 vale mesmo com queda de energia (mesma escolha do mensageiro, D-64 de lá).
-    sqlite_synchronous: Literal["FULL", "NORMAL"] = "FULL"
 
     # --- Biblioteca (schemas e scripts) ------------------------------------
     # Pastas de pacotes, cada uma com schemas/, scripts/ e fixtures/ (D-07).
@@ -95,8 +89,6 @@ class Settings(BaseSettings):
     # Arquivo com uma entrada por linha (mesmo formato; # comenta). Relido quando muda, sem
     # reiniciar (D-55): somado aos tokens do ambiente. Arquivo inválido mantém a lista anterior.
     tokens_arquivo: Path | None = None
-    amostras_dias: int = Field(default=2, ge=1, le=7)
-    amostras_limite: int = Field(default=10, ge=1, le=50)
     # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
     # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
     limite_por_minuto: int = 600  # D-77: ligado por padrão; 0 = só observar (D-55)
@@ -110,15 +102,10 @@ class Settings(BaseSettings):
     max_bruto_bytes: int = 5 * 1024 * 1024
     # Corpo da requisição inteira (lote incluído): acima disso, 413 antes de ler.
     max_requisicao_bytes: int = 64 * 1024 * 1024
-    max_lote_itens: int = 500
-    trecho_chars: int = 400
 
     # --- Classificação ---------------------------------------------------
     # Pares fonte:tipo habilitados para descarte auditado de páginas curtas de erro.
     descartar_ruido_html: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    worker_enabled: bool = True
-    worker_lote: int = 32
-    worker_intervalo_seconds: float = 2.0
     executor_processos: int = 2
     script_timeout_seconds: float = 10.0
     # Reserva de um bloco de pendências para tratamento externo (IA, n8n): D-12.
@@ -141,17 +128,9 @@ class Settings(BaseSettings):
     # só link http(s) é entregue pela rota de download.
     arquivos_dir: Path | None = None
 
-    # --- Pedidos aos robôs (D-35) -------------------------------------------
-    pedidos_reserva_seconds: int = 15 * 60  # o worker tem esse prazo para capturar ou responder
-    pedidos_max_tentativas: int = 3  # erros e reservas vencidas; depois, "falhou"
-    pedidos_espera_max_seconds: float = 30.0  # espera longa do worker por pedido novo
-
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
-    plantao_diario: bool = False
-    radar_diario: bool = False
-    manutencao_intervalo_seconds: int = DIA
     # D-68: antes de sair do banco, o corpo vai para esta pasta (disco, volume do MinIO/S3
     # montado). Com ela, a reanálise alcança o passado inteiro e a retenção no banco pode
     # ser curta (ex.: 14 dias). Sem ela, o corpo é apagado de vez (D-05).
@@ -175,8 +154,7 @@ class Settings(BaseSettings):
     backup_s3_bucket: str | None = None
     backup_s3_chave_id: str | None = None
     backup_s3_chave_secreta: SecretStr | None = None
-    backup_s3_regiao: str = "auto"
-    backup_s3_pasta: str = "datalake"
+    backup_s3_regiao: str = "auto"  # o R2 aceita auto; a AWS pede a dela
     backup_senha: SecretStr | None = None
     backup_remoto_manter: int = 14  # diárias; além delas, a última de cada mês por um ano
     backup_remoto_frio: bool = True  # inclui o arquivo frio (D-68), só o que é novo
@@ -191,7 +169,6 @@ class Settings(BaseSettings):
     # Pública: só agregados (contagens, tempos, nomes de fonte/tipo/script), nunca conteúdo,
     # CNJ, nome de parte ou texto de sinal. False: exige token ia.
     telemetria_publica: bool = True
-    telemetria_cache_seconds: float = 30.0
     # Robôs só em dias úteis: "robô parado" não acusa no sábado e no domingo.
     robos_dias_uteis: bool = False
 

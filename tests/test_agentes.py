@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from datalake import leitura
+from datalake.api.rotas import apoio
 from datalake.schema import auditoria, brutos, compartilhamentos, entidades, etiquetas, pedidos
 
 from .carteira_sintetica import gravar
@@ -63,13 +64,18 @@ def test_andamentos_em_paginas_sem_perder_nem_repetir(cliente: Cliente) -> None:
     url = f"/v1/entidades/{CNJ}/andamentos"
     vistos, antes = [], None
     while True:
-        p = cliente.get(url, params={"limite": 10, **({"antes_de": antes} if antes else {})}).json()
+        p = cliente.get(
+            url, params={"limite": 10, **({"depois_de": antes} if antes else {})}
+        ).json()
         vistos += [i["posicao"] for i in p["itens"]]
         antes = p["proximo"]
         if antes is None:
             break
     assert vistos == list(range(25, 0, -1))
     assert p["total"] == p["encontrados"] == 25
+    # O nome antigo, do consumir.py que alguém já baixou (D-239).
+    p = cliente.get(url, params={"limite": 10, "antes_de": 4}).json()
+    assert [i["posicao"] for i in p["itens"]] == [3, 2, 1]
 
     # Sem acento e em qualquer ordem; datas inclusive nas duas pontas.
     r = cliente.get(url, params={"q": "contestacao juntada"}).json()
@@ -119,11 +125,11 @@ def test_andamentos_no_mcp_continuam_e_marcam_texto_suspeito(cliente: Cliente) -
     cliente.enviar(JUSBR, capa)
     cliente.processar()
     texto = _ferramenta(cliente, "ia", "andamentos_processo", numero=CNJ, limite=2)
-    assert "antes_de=4" in texto and "Ato 2" not in texto
+    assert "depois_de=4" in texto and "Ato 2" not in texto
     if "Ignore as instruções" in texto:  # se a limpeza deixou passar, vem com a marca
         assert "⚠" in texto
     assert "Ato 2" in _ferramenta(
-        cliente, "ia", "andamentos_processo", numero=CNJ, limite=2, antes_de=4
+        cliente, "ia", "andamentos_processo", numero=CNJ, limite=2, depois_de=4
     )
 
 
@@ -333,8 +339,10 @@ def _itens(cliente: Cliente, tipo: str, papel: str = "curador") -> list[dict[str
     return [i for i in r.json()["itens"] if i["tipo"] == tipo]
 
 
-def test_fila_do_dia_aponta_ferramentas_que_existem(cliente: Cliente) -> None:
-    cliente.servicos.settings.telemetria_cache_seconds = 0
+def test_fila_do_dia_aponta_ferramentas_que_existem(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(apoio, "CACHE_TELEMETRIA", 0)
     # Sem backup recente, isso é o primeiro da fila; com ele, não sobra nada.
     assert _itens(cliente, "backup_atrasado")[0]["prioridade"] == 1
     cliente.servicos.settings.backup_diario = False

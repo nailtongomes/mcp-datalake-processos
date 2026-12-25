@@ -156,7 +156,6 @@ ROTAS_DO_AGENTE = {
         {
             "reservar_pedidos",
             "responder_pedido",
-            "catalogo_pedidos",
             "resumo_pedidos",
             "o_que_capturar",
             *_ENTREGA,
@@ -318,10 +317,9 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
                 token.encode(),
                 Identidade(
                     nome,
-                    None if nome == "amostras" else cliente or None,
+                    cliente or None,
                     impressao(token),
                     hashlib.sha256(entrada.encode()).hexdigest(),
-                    int(cliente) if nome == "amostras" and cliente else None,
                 ),
             )
         )
@@ -520,8 +518,6 @@ class Autenticador:
         achado = None
         for valor, ident in self._tokens:  # percorre todos: tempo constante
             if hmac.compare_digest(valor, recebido):
-                if ident.papel == "amostras" and self.erro_arquivo:
-                    return None
                 achado = ident
         if achado and achado.expira_em is not None and time.time() >= achado.expira_em:
             return None
@@ -587,7 +583,9 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
                 raise HTTPException(403, f"fora do acesso deste agente, que pode: {pode}")
         elif ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
-        if ident.escopo is not None and request.method == "GET" and request.query_params:
+        nomes = request.query_params.keys() if request.method == "GET" else ()
+        # Da equipe, só os nomes antigos do cursor: ignorados, o robô relia a página 1 (D-239).
+        if nomes and (ident.escopo is not None or {"inicio", "antes_de"} & set(nomes)):
             _recusar_desconhecidos(request)
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
         n = medidor.consumo(ident, ip_de(request))

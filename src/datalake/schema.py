@@ -631,6 +631,7 @@ trilha_sinais = Table(
 )
 Index("ix_trilha_sinal", trilha_sinais.c.sinal_id, trilha_sinais.c.id)
 
+# Sem uso desde a 0.37.0 (D-238). Sai do banco na próxima migration que houver.
 relatorios = Table(
     "relatorios",
     metadata,
