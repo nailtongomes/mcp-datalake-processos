@@ -315,6 +315,7 @@ class ProcessoListado(BaseModel):
     ultimo_evento: str | None
     resumo: dict[str, Any]
     partes: list[str]
+    polos: list[str | None] = Field(description="o polo de cada parte, na mesma ordem")
     indicadores: list[Any]
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
 
@@ -430,6 +431,7 @@ class DadoAusente(BaseModel):
     processos: int
     da_para_pedir: int
     pecas: list[str]
+    numeros: list[str] = Field(description="quais são, quando são poucos")
 
 
 class Faltas(BaseModel):

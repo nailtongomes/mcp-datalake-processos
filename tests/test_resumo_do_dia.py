@@ -88,7 +88,7 @@ def test_periodo_limite_e_corte(cliente: Cliente, monkeypatch: Any) -> None:
 def test_pelo_mcp(cliente: Cliente) -> None:
     gravar(cliente, [("pje", numero(9), "capa", {"numero": numero(9), "classe": "Execução"})])
     texto = _ferramenta(cliente, "ia", "o_que_mudou", resumo=True)
-    assert "## Processos novos (1)" in texto and f"{numero(9)}: entrou na base: Execução" in texto
+    assert "## Entraram na base (1)" in texto and f"{numero(9)}: entrou na base: Execução" in texto
     assert "só aceita" in _ferramenta(cliente, "ia", "o_que_mudou", resumo=True, numero=numero(9))
     envelhecer(cliente, 48)
     assert _ferramenta(cliente, "ia", "o_que_mudou", resumo=True).startswith("Nada mudou")

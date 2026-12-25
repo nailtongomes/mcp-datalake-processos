@@ -2,6 +2,41 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.38.0 • Saber o que se usa e responder melhor
+
+Decisões: D-241 e D-242.
+
+### O que cada acesso usa
+
+- **Saúde** mostra, por acesso, as rotas e ferramentas mais chamadas em 30 dias, e o que ninguém chamou. No MCP:
+  `ver_operacao(visao="uso")`.
+- Só se guarda a conta do dia: acesso, nome da rota ou da ferramenta, chamadas e erros. Número de processo e pergunta, nunca.
+- As chamadas de cada acesso, em **Acessos** e **Agentes**, agora são as de 30 dias e não zeram ao reiniciar.
+
+### Vinte perguntas a dois agentes
+
+Um agente de cliente e um da equipe responderam a perguntas do dia a dia numa carteira inventada. O que atrapalhou foi corrigido:
+
+- "Interposto recurso" conta como recurso, e agravo ou apelação com número próprio aparece na fase Recursal.
+- A ficha diz que **a captura** está em dia, e não o processo.
+- Os intimados não ficam mais colados no prazo de outra pessoa.
+- O pedido de captura avisa na hora quando nenhum robô atende o tribunal.
+- A busca diz de que lado está cada parte e desde quando o processo está parado.
+- O resumo do dia separa o que entrou na base do que aconteceu no processo.
+- `o_que_falta` diz quais são os processos, quando são até dez.
+- A prévia de dados já separados indica por onde eles entram.
+
+### Na API
+
+Só campos a mais: `polos` em `GET /v1/entidades`, `numeros` em `GET /v1/faltas`, `aviso` e `parados` na resposta do pedido, `uso` em
+`GET /v1/telemetria/consumo`.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Há uma migração pequena (0032): cria a tabela `usos` e apaga a `relatorios`, que estava sem uso desde
+a 0.37.0. As fichas são refeitas sozinhas depois de subir, por causa da regra de recurso. A conta de uso começa no dia da atualização: espere
+umas semanas antes de concluir que algo não serve.
+
 ## 0.37.0 • Menos para manter
 
 Decisões: D-238 a D-240. Nada de novo: esta versão só tira e unifica. São mais de mil linhas de código a menos, sem contar os testes.

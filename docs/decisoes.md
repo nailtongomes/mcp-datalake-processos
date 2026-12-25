@@ -2727,3 +2727,37 @@ Completa D-204.
 - Tudo o que sobrou está no `deploy/.env.example`, separado em três: o que preencher, o que já vem pronto para produção e o que só se
   mexe se precisar. Um teste confere a lista e os valores.
 - Variável que não existe mais é ignorada: o `.env` de hoje sobe sem mudança.
+
+## Saber o que se usa (0.38.0)
+
+A 0.37.0 tirou o que o repositório não usava. O que os acessos de verdade usam, só a produção sabe, e ela não guardava.
+
+**D-241. O uso fica contado por dia, por acesso e por rota ou ferramenta.**
+Completa D-55, que só contava desde a subida. Encerra a pendência da tabela `relatorios` (D-238).
+
+- Uma linha por dia, acesso, canal (`api` ou `mcp`) e nome. O nome é o endereço declarado da rota ou a ferramenta. **Nunca entra o número
+  do processo, a pergunta ou a resposta.** Ferramenta inventada pelo agente é contada sem o nome, que foi ele quem escreveu.
+- Ferramenta do MCP conta uma vez, como ferramenta: as rotas que ela chama por dentro não contam de novo.
+- A conta soma na memória e vai para o banco uma vez por minuto e ao parar. Ler uma ficha não vira escrita. Uma queda perde no máximo
+  um minuto; disco cheio só adia.
+- `sem_uso` lista o que ninguém chamou na janela. Fica de fora a rota que uma ferramenta em uso chama e a rota pública, que atende sem
+  dizer quem é. Leia junto com `contando_desde`: com poucos dias, a lista não prova nada.
+- Não há rota nem ferramenta nova: está em `GET /v1/telemetria/consumo`, em `ver_operacao(visao="uso")` e em **Saúde**. O supervisor
+  continua sem ler o consumo. O número de chamadas de cada acesso passa a ser o de 30 dias e não zera ao reiniciar.
+- Vale o mesmo prazo da trilha de eventos (D-66).
+
+**D-242. A resposta é conferida com perguntas de gente, e o tropeço vira teste.**
+Completa D-142 e D-147. Dois agentes, um de cliente e um da equipe, receberam 20 perguntas sobre uma carteira inventada, sem ver o código.
+O que os fez errar ou dar voltas foi corrigido, e está em `tests/test_jornadas.py`.
+
+- **Recurso:** "Interposto recurso" passa a ser o marco e o indicador `recurso`; antes, só com o nome do recurso. "Não foi interposto
+  recurso" e "prazo sem recurso" continuam de fora. O processo cuja classe já é um recurso (agravo, apelação, recurso inominado...) está
+  na fase Recursal, mesmo sem o grau na capa. O agravo juntado na ação de primeiro grau, antes da sentença, segue sem mudar a fase dela.
+- **O que está em dia é a captura.** A ficha dizia "Sim, está em dia", e o agente repetia que o processo estava em dia.
+- **Intimados** ficam em linha própria: são da publicação inteira, não do prazo ao lado.
+- **Valor que perdeu o desempate** aparece como "outra fonte diz", e não "antes": não houve mudança.
+- **Pedido que nenhum robô atende** diz isso já na resposta do pedido, e não só na consulta seguinte (D-181). No lote, uma vez por motivo.
+- **Processo que entrou na base** não é novidade do processo: o resumo do dia separa os dois.
+- **Quem e quais:** a busca diz o polo de cada parte e desde quando o processo está parado; o que falta diz os números, quando são até dez.
+- **Prévia:** dado já separado não é captura. A resposta indica `enviar_relacao`, que também simula. O serviço não finge que leria uma
+  captura que, ao gravar, ficaria pendente.

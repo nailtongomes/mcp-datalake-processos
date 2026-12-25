@@ -28,6 +28,7 @@ from .. import (
     sinais,
     telemetria,
     trocas,
+    uso,
 )
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
@@ -140,6 +141,7 @@ def create_app(
             rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
             rodando.append(asyncio.create_task(obter.laco(servicos, parar)))
             rodando.append(asyncio.create_task(trocas.laco(servicos, parar)))
+            rodando.append(asyncio.create_task(contador.laco(servicos.db, parar)))
             if servicos.webhooks.ligado:
                 rodando.append(asyncio.create_task(servicos.webhooks.laco(parar)))
         try:
@@ -166,6 +168,8 @@ def create_app(
     servicos.webhooks.fixos = app.state.autenticador.clientes_fixos
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
+    contador = uso.Contador()
+    app.state.uso = contador
     c = Contexto(servicos, medidor)
     anotando: set[asyncio.Task[None]] = set()
 
@@ -185,6 +189,7 @@ def create_app(
             lambda ident: frozenset(
                 capacidades.catalogo(ident, settings, c.indice_perfis)["ferramentas"]
             ),
+            contador,
         ),
     )
 
@@ -228,6 +233,10 @@ def create_app(
         caminho = getattr(rota, "path", None) or "(sem rota)"
         ms = (time.perf_counter() - inicio) * 1000
         medidor.registrar(request.method, caminho, resposta.status_code, ms)
+        ident = getattr(request.state, "ident", None)
+        if ident is not None and uso.NO_MCP.get() is None:
+            nome = f"{request.method} {caminho}"
+            contador.contar(ident, uso.API, nome, resposta.status_code >= 400)
         if lenta := medidor.lenta(request.method, caminho, resposta.status_code, ms):
             # Depois da resposta: quem consultou não espera mais ainda por isto.
             tarefa = asyncio.create_task(_anotar_lenta(servicos, lenta))

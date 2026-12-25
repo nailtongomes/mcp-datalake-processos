@@ -251,6 +251,7 @@ async def listar_entidades(
                 if c in campos
             },
             "partes": [p.get("nome") for p in res.get("partes", [])][:6],
+            "polos": [p.get("polo") for p in res.get("partes", [])][:6],
             "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),
             "fase": (inds.get("fase") or {}).get("valor"),
         }

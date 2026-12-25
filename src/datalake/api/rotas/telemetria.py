@@ -8,12 +8,14 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.routing import APIRoute
 
-from ... import sinais, telemetria
+from ... import sinais, telemetria, uso
 from ...agentes_ia import OPERAR
 from ...chaves import normalizar_entidade
 from .. import agentes
 from ..auth import Autenticador, Identidade, bearer, exigir
+from ..declaracao import FERRAMENTAS
 from ..entradas import (
     SINAIS_CLIENTE_POR_DIA,
     SINAL_CONTEXTO_MAX,
@@ -58,13 +60,27 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return JSONResponse(retrato, status_code=status, headers=_cabecalhos_telemetria())
 
     @app.get("/v1/telemetria/consumo", tags=["telemetria"])
-    async def ver_consumo(_: Identidade = ia) -> dict[str, Any]:
+    async def ver_consumo(
+        dias: int = Query(uso.JANELA_DIAS, ge=1, le=365), _: Identidade = ia
+    ) -> dict[str, Any]:
         """Uso por token (impressão, nunca o token), IPs e tokens inválidos (D-55).
 
-        Fora da telemetria pública: identifica clientes e endereços.
+        ``uso``: o que cada acesso chamou nos últimos ``dias``, na API e no MCP, e o que ninguém
+        chamou (D-241). Fora da telemetria pública: identifica clientes e endereços.
         """
         autenticador: Autenticador = app.state.autenticador
+        ferramentas = {f.nome: f.rotas for f in FERRAMENTAS.values()}
+        rotas = {
+            f"{m} {r.path}": r.name
+            for r in app.routes
+            # Rota pública atende sem token: não há como saber quem chamou.
+            if isinstance(r, APIRoute) and r.name in c.indice_perfis
+            for m in r.methods or ()
+        }
+        async with servicos.db.leitura() as conn:
+            usado = await uso.resumo(conn, app.state.uso, dias, ferramentas, rotas)
         return {
+            "uso": usado,
             **medidor.consumo_detalhado(),
             "limite_por_minuto": settings.limite_por_minuto,
             "arquivo_tokens": {

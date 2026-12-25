@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import agentes_ia, conexoes, conhecimento, curadoria, entrega, eventos, pedidos
+from .. import agentes_ia, conexoes, conhecimento, curadoria, entrega, eventos, pedidos, uso
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
@@ -493,7 +493,7 @@ def registrar(
     @app.get("/v1/compartilhamentos")
     async def listar_compartilhamentos(_: Identidade = curador) -> dict[str, Any]:
         """Credenciais válidas e as vencidas (dá para renovar), sem o segredo. ``usos``: chamadas
-        desde que o serviço subiu. ``aplicativos``: os conectados com este código (D-140).
+        em 30 dias. ``aplicativos``: os conectados com este código (D-140).
         ``agentes``: os da equipe, com o que podem, o gasto de hoje e o que fizeram em 30 dias."""
         agora = time.time()
         async with db.leitura() as conn:
@@ -513,15 +513,15 @@ def registrar(
                 if r.agente
             }
             feitos = await agentes_ia.resultados(conn, donos) if donos else {}
+            usados = await uso.por_acesso(conn, app.state.uso)
             gastos = await agentes_ia.gasto_de_hoje(conn) if donos else {}
-        medidos = app.state.medidor.tokens
         saida: dict[str, Any] = {"ativos": [], "vencidos": [], "agentes": []}
         for r in rows:
             marca = {
                 "etiqueta_automatica": r.etiqueta,
                 "abre_para": [x for x in veem.get(r.etiqueta, []) if x != r.cliente],
             }
-            uso = medidos.get(f"token:{r.digest[:10]}")
+            chamadas = usados.get(f"token:{r.digest[:10]}", 0)
             if r.agente:
                 nome = r.cliente.removeprefix(agentes_ia.PREFIXO)
                 saida["agentes"].append(
@@ -536,7 +536,7 @@ def registrar(
                         **marca,
                         "hoje": gastos.get(r.id, {}),
                         "em_30_dias": feitos[nome],
-                        "usos": uso.n if uso else 0,
+                        "usos": chamadas,
                         "aplicativos": ligados.get(r.id, []),
                     }
                 )
@@ -554,7 +554,7 @@ def registrar(
                     "contribuir": bool(r.contribuir),
                     **marca,
                     "acesso": "geral" if r.cliente in gerais else "etiqueta",
-                    "usos": uso.n if uso else 0,
+                    "usos": chamadas,
                     "aplicativos": ligados.get(r.id, []),
                 }
             )
@@ -720,6 +720,23 @@ def registrar(
             **({"aviso": aviso} if aviso else {}),
         }
 
+    async def parados(ident: Identidade, respostas: list[dict[str, Any]]) -> dict[str, int]:
+        """Por que os pedidos não andam agora, e quantos processos em cada motivo (D-181)."""
+        esperam = [r for r in respostas if r["situacao"] == entrega.CAPTURANDO]
+        if not esperam:
+            return {}
+        async with db.leitura() as conn:
+            feitos = await entrega.ultimos(conn, [r["numero"] for r in esperam], ident.escopo)
+            agora = await entrega.fila_agora(conn)
+        contagem: dict[str, int] = {}
+        for r in esperam:
+            abertos = [
+                p for p in feitos.get(r["numero"], {}).values() if p["captura"] == pedidos.ABERTO
+            ]
+            for motivo in {agora.travada(p["sistema"], p["tribunal"]) for p in abertos} - {None}:
+                contagem[str(motivo)] = contagem.get(str(motivo), 0) + 1
+        return contagem
+
     solicitante = Depends(exigir("leitor"))
 
     @app.post("/v1/solicitacoes", status_code=202)
@@ -732,7 +749,10 @@ def registrar(
         Processo em segredo de justiça sempre passa pela equipe (D-236)."""
         if not ident.escopo:
             raise HTTPException(403, "use uma credencial de cliente")
-        return await atender(ident, corpo.cnj(), corpo, corpo.publicacao)
+        r = await atender(ident, corpo.cnj(), corpo, corpo.publicacao)
+        for motivo in await parados(ident, [r]):
+            r.setdefault("aviso", motivo)
+        return r
 
     @app.post("/v1/solicitacoes:lote", status_code=202)
     async def solicitar_lote(corpo: Lote, ident: Identidade = solicitante) -> dict[str, Any]:
@@ -758,10 +778,11 @@ def registrar(
                     itens.append(
                         {"numero": numero, "situacao": entrega.NAO_DEU, "motivo": exc.detail}
                     )
+        espera = await parados(ident, itens)
         contagem: dict[str, int] = {}
         for i in itens:
             contagem[i["situacao"]] = contagem.get(i["situacao"], 0) + 1
-        return {"contagem": contagem, "itens": itens}
+        return {"contagem": contagem, **({"parados": espera} if espera else {}), "itens": itens}
 
     async def pendurar(
         conn: AsyncConnection,

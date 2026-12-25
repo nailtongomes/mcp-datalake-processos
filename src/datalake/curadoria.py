@@ -473,7 +473,7 @@ async def hoje(
             _item(
                 "formatos",
                 2,
-                "Capturas que nenhum script entendeu",
+                "Formatos de captura que nenhum script entendeu",
                 len(formatos),
                 [dict(r._mapping) for r in formatos],
                 "preparar_reparo",

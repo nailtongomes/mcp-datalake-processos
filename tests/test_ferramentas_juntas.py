@@ -58,7 +58,9 @@ def test_visoes_batem_com_a_ferramenta(cliente: Cliente) -> None:
     for visao, (_, aceitos) in VISOES.items():
         certos = {k: v for k, v in valores.items() if k in aceitos}
         for args in ({}, certos):
-            r = _ferramenta(cliente, "supervisor", "ver_operacao", visao=visao, **args)
+            # O consumo identifica clientes: o supervisor não lê (D-55).
+            papel = "ia" if visao == "uso" else "supervisor"
+            r = _ferramenta(cliente, papel, "ver_operacao", visao=visao, **args)
             assert "next_action" not in r, (visao, r)
         for sobra in valores.keys() - aceitos.keys():
             r = _ferramenta(cliente, "ia", "ver_operacao", visao=visao, **{sobra: valores[sobra]})

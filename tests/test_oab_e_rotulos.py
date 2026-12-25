@@ -168,7 +168,7 @@ def test_migracao_0011_preserva_vinculos(settings: Settings) -> None:
     with engine.connect() as conn:
         linha = conn.execute(text("SELECT entidade, chave, principal FROM vinculos")).one()
     engine.dispose()
-    assert tuple(linha) == ("x", "k", None) and current_revision(settings) == "0031"
+    assert tuple(linha) == ("x", "k", None) and current_revision(settings) == "0032"
 
 
 # --- Rótulo de documento -----------------------------------------------------------------------

@@ -122,7 +122,7 @@ def _observacao(info: dict[str, Any]) -> str:
         elif info.get("conflito"):
             partes.append(f"**{quem} diz “{_celula(alt['valor'])}”**")
         else:
-            partes.append(f"antes: “{_celula(alt['valor'])}” ({quem})")
+            partes.append(f"outra fonte diz “{_celula(alt['valor'])}” ({quem})")
     return "; ".join(partes)
 
 
@@ -146,7 +146,7 @@ def _partes(partes: list[dict[str, Any]]) -> list[str]:
 
 
 _SITUACOES = {
-    "em_dia": "Sim, está em dia",
+    "em_dia": "Sim, a captura está em dia",
     "conferir": "Em parte: confira os conflitos",
     "recapturar": "Ainda não: peça nova captura",
     "restrito": "Só o número e a origem: segredo de justiça",
@@ -213,7 +213,7 @@ def linhas_da_intimacao(i: dict[str, Any]) -> list[str]:
         trecho = _celula(p["trecho"])
         linhas.append(f"- {i['data'] or 'sem data'}: **{p['prazo']}**{para}: “{trecho}”")
     if i["intimados"]:
-        linhas.append(f"  Intimados: {_celula('; '.join(i['intimados'][:4]))}")
+        linhas.append(f"  Intimados na publicação: {_celula('; '.join(i['intimados'][:4]))}")
     return linhas
 
 
