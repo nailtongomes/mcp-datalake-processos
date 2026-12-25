@@ -2626,8 +2626,8 @@ Completa D-104 e D-187. Resolve a issue 94 de outro jeito: ela pedia uma anális
   regra do software.
 - Cota em itens por minuto: 90 por usuário e 900 por software. Fica na memória e zera ao reiniciar. Um usuário não gasta a vez do outro.
 - Sem o tipo, a página é lida como publicação, captura ou capa, nessa ordem. É assim que os robôs mandam o DJEN. Lido como captura, ele
-  punha na ficha uma parte repetida quando escrevia o nome da empresa de outro jeito: aconteceu em 2 de 9 processos reais. Com a ordem
-  escolhida, as 9 fichas saíram com o mesmo conteúdo das do robô.
+  punha na ficha uma parte repetida quando escrevia o nome da empresa de outro jeito: aconteceu em 2 de 6 processos reais. Com a ordem
+  escolhida, as 6 fichas saíram com o mesmo conteúdo das do robô.
 - Cada chamada é uma remessa com código próprio, que o software ou o curador desfaz. Captura que outro também mandou deixa de ser só
   dela e não sai. As da equipe ficam em outra lista.
 - Ao contrário da remessa da equipe, avisa pelo webhook quem acompanha o processo: é o que o software viu hoje, e não carga.
