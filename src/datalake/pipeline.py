@@ -1078,11 +1078,11 @@ class Pipeline:
             return saida
 
     async def contribuir(
-        self, itens: list[tuple[Preparado, Resultado]], quem: str, rotulo: str | None
+        self, itens: list[tuple[Preparado, Resultado]], quem: str, rotulos: list[str]
     ) -> list[int]:
         """O que um software mandou de **um processo**, já lido: grava, publica o que deu certo e
         deixa o resto como pendência, tudo na mesma transação (D-232). Devolve o id de cada item;
-        o destino está no estado dele. ``rotulo``: a etiqueta da carteira de quem mandou."""
+        o destino está no estado dele. ``rotulos``: as etiquetas de quem mandou."""
         ids: list[int] = []
         async with self.db.escrita() as conn:
             agora = time.time()
@@ -1106,9 +1106,11 @@ class Pipeline:
                 )
                 alvo = brutos.c.id == codigo
                 # A que já estava aqui pode ser de outro, com as etiquetas dele: a nossa vai no fim.
-                if rotulo and igual is None:
+                if rotulos and igual is None:
                     await conn.execute(
-                        update(brutos).where(alvo).values(rotulos_pendentes={rotulo: quem})
+                        update(brutos)
+                        .where(alvo)
+                        .values(rotulos_pendentes=dict.fromkeys(rotulos, quem))
                     )
                 linha = (await conn.execute(select(*_COLUNAS_BRUTO).where(alvo))).one()
                 bruto = SimpleNamespace(**{**linha._asdict(), "tentativas": 1})
@@ -1126,8 +1128,8 @@ class Pipeline:
             nome = itens[0][0].chave.entidade
             existe = select(entidades.c.entidade).where(entidades.c.entidade == nome)
             aberto = not any(diz_segredo(r) for _, r in itens) and not await em_segredo(conn, nome)
-            if rotulo and aberto and await conn.scalar(existe):  # o que veio igual não publica
-                await etiquetar(conn, [nome], [rotulo], quem)
+            if rotulos and aberto and await conn.scalar(existe):  # o que veio igual não publica
+                await etiquetar(conn, [nome], rotulos, quem)
         return ids
 
     async def publicar_classificados(

@@ -32,6 +32,29 @@ Para só ler, sem mandar nada: POST ${location.origin}/v1/processos
 Todas as rotas, com cada campo descrito: ${location.origin}/docs/cliente
 O passo a passo: https://github.com/nailtongomes/mcp-datalake-processos#conectar-um-software-como-contribuidor
 O código vale como senha: guarde no servidor do software, nunca no navegador nem no aplicativo.`;
+// Os quatro acessos que resolvem quase tudo (D-235): cada um já vem com o resto escolhido.
+const TIPOS_DE_ACESSO = {
+  consulta: {aba: "visoes", nome: "Cliente que consulta", para: "pessoa ou IA que lê fichas e pede captura"},
+  software: {aba: "visoes", nome: "Software que contribui", para: "manda o que baixou e recebe a ficha na hora"},
+  robo: {aba: "agentes", nome: "Robô de captura", para: "atende os pedidos da fila", pode: ["capturar"]},
+  equipe: {aba: "agentes", nome: "IA da equipe", para: "ajuda você no dia a dia; quem decide é você", pode: ["operar", "enviar", "ler"], sugestao: "operador"},
+};
+let tipoPedido = null; // o tipo escolhido na outra tela, para abrir já marcado
+const botoesDeTipo = () => `<div class="tipos" role="group" aria-label="Que acesso é este?">${Object.entries(TIPOS_DE_ACESSO).map(([k, t]) =>
+  `<button type="button" data-tipo="${k}"><b>${t.nome}</b><span>${t.para}</span></button>`).join("")}</div>`;
+// Marca o tipo e aplica. O que é da outra tela abre lá.
+const ligarTipos = (aba, inicial, aplicar) => {
+  const escolher = (k) => {
+    if (TIPOS_DE_ACESSO[k].aba !== aba) { tipoPedido = k; trocar(TIPOS_DE_ACESSO[k].aba); return; }
+    document.querySelectorAll(".tipos [data-tipo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tipo === k));
+    aplicar(k, TIPOS_DE_ACESSO[k]);
+  };
+  document.querySelectorAll(".tipos [data-tipo]").forEach((b) => { b.onclick = () => escolher(b.dataset.tipo); });
+  const primeiro = tipoPedido && TIPOS_DE_ACESSO[tipoPedido].aba === aba ? tipoPedido : inicial;
+  tipoPedido = null; escolher(primeiro);
+};
+// O que a etiqueta automática faz, e quem mais passa a ver por causa dela (D-234).
+const marcaDoAcesso = (t) => t.etiqueta_automatica ? `<div class="apagado">marca com <b>${esc(t.etiqueta_automatica)}</b>${t.abre_para.length ? `; também aparece para ${esc(t.abre_para.join(", "))}` : ""}</div>` : "";
 const instrucaoAgente = (r) => {
   const pode = (p) => r.permissoes.includes(p), partes = [];
   if (pode("enviar")) partes.push(`Para mandar uma pasta do seu computador, abra o terminal nela, rode o comando e cole o token quando ele pedir:

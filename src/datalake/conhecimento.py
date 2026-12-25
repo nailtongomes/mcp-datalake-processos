@@ -453,6 +453,12 @@ async def em_segredo(conn: AsyncConnection, entidade: str) -> bool:
     return bool(await conn.scalar(q.where(entidades.c.entidade == entidade)))
 
 
+async def tem_ficha(conn: AsyncConnection, entidade: str) -> bool:
+    """A base tem dado de verdade, e não só o número que uma busca achou (D-114)."""
+    tipos = await conn.scalar(select(entidades.c.tipos).where(entidades.c.entidade == entidade))
+    return any(t != "descoberta" for t in tipos or [])
+
+
 async def etiquetas_de(conn: AsyncConnection, nomes: list[str]) -> dict[str, list[str]]:
     saida: dict[str, list[str]] = {n: [] for n in nomes}
     if not nomes:

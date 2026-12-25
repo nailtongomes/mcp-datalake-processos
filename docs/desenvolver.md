@@ -12,7 +12,7 @@ uv sync
 DATALAKE_TOKENS="robo:troque-isto-robo-123456,curador:troque-isto-curador-1234" uv run datalake serve
 ```
 
-Leia o [`CLAUDE.md`](../CLAUDE.md) e, antes de mudar um comportamento, as [decisões](decisoes.md). Mudança que contraria uma
+Leia o [`CLAUDE.md`](../CLAUDE.md) e, antes de mudar um comportamento, [o que vale hoje](resumo-decisoes.md), que leva a cada [decisão](decisoes.md). Mudança que contraria uma
 decisão vem com um item novo que a substitui. Vai sugerir algo? Veja antes as [recusadas](recusadas.md).
 
 ## Como funciona

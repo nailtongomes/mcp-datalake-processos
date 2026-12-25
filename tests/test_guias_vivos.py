@@ -16,7 +16,10 @@ from .test_ferramentas_juntas import _ferramentas
 RAIZ = Path(__file__).parents[1]
 GUIAS = [
     RAIZ / "README.md",
-    *(RAIZ / f"docs/{g}.md" for g in ("agentes", "api", "cliente", "curador", "desenvolver")),
+    *(
+        RAIZ / f"docs/{g}.md"
+        for g in ("agentes", "api", "cliente", "curador", "desenvolver", "etiquetas")
+    ),
     RAIZ / "src/datalake/receitas.md",
 ]
 # Funciona para quem já usa, mas não é o caminho que se ensina.

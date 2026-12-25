@@ -8,8 +8,10 @@ from sqlalchemy import select, update
 from datalake.schema import auditoria, compartilhamentos
 
 from .conftest import Cliente
-from .test_esteira import CNJ
+from .test_esteira import CNJ, HTML
 from .test_mcp import ACEITA, OUTRO, _base, _ferramenta
+
+NOVO = "0801235-94.2024.8.20.0001"  # a base não tem
 
 URL = "/v1/compartilhamentos"
 FILA = "/v1/solicitacoes"
@@ -73,13 +75,13 @@ def test_triagem_cliente(cliente: Cliente) -> None:
     a = emitir(cliente, solicitar=True)
     b = emitir(cliente, "b", True)
     h = headers(a)
-    pub = {"numeroprocessocommascara": OUTRO, "texto": "Exemplo DJEN"}
+    pub = {"numeroprocessocommascara": NOVO, "texto": "Exemplo DJEN"}
     resposta = rpc(
         cliente, a, "tools/call", name="solicitar_captura", arguments={"publicacao": pub}
     )
     retorno = json.loads(resposta.json()["result"]["content"][0]["text"])
     codigo = retorno["id"]
-    assert cliente.http.post(FILA, headers=h, json={"numero": OUTRO}).json() == retorno
+    assert cliente.http.post(FILA, headers=h, json={"numero": NOVO}).json() == retorno
     assert (
         cliente.http.post(FILA, headers=h, json={"numero": CNJ, "publicacao": pub}).status_code
         == 422
@@ -87,7 +89,7 @@ def test_triagem_cliente(cliente: Cliente) -> None:
     assert cliente.http.post(FILA, headers=h, json={"numero": "0" * 20}).status_code == 422
     assert (
         cliente.http.post(
-            "/v1/pedidos:lote", headers=h, json={"itens": [{"entidade": OUTRO, "peca": "capa"}]}
+            "/v1/pedidos:lote", headers=h, json={"itens": [{"entidade": NOVO, "peca": "capa"}]}
         ).status_code
         == 403
     )
@@ -101,8 +103,12 @@ def test_triagem_cliente(cliente: Cliente) -> None:
     )
     assert decisao["pedido_id"]
     assert cliente.post(url, "ia", json={"acao": "encaminhar"}).status_code == 409
-    assert cliente.http.get("/v1/entidades/" + OUTRO, headers=h).status_code == 404
     assert cliente.http.get(FILA, headers=h).json()["itens"][0]["situacao"] == "capturando"
+    # A captura chega, e sem ``liberar`` o cliente continua sem ver.
+    cliente.enviar(f"tjrn-pje-1g:{NOVO}:capa", HTML.replace(CNJ, NOVO))
+    cliente.processar()
+    assert cliente.get("/v1/entidades/" + NOVO).status_code == 200
+    assert cliente.http.get("/v1/entidades/" + NOVO, headers=h).status_code == 404
     segundo = cliente.http.post(FILA, headers=headers(b), json={"numero": CNJ}).json()
     assert (
         cliente.post(f"{FILA}/{segundo['id']}/decidir", "ia", json={"acao": "recusar"}).json()[

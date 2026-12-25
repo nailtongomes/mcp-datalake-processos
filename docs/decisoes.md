@@ -1,7 +1,7 @@
 # Decisões
 
 Registro curto do que já foi decidido e por quê. Antes de mudar um comportamento listado
-aqui, leia o item: se a mudança contraria uma decisão, ela precisa de um item novo que a
+aqui, veja [o que vale hoje](resumo-decisoes.md) e leia o item: se a mudança contraria uma decisão, ela precisa de um item novo que a
 substitua (não edite o antigo em silêncio). Cada item tem um número estável para ser citado em
 PRs, issues e comentários do código.
 
@@ -1140,6 +1140,7 @@ avaliação das taxas de recusa e tempo até a captura.
 ## Cliente como consumidor: acesso, pedido, formato e PDF (0.6.0)
 
 **D-104. Compartilhar é uma chamada; o acesso é por etiqueta ou geral.**
+*Atualizado por D-236: o que a base já tem sai na hora, sem revisão.*
 Substitui, em D-103, o cadastro em duas etapas, "encaminhar não altera etiquetas" e "a
 solicitação é a única escrita". O uso mostrou que dar acesso custava passos demais: associar
 etiqueta, emitir, explicar a conexão, decidir cada pedido e etiquetar à mão.
@@ -2643,3 +2644,51 @@ Completa D-114, D-152 e D-155.
   parte: um campo ou uma lista dele só aparece se nenhuma outra fonte trouxe. Não cria conflito, não encerra pedido de captura, não
   deixa a ficha em dia e não diz ao robô em que sistema o processo está. O que só ele trouxe continua valendo a pena pedir ao tribunal.
 - Um software não fala em nome do curador, da descoberta nem do anexo: as três fontes são reservadas.
+
+## O acesso que se organiza sozinho (0.36.0)
+
+A base vai ser compartilhada entre clientes. O que um traz serve ao outro, e quem administra precisa saber de quem é cada processo sem
+etiquetar um a um.
+
+**D-234. O acesso pode ter uma etiqueta própria, e a ficha continua uma só.**
+Completa D-64, D-104, D-176, D-215 e D-232.
+
+- `etiqueta_automatica` fica no acesso. Marca o que ele manda e, no cliente, também o que ele pede. Vale daí em diante: trocar não mexe
+  no que já foi marcado. Serve ao cliente com visão geral, a dois softwares do mesmo cliente e ao agente da equipe.
+- Se a etiqueta é uma das visões do cliente, ela é a carteira em que os processos dele entram. Se não é, soma-se à carteira, é interna, e
+  o cliente não a vê.
+- **Isola quem vê o processo, não o que está na ficha.** Dois parceiros no mesmo processo veem a ficha inteira. Fichas separadas por
+  parceiro desfariam o que a base tem de melhor, que é juntar fontes.
+- O agente continua sem poder pôr etiqueta que abre processo a um cliente (D-215). O curador pode dedicar o acesso dele a um cliente, e
+  a resposta e o painel dizem quem mais passa a ver (`abre_para`).
+- Em segredo de justiça, a contribuição não recebe etiqueta nenhuma (D-233). Desfazer a contribuição tira as duas.
+
+**D-235. O painel oferece tipos de acesso prontos.**
+Completa D-104, D-173 e D-176.
+
+- Quatro botões: cliente que consulta, software que contribui, robô de captura e IA da equipe. Cada um já marca as opções certas, e uma
+  frase diz o que o acesso vai poder. O resto fica em **Mais opções**.
+- É só a tela. Na API e no MCP nada muda, e não existe um campo “tipo” para manter: o que vale são as permissões.
+
+**D-236. O que a base já tem é entregue na hora, e a equipe aprova só o que ocupa robô.**
+Substitui, em D-104, “com revisão, a equipe aprova cada pedido” quando a base já tem o dado. Completa D-71, D-115 e D-233.
+
+- O cliente que pede um processo que já tem ficha recebe a etiqueta dele e lê na hora, também no modo com revisão. A peça que falta, ou
+  a captura nova que ele exigir com `atualizar`, continua esperando a aprovação.
+- **Segredo de justiça passa sempre pelo curador**, inclusive no pedido direto, que antes punha o processo na carteira. Quem já o tinha
+  na carteira continua com ele. O cliente lê só que o pedido espera aprovação: dizer o motivo contaria o que a base sabe (D-197).
+  O agente da equipe pode mandar capturar, mas não liberar, e no painel esse pedido fica fora do “encaminhar todos”.
+- Número que só apareceu numa busca (D-114) não é ficha: segue o caminho da captura nova.
+- O pedido atendido assim também conta no limite do dia. Sem isso, um cliente baixaria a base número por número.
+- Com mais de uma etiqueta e nenhuma escolhida, o pedido com revisão espera a equipe, que diz em qual entra.
+- A contagem por etiqueta (`GET /v1/etiquetas`) serve de base para uma cobrança futura. O que ela mede e o que não mede está em
+  [etiquetas.md](etiquetas.md). Nada de cobrança foi construído.
+
+**D-237. O que vale hoje fica numa página, e as convenções são poucas.**
+Completa D-174, D-192 e D-224.
+
+- Este arquivo passou de 2.600 linhas, e todo agente precisava lê-lo antes de mudar algo. [resumo-decisoes.md](resumo-decisoes.md) tem
+  uma linha por regra atual, com o número. Aqui ficam o motivo e a história. Um teste falha se uma decisão não aparecer lá.
+- **Etiqueta com prefixo:** `cliente_`, `parceiro_` ou `projeto_`. É recomendação, e não validação: as que existem continuam valendo.
+- **Um acesso por software**, nunca dividido.
+- **Rota nova só entra com quem vai usá-la.** Sugestão de desempenho vem com a medida de antes e depois.

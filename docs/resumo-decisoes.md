@@ -1,0 +1,159 @@
+# O que vale hoje
+
+As decisões do projeto por assunto, só com a regra atual. O motivo e a história de cada uma estão em [decisoes.md](decisoes.md):
+procure pelo número. **Vai mudar um comportamento? Leia aqui primeiro, depois a decisão citada.** Se a mudança a contraria, escreva um
+item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda decisão aparece nesta página.
+
+## Princípios
+
+- O serviço entrega ficha consolidada e confiável de processos. Quem captura, lê PDF ou usa IA fica do lado de fora (D-12, D-121, D-152, D-160).
+- Ambiguidade é falha, e o que não se sabe é dito. Nada é escolhido ou inventado em silêncio (D-17, D-137).
+- A ficha é uma só para todos os clientes. A etiqueta diz quem vê o processo, e não que parte dele (D-64, D-71, D-234).
+- A IA propõe e organiza; quem decide é o curador, salvo a correção de parser que só acrescenta, se ele ligar (D-74, D-88, D-182, D-215).
+- Sugestão recusada fica em [recusadas.md](recusadas.md), com quando rever (D-224).
+
+## Entrada
+
+- A chave é `fonte:entidade:tipo`. O robô faz um POST e esquece; a resposta 202 vem depois de gravar, sem broker (D-01, D-16, D-40).
+- Conteúdo igual vira `repetido`. Só se guarda versão nova quando o dado limpo muda (D-04, D-05).
+- Entrada imperfeita é aceita: corpo cru, charset errado, texto comprido. Etiqueta pode vir como texto (D-45, D-46).
+- CNJ com dígito errado, data mais de dez minutos no futuro e valor implausível não entram na ficha (D-38, D-52, D-193).
+- HTML, caractere invisível e texto plantado são limpos antes da validação; trecho suspeito é marcado (D-37, D-54).
+- JSON muito fundo ou grande demais é recusado antes de custar memória (D-101).
+- Uma captura pode trazer vários fragmentos, e a fonte de cada um é quem trouxe o dado (D-18, D-50).
+- Data de captura e de recebimento são coisas diferentes; importar acervo não gera novidade (D-92).
+- Planilha ou lista entra como vier, e as descobertas se somam. Número achado vira ficha mínima, sem enriquecer sozinho (D-29, D-56, D-114).
+- Uma remessa tem código e sai inteira se preciso. Dado que não passou por parser leva o nome de quem mandou (D-187, D-188).
+- Há prévia de tudo antes de gravar: do que o parser tira e de como ficaria a ficha (D-132, D-185).
+
+## Ficha
+
+- Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22).
+- Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
+- Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
+- Publicação é reconhecida por data e texto (D-123).
+- Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
+- OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
+- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho (D-23, D-27, D-147).
+- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
+- Marca de gratuidade na capa e gratuidade concedida são campos diferentes (D-153).
+- Dinheiro vai para uma seção só, com a origem, sem somar (D-33).
+- Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem (D-24, D-65, D-152).
+- Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
+- DataJud completa e não substitui (D-135).
+- Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
+- A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos (D-110, D-155).
+- O que falta é dito e guardado, e só se pede a peça que pode trazer o dado (D-116, D-201).
+- Prazo e audiência são o que está escrito. O serviço não calcula vencimento (D-157, D-170).
+- Processos ligados aparecem nos dois sentidos; a correção da equipe vale mais que a fonte. O que falta é pedido por gente (D-159, D-226, D-228).
+- O caso inteiro vem numa chamada, até 3 níveis e 50 processos (D-227).
+- Dias se contam no horário de Brasília (D-209).
+
+## Quem vê o quê
+
+- O cliente vê a ficha inteira dos processos da carteira dele, ou a base inteira com visão geral (D-10, D-11, D-21, D-64, D-104).
+- Compartilhar é uma chamada: cria o acesso, a carteira e o texto para enviar (D-103, D-104).
+- Um acesso pode ter etiqueta própria, que marca o que ele manda ou pede (D-234).
+- O painel oferece quatro tipos de acesso prontos (D-235).
+- Cliente que pede o que a base já tem recebe na hora e ganha a etiqueta. A equipe só aprova o que ocupa robô (D-236).
+- Segredo de justiça nunca abre sozinho: passa pelo curador, e contribuição não o põe na carteira (D-233, D-236).
+- O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado (D-53, D-67, D-197).
+- Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
+- Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
+- Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
+- Papéis fixos: supervisor só lê, e o de amostras tem cota (D-80, D-91).
+- SQL livre só para quem foi autorizado, dentro da carteira e com teto de memória (D-75, D-195).
+
+## Pedidos e captura
+
+- O pedido mora no banco, vai ao sistema certo e a captura o encerra (D-31, D-35).
+- Na API, uma chamada lê e pede (`POST /v1/processos`). No MCP, ler não pede (D-115, D-143).
+- A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
+- Quem pediu recebe o evento do fim do pedido (D-108).
+- Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
+- Manter atualizado é uma regra por processo ou etiqueta (D-117). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
+- O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
+- O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128).
+- Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
+- O pedido já vem com o comando. Um programa só captura, importa e conserta na máquina da pessoa (D-131, D-134, D-186).
+- O programa registra o enviado numa linha por captura e espera quando o serviço pede (D-206, D-207).
+- Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
+
+## Contribuição de software
+
+- O software do cliente manda o que baixou e recebe a ficha na hora. Tudo fica guardado, com cota por usuário e por software (D-232).
+- As fontes do curador, da descoberta e do anexo são reservadas (D-233).
+
+## Parsers e biblioteca
+
+- A biblioteca é uma pasta no git, e cada caso aprovado é um teste (D-06, D-07).
+- A API nunca executa código de script: lê por AST e roda em processo à parte, com limites (D-08, D-195).
+- Falha vira pendência agrupada por formato. Parser novo devolve os pendentes à fila (D-09, D-14, D-85, D-93).
+- Correção pode chegar pela API: testada isolada, comparada com o que há, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83).
+- Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
+- Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
+- Parser novo relê as fichas sozinho e não tira nada sem o curador (D-39, D-149).
+- Reparo e triagem acontecem fora, com casos e referências; aplicar é do curador (D-89, D-94, D-95, D-96, D-179).
+- Parser aprovado na produção vem ao repositório por uma pessoa. O local superado se arquiva (D-133, D-139).
+- Regra de indicador muda na produção com medida e aprovação; leitura repetida da IA vira sugestão (D-125, D-168, D-169).
+- A saúde das fontes tem nota, processo de controle, conferência entre fontes e radar (D-86, D-87, D-162, D-171, D-172).
+
+## Saídas
+
+- Ficha em Markdown, simples, síntese ou completa. O formato do cliente nasce de um exemplo preenchido (D-25, D-105, D-137, D-165).
+- 200 só com dado; o 404 diz o que há a fazer (D-67). A ficha responde `ETag` (D-112).
+- Análise em massa lê o resumo, e exporta em tabela, linhas ou fichas (D-28, D-30, D-34, D-60).
+- Filtros iguais em toda parte. Processo com duas etiquetas conta em cada uma (D-70, D-126).
+- Retrato da pessoa: números da base por polo, tribunal e desfecho (D-59).
+- Busca de palavras nos textos, no próprio SQLite (D-158).
+- PDF fica fora do banco; o serviço guarda o link e entrega o que alcança. O texto é lido fora (D-36, D-61, D-106, D-151, D-160).
+- A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista tem continuação (D-221).
+- Webhook: um endereço por cliente, aviso leve, entregue pelo mensageiro. Carga e releitura não avisam (D-212, D-213, D-214).
+
+## MCP e agentes
+
+- O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
+- Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
+- Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre (D-219).
+- Argumento errado é erro, com o próximo passo (D-107, D-142).
+- Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).
+- Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99).
+- O link da ficha não dá acesso a ninguém (D-220).
+
+## Painel
+
+- Cinco áreas e doze abas, uma por assunto. O cliente vê só a parte dele (D-76, D-78, D-118, D-173).
+- **Hoje** junta o que espera decisão, com avisos de configuração e de atualização (D-190, D-191, D-204).
+- As telas do README são geradas sozinhas (D-79).
+
+## Banco e desempenho
+
+- SQLite em WAL, gravações em fila, esquema só por migração inteira (D-02, D-03, D-225).
+- O corpo antigo vai para o arquivo frio, e versões velhas podem ser podadas (D-05, D-26, D-68, D-69).
+- JSON grande fica compactado e no fim da linha; o que se conta tem índice, conferido por teste (D-47, D-189, D-210, D-222).
+- Quem espera resposta passa na frente do trabalho de fundo, que grava em lotes (D-180, D-200, D-208, D-231).
+- Leitura pesada vai uma de cada vez (D-190, D-198).
+- Sugestão de desempenho vem com a medida (D-222, D-237).
+
+## Segurança e operação
+
+- Token fraco impede a subida. Há limite por minuto e freio para código errado (D-55, D-77, D-196).
+- Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
+- Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha (D-42, D-81, D-216, D-229).
+- Disco cheio é espera, e memória avisa antes de acabar (D-194, D-223).
+- Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
+- A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
+- Dá para ensaiar a atualização antes de trocar a imagem (D-202).
+
+## Desenvolvimento
+
+- `./verificar.sh` é o que o CI roda. Provas comparam com a última versão, e a carga roda sozinha (D-122, D-164, D-175, D-199).
+- Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
+- Rotas e telas em arquivos por assunto (D-163).
+- Um guia por leitor, e guia vencido sai (D-174, D-192).
+- Etiqueta com prefixo, um acesso por software, rota nova só com quem vai usar (D-237).
+
+## Não valem mais
+
+Ficam em [decisoes.md](decisoes.md) só como história: D-15 (trocada pela D-48), D-63 (a migração única era de antes da produção) e
+D-100 (fechamento da 0.4.0).

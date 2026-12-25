@@ -2,6 +2,32 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.36.0 • O acesso que se organiza sozinho
+
+Decisões: D-234 a D-237.
+
+### Compartilhar entre clientes
+
+- **O que já temos sai na hora:** o cliente que pede um processo que a base já tem recebe a ficha e ganha a etiqueta dele, sem ocupar
+  robô, mesmo com pedidos **com revisão**. Você aprova só a captura nova.
+- **Segredo de justiça passa sempre por você**, agora também quando os pedidos vão direto.
+- **Etiqueta automática:** cada acesso pode marcar o que ele manda ou pede. Serve para visão geral, para separar dois softwares do
+  mesmo cliente e para o robô ou a IA da equipe. Em **Clientes › Acessos**, dentro de **Mais opções**, ou no botão **Etiqueta**.
+- **Guia novo:** [boas práticas de etiquetas e acessos](etiquetas.md), com o que a contagem por etiqueta mede, se um dia for cobrar.
+
+### Criar um acesso sem entender cada opção
+
+- Quatro tipos prontos: **cliente que consulta**, **software que contribui**, **robô de captura** e **IA da equipe**.
+
+### Para quem desenvolve
+
+- [O que vale hoje](resumo-decisoes.md): todas as decisões por assunto, numa página. O histórico continua em [decisoes.md](decisoes.md).
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Roda sozinha uma migração, a 0031, que acrescenta duas colunas vazias. **Muda sem configurar nada:**
+os acessos com revisão passam a receber na hora o que a base já tem. Para um cliente que não deve ter isso, ponha **não pede**.
+
 ## 0.35.0 • O software que contribui
 
 Decisões: D-232 e D-233. Resolve a issue 94 com uma solução diferente da pedida: o que chega fica guardado e melhora a base.

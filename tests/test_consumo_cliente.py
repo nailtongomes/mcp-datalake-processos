@@ -234,21 +234,24 @@ def test_pedido_direto_com_varias_etiquetas(cliente: Cliente) -> None:
 
 def test_revisao_por_peca_e_liberar(cliente: Cliente) -> None:
     _base(cliente)
+    novo = "0801235-94.2024.8.20.0001"  # o que a base já tem não passa pela revisão (D-236)
     h = headers(emitir(cliente, "a", pedidos="revisar"))
-    corpo = {"numero": OUTRO, "pecas": ["inventada"]}
+    corpo = {"numero": novo, "pecas": ["inventada"]}
     r = cliente.http.post(FILA, headers=h, json=corpo)
     assert r.status_code == 422 and "copia_integral" in r.text
-    r = pedir(cliente, h, OUTRO, "peticao_inicial", "copia_integral")
+    r = pedir(cliente, h, novo, "peticao_inicial", "copia_integral")
     assert r["situacao"] == "em_analise" and len(r["itens"]) == 2 and not abertos(cliente)
     primeira, segunda = (i["id"] for i in r["itens"])
     url = f"{FILA}/{primeira}/decidir"
     assert cliente.post(url, "ia", json={"acao": "encaminhar"}).status_code == 200
-    assert abertos(cliente) == [(OUTRO, "peticao_inicial")]  # a peça que o cliente pediu
-    assert cliente.http.get(f"/v1/entidades/{OUTRO}", headers=h).status_code == 404
+    assert abertos(cliente) == [(novo, "peticao_inicial")]  # a peça que o cliente pediu
+    cliente.enviar(f"tjrn-pje-1g:{novo}:capa", HTML.replace(CNJ, novo))
+    cliente.processar()
+    assert cliente.http.get(f"/v1/entidades/{novo}", headers=h).status_code == 404
     _ferramenta(
         cliente, "ia", "decidir_solicitacao", codigo=segunda, acao="encaminhar", liberar=True
     )
-    assert cliente.http.get(f"/v1/entidades/{OUTRO}", headers=h).status_code == 200
+    assert cliente.http.get(f"/v1/entidades/{novo}", headers=h).status_code == 200
 
 
 def test_sem_permissao_de_pedir(cliente: Cliente) -> None:

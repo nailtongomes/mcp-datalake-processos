@@ -36,8 +36,8 @@ Object.assign(OPERACAO, {
       det(`<h2>Protocolo #${i.id}</h2><p><b>${esc(i.numero)}</b> · ${esc(PECAS[i.peca] || i.peca || "captura")} · ${data(i.criado_em)}</p>
         ${emPe([i])}
         ${i.situacao === "pronto" ? '<button class="primario" id="verProcesso">Abrir o processo</button>' : ""}
-        ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>${i.excedente ? "<p><b>Passou do limite diário do cliente: só o curador aprova.</b></p>" : ""}
-          <label class="opcao"><input type="checkbox" id="liberarCarteira" checked> Pôr o processo na carteira do cliente</label>
+        ${decide ? `<div class="cartao"><p>Cliente <b>${esc(i.cliente)}</b></p>${i.excedente ? "<p><b>Passou do limite diário do cliente: só o curador aprova.</b></p>" : ""}${i.segredo ? "<p><b>Segredo de justiça.</b> Libere só se este cliente pode ver o processo.</p>" : ""}
+          <label class="opcao"><input type="checkbox" id="liberarCarteira" ${i.segredo ? "" : "checked"}> Pôr o processo na carteira do cliente</label>
           <label class="opcao">Etiqueta <input id="etiquetaLiberar" placeholder="só se ele tiver mais de uma" size="26" list="etiquetasConhecidas"></label>
           ${irmaos.length ? `<label class="opcao"><input type="checkbox" id="decidirTodas" checked> Decidir junto: ${irmaos.map((v) => esc(PECAS[v.peca] || v.peca || "captura")).join(", ")}</label>` : ""}
           <button id="encaminhar" class="primario">Pedir ${esc(PECAS[i.peca] || i.peca || "capa")} ao robô</button> <button id="recusar">Recusar</button></div>
@@ -73,12 +73,12 @@ Object.assign(OPERACAO, {
         }
         const b = document.createElement("button");
         b.dataset.protocolo = i.id; b.title = "Protocolo #" + i.id;
-        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${SITUACAO[i.situacao]}${i.excedente && !cliente && i.estado === "pendente" ? " · acima do limite" : ""}`; b.className = COR[i.situacao] || "";
+        b.textContent = `${PECAS[i.peca] || i.peca || "captura"}: ${SITUACAO[i.situacao]}${i.excedente && !cliente && i.estado === "pendente" ? " · acima do limite" : ""}${i.segredo ? " · segredo de justiça" : ""}`; b.className = COR[i.situacao] || "";
         b.onclick = () => verProtocolo(i);
         grupos.get(chave).append(b);
       }
       $("proxPedidos").hidden = !proximo;
-      const pendentes = cliente ? [] : vistos.filter((v) => v.estado === "pendente");
+      const pendentes = cliente ? [] : vistos.filter((v) => v.estado === "pendente" && !v.segredo);  // segredo se decide um a um
       $("todosPendentes").hidden = pendentes.length < 2;
       if (pendentes.length > 1) {
         const clientes = [...new Set(pendentes.map((v) => v.cliente))].join(", ");
@@ -133,38 +133,43 @@ Object.assign(OPERACAO, {
         <p class="apagado">A mesma etiqueta pode ser de vários clientes: o mesmo processo pode interessar a mais de um (D-71).</p>
         <div class="bloco"><input id="vCliente" placeholder="cliente" size="16" list="vClientes"><input id="vEtiqueta" placeholder="etiqueta" size="22" list="etiquetasConhecidas"><button id="vAdicionar">Acrescentar</button></div></details>
       <datalist id="vClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>`);
-    det(`<div class="cartao" id="credenciais"><h2>Compartilhar com um cliente</h2>
+    det(`<div class="cartao" id="credenciais"><h2>Novo acesso</h2>${botoesDeTipo()}
       <label>Cliente <input id="destinoToken" list="vClientes" size="20" placeholder="acme" autocomplete="off"></label>
       <label class="opcao"><input type="radio" name="acesso" value="etiqueta" checked> Só os processos com a etiqueta dele</label>
       <label class="opcao"><input type="radio" name="acesso" value="geral"> Visão geral: a base inteira</label>
       <p class="apagado" id="acessoInfo"></p>
-      <label>Pedidos de captura <select id="modoPedidos"><option value="direto">vão direto aos robôs</option><option value="revisar" selected>passam pela sua revisão</option><option value="nao">não pode pedir</option></select></label>
-      <label class="opcao"><input type="checkbox" id="contribuiToken"> É um software que também manda dados (contribuidor)</label>
-      <label>Validade <select id="diasToken"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365" selected>1 ano</option></select></label>
       <details><summary>Mais opções</summary>
+      <label>Pedidos de captura <select id="modoPedidos"><option value="direto">vão direto aos robôs</option><option value="revisar" selected>passam pela sua revisão</option><option value="nao">não pode pedir</option></select></label>
+      <label>Validade <select id="diasToken"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365" selected>1 ano</option></select></label>
         <label>Etiqueta (cliente novo) <input id="etiquetaToken" list="etiquetasConhecidas" size="22" placeholder="cliente_nome"></label>
+        <label>Etiqueta automática <input id="marcaToken" list="etiquetasConhecidas" size="22" placeholder="nenhuma"></label>
+        <p class="apagado">Marca tudo o que este acesso mandar ou pedir. Serve para separar a base de um parceiro, também com visão geral.</p>
         <label>Nome do token <input id="nomeToken" size="22" maxlength="80" placeholder="ERP, Claude, painel"></label></details>
       <button class="primario" id="emitirToken">Criar acesso</button>
       <div id="segredo" aria-live="polite"></div></div>
       <div class="cartao"><h3>Tokens</h3><div id="ativos"></div><div id="contribuicoes"></div></div>`);
+    let contribui = false;
     const doCliente = () => $("destinoToken").value.trim();
     const geral = () => document.querySelector('input[name="acesso"]:checked').value === "geral";
+    const dele = (c) => $("etiquetaToken").value.trim() || "cliente_" + c.toLowerCase();
     const explicar = () => {
       const c = doCliente(); const k = carteiras[clientes.indexOf(c)];
       if (k) document.querySelector('input[name="acesso"][value="geral"]').checked ||= !!k.geral;
       $("etiquetaToken").disabled = geral() || !!k;
-      $("acessoInfo").textContent = geral() ? "Todos os tokens deste cliente passam a ler a base inteira, atual e futura." :
+      const ve = geral() ? "Todos os tokens deste cliente passam a ler a base inteira, atual e futura." :
         k ? `Já é cliente: enxerga ${k.etiquetas.map((e) => e.etiqueta).join(", ")} (${k.processos} processos).` :
-        c ? `Etiquete com ${$("etiquetaToken").value.trim() || "cliente_" + c.toLowerCase()} os processos que ele deve ver.` : "";
+        !c ? "" : contribui ? `Vê o que mandar e o que você etiquetar com ${dele(c)}.` : `Etiquete com ${dele(c)} os processos que ele deve ver.`;
+      const pede = {direto: "Captura nova vai direto aos robôs.", revisar: "O que a base já tem, recebe na hora; captura nova passa por você.", nao: "Não pede captura."}[$("modoPedidos").value];
+      $("acessoInfo").textContent = [ve, pede].filter(Boolean).join(" ");
     };
     const reler = async () => {
       const {ativos, vencidos} = await api("/v1/compartilhamentos");
       if (!$("ativos")) return;
-      const linha = (t, vencido) => `<tr><td>#${t.id} <b>${esc(t.cliente)}</b>${t.nome ? `<br><span class="apagado">${esc(t.nome)}</span>` : ""}</td>
+      const linha = (t, vencido) => `<tr><td>#${t.id} <b>${esc(t.cliente)}</b>${t.nome ? `<br><span class="apagado">${esc(t.nome)}</span>` : ""}${marcaDoAcesso(t)}</td>
         <td>${vencido ? '<span class="chip conflito">vencido</span>' : t.vencendo ? `<span class="chip conflito">${t.dias_restantes === 0 ? "vence hoje" : `vence em ${t.dias_restantes} dia(s)`}</span>` : ""} ${new Date(t.expira * 1000).toLocaleDateString("pt-BR")}<br><span class="apagado">${t.usos} chamadas</span>${(t.aplicativos || []).map((a) => `<div>${esc(a.aplicativo)} <span class="apagado">${esc(a.destino)}, desde ${new Date(a.criada_em * 1000).toLocaleDateString("pt-BR")}</span> <button class="mini" data-desligar="${a.id}" data-nome="${esc(a.aplicativo)}">desligar</button></div>`).join("")}</td>
         <td><select data-pedidos="${t.id}" title="pedidos de captura">${[["direto", "direto"], ["revisar", "com revisão"], ["nao", "não pede"]].map(([v, r]) => `<option value="${v}" ${v === t.pedidos ? "selected" : ""}>${r}</option>`).join("")}</select>
           <label class="opcao" title="o software dele manda o que obteve, em /v1/contribuicoes"><input type="checkbox" data-contribuir="${t.id}" ${t.contribuir ? "checked" : ""}> contribui</label></td>
-        <td><button class="mini" data-renovar="${t.id}" title="mais 1 ano a partir de hoje, com o mesmo token">Renovar</button> <button class="mini" data-revogar="${t.id}">Revogar</button></td></tr>`;
+        <td><button class="mini" data-renovar="${t.id}" title="mais 1 ano a partir de hoje, com o mesmo token">Renovar</button> <button class="mini" data-marca="${t.id}" data-atual="${esc(t.etiqueta_automatica || "")}" title="a etiqueta que marca o que entra por este acesso">Etiqueta</button> <button class="mini" data-revogar="${t.id}">Revogar</button></td></tr>`;
       const linhas = [...ativos.map((t) => linha(t, false)), ...vencidos.map((t) => linha(t, true))].join("");
       $("ativos").innerHTML = linhas ? `<table><thead><tr><th>Cliente</th><th>Validade</th><th>Pedidos</th><th></th></tr></thead><tbody>${linhas}</tbody></table>` : "Nenhum token emitido.";
       // As chamadas dos softwares que mandam dados: o que entrou de cada uma, e como tirar.
@@ -180,10 +185,11 @@ Object.assign(OPERACAO, {
       if (geral() && !confirm("Dar a " + cliente + " a visão da base inteira?")) return;
       $("emitirToken").disabled = true;
       try {
-        const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value, contribuir: $("contribuiToken").checked,
+        const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value, contribuir: contribui,
           ...(geral() ? {acesso: "geral"} : {}), ...(!geral() && !$("etiquetaToken").disabled && $("etiquetaToken").value.trim() ? {etiqueta: $("etiquetaToken").value.trim()} : {}),
+          ...($("marcaToken").value.trim() ? {etiqueta_automatica: $("marcaToken").value.trim()} : {}),
           ...($("nomeToken").value.trim() ? {nome: $("nomeToken").value.trim()} : {})});
-        if (!clientes.includes(cliente)) await OPERACAO.visoes(); else await reler();
+        if (!clientes.includes(cliente)) { tipoPedido = contribui ? "software" : "consulta"; await OPERACAO.visoes(); } else await reler();
         $("segredo").innerHTML = `<p><b>Acesso #${r.id} de ${esc(cliente)}.</b> O código aparece só agora: copie a mensagem e envie por um canal seguro.</p>
           <textarea readonly rows="11" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar mensagem</button>
           <textarea readonly rows="1" id="valorToken" aria-label="Código de acesso" style="min-height:0;margin-top:10px"></textarea><button id="copiarToken">Copiar só o código</button> <button id="ocultarToken">Ocultar</button>`;
@@ -194,9 +200,13 @@ Object.assign(OPERACAO, {
       } catch(e) { erro(e); } finally { if ($("emitirToken")) $("emitirToken").disabled = false; }
     };
     $("ativos").onclick = async ev => {
-      const {revogar, renovar, desligar, nome} = ev.target.dataset; erro();
+      const {revogar, renovar, desligar, nome, marca, atual: antes} = ev.target.dataset; erro();
       try {
-        if (desligar) {
+        if (marca) {
+          const nova = prompt("Etiqueta que marca o que entrar por este acesso daqui em diante. Vazia: nenhuma.", antes);
+          if (nova === null || nova.trim() === antes) return;
+          await enviar("/v1/compartilhamentos/" + marca, {etiqueta_automatica: nova.trim()}, "PATCH");
+        } else if (desligar) {
           if (!confirm(`Desligar ${nome}? O código de acesso continua valendo.`)) return;
           await api("/v1/conexoes/" + desligar, {method: "DELETE"});
         } else
@@ -223,7 +233,8 @@ Object.assign(OPERACAO, {
       } catch(e) { erro(e); }
     };
     $("destinoToken").oninput = () => { $("segredo").replaceChildren(); document.querySelector('input[name="acesso"][value="etiqueta"]').checked = true; explicar(); };
-    $("etiquetaToken").oninput = explicar;
+    $("etiquetaToken").oninput = $("modoPedidos").onchange = explicar;
+    ligarTipos("visoes", "consulta", (k) => { contribui = k === "software"; explicar(); });
     document.querySelectorAll('input[name="acesso"]').forEach((r) => { r.onchange = explicar; });
     await reler();
     const definir = async (cliente, etiqueta, ativa) => { erro(); try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };

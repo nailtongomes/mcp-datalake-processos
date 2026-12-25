@@ -1380,6 +1380,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         etiqueta: str | None = None,
         pedidos: Literal["nao", "revisar", "direto"] | None = None,
         contribuir: bool | None = None,
+        etiqueta_automatica: str | None = None,
         nome: str | None = None,
         dias: int | None = None,
         agente: str | None = None,
@@ -1389,20 +1390,21 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         revogar: bool = False,
     ) -> str | CallToolResult:
         """Curador. Cria um acesso, ou muda o de ``codigo``. Criar: token de leitura (MCP, API e
-        painel) para um cliente. Só ``cliente`` basta: ele vê os processos com a etiqueta
-        cliente_<nome>, atuais e futuros, por 30 ``dias``. ``etiqueta``: outra etiqueta para
-        cliente novo. ``acesso="geral"``: a base inteira, em todos os tokens dele; confirme com o
-        curador. ``pedidos``: se pode pedir captura (direto aos robôs ou com revisão).
-        ``contribuir``: o software dele também manda dados. ``nome``: de quem é.
-        Para um agente seu, no lugar de cliente: ``agente``, ``permissoes`` e, se quiser,
-        ``fontes`` (tjrn-*; []: todas) e ``por_dia`` (0: sem limite). O segredo aparece uma vez:
-        fora de logs.
-        Com ``codigo``: renova por ``dias`` a partir de hoje e muda o que vier, sem trocar
-        o token. ``revogar=true``: encerra na hora."""
+        painel). Só ``cliente`` basta: ele vê os processos com a etiqueta
+        cliente_<nome>, atuais e futuros, por 30 ``dias``. ``etiqueta``: outra.
+        ``acesso="geral"``: a base inteira, em todos os tokens dele; confirme com o curador.
+        ``pedidos``: pedir captura. ``contribuir``: também
+        manda dados. ``etiqueta_automatica``: marca o que ele traz
+        ("": tira); ``abre_para``: quem mais passa a ver. ``nome``: de quem é.
+        Para um agente seu: ``agente``, ``permissoes`` e, se quiser, ``fontes`` (tjrn-*; []:
+        todas) e ``por_dia`` (0: sem limite). O segredo aparece uma vez: fora de logs.
+        Com ``codigo``: renova por ``dias`` e muda o que vier, sem trocar o token.
+        ``revogar=true``: encerra na hora."""
         novo = {
             "dias": dias,
             "pedidos": pedidos,
             "contribuir": contribuir,
+            "etiqueta_automatica": etiqueta_automatica,
             "nome": nome,
             "permissoes": permissoes,
             "fontes": fontes,

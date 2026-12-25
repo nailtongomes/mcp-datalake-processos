@@ -13,7 +13,7 @@ from sqlalchemy import insert, not_, select
 
 from ... import __version__, agentes_ia, curadoria, envios, notas, pedidos, telemetria
 from ...chaves import chave_pessoa, normalizar_entidade
-from ...conhecimento import EXTERNO, etiquetas_da_captura
+from ...conhecimento import EXTERNO, etiquetas_da_captura, separar_etiquetas
 from ...ingestao import Entrada
 from ...schema import auditoria, limpos
 from ...servicos import Servicos
@@ -63,9 +63,13 @@ async def auditar(
 
 
 async def conferir_entrega(servicos: Servicos, ident: Identidade, entradas: list[Entrada]) -> None:
-    """O agente entrega o que pegou na fila ou, dentro das fontes e do limite dele, o resto."""
+    """O agente entrega o que pegou na fila ou, dentro das fontes e do limite dele, o resto. O que
+    ele entrega ganha a etiqueta do acesso (D-234): quem a escolheu foi o curador."""
     if ident.agente is None:
         return
+    if ident.etiqueta:
+        for e in entradas:
+            e.etiquetas = [ident.etiqueta, *separar_etiquetas(e.etiquetas)]
     capturas = []
     for e in entradas:
         fonte, _, resto = e.chave.partition(":")
