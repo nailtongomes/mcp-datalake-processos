@@ -22,6 +22,7 @@ from .conhecimento import atualizar_entidade
 from .db import Database
 from .erros import Conflito, NaoEncontrado
 from .executor import Executor
+from .ingestao import CONTRIBUICAO, de_contribuicao
 from .pipeline import _fechar_grupo_se_vazio
 from .reanalise import reanalisar
 from .schema import (
@@ -43,8 +44,15 @@ _LENDO = (estados.RECEBIDO, estados.CLASSIFICANDO)
 _ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789"  # sem o que se confunde ao ditar
 
 
-async def criar(conn: AsyncConnection, nome: str, quem: str, autor: str) -> str:
-    codigo = "".join(secrets.choice(_ALFABETO) for _ in range(8))
+async def criar(
+    conn: AsyncConnection,
+    nome: str,
+    quem: str,
+    autor: str,
+    prefixo: str = "",
+    rotulos: list[str] | None = None,
+) -> str:
+    codigo = prefixo + "".join(secrets.choice(_ALFABETO) for _ in range(8))
     agora = time.time()
     await conn.execute(
         insert(envios).values(
@@ -52,7 +60,7 @@ async def criar(conn: AsyncConnection, nome: str, quem: str, autor: str) -> str:
             nome=nome,
             quem=quem,
             autor=autor,
-            etiquetas=[],
+            etiquetas=rotulos or [],
             criado_em=agora,
             ultimo_em=agora,
         )
@@ -106,8 +114,13 @@ def _retrato(r: Any, contagem: dict[str, int]) -> dict[str, Any]:
     }
 
 
-async def listar(conn: AsyncConnection, quem: str | None, limite: int) -> list[dict[str, Any]]:
-    q = select(envios).order_by(envios.c.criado_em.desc()).limit(limite)
+async def listar(
+    conn: AsyncConnection, quem: str | None, limite: int, contribuicoes: bool = False
+) -> list[dict[str, Any]]:
+    """As de um software cliente têm lista própria: são muitas e esconderiam as outras."""
+    delas = envios.c.codigo.startswith(CONTRIBUICAO, autoescape=True)
+    q = select(envios).where(delas if contribuicoes else ~delas)
+    q = q.order_by(envios.c.criado_em.desc()).limit(limite)
     linhas = (await conn.execute(q.where(envios.c.quem == quem) if quem else q)).all()
     contagens = await conn.execute(
         select(brutos.c.envio, *_contagens())
@@ -236,7 +249,13 @@ async def _tirar(
         .values(estado=pedidos.ABERTO, atendido_em=None, atendido_por=None, tentativas=0)
     )
     e = etiquetas.c
-    await conn.execute(delete(etiquetas).where(e.entidade == nome, _postas(r)))
+    outra = de_contribuicao(r.codigo) and await conn.scalar(
+        select(b.id)
+        .where(b.entidade == nome, b.robo == r.quem, b.envio.startswith(CONTRIBUICAO))
+        .limit(1)
+    )
+    if not outra:  # o software mandou mais deste processo: ele continua na carteira
+        await conn.execute(delete(etiquetas).where(e.entidade == nome, _postas(r)))
     await atualizar_entidade(conn, nome, bib, silencioso=True)
     return refazer, [x.grupo_id for x in dela if x.grupo_id], [x.hash_bruto for x in dela]
 
@@ -308,7 +327,7 @@ async def desfazer(
             await conn.scalar(select(func.count(b.entidade.distinct())).where(b.envio == codigo))
             or 0
         )
-        if not restam:
+        if not restam and not de_contribuicao(codigo):
             # Processo que já estava na base e só ganhou a etiqueta não tem captura da remessa.
             await conn.execute(
                 delete(etiquetas).where(_postas(r), etiquetas.c.criado_em <= r.ultimo_em + 1)

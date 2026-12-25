@@ -159,6 +159,14 @@ def descomprimir(corpo: bytes, compressao: str) -> bytes:
     return zlib.decompress(corpo)
 
 
+CONTRIBUICAO = "c-"  # começo do código da remessa de um software cliente (D-232)
+
+
+def de_contribuicao(envio: str | None) -> bool:
+    """É notícia do dia, e não carga: avisa quem acompanha o processo, como a captura do robô."""
+    return bool(envio and envio.startswith(CONTRIBUICAO))
+
+
 async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agora: float) -> None:
     if not clientes:
         return

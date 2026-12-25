@@ -21,16 +21,22 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import arquivo_frio, controles, estados, higiene, pedidos, plausibilidade
 from .biblioteca import Biblioteca, Colecao, Schema, ler_caminho
-from .chaves import ChaveInvalida, normalizar_entidade, parse_chave, problema_cnj
-from .conhecimento import EXTERNO, atualizar_entidade, etiquetar
+from .chaves import (
+    FONTE_USUARIO,
+    ChaveInvalida,
+    normalizar_entidade,
+    parse_chave,
+    problema_cnj,
+)
+from .conhecimento import EXTERNO, atualizar_entidade, em_segredo, etiquetar
 from .consolidacao import _unir_lista, identidade
 from .db import Database, disco_cheio
 from .erros import Conflito as Conflito
 from .erros import NaoEncontrado as NaoEncontrado
 from .executor import Executor
 from .hashing import hash_limpo
-from .ingestao import Entrada, Preparado, descomprimir, gravar, preparar
-from .schema import acessos, auditoria, brutos, conteudos, grupos, limpos
+from .ingestao import Entrada, Preparado, de_contribuicao, descomprimir, gravar, preparar
+from .schema import acessos, auditoria, brutos, conteudos, entidades, grupos, limpos
 
 log = logging.getLogger(__name__)
 TROPECOS = 3  # publicações que falham antes de a captura virar pendência
@@ -45,6 +51,10 @@ class Fragmento:
     dados: Any
     schema: Schema
     sugerida: str | None = None  # pelo formato; vale se o bruto veio por um transporte (D-50)
+
+
+# Outro item derrubou o processo que lia: a captura não tem culpa, e a esteira tenta de novo.
+INTERROMPIDO = "interrompido"
 
 
 @dataclass
@@ -185,7 +195,10 @@ def validar(
 
 def fonte_do_fragmento(f: Fragmento, fonte_envio: str, bib: Biblioteca) -> str:
     """Fonte fixa do fragmento (outro sistema: djen, autos) > fonte do envio > a que o script
-    deduz do formato, quando o envio veio só por um transporte, como o n8n (D-50)."""
+    deduz do formato, quando o envio veio só por um transporte, como o n8n (D-50). O anexo de um
+    usuário continua sendo dele, seja o que for que a página diga (D-233)."""
+    if fonte_envio == FONTE_USUARIO:
+        return fonte_envio
     if f.fonte:
         return f.fonte
     if f.sugerida and fonte_envio in bib.transportes:
@@ -446,19 +459,39 @@ async def _publicar(
             datas = [b.capturado_em for b, _ in novas if historico and b.capturado_em is not None]
             em = max(datas, default=None)
             # Remessa é carga, não notícia: o cliente não recebe um webhook por processo (D-214).
+            # A de um software cliente é o que ele viu hoje, e avisa (D-232).
             await atualizar_entidade(
                 conn,
                 novas[0][0].entidade,
                 bib,
                 historico_em=em,
-                silencioso=all(b.envio for b, _ in novas),
+                silencioso=all(b.envio and not de_contribuicao(b.envio) for b, _ in novas),
             )
             tipos = {f.tipo for _, r in novas for f in r.fragmentos or []}
             if not historico and "acesso" in tipos:
                 await pedidos.reavaliar_rotas(conn, bib, novas[0][0].entidade)
         for bruto, r in parte:
             await _encerrar(conn, bruto, r, bib, agora)
+    await _por_na_carteira(conn, itens)
     return saidas
+
+
+def diz_segredo(r: Resultado) -> bool:
+    """A própria página informa que o processo corre em segredo de justiça."""
+    dados = [f.dados for f in r.fragmentos or []]
+    return any(isinstance(d, dict) and d.get("segredo_justica") is True for d in dados)
+
+
+async def _por_na_carteira(conn: AsyncConnection, vieram: list[tuple[Any, Resultado]]) -> None:
+    """O processo entra na carteira do software que contribuiu, já com a ficha pronta: só então se
+    sabe que não corre em segredo (D-233)."""
+    for b, r in vieram:
+        if not de_contribuicao(b.envio) or not b.rotulos_pendentes:
+            continue
+        if not diz_segredo(r) and not await em_segredo(conn, b.entidade):
+            for rotulo, autor in b.rotulos_pendentes.items():
+                await etiquetar(conn, [b.entidade], [rotulo], autor)
+        await conn.execute(update(brutos).where(brutos.c.id == b.id).values(rotulos_pendentes=None))
 
 
 async def _publicar_limpos(
@@ -471,7 +504,7 @@ async def _publicar_limpos(
 ) -> tuple[dict[str, Any], bool]:
     """As versões limpas de uma captura e o destino dela. Diz também se algo mudou."""
     assert r.fragmentos is not None
-    if bruto.rotulos_pendentes:
+    if bruto.rotulos_pendentes and not de_contribuicao(bruto.envio):
         for rotulo, autor in bruto.rotulos_pendentes.items():
             await etiquetar(conn, [bruto.entidade], [rotulo], autor)
         await conn.execute(
@@ -680,6 +713,36 @@ async def carregar_corpo(conn: AsyncConnection, hash_: str) -> str | None:
         return None
     achado = await asyncio.to_thread(arquivo_frio.ler, Path(base), hash_)
     return None if achado is None else descomprimir(*achado).decode("utf-8")
+
+
+# Ninguém está lendo: a esteira marca a dela antes de começar.
+_DA_PARA_LER = (estados.RECEBIDO, *estados.PENDENTES)
+
+
+async def _ja_veio(conn: AsyncConnection, p: Preparado, r: Resultado, quem: str) -> Any:
+    """A mesma captura que já está aqui. Página volta a ser o que era, e por isso só a última
+    conta; publicação só se acumula, e quem abre o processo de novo manda as mesmas (D-232)."""
+    b = brutos.c
+    mesma = select(b.id, b.chave, b.fonte, b.entidade, b.estado, b.hash_bruto, b.envio, b.robo)
+    mesma = mesma.where(b.chave == p.chave.texto, b.historico == 0).order_by(b.id.desc()).limit(1)
+    achada = (await conn.execute(mesma)).first()
+    if achada is None:
+        return None
+    if achada.hash_bruto != p.hash:
+        tipos = {f.tipo for f in r.fragmentos or []}
+        if r.motivo is None and not {"publicacao"} <= tipos <= {"capa", "publicacao"}:
+            return None
+        achada = (await conn.execute(mesma.where(b.hash_bruto == p.hash))).first()
+        if achada is None:
+            return None
+    # Do mesmo acesso, passa à remessa nova. De outro, deixa de ser de uma só: desfazer não a tira.
+    envio = p.entrada.envio if achada.envio and achada.robo == quem else None
+    await conn.execute(
+        update(brutos)
+        .where(b.id == achada.id)
+        .values(repeticoes=b.repeticoes + 1, ultimo_recebimento=time.time(), envio=envio)
+    )
+    return achada
 
 
 class Pipeline:
@@ -1013,6 +1076,59 @@ class Pipeline:
                 conn, [(bruto, r)], self.biblioteca, time.time(), automatico=False
             )
             return saida
+
+    async def contribuir(
+        self, itens: list[tuple[Preparado, Resultado]], quem: str, rotulo: str | None
+    ) -> list[int]:
+        """O que um software mandou de **um processo**, já lido: grava, publica o que deu certo e
+        deixa o resto como pendência, tudo na mesma transação (D-232). Devolve o id de cada item;
+        o destino está no estado dele. ``rotulo``: a etiqueta da carteira de quem mandou."""
+        ids: list[int] = []
+        async with self.db.escrita() as conn:
+            agora = time.time()
+            prontos = []
+            for p, r in itens:
+                igual = await _ja_veio(conn, p, r, quem)
+                agora_le = igual and r.motivo is None and igual.estado in _DA_PARA_LER
+                if igual is not None and not agora_le:
+                    if igual.estado in estados.TRATADOS:
+                        await pedidos.atender_repetido(conn, self.biblioteca, igual, agora)
+                    ids.append(igual.id)
+                    continue
+                volta = r.motivo == INTERROMPIDO
+                entra = estados.RECEBIDO if volta else estados.CLASSIFICANDO
+                # A que falhou ou esperava na fila, e agora foi lida, é publicada e não deixa
+                # pendência para trás.
+                codigo = (
+                    igual.id
+                    if igual is not None
+                    else (await gravar(conn, p, quem, agora, entra))["id"]
+                )
+                alvo = brutos.c.id == codigo
+                # A que já estava aqui pode ser de outro, com as etiquetas dele: a nossa vai no fim.
+                if rotulo and igual is None:
+                    await conn.execute(
+                        update(brutos).where(alvo).values(rotulos_pendentes={rotulo: quem})
+                    )
+                linha = (await conn.execute(select(*_COLUNAS_BRUTO).where(alvo))).one()
+                bruto = SimpleNamespace(**{**linha._asdict(), "tentativas": 1})
+                ids.append(bruto.id)
+                if volta:
+                    self.acordar.set()
+                elif r.motivo is None:
+                    prontos.append((bruto, r))
+                elif self._ruido(bruto, p.corpo.decode("utf-8"), r.motivo):
+                    await _descartar_ruido(conn, bruto, r, agora)
+                else:
+                    await _pendenciar(conn, bruto, r, agora)
+            if prontos:
+                await _publicar(conn, prontos, self.biblioteca, agora, automatico=True)
+            nome = itens[0][0].chave.entidade
+            existe = select(entidades.c.entidade).where(entidades.c.entidade == nome)
+            aberto = not any(diz_segredo(r) for _, r in itens) and not await em_segredo(conn, nome)
+            if rotulo and aberto and await conn.scalar(existe):  # o que veio igual não publica
+                await etiquetar(conn, [nome], [rotulo], quem)
+        return ids
 
     async def publicar_classificados(
         self, itens: list[tuple[Entrada, dict[str, Any]]], autor: str

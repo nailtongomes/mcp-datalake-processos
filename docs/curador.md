@@ -35,7 +35,7 @@ tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfi
 ## Dar acesso a um cliente
 
 Em **Clientes › Acessos**, crie o acesso: visão geral ou só o que tem a etiqueta dele, e se os pedidos vão direto ou passam
-por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo.
+por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo. Software que também manda dados: marque a opção, siga o [README](../README.md#conectar-um-software-como-contribuidor) e veja ou desfaça o que ele mandou embaixo dos tokens.
 
 Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
 processo a ele; o serviço avisa antes.

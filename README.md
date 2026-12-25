@@ -15,6 +15,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | Você é | Leia |
 |---|---|
 | **Cliente**: quer os dados no agente, no sistema ou no navegador | [Guia do cliente](docs/cliente.md) |
+| **Software que também manda dados**: junta o que obteve com o que a base tem | [Conectar como contribuidor](#conectar-um-software-como-contribuidor) |
 | **Curador**: mantém a base, os acessos e o servidor | [Guia do curador](docs/curador.md) |
 | **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem desenvolve**: muda o código, escreve parser ou integra um robô | [Guia de quem desenvolve](docs/desenvolver.md) |
@@ -33,6 +34,67 @@ Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descre
 - **Lê os textos**: indicadores, valores, prazos e audiências, sempre com o trecho de onde saíram.
 - **Avisa** o que mudou, o que falta, o que veio cortado e que fonte parou de funcionar.
 - **Entrega** por API, MCP e painel, só o que cada cliente pode ver, no formato dele.
+
+## Conectar um software como contribuidor
+
+Para um sistema de gestão ou um ERP que já baixa páginas do tribunal ou publicações do DJEN para vários usuários. Ele manda o que
+obteve e recebe, **na mesma resposta**, a ficha do processo com tudo o que a base sabe. O que ele manda fica guardado e melhora a
+ficha para as próximas consultas.
+
+**1. Crie o acesso.** No painel, em **Clientes › Acessos**, dê um nome ao software, marque **É um software que também manda dados**
+e crie. Copie o código: ele aparece uma vez só. Um software que já é cliente ganha a permissão na lista de tokens, em **contribui**,
+sem trocar o código. Guarde o código no servidor do software, nunca no navegador nem no aplicativo.
+
+**2. Mande o que obteve**, até 30 itens por chamada, do mesmo processo ou de vários:
+
+```bash
+curl -X POST "$URL/v1/contribuicoes" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "usuario": "u-1842",
+    "itens": [
+      {"numero": "0801234-12.2024.8.20.0001", "fonte": "djen", "conteudo": {"count": 1, "items": ["..."]}},
+      {"numero": "0801234-12.2024.8.20.0001", "fonte": "tjrn-pje-1g", "conteudo": "<html>a página inteira</html>"}
+    ]}'
+```
+
+| Campo | O que mandar |
+|---|---|
+| `usuario` | O código interno de quem usa o seu software. Serve para a cota e para saber de onde veio. **Nunca** nome, CPF ou e-mail |
+| `numero` | O CNJ do processo, com ou sem pontuação |
+| `fonte` | O sistema de onde veio: `djen`, `tjrn-pje-1g`, `tjsc-eproc-1g` |
+| `conteudo` | HTML, texto ou JSON, como veio, sem recortar |
+| `anexo_do_usuario` | `true` se foi uma pessoa que anexou o arquivo, e não o seu sistema que baixou |
+| `tipo` | Só para petição inicial: `peticao-inicial`. No resto, deixe vazio |
+
+**3. Leia a resposta.** Em `processos`, a `ficha` de cada um. Em `itens`, o que houve com cada item:
+
+| `situacao` | O que significa | O que fazer |
+|---|---|---|
+| `na_ficha` | Foi lido e já está na ficha | Nada |
+| `guardada` | Ninguém ensinou o serviço a ler esse formato, ou a leitura falhou. Ficou guardado, e a equipe recebeu a tarefa | Nada: a ficha melhora quando o conserto sair. A `dica` diz se há algo a corrigir |
+| `lendo` | Ainda está na fila | Repita a mesma chamada em instantes |
+| `recusada` | O número, a fonte ou o conteúdo não serve | Corrija pelo que diz a `dica` |
+
+Um item ruim não derruba os outros, e repetir a mesma chamada não duplica nada. Guarde o código em `contribuicao`.
+
+**4. Acompanhe.** O processo entra na carteira do software: dali em diante, leia sem mandar nada em `POST /v1/processos` e cadastre
+um [webhook](docs/cliente.md#ser-avisado-quando-algo-muda) para saber quando muda.
+
+O que vale sempre:
+
+- **Cota:** 90 itens por minuto para cada `usuario` e 900 para o software inteiro. Passou, a resposta é 429 com `Retry-After`, e nada
+  daquela chamada é gravado. Ajuste em `DATALAKE_CONTRIBUICAO_POR_USUARIO` e `DATALAKE_CONTRIBUICAO_POR_SOFTWARE`.
+- **Segredo de justiça:** `em_segredo: true`. A ficha traz só o que veio naquela chamada, e o processo não entra na carteira.
+- **Anexo de usuário** pode ter sido alterado. Ele só preenche o que falta, aparece como `enviado-por-usuario` e dá lugar ao
+  dado do tribunal quando ele chega.
+- **Mandou errado?** `POST /v1/contribuicoes/{codigo}/desfazer` mostra o que sairia; com `{"aplicar": true}`, tira. O painel também
+  desfaz. As últimas chamadas estão em `GET /v1/contribuicoes`.
+- **Quem vê o quê é do seu software.** O serviço sabe o que o software alcança, e não o que cada usuário dele pode ver.
+- **Avise os seus usuários.** Os termos de uso precisam dizer que os dados dos processos consultados também alimentam esta base.
+  Um texto possível: “Os dados de processos que você consulta ou anexa são guardados em uma base compartilhada de informações
+  processuais, usada para completar e atualizar as fichas. O seu nome, CPF e e-mail não são enviados.”
+
+Todos os campos estão em `/docs/cliente`, na sua instância. As regras: [D-232 e D-233](docs/decisoes.md).
 
 ## O painel (`/ui`)
 

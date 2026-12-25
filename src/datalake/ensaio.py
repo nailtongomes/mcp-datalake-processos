@@ -2,7 +2,8 @@
 
 A amostra passa pelo mesmo caminho de uma captura de verdade (preparo, escolha do parser, schema,
 número do processo) e nada é gravado: nem a captura, nem a ficha, nem a pendência. Com
-``prever``, mostra também a ficha que sairia (D-185).
+``prever``, mostra também a ficha que sairia (D-185). ``ler_pagina`` e ``so_do_que_veio`` servem ao
+software que contribui (D-232).
 """
 
 from __future__ import annotations
@@ -13,19 +14,25 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import conhecimento, faltas
+from . import audiencias, conhecimento, faltas, ligacoes, prazos
 from .biblioteca import Biblioteca
 from .chaves import parse_chave
 from .config import Settings
 from .consolidacao import Registro, consolidar
 from .executor import Executor
-from .ingestao import Entrada, preparar
-from .pipeline import Resultado, _mesclar, fonte_do_fragmento, validar
+from .ingestao import Entrada, Preparado, preparar
+from .pipeline import INTERROMPIDO, Resultado, _mesclar, fonte_do_fragmento, validar
 from .simples import ficha_simples
 
 MAX_AMOSTRAS = 20
 MAX_FICHAS = 5
+# Quando quem manda não diz o tipo, tenta estes: o parser deles prova que é a página dele. Os outros
+# aceitam quase qualquer texto ou JSON, e um formato novo pareceria reconhecido.
+# Publicação vem primeiro: é como os robôs mandam o DJEN, e o nome que ele dá a cada parte só entra
+# na ficha quando nenhuma capa trouxe as partes (medido em capturas reais: evita parte repetida).
+PAGINAS = ("publicacao", "captura", "capa")
 _DICAS = {
+    INTERROMPIDO: "outro item derrubou a leitura: mande este de novo",
     "invalido": "a captura seria recusada na entrada",
     "sem_script": "nenhum parser reconhece este formato: envie a captura, que vira pendência, e "
     "proponha um com preparar_reparo e propor_script",
@@ -33,6 +40,18 @@ _DICAS = {
     "schema_invalido": "o parser leu, mas o resultado não passa no schema",
     "entidade_divergente": "o número dentro do conteúdo não é o da captura",
     "cnj_invalido": "o número do processo tem dígito errado",
+}
+DICAS_DO_SOFTWARE = {
+    **_DICAS,
+    INTERROMPIDO: "ficou guardada e será lida em instantes: repita a chamada para ver a ficha",
+    "sem_script": "nenhum parser lê este formato ainda: ficou guardado, e a equipe recebeu a "
+    "pendência. Confira se veio a página do processo, e não a de login. Petição inicial precisa "
+    "de tipo peticao-inicial",
+    "ambiguo": "mais de um parser disputa este formato: informe tipo ou motor",
+    "entidade_divergente": "o número dentro do conteúdo não é o que você informou",
+    "excecao": "o parser reconheceu o formato e falhou ao ler: a equipe recebeu a pendência",
+    "timeout": "a leitura passou do tempo: a equipe recebeu a pendência",
+    "implausivel": "o parser leu, mas o resultado não parece um processo",
 }
 
 
@@ -50,6 +69,36 @@ def _traz(dados: Any) -> dict[str, Any]:
 Lido = tuple[Entrada, str, str, Resultado]  # com a fonte e o processo, já normalizados
 
 
+async def _ler(
+    p: Preparado,
+    tipo: str,
+    entidade: str | None,
+    dados: dict[str, Any] | None,
+    bib: Biblioteca,
+    executor: Executor,
+) -> Resultado:
+    """Escolhe o parser, roda e confere. ``entidade=None``: o número é o que estiver no conteúdo."""
+    texto = p.corpo.decode("utf-8")
+    if dados is not None:
+        lido = {"status": "ok", "script": None, "versao": None, "sha": None, "dados": dados}
+    else:
+        candidatos = bib.candidatos(tipo, p.formato, p.entrada.motor)
+        lido = await executor.executar(texto, candidatos)
+        if lido["status"] == "interrompido":  # outro item derrubou o processo: não é culpa deste
+            lido = await executor.executar(texto, candidatos)
+        if lido["status"] == "interrompido":
+            return Resultado(motivo=INTERROMPIDO)
+    return await asyncio.to_thread(
+        validar,
+        bib.schemas,
+        tipo,
+        lido,
+        entidade,
+        entrada=texto,
+        minimo=dados is None or bib.oficial(p.chave.fonte),
+    )
+
+
 async def _um(
     entrada: Entrada,
     dados: dict[str, Any] | None,
@@ -64,23 +113,7 @@ async def _um(
     except ValueError as exc:
         return {**saida, "motivo": "invalido", "erro": str(exc), "dica": _DICAS["invalido"]}, None
     saida |= {"chave": p.chave.texto, "formato": p.formato, "assinatura": p.assinatura[:12]}
-    texto = p.corpo.decode("utf-8")
-    if dados is not None:
-        lido = {"status": "ok", "script": None, "versao": None, "sha": None, "dados": dados}
-    else:
-        candidatos = bib.candidatos(p.chave.tipo, p.formato, entrada.motor)
-        lido = await executor.executar(texto, candidatos)
-        if lido["status"] == "interrompido":  # outro item derrubou o processo: não é culpa deste
-            lido = await executor.executar(texto, candidatos)
-    r = await asyncio.to_thread(
-        validar,
-        bib.schemas,
-        p.chave.tipo,
-        lido,
-        p.chave.entidade,
-        entrada=texto,
-        minimo=dados is None or bib.oficial(p.chave.fonte),
-    )
+    r = await _ler(p, p.chave.tipo, p.chave.entidade, dados, bib, executor)
     if r.script:
         saida["parser"] = f"{r.script}@{r.script_versao}"
     if r.motivo is not None:
@@ -97,35 +130,34 @@ async def _um(
 
 
 def _ficha(nome: str, regs: dict[str, Registro], c: dict[str, Any]) -> dict[str, Any]:
-    """A ficha que o cliente leria, sem o que está vazio nem endereço de arquivo não enviado."""
+    """A ficha que o cliente leria, sem endereço de arquivo que não está na base."""
+    listas = c.get("listas", {})
+    movimentos, publicacoes = listas.get("movimentos", []), listas.get("publicacoes", [])
     nota: dict[str, Any] = {
         "entidade": nome,
         "consolidado": c,
         "tipos": sorted({r.tipo for r in regs.values()}),
+        "intimacoes": prazos.intimacoes(publicacoes, guardar=10),
+        "audiencias": audiencias.montar(movimentos, publicacoes, guardar=10),
+        "ligados": ligacoes.lidos(nome, c),
     }
     nota["falta"] = faltas.da_ficha(nota)
     ficha = ficha_simples(nota)
     for a in ficha["arquivos"]:
         a.pop("baixar", None)
         a.pop("ler", None)
+    return ficha
+
+
+def _cheia(ficha: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in ficha.items() if v not in (None, "", [], {})}
 
 
-async def _prever(
-    conn: AsyncConnection | None, bib: Biblioteca, nome: str, lidos: list[Lido]
-) -> dict[str, Any]:
-    """Junta o que a amostra traz ao que a base já tem deste processo, como a publicação faria.
-    Sem ``conn``, só com a amostra: quem não lê a base não a vê por aqui."""
-    regs: dict[str, Registro] = {}
-    decisoes: dict[str, Any] = {}
-    notas: list[dict[str, Any]] = []
-    if conn is not None:
-        regs = {r.chave: r for r in await conhecimento.registros_atuais(conn, nome)}
-        decisoes = await conhecimento.resolucoes_de(conn, nome)
-        notas = await conhecimento.anotacoes_atuais(conn, nome)
-    antes = (
-        _ficha(nome, regs, consolidar(list(regs.values()), bib, decisoes, notas)) if regs else {}
-    )
+def _juntar(
+    regs: dict[str, Registro], bib: Biblioteca, nome: str, lidos: list[Lido]
+) -> dict[str, Registro]:
+    """O que a amostra traz por cima de ``regs``, como a publicação faria."""
+    regs = dict(regs)
     agora = time.time()
     for entrada, fonte_envio, _, r in lidos:
         quando = entrada.capturado_em.timestamp() if entrada.capturado_em else agora
@@ -142,7 +174,27 @@ async def _prever(
             elif f.schema.colecao or (atual and acumula):
                 dados = _mesclar(atual.dados if atual else {}, dados, f.schema)
             regs[chave] = Registro(chave, fonte, f.tipo, dados, instante, externo=r.script is None)
-    depois = _ficha(nome, regs, consolidar(list(regs.values()), bib, decisoes, notas))
+    return regs
+
+
+async def _prever(
+    conn: AsyncConnection | None, bib: Biblioteca, nome: str, lidos: list[Lido]
+) -> dict[str, Any]:
+    """Junta o que a amostra traz ao que a base já tem deste processo, como a publicação faria.
+    Sem ``conn``, só com a amostra: quem não lê a base não a vê por aqui."""
+    regs: dict[str, Registro] = {}
+    decisoes: dict[str, Any] = {}
+    notas: list[dict[str, Any]] = []
+    if conn is not None:
+        regs = {r.chave: r for r in await conhecimento.registros_atuais(conn, nome)}
+        decisoes = await conhecimento.resolucoes_de(conn, nome)
+        notas = await conhecimento.anotacoes_atuais(conn, nome)
+
+    def ficha(r: dict[str, Registro]) -> dict[str, Any]:
+        return _cheia(_ficha(nome, r, consolidar(list(r.values()), bib, decisoes, notas)))
+
+    antes = await asyncio.to_thread(ficha, regs) if regs else {}
+    depois = await asyncio.to_thread(ficha, _juntar(regs, bib, nome, lidos))
     a, d = antes.get("dados", {}), depois.get("dados", {})
     return {
         "numero": nome,
@@ -178,6 +230,40 @@ async def prever(
     """Como ficaria a ficha dos primeiros processos (D-185). Nada é gravado."""
     nomes = list(por_processo)[:MAX_FICHAS]
     return [await _prever(conn, bib, n, por_processo[n]) for n in nomes]
+
+
+async def ler_pagina(
+    bib: Biblioteca,
+    executor: Executor,
+    settings: Settings,
+    entrada: Entrada,
+    numero: str,
+    tipo: str | None,
+) -> tuple[Preparado, Resultado]:
+    """Lê uma página sem gravar. A chave da entrada chega só com a fonte e sai completa."""
+    fonte = entrada.chave
+    entrada.chave = f"{fonte}:{numero}:{tipo or PAGINAS[0]}"
+    p = await asyncio.to_thread(preparar, entrada, settings)
+    r = Resultado(motivo="sem_script")
+    for t in [tipo] if tipo else PAGINAS:
+        if not bib.candidatos(t, p.formato, entrada.motor):
+            continue
+        r = await _ler(p, t, numero, None, bib, executor)
+        if r.motivo != "sem_script":
+            entrada.chave = f"{fonte}:{numero}:{t}"
+            p.chave = parse_chave(entrada.chave)
+            break
+    return p, r
+
+
+def so_do_que_veio(bib: Biblioteca, nome: str, lidos: list[Lido]) -> dict[str, Any] | None:
+    """A ficha só do que chegou nesta chamada. Não recebe conexão: em segredo de justiça, não há
+    como mostrar o que outro mandou (D-233)."""
+    regs = _juntar({}, bib, nome, lidos)
+    if not regs:
+        return None
+    # O que falta num processo em segredo não se resolve pedindo (D-114).
+    return {**_ficha(nome, regs, consolidar(list(regs.values()), bib)), "falta": []}
 
 
 def resumo(teste: dict[str, Any]) -> dict[str, Any]:

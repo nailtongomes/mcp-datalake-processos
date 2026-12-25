@@ -664,6 +664,7 @@ compartilhamentos = Table(
     Column("nome", String(80)),  # de quem é a chave: "ERP", "Claude da Ana"
     # Acesso de um agente da equipe, e não de cliente (D-176): permissões, fontes e limite.
     Column("agente", JSON),
+    Column("contribuir", Integer),  # 1: o software do cliente também manda dados (D-232)
 )
 # Aplicativos conectados por OAuth (D-140). Cada linha pende de um compartilhamento: revogado ou
 # vencido ele, nenhuma entra. Só resumos (SHA-256) dos segredos.

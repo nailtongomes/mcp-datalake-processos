@@ -32,6 +32,7 @@ class QuemSou(BaseModel):
         default=None, description="se e como pede captura"
     )
     solicitar: bool | None = None
+    contribuir: bool = Field(default=False, description="manda dados em POST /v1/contribuicoes")
     expira_em: int | None = None
     dias_restantes: int | None = None
     aviso: str | None = None
@@ -193,13 +194,16 @@ class AchadosNosTextos(BaseModel):
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
 
 
-class Ligado(BaseModel):
+class LigadoLido(BaseModel):
     numero: str
     relacao: Literal["recurso", "origem", "apenso", "carta", "cumprimento", "relacionado"]
     tipo: str | None = None
     certeza: Literal["fonte", "texto", "equipe"] = Field(
         description="texto: citado num texto, confira; equipe: conferido por quem cuida da base"
     )
+
+
+class Ligado(LigadoLido):
     na_base: bool
     classe: str | None = None
     orgao: str | None = None
@@ -214,12 +218,15 @@ class Documento(BaseModel):
     tipo: str | None = None
 
 
-class Arquivo(BaseModel):
+class ArquivoLido(BaseModel):
     id: str
     nome: str | None = None
     paginas: int | None = None
-    baixar: str = Field(description="caminho do arquivo, com o mesmo token")
     tem_texto: bool = False
+
+
+class Arquivo(ArquivoLido):
+    baixar: str = Field(description="caminho do arquivo, com o mesmo token")
     ler: str | None = Field(default=None, description="caminho do texto, quando a base tem")
 
 
@@ -459,6 +466,72 @@ class VigiaEncerrada(BaseModel):
     alvo: str
 
 
+class ItemContribuido(BaseModel):
+    item: int = Field(description="a posição no que você mandou, a partir de 0")
+    numero: str
+    situacao: Literal["na_ficha", "guardada", "lendo", "recusada"] = Field(
+        description="guardada: não deu para ler e a equipe recebeu; lendo: consulte em "
+        "/v1/contribuicoes/{codigo}; recusada: não foi gravada, corrija e mande de novo"
+    )
+    tipo: str | None = None
+    parser: str | None = None
+    motivo: str | None = None
+    dica: str | None = Field(default=None, description="o que fazer")
+
+
+class ProcessoContribuido(BaseModel):
+    numero: str
+    em_segredo: bool = Field(description="a ficha traz só o que veio nesta chamada")
+    na_carteira: bool = Field(description="dá para ler de novo e recebe aviso de mudança")
+    aviso: str | None = None
+    ficha: FichaSimples | None = Field(description="nula: nada foi lido deste processo ainda")
+
+
+class Contribuicao(BaseModel):
+    contribuicao: str | None = Field(
+        description="guarde para desfazer; nulo: nada novo foi gravado"
+    )
+    contagem: dict[str, int] = Field(description="itens por situação")
+    processos: list[ProcessoContribuido]
+    itens: list[ItemContribuido]
+
+
+class ContagemDaContribuicao(BaseModel):
+    capturas: int
+    processos: int
+    na_ficha: int
+    pendentes: int
+    lendo: int
+    descartadas: int
+
+
+class ContribuicaoFeita(BaseModel):
+    codigo: str
+    nome: str = Field(description="usuário e o código que você mandou")
+    autor: str
+    etiquetas: list[str]
+    criado_em: float
+    desfeito_em: float | None
+    desfeito_por: str | None
+    contagem: ContagemDaContribuicao
+
+
+class Contribuicoes(BaseModel):
+    contribuicoes: list[ContribuicaoFeita]
+
+
+class ContribuicaoDesfeita(BaseModel):
+    codigo: str
+    nome: str
+    aplicado: bool = Field(description="falso: só mostrou o que sairia")
+    contagem: ContagemDaContribuicao | None = None
+    somem: int | None = Field(default=None, description="processos que só existiam por ela")
+    ficam: int | None = None
+    processos: int | None = None
+    restam: int | None = Field(default=None, description="repita até zero")
+    parciais: list[str] = []
+
+
 # Na ordem em que alguém começa: nome da rota -> resposta de sucesso.
 ROTAS: dict[str, type[BaseModel] | None] = {
     "quem_sou": QuemSou,
@@ -481,6 +554,9 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "listar_vigias": Vigias,
     "parar_de_vigiar": VigiaEncerrada,
     "o_que_falta": Faltas,
+    "contribuir": Contribuicao,
+    "listar_contribuicoes": Contribuicoes,
+    "desfazer_contribuicao": ContribuicaoDesfeita,
 }
 _REF = "#/components/schemas/"
 _INTRO = """\

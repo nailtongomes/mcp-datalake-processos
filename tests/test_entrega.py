@@ -17,7 +17,11 @@ from sqlalchemy import func, select, update
 
 from datalake import acompanhar, entrega, faltas
 from datalake.api import contrato, obter
-from datalake.api.auth import ESCRITAS_COMPARTILHADAS, LEITURAS_COMPARTILHADAS
+from datalake.api.auth import (
+    CONTRIBUIR_COMPARTILHADO,
+    ESCRITAS_COMPARTILHADAS,
+    LEITURAS_COMPARTILHADAS,
+)
 from datalake.api.consumir import Datalake
 from datalake.api.robo import (
     Inexistente,
@@ -609,14 +613,23 @@ def _fora_do_contrato(valor: Any, esquema: dict[str, Any], defs: dict[str, Any])
 def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
     _base(cliente)
     _conflito(cliente)
-    h = headers(emitir(cliente, pedidos="direto"))
+    h = headers(emitir(cliente, pedidos="direto", contribuir=True))
     pdf = {"link": "https://exemplo.test/a.pdf", "peca": "copia_integral", "paginas": 3}
     cliente.post(f"/v1/entidades/{CNJ}/arquivos", "robo", json=pdf).raise_for_status()
     inicial = {"texto": "Vem propor a presente ação.", "peca": "peticao_inicial"}
     cliente.post(f"/v1/entidades/{CNJ}/arquivos", "robo", json=inicial).raise_for_status()
     cliente.processar()
     f = f"/v1/entidades/{CNJ}"
+    mandado = {"numero": CNJ, "fonte": "tjrn-pje-1g", "conteudo": HTML + "<!-- outra -->"}
+    feita = cliente.http.post(
+        "/v1/contribuicoes", headers=h, json={"usuario": "u-1", "itens": [mandado]}
+    )
     respostas = {
+        "contribuir": feita,
+        "listar_contribuicoes": cliente.http.get("/v1/contribuicoes", headers=h),
+        "desfazer_contribuicao": cliente.http.post(
+            f"/v1/contribuicoes/{feita.json()['contribuicao']}/desfazer", headers=h, json={}
+        ),
         "obter_processos": cliente.http.post(URL, headers=h, json={"numeros": [CNJ, FORA, "1"]}),
         "solicitar_captura": cliente.http.post(
             FILA, headers=h, json={"numero": FORA, "pecas": ["copia_integral"]}
@@ -664,6 +677,7 @@ def test_contrato_so_tem_o_que_o_cliente_pode(cliente: Cliente) -> None:
         "quem_sou",
         "vigiar",
         "parar_de_vigiar",
+        *CONTRIBUIR_COMPARTILHADO,
     }
     # Todo modelo citado existe, e nada sobra.
     texto = json.dumps(doc)

@@ -77,6 +77,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "token": ident.impressao,
                 "solicitar": ident.solicitar,
                 "pedidos": ident.pedidos,
+                "contribuir": ident.contribui,
                 "expira_em": ident.expira_em,
                 "dias_restantes": ident.dias_restantes,
                 "aviso": ident.aviso_validade,

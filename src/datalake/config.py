@@ -129,6 +129,10 @@ class Settings(BaseSettings):
     solicitacoes_diretas_por_dia: int = Field(default=100, ge=0)
     # Quantos pedidos de um cliente podem esperar decisão ao mesmo tempo; o próximo é recusado.
     solicitacoes_esperando_por_cliente: int = Field(default=300, ge=1)
+    # Itens por minuto que o software de um cliente manda (D-232): por usuário dele e ao todo.
+    # 0 = sem limite.
+    contribuicao_por_usuario: int = Field(default=90, ge=0)
+    contribuicao_por_software: int = Field(default=900, ge=0)
     # Vigias que o cliente cria sem aprovação, e quantos processos novos cada uma pode trazer
     # assim. O que passar espera o curador (D-144).
     vigias_por_cliente: int = Field(default=5, ge=0)

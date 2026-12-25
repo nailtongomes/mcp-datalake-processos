@@ -2613,3 +2613,33 @@ Completa D-05, D-66 e D-69, e segue D-210.
 - Um corpo só sai se continuar sem uso na hora de gravar. Interrompida no meio, a limpeza segue no dia seguinte de onde parou.
 - Foi o que derrubou o teste de estresse do CI depois da 0.33.0, com 40 mil capturas vencidas de uma vez. Com o disco a 50 MB/s, a pior
   captura durante a limpeza foi de 1,6 s para 0,4 s. O limite do teste não mudou.
+
+**D-232. O software de um cliente contribui e recebe a ficha na hora.**
+Completa D-104 e D-187. Resolve a issue 94 de outro jeito: ela pedia uma análise sem gravar.
+
+- O caso é um software de gestão, de confiança, que atende muitos usuários. Ele já baixa páginas e publicações. Guardar tudo e juntar
+  com o que a base tem faz ficha melhor do que ler cada página sozinha, e o que não foi lido vira tarefa de conserto.
+- A permissão `contribuir` é do acesso de cliente. `POST /v1/contribuicoes` recebe até 30 itens, lê, grava e devolve a ficha de cada
+  processo. O processo entra na carteira do software. A resposta é a mesma que ele leria em seguida: ele alcança qualquer processo
+  fora de segredo cujo número conheça e do qual mande alguma coisa.
+- O software informa um código interno do usuário, só para a cota e a origem. CPF e CNPJ são recusados. O que cada usuário pode ver é
+  regra do software.
+- Cota em itens por minuto: 90 por usuário e 900 por software. Fica na memória e zera ao reiniciar. Um usuário não gasta a vez do outro.
+- Sem o tipo, a página é lida como publicação, captura ou capa, nessa ordem. É assim que os robôs mandam o DJEN. Lido como captura, ele
+  punha na ficha uma parte repetida quando escrevia o nome da empresa de outro jeito: aconteceu em 2 de 6 processos reais. Com a ordem
+  escolhida, as 6 fichas saíram com o mesmo conteúdo das do robô.
+- Cada chamada é uma remessa com código próprio, que o software ou o curador desfaz. Captura que outro também mandou deixa de ser só
+  dela e não sai. As da equipe ficam em outra lista.
+- Ao contrário da remessa da equipe, avisa pelo webhook quem acompanha o processo: é o que o software viu hoje, e não carga.
+- Se a publicação da ficha falhar, o que chegou entra na fila comum e nada se perde.
+
+**D-233. O que não se pode confirmar e o que está em segredo têm regra própria.**
+Completa D-114, D-152 e D-155.
+
+- **Segredo de justiça**, dito pela base ou pela própria página: a resposta sai só do que veio naquela chamada, por uma função que nem
+  recebe a conexão com o banco. O processo não entra na carteira, e o que veio fica guardado para a equipe. Processo que já estava na
+  carteira e depois entrou em segredo continua nela: tirar é decisão do curador.
+- **Anexo de usuário** pode ter sido alterado. É gravado com a fonte `enviado-por-usuario`, diga o que disser a página, e consolidado à
+  parte: um campo ou uma lista dele só aparece se nenhuma outra fonte trouxe. Não cria conflito, não encerra pedido de captura, não
+  deixa a ficha em dia e não diz ao robô em que sistema o processo está. O que só ele trouxe continua valendo a pena pedir ao tribunal.
+- Um software não fala em nome do curador, da descoberta nem do anexo: as três fontes são reservadas.

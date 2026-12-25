@@ -16,7 +16,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, estados, prazos
-from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA
+from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, FONTE_USUARIO
 from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
 from .schema import brutos, entidades, pedidos, solicitacoes
@@ -60,7 +60,7 @@ async def ultimas_capturas(conn: AsyncConnection, nomes: list[str]) -> dict[str,
         select(brutos.c.entidade, instante_captura().label("u"))
         .where(
             brutos.c.entidade.in_(nomes),
-            brutos.c.fonte != FONTE_DESCOBERTA,
+            brutos.c.fonte.not_in((FONTE_DESCOBERTA, FONTE_USUARIO)),
             brutos.c.tipo.not_in(SEM_CAPTURA),
             brutos.c.estado.in_(estados.TRATADOS),
         )
@@ -122,13 +122,16 @@ def confianca(
     de justiça, só se sabe o número e de onde ele veio. ``em_dia``: nada a apontar. Fala da
     captura, não do processo: andamento novo no tribunal só aparece depois de capturado."""
     agora = time.time() if agora is None else agora
-    minima = set(fontes) == {FONTE_DESCOBERTA}
+    vieram = set(fontes)
+    minima = vieram == {FONTE_DESCOBERTA}
     idade = None if ultima_captura is None else max(0.0, agora - ultima_captura) / DIA
     motivos = []
     if minima and segredo:
         motivos.append("segredo de justiça: só o número e a origem são conhecidos")
     elif minima:
         motivos.append("ficha mínima: só o que a descoberta achou, nada foi capturado")
+    elif FONTE_USUARIO in vieram and vieram <= {FONTE_DESCOBERTA, FONTE_USUARIO}:
+        motivos.append("só há arquivo enviado por usuário: nada foi capturado do tribunal")
     elif idade is None:
         motivos.append("nenhuma captura de tribunal nesta ficha")
     elif idade > VELHA_DIAS:

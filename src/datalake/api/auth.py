@@ -92,6 +92,11 @@ SOLICITAR_COMPARTILHADO = frozenset(
     {"solicitar_captura", "solicitar_lote", "vigiar", "parar_de_vigiar"}
 )
 
+# O software do cliente que manda dados e desfaz o que mandou (D-232).
+CONTRIBUIR_COMPARTILHADO = frozenset(
+    {"contribuir", "listar_contribuicoes", "ver_contribuicao", "desfazer_contribuicao"}
+)
+
 # O que cada permissão de um agente da equipe abre (D-176). Rota nova não entra sozinha, e nenhuma
 # destas é decisão do curador.
 DO_AGENTE = frozenset(
@@ -235,6 +240,7 @@ class Identidade:
     compartilhado: bool = False
     pedidos: str = "revisar"  # nao | revisar | direto (D-104)
     geral: bool = False  # visão geral do cliente (D-104)
+    contribui: bool = False  # o software do cliente também manda dados (D-232)
     agente: Agente | None = None  # acesso de um agente da equipe (D-176)
 
     @property
@@ -452,6 +458,7 @@ class Autenticador:
                 t.expira,
                 t.solicitar,
                 t.agente,
+                t.contribuir,
                 v.etiqueta.label("geral"),
             )
             .select_from(
@@ -486,6 +493,7 @@ class Autenticador:
             True,
             PEDIDOS[r.solicitar],
             r.geral is not None,
+            contribui=bool(r.contribuir),
         )
 
     async def motivo_recusa(self, token: str) -> str:
@@ -562,7 +570,12 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             rota = request.scope["endpoint"].__name__
             leitura = request.method in ("GET", "HEAD") and rota in LEITURAS_COMPARTILHADAS
             pedido = ident.solicitar and rota in SOLICITAR_COMPARTILHADO
-            if not (leitura or pedido or rota in ESCRITAS_COMPARTILHADAS):
+            if rota in CONTRIBUIR_COMPARTILHADO and not ident.contribui:
+                raise HTTPException(
+                    403, "este acesso só lê: peça a permissão de contribuir a quem o forneceu"
+                )
+            contribuicao = rota in CONTRIBUIR_COMPARTILHADO
+            if not (leitura or pedido or contribuicao or rota in ESCRITAS_COMPARTILHADAS):
                 raise HTTPException(403, "fora do compartilhamento")
         if ident.agente:
             if request.scope["endpoint"].__name__ not in ident.rotas:
