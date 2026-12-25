@@ -1,0 +1,47 @@
+# Sugestões recusadas
+
+Leia antes de testar o serviço ou propor melhoria (D-224). A sugestão está aqui e o **rever quando** não aconteceu? Não repita. Aconteceu?
+Proponha, citando a linha e o número novo.
+
+As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, na 0.33.0, salvo indicação.
+
+## Banco de dados
+
+| Sugestão | Por que não | Rever quando | Decisão |
+|---|---|---|---|
+| Aumentar o `cache_size` do SQLite | Com 64 MB por conexão, ler a base inteira foi de 386 para 444 ms, e contar eventos, de 271 para 392. Quatro conexões gastaram 255 MB a mais. O sistema já guarda o arquivo na memória livre | O banco não couber na memória livre da VPS e **Saúde** mostrar leituras lentas | D-208, D-222 |
+| `temp_store` na memória | Nenhuma diferença medida: as telas ordenam pouca coisa por vez | Uma tela precisar ordenar mais de 100 mil linhas | D-222 |
+| `mmap_size` | Leitura da base inteira 10% mais rápida, telas iguais. O arquivo passa a aparecer como memória do processo e confunde o aviso de memória | Ler a base inteira virar rotina de todo dia | D-222, D-223 |
+| Índice de eventos por data e tipo | O resumo do dia ficou igual: o tempo é de juntar os eventos, não de achá-los. O filtro por tipo foi de 67 para 1 ms sem índice novo | O resumo de 24 horas passar de 1 segundo na produção | D-208, D-222 |
+| Índice por valor da causa | Valor raro fica instantâneo, mas o comum vai de 2 para 350 ms: o SQLite não sabe quantos processos passam do valor | O filtro por valor for usado todo dia e passar de 1 segundo | D-222 |
+| Trocar o SQLite por PostgreSQL | Uma instância só, e a gravação em fila dá conta. Traria outro serviço para cuidar e fazer backup | Precisar de duas instâncias gravando, ou o banco passar de 20 GB | D-26, D-68 |
+| Tirar espaços e campos vazios do JSON | Rendia 8%, que a compactação já inclui | A compactação deixar de existir | D-210 |
+| Compactar a trilha de eventos | Os registros são tão curtos que cresceriam | O evento passar a levar texto longo | D-210 |
+
+## Dados
+
+| Sugestão | Por que não | Rever quando | Decisão |
+|---|---|---|---|
+| Criar ficha para todo processo ligado que não temos | Enche a base de fichas vazias que ninguém acompanha. A ligação já aparece nos dois sentidos, com ou sem ficha do outro lado | A maioria dos ligados que faltam estiver sendo pedida à mão | D-159, D-224 |
+| Capturar sozinho o processo achado por vigia ou planilha | Uma planilha de 5 mil linhas ocuparia os robôs por descuido. A captura é pedida pela etiqueta | O dono do serviço pedir, para uma etiqueta | D-114, D-136 |
+| Juntar pessoas pelo nome | Homônimo juntaria processos de gente diferente. Só CPF, CNPJ ou OAB junta | A fila de homônimos crescer mais do que dá para conferir | D-57 |
+| IA dentro do serviço | O motor é sempre externo: custo, chave e escolha do modelo ficam com quem usa. Aqui se decide, por regra, o que fazer com a resposta | O dono do serviço mudar essa escolha | D-152 |
+| OCR no servidor | Pesado para a VPS. O texto do PDF é lido na máquina de quem captura | A maioria das iniciais chegar só como imagem | D-160 |
+| Filtro “qualquer uma destas etiquetas” | Uma etiqueta que junta as outras resolve | Aparecer um caso que ela não resolva | D-45 |
+
+## Acesso e MCP
+
+| Sugestão | Por que não | Rever quando | Decisão |
+|---|---|---|---|
+| Uma ferramenta por rota | Cada ferramenta ocupa a conversa do agente. Há uma por pergunta, e um teto conferido por teste | Um agente errar por falta de ferramenta, com exemplo | D-161, D-205 |
+| Avisar o agente quando a lista de ferramentas mudar | O serviço não guarda sessão. Ele informa por quanto tempo a lista vale | Um agente em uso só funcionar com o aviso | D-219 |
+| Aceitar aplicativo identificado por endereço (CIMD) | O servidor teria de buscar uma página escolhida por outra pessoa | Um agente em uso só conseguir entrar assim | D-140 |
+| O servidor fazer a captura | O tribunal pode barrar o endereço da VPS, e credencial não entra no serviço. A captura roda na máquina de quem tem acesso | O dono do serviço mudar essa escolha | D-121, D-134 |
+| Código Python por cliente para mudar o formato | Ninguém usava, e era código para manter. O formato nasce de um exemplo preenchido | Um cliente real precisar de conta que o exemplo não expresse | D-165 |
+
+## Operação
+
+| Sugestão | Por que não | Rever quando | Decisão |
+|---|---|---|---|
+| A VPS se atualizar sozinha, por cron ou Watchtower | O dono do serviço prefere baixar e subir a versão quando quiser | O dono do serviço pedir | D-174, D-224 |
+| Mascarar os dados das amostras de desenvolvimento | A máscara quebra o que o parser lê: de 26 casos, só 7 deram os mesmos campos. O link vence e só baixa o pacote | Outra pessoa além do dono passar a receber o link | D-120 |

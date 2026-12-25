@@ -23,7 +23,7 @@ Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descre
 `/conectar`. Um processo inteiro cabe numa pergunta: “resuma o 0801234-56.2024.8.20.0001 e diga a próxima audiência”.
 
 [Rotas da API](docs/api.md) · [ferramentas do MCP](docs/ferramentas.md) · [histórico de versões](docs/versoes.md) ·
-[decisões de projeto](docs/decisoes.md) · [site com o painel ao vivo](https://nailtongomes.github.io/mcp-datalake-processos/)
+[decisões de projeto](docs/decisoes.md) · [sugestões recusadas](docs/recusadas.md) · [site com o painel ao vivo](https://nailtongomes.github.io/mcp-datalake-processos/)
 
 ## O que ele faz
 

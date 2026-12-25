@@ -22,11 +22,31 @@ from typing import Any
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, backup, contatos, eficiencia, estados, pedidos, pessoas, remoto
+from . import (
+    __version__,
+    backup,
+    contatos,
+    eficiencia,
+    estados,
+    memoria,
+    pedidos,
+    pessoas,
+    remoto,
+)
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
 from .config import Settings
-from .schema import auditoria, brutos, compartilhamentos, entidades, grupos, limpos, sinais
+from .schema import (
+    COM_CONFLITO,
+    auditoria,
+    brutos,
+    compartilhamentos,
+    entidades,
+    grupos,
+    limpos,
+    sinais,
+    so_os,
+)
 
 DIA = 86_400
 HORA = 3_600
@@ -59,6 +79,7 @@ def mascarar(texto: str, limite: int = 120) -> str:
 
 
 # Alertas de consumo (D-55): só observação; o teto 429 é opcional.
+MEMORIA_AVISO, MEMORIA_CRITICA = 80, 92  # % do limite do contêiner, sem o cache de arquivos
 DISCO_CRITICO = 1024**3  # abaixo de 1 GB livre, a próxima falha é por espaço
 PICO_ALERTA = 600  # requisições por minuto de um token
 FALHAS_ALERTA = 50
@@ -415,7 +436,7 @@ async def coletar(
     # Uma conta por índice: juntas, passariam por todas as fichas.
     total = select(func.count()).select_from(entidades)
     total_entidades = await conn.scalar(total) or 0
-    com_conflito = await conn.scalar(total.where(entidades.c.conflitos > 0)) or 0
+    com_conflito = await conn.scalar(total.where(so_os(COM_CONFLITO))) or 0
     atualizadas = await conn.scalar(total.where(entidades.c.atualizado_em >= desde)) or 0
     sinais_abertos = {
         categoria: n
@@ -603,6 +624,7 @@ def _infra(settings: Settings) -> dict[str, Any]:
     return {
         "banco_bytes": tamanho,
         "disco": disco,
+        "memoria": memoria.medir(),
         "backup": {
             "ativo": settings.backup_diario,
             "ultimo": backup.ultimo(settings),
@@ -632,6 +654,29 @@ def _disco(infra: dict[str, Any]) -> dict[str, Any] | None:
         "Sem espaço, o serviço para de receber capturas (507). Apague backups antigos "
         "(BACKUP_MANTER), reduza DATALAKE_RETENCAO_BRUTO_SECONDS ou aumente o disco.",
         {"livre_pct": livre, "livre_bytes": livres},
+        None,
+    )
+
+
+def _memoria(infra: dict[str, Any]) -> dict[str, Any] | None:
+    """Perto do limite do contêiner, ou já passou dele (D-223)."""
+    m = infra.get("memoria") or {}
+    pct, mortos = m.get("usada_pct"), m.get("encerrados_por_falta") or 0
+    if not mortos and (pct is None or pct < MEMORIA_AVISO):
+        return None
+    if pct is None:
+        titulo = "O sistema encerrou um processo do serviço por falta de memória"
+    else:
+        titulo = f"Memória do contêiner em {pct}% de {m['limite_bytes'] / 1024**3:.1f} GB"
+        if mortos:
+            titulo += ", e um processo do serviço já foi encerrado por falta dela"
+    return _m(
+        "memoria",
+        "alta" if mortos or (pct or 0) >= MEMORIA_CRITICA else "media",
+        titulo,
+        "Aumente DATALAKE_MEMORIA no .env e suba o contêiner de novo. Se a máquina não tiver mais, "
+        "reduza DATALAKE_EXECUTOR_PROCESSOS.",
+        m,
         None,
     )
 
@@ -969,8 +1014,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 None,
             )
         )
-    if aviso := _disco(infra):
-        saida.append(aviso)
+    saida += [aviso for aviso in (_disco(infra), _memoria(infra)) if aviso]
 
     ordem = {g: i for i, g in enumerate(GRAVIDADES)}
     saida.sort(key=lambda m: ordem[m["gravidade"]])
@@ -984,6 +1028,14 @@ def estado_geral(lista: list[dict[str, Any]]) -> str:
     if "media" in gravidades:
         return "atencao"
     return "ok"
+
+
+def _linha_memoria(m: dict[str, Any]) -> str:
+    def mb(n: int | None) -> str:
+        return "?" if n is None else f"{n / 1024**2:.0f} MB"
+
+    limite = f" de {mb(m['limite_bytes'])} ({m['usada_pct']}%)" if m.get("usada_pct") else ""
+    return f"- Memória: {mb(m.get('usada_bytes') or m.get('processo_bytes'))}{limite}"
 
 
 def markdown(t: dict[str, Any]) -> str:
@@ -1009,6 +1061,7 @@ def markdown(t: dict[str, Any]) -> str:
         _linha_descoberta(t.get("descoberta") or {}),
         f"- Pendências: {t['pendencias']['grupos_abertos']} grupos · "
         f"{t['pendencias']['itens_por_motivo']}",
+        _linha_memoria(t["infra"].get("memoria") or {}),
         "",
         "## Melhorias sugeridas",
     ]

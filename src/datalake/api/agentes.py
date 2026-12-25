@@ -340,7 +340,7 @@ def registrar(
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Conflitos em aberto com os valores, as fontes de cada um e uma sugestão com o motivo e a
-        certeza. A primeira página traz ``padroes``: o que se repete em muitos processos."""
+        certeza. O que se repete em muitos processos: ``GET /v1/conflitos/padroes``."""
         async with db.leitura() as conn:
             return await curadoria.listar_conflitos(
                 conn,
@@ -350,6 +350,20 @@ def registrar(
                 depois_de=depois_de,
                 limite=limite,
             )
+
+    @app.get("/v1/conflitos/padroes", tags=["organização"])
+    async def padroes_de_conflito(
+        campo: str | None = Query(None, pattern=r"^[a-z][a-z0-9_]{0,79}$"),
+        etiqueta: str | None = Query(None, max_length=800),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """O mesmo par de fontes discordando do mesmo campo em muitos processos: vale uma regra ou
+        a correção do script, e não decidir um a um."""
+
+        async def ler(conn: AsyncConnection) -> list[dict[str, Any]]:
+            return await curadoria.padroes_de_conflito(conn, campo=campo, etiqueta=etiqueta)
+
+        return {"padroes": await db.num_passo(ler)}
 
     @app.post("/v1/conflitos:resolver", tags=["organização"])
     async def resolver_conflitos(corpo: Decisoes, ident: Identidade = ia) -> dict[str, Any]:

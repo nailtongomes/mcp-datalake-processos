@@ -2,6 +2,54 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.33.0 • Trezentos mil processos
+
+Decisões: D-221 a D-225. Resolve parte da issue 93.
+
+### Toda lista vai até o fim
+
+- **Eventos:** o painel tem **Mais antigos**. Na API, `antes_de` lê para trás sem repetir, e `anterior` é o valor da página seguinte.
+- **Intimações e audiências:** botão para ver as próximas.
+- **Etiquetas, pessoas com o mesmo nome, conferência, fichas em espera e pendências:** aceitam continuação e devolvem `proximo`.
+
+### Telas mais rápidas
+
+Com 300 mil processos e 900 mil eventos:
+
+| Tela | Antes | Agora |
+|---|---|---|
+| Conflitos | 182 ms | 3 ms |
+| Audiências de 30 dias | 444 ms | 62 ms |
+| Tribunal com poucos processos | 460 ms | menos de 1 ms |
+| Busca nos textos, da segunda página em diante | 153 ms | 48 ms |
+
+O CI passa a conferir o caminho de cada consulta no banco, e reprova a que ler a base inteira.
+
+### Memória à vista
+
+- **Operação › Saúde** mostra a memória do serviço contra o limite do contêiner.
+- **Hoje** avisa a partir de 80%, com o que fazer.
+
+### Queda durante a atualização
+
+Se o servidor cair no meio de uma migração, ela volta inteira e recomeça na próxima subida. Antes podia ficar pela metade, e o serviço
+não subia sem restaurar o backup.
+
+### Sugestões recusadas
+
+[recusadas.md](recusadas.md) guarda o que já foi medido e recusado, o motivo e o que precisa mudar para rever. Quem testa lê antes.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Há uma migração, a 0028, que roda sozinha: só troca índices, e levou 2 segundos com 300 mil
+processos. Sem variável nova.
+
+Quem usa a API direto:
+
+- `GET /v1/conflitos` não traz mais `padroes`; estão em `GET /v1/conflitos/padroes`. No MCP nada muda.
+- `GET /v1/grupos` devolve até 200 por vez, e `GET /v1/etiquetas`, até 500. Siga o `proximo`.
+- Na busca nos textos, `candidatos` vem vazio da segunda página em diante.
+
 ## 0.32.0 • Cabe na conversa e ajuda no dia a dia
 
 Decisões: D-215 a D-220.

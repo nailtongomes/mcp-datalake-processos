@@ -291,6 +291,10 @@ def migrate(settings: Settings, revision: str = "head") -> None:
     engine = make_sync_engine(settings)
     try:
         with engine.begin() as conn:
+            if settings.is_sqlite:
+                # O driver grava cada CREATE e DROP na hora. Sem isto, cair no meio deixava a
+                # migração pela metade, e o serviço não subia mais (D-225).
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
             cfg = alembic_config(settings)
             cfg.attributes["connection"] = conn
             command.upgrade(cfg, revision)

@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, desc, insert, or_, select
+from sqlalchemy import and_, delete, desc, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .conhecimento import entidades_da_visao, entidades_do_cliente, ve_tudo
@@ -226,6 +226,23 @@ def _escopo(cliente: str) -> Any:
     )
 
 
+FOLGA = 3_600  # quem espera a vez de gravar data o evento antes de receber o número
+
+
+def _a_partir_de(q: Any, quando: float) -> Any:
+    """Eventos de ``quando`` em diante. O número do evento cresce com a data, então basta achar o
+    último de antes do período (índice de data) e ler dali: sem isso, com um tipo pedido, o
+    SQLite lia o histórico inteiro daquele tipo (D-222)."""
+    antes = (
+        select(eventos.c.id)
+        .where(eventos.c.quando < quando - FOLGA)
+        .order_by(eventos.c.quando.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return q.where(eventos.c.id > func.coalesce(antes, 0), eventos.c.quando >= quando)
+
+
 def recorte(
     q: Any,
     *,
@@ -240,7 +257,7 @@ def recorte(
     if desde:
         q = q.where(eventos.c.id > desde)
     if desde_data:
-        q = q.where(eventos.c.quando >= _desde_data(desde_data))
+        q = _a_partir_de(q, _desde_data(desde_data))
     if tipos:
         q = q.where(eventos.c.tipo.in_(tipos))
     if entidade:
@@ -273,8 +290,13 @@ async def listar(
     etiqueta: str | None = None,
     limite: int = 200,
     recentes_primeiro: bool = False,
+    antes_de: int | None = None,
 ) -> dict[str, Any]:
-    """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez."""
+    """Feed incremental: guarde ``proximo`` e peça ``desde=proximo`` na próxima vez.
+
+    Do mais novo para o mais antigo (``recentes_primeiro`` ou ``antes_de``), a página seguinte é
+    ``antes_de=anterior``; ``proximo`` continua sendo por onde o feed segue (D-221)."""
+    de_tras = recentes_primeiro or antes_de is not None
     q = recorte(
         select(eventos),
         cliente=cliente,
@@ -285,14 +307,20 @@ async def listar(
         pessoa=pessoa,
         etiqueta=etiqueta,
     )
-    q = q.order_by(desc(eventos.c.id) if recentes_primeiro else eventos.c.id).limit(limite)
+    if antes_de is not None:
+        q = q.where(eventos.c.id < antes_de)
+    q = q.order_by(desc(eventos.c.id) if de_tras else eventos.c.id).limit(limite + de_tras)
     itens = [dict(r._mapping) for r in (await conn.execute(q)).all()]
+    ha_mais, itens = len(itens) > limite, itens[:limite]
     for i in itens:
         i.pop("silencioso")
         if (dono := i.pop("cliente")) and cliente is None:
             i["cliente"] = dono
     proximo = max((i["id"] for i in itens), default=desde)
-    return {"itens": itens, "proximo": proximo}
+    saida = {"itens": itens, "proximo": proximo}
+    if de_tras:
+        saida["anterior"] = itens[-1]["id"] if ha_mais else None
+    return saida
 
 
 # Do que pede atenção primeiro ao que só enriquece a ficha (D-156).
@@ -415,7 +443,7 @@ async def resumir(
     agora = time.time() if agora is None else agora
     inicio = _desde_data(desde_data) if desde_data else agora - horas * 3600
     q = recorte(
-        select(eventos).where(eventos.c.quando >= inicio),
+        _a_partir_de(select(eventos), inicio),
         cliente=cliente,
         etiqueta=etiqueta,
         entidade=entidade,

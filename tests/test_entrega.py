@@ -37,7 +37,7 @@ from datalake.schema import pedidos as fila
 from datalake.servicos import Servicos
 from datalake.simples import ficha_simples
 
-from .conftest import TOKENS, Cliente, cabecalho
+from .conftest import TOKENS, Cliente, cabecalho, desfazer_0028
 from .test_agentes import _conflito
 from .test_autonomia import _cnj, chamar, responder
 from .test_compartilhamentos import FILA, headers
@@ -376,6 +376,7 @@ def test_faltas_da_ficha_e_da_carteira_concordam(cliente: Cliente) -> None:
         conn.execute("DROP TABLE webhooks")
         conn.execute("ALTER TABLE eventos DROP COLUMN silencioso")
         conn.execute("UPDATE alembic_version SET version_num = '0025'")
+        desfazer_0028(conn)
     migrate(cliente.servicos.settings)
     with sqlite3.connect(banco) as conn:
         assert conn.execute(guardadas).fetchall() == antes

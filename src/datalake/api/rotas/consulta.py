@@ -105,12 +105,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         recentes: bool = Query(
             False, description="mais novos primeiro (painel); feed: deixe false"
         ),
+        antes_de: int | None = Query(
+            None, ge=1, description="mais antigos que este: o ``anterior`` recebido"
+        ),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """O que mudou (D-66): processo novo, ficha que enriqueceu, campo que mudou, marco,
         andamentos e publicações novos, conflito, pessoa que entrou ou saiu, contato novo e
         varredura; para o cliente, também o pedido dele que terminou (``pedido_concluido``, D-108).
-        Feed incremental: guarde ``proximo`` e chame de novo com ``desde``."""
+        Feed incremental: guarde ``proximo`` e chame de novo com ``desde``. Para ler de trás para a
+        frente, ``recentes=true`` e depois ``antes_de`` = ``anterior``, até vir nulo."""
         tipos = tipos_de_evento(tipo, ident)
         if desconhecidos := sorted(set(tipos) - set(eventos.TIPOS)):
             raise ValueError(f"tipo desconhecido: {', '.join(desconhecidos)}")
@@ -128,6 +132,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
                 limite=limite,
                 recentes_primeiro=recentes,
+                antes_de=antes_de,
             )
 
         return await servicos.db.num_passo(ler)

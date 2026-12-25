@@ -145,14 +145,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/grupos", tags=["pendências"])
     async def grupos(
         estado: Literal["aberto", "resolvido"] | None = "aberto",
+        limite: int = Query(200, ge=1, le=500),
+        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` recebido"),
         ident: Identidade = operacao,
     ) -> dict[str, Any]:
+        """Formatos que nenhum parser leu, do que segura mais capturas para o que segura menos."""
+        teto = min(limite, 50) if ident.papel == "supervisor" else limite
         async with servicos.db.leitura() as conn:
-            return {
-                "grupos": await consultas.listar_grupos(
-                    conn, estado, 50 if ident.papel == "supervisor" else None
-                )
-            }
+            return await consultas.listar_grupos(conn, estado, teto, inicio)
 
     @app.post("/v1/grupos/{grupo_id}/reservar", tags=["pendências"])
     async def reservar(

@@ -26,11 +26,14 @@ from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
 from .pipeline import carregar_corpo
 from .schema import (
+    AUDIENCIA,
     CAPTURA_PARCIAL,
+    COM_CONFLITO,
     FONTE_INCOMPLETA,
     brutos,
     entidades,
     grupos,
+    indexado,
     limpos,
     pedidos,
     so_os,
@@ -367,7 +370,6 @@ async def agenda_de_audiencias(
     """As audiências da base no período, da mais próxima para a mais distante, inclusive as que
     foram canceladas ou remarcadas: quem tinha a data anotada precisa saber (D-170)."""
     guardadas = func.json_extract(entidades.c.resumo, "$.audiencias")
-    distante = func.json_extract(entidades.c.resumo, "$.audiencias[0].data")
 
     def campo(nome: str) -> Any:
         return func.json_extract(entidades.c.resumo, f"$.campos.{nome}").label(nome)
@@ -379,7 +381,7 @@ async def agenda_de_audiencias(
             func.json_extract(entidades.c.resumo, "$.partes").label("partes"),
             campo("classe"),
             campo("orgao_julgador"),
-        ).where(distante >= de),
+        ).where(indexado(AUDIENCIA) >= de),
         cliente,
     )
     itens = []
@@ -409,8 +411,9 @@ async def agenda_de_audiencias(
 
 
 async def listar_grupos(
-    conn: AsyncConnection, estado: str | None, limite: int | None = None
-) -> list[dict[str, Any]]:
+    conn: AsyncConnection, estado: str | None, limite: int = 200, inicio: int = 0
+) -> dict[str, Any]:
+    """Os formatos parados, do que segura mais capturas para o que segura menos."""
     pendentes = (
         select(brutos.c.grupo_id, func.count().label("itens"))
         .where(brutos.c.estado.in_(estados.PENDENTES))
@@ -420,20 +423,22 @@ async def listar_grupos(
     q = (
         select(grupos, func.coalesce(pendentes.c.itens, 0).label("itens"))
         .outerjoin(pendentes, pendentes.c.grupo_id == grupos.c.id)
-        .order_by(grupos.c.primeiro_visto)
+        .order_by(func.coalesce(pendentes.c.itens, 0).desc(), grupos.c.id)
+        .offset(inicio)
+        .limit(limite + 1)
     )
     if estado:
         q = q.where(grupos.c.estado == estado)
-    if limite is not None:
-        q = q.order_by(None).order_by(pendentes.c.itens.desc(), grupos.c.id).limit(limite)
     saida = []
     agora = time.time()
     # Uma consulta para a página e outra para os exemplos, sem uma ida ao banco por grupo.
     linhas = (await conn.execute(q)).all()
+    proximo = inicio + limite if len(linhas) > limite else None
+    linhas = linhas[:limite]
     ids = [x.id for x in linhas if x.itens]
     exemplos = {}
     b = brutos.c
-    for inicio in range(0, len(ids), 500):
+    for i in range(0, len(ids), 500):
         exemplo = (
             select(b.id)
             .where(b.grupo_id == grupos.c.id, b.estado.in_(estados.PENDENTES))
@@ -443,11 +448,7 @@ async def listar_grupos(
             .scalar_subquery()
         )
         consulta = select(b.id, b.chave, b.trecho, b.erro, b.grupo_id).where(
-            b.id.in_(
-                select(exemplo)
-                .select_from(grupos)
-                .where(grupos.c.id.in_(ids[inicio : inicio + 500]))
-            )
+            b.id.in_(select(exemplo).select_from(grupos).where(grupos.c.id.in_(ids[i : i + 500])))
         )
         exemplos.update({x.grupo_id: x for x in await conn.execute(consulta)})
     for linha in linhas:
@@ -461,7 +462,7 @@ async def listar_grupos(
                 motivo, _, detalhe = ex.erro.partition(": ")
                 g.update(motivo=motivo, ultimo_erro=detalhe or None)
         saida.append(g)
-    return saida
+    return {"grupos": saida, "proximo": proximo}
 
 
 def _percentil(valores: list[float], p: float) -> float | None:
@@ -521,7 +522,11 @@ async def resumo(conn: AsyncConnection, janela_seconds: int) -> dict[str, Any]:
         (await conn.execute(select(func.count()).select_from(entidades))).scalar_one()
     )
     com_conflito = int(
-        (await conn.execute(select(func.count()).where(entidades.c.conflitos > 0))).scalar_one()
+        (
+            await conn.execute(
+                select(func.count()).select_from(entidades).where(so_os(COM_CONFLITO))
+            )
+        ).scalar_one()
     )
     parciais = int(
         (
@@ -881,6 +886,7 @@ async def fontes_incompletas(
     etiqueta: str | None = None,
     limite: int = 50,
     sem_pedido: bool = False,
+    inicio: int = 0,
 ) -> dict[str, Any]:
     """Processos em que uma fonte veio cortada, com o total por fonte: o que recapturar.
     ``sem_pedido``: só os que ninguém pediu de novo ainda."""
@@ -900,5 +906,6 @@ async def fontes_incompletas(
     return {
         "total": len(itens),
         "fontes": dict(sorted(por_fonte.items(), key=lambda f: (-f[1], f[0]))),
-        "itens": itens[:limite],
+        "itens": itens[inicio : inicio + limite],
+        "proximo": inicio + limite if inicio + limite < len(itens) else None,
     }

@@ -110,4 +110,4 @@ def test_carteira_de_duzentos_responde_rapido(cliente: Cliente) -> None:
     assert len(dia["grupos"][0]["itens"]) == 20
     assert len(fila["itens"]) == 50 and fila["proximo"]
     conflitos = cliente.get("/v1/conflitos").json()
-    assert conflitos["processos_com_conflito"] == 0, conflitos["padroes"]
+    assert conflitos["processos_com_conflito"] == 0, conflitos["itens"][:3]

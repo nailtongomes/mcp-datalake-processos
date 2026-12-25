@@ -37,6 +37,7 @@ from .compactado import em_texto
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
 from .schema import (
+    COM_CONFLITO,
     COM_SUGESTAO,
     compartilhamentos,
     entidades,
@@ -125,9 +126,7 @@ async def listar_conflitos(
     depois_de: str | None = None,
     limite: int = 50,
 ) -> dict[str, Any]:
-    """Conflitos em aberto com os valores, quem disse cada um e a sugestão. Sem cursor, traz
-    também ``padroes``: o mesmo par de fontes brigando pelo mesmo campo em muitos processos é
-    caso de regra, não de decidir um por um."""
+    """Conflitos em aberto com os valores, quem disse cada um e a sugestão."""
     itens: list[dict[str, Any]] = []
     cursor = depois_de or ""
     mais = True
@@ -147,23 +146,25 @@ async def listar_conflitos(
                 itens.append({"entidade": nome, **c, "sugestao": sugestao(c)})
     saida: dict[str, Any] = {"itens": itens, "proximo": cursor if mais else None}
     if depois_de is None:
-        total = await conn.scalar(
-            select(func.count()).select_from(entidades).where(entidades.c.conflitos > 0)
+        saida["processos_com_conflito"] = await conn.scalar(
+            select(func.count()).select_from(entidades).where(so_os(COM_CONFLITO))
         )
-        contagem: Counter[tuple[str, tuple[str, ...]]] = Counter()
-        lidos = await _ler(conn, campo, etiqueta, "", PADROES)
-        for _, conflitos in lidos:
-            for c in conflitos:
-                fontes = tuple(sorted({f for v in c["valores"] for f in v["fontes"]}))
-                contagem[(c["campo"], fontes)] += 1
-        saida |= {
-            "processos_com_conflito": total or 0,
-            "padroes": [
-                {"campo": k[0], "fontes": list(k[1]), "processos": n}
-                for k, n in contagem.most_common(15)
-            ],
-        }
     return saida
+
+
+async def padroes_de_conflito(
+    conn: AsyncConnection, *, campo: str | None = None, etiqueta: str | None = None
+) -> list[dict[str, Any]]:
+    """O mesmo par de fontes brigando pelo mesmo campo em muitos processos é caso de regra, não de
+    decidir um por um. À parte da lista, porque abre até ``PADROES`` fichas (D-222)."""
+    contagem: Counter[tuple[str, tuple[str, ...]]] = Counter()
+    for _, conflitos in await _ler(conn, campo, etiqueta, "", PADROES):
+        for c in conflitos:
+            fontes = tuple(sorted({f for v in c["valores"] for f in v["fontes"]}))
+            contagem[(c["campo"], fontes)] += 1
+    return [
+        {"campo": k[0], "fontes": list(k[1]), "processos": n} for k, n in contagem.most_common(15)
+    ]
 
 
 async def conferir_decisao(
@@ -325,11 +326,12 @@ async def hoje(
 
     for m in retrato["melhorias"]:
         # Formato e script com problema têm o item deles, com a ferramenta de reparo.
-        if m["gravidade"] == "alta" and m["codigo"] not in (
-            "formato_sem_script",
-            "script_falhando",
-        ):
-            itens.append(_item(m["codigo"], 1, m["titulo"], 1, [], "ver_operacao", SITUACAO))
+        if m["codigo"] in ("formato_sem_script", "script_falhando"):
+            continue
+        # A memória avisa antes (D-223): quando ela acaba, o serviço já caiu.
+        if (alta := m["gravidade"] == "alta") or m["codigo"] == "memoria":
+            vez = 1 if alta else 3
+            itens.append(_item(m["codigo"], vez, m["titulo"], 1, [], "ver_operacao", SITUACAO))
 
     s = solicitacoes.c
     linhas = (
@@ -737,11 +739,9 @@ async def hoje(
             )
         )
 
-    n = await conn.scalar(
-        select(func.count()).select_from(entidades).where(entidades.c.conflitos > 0)
-    )
+    n = await conn.scalar(select(func.count()).select_from(entidades).where(so_os(COM_CONFLITO)))
     if n:
-        com_conflito = select(entidades.c.entidade).where(entidades.c.conflitos > 0)
+        com_conflito = select(entidades.c.entidade).where(so_os(COM_CONFLITO))
         exemplos = list((await conn.execute(com_conflito.limit(EXEMPLOS))).scalars())
         itens.append(
             _item(

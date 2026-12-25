@@ -395,7 +395,8 @@ def test_conflitos_listados_simulados_e_decididos(cliente: Cliente) -> None:
     _conflito(cliente, OUTRO)
     r = cliente.get("/v1/conflitos", "ia").json()
     assert r["processos_com_conflito"] == 2 and r["proximo"] is None
-    assert max(p["processos"] for p in r["padroes"]) == 2
+    padroes = cliente.get("/v1/conflitos/padroes", "ia").json()["padroes"]
+    assert max(p["processos"] for p in padroes) == 2 and "padroes" not in r
     c = next(i for i in r["itens"] if i["entidade"] == CNJ)
     assert {f for v in c["valores"] for f in v["fontes"]} >= {"jusbr", "tjrn-pje-1g"}
     assert c["sugestao"]["certeza"] in ("alta", "media", "baixa") and c["sugestao"]["motivo"]
@@ -404,7 +405,17 @@ def test_conflitos_listados_simulados_e_decididos(cliente: Cliente) -> None:
     resto = cliente.get(
         "/v1/conflitos", "ia", params={"campo": c["campo"], "limite": 1, "depois_de": CNJ}
     ).json()
-    assert [i["entidade"] for i in resto["itens"]] == [OUTRO] and "padroes" not in resto
+    assert [i["entidade"] for i in resto["itens"]] == [OUTRO]
+    # Pelo MCP continua uma chamada só: os padrões vêm com a primeira página.
+    pedido = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+    for args, vem in (({"limite": 1}, True), ({"limite": 1, "depois_de": CNJ}, False)):
+        saida = cliente.http.post(
+            "/mcp",
+            json=pedido | {"params": {"name": "listar_conflitos", "arguments": args}},
+            headers=cabecalho("ia") | {"Accept": "application/json, text/event-stream"},
+        ).json()["result"]["content"][0]["text"]
+        lido = json.loads(saida)
+        assert lido.get("padroes") == (padroes if vem else None)
 
     outro_valor = next(v["valor"] for v in c["valores"] if v["valor"] != c["escolhido"])
     itens = [

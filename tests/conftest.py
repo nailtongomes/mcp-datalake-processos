@@ -159,6 +159,13 @@ _DV_CORRIGIDO = {
 }
 
 
+def desfazer_0028(conn: sqlite3.Connection) -> None:
+    """Os índices de antes da 0028, para um teste que finge um banco mais antigo."""
+    for nome in ("com_conflito", "audiencia", "tribunal", "novidade"):
+        conn.execute(f"DROP INDEX ix_entidades_{nome}")
+    conn.execute("CREATE INDEX ix_entidades_conflitos ON entidades (conflitos)")
+
+
 def fixture_texto(caminho: str) -> str:
     texto = (FIXTURES / caminho).read_text(encoding="utf-8")
     for velho, novo in _DV_CORRIGIDO.items():

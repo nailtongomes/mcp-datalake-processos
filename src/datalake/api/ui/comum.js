@@ -127,4 +127,26 @@ const diaEmGrupos = (dia, porGrupo) => dia.grupos.map((g) => `<h4>${esc(g.titulo
 
 
 // Uma tela por aba: cada arquivo telas-*.js acrescenta as suas.
+// Lista que continua (D-221): desenha a página e, se houver mais, um botão que põe a próxima embaixo.
+// `rota(cursor)`: o endereço da página; `cursor(r)`: o que mandar na seguinte, ou nulo no fim.
+async function emPaginas(alvo, rota, desenhar, {cursor = (r) => r.proximo, rotulo = "próximos", pagina = null} = {}) {
+  const vez = alvo.dataset.vez = String(Math.random()); // filtro trocado no meio: a resposta velha não entra
+  const por = async (r, primeira) => {
+    if (alvo.dataset.vez !== vez) return;
+    alvo.querySelector(":scope > .mais")?.remove();
+    if (primeira) alvo.innerHTML = desenhar(r, true); else alvo.insertAdjacentHTML("beforeend", desenhar(r, false));
+    const depois = cursor(r); if (depois == null) return;
+    alvo.insertAdjacentHTML("beforeend", `<p class="mais"><button class="mini">${esc(rotulo)}</button></p>`);
+    const b = alvo.querySelector(":scope > .mais button");
+    b.onclick = async (ev) => { ev.stopPropagation(); b.disabled = true; try { await por(await api(rota(depois))); } catch (e) { b.disabled = false; erro(e); } };
+  };
+  await por(pagina || await api(rota(null)), true);
+}
+// A memória que conta para o limite, sem o cache de arquivos (D-223).
+const memoriaHtml = (m) => {
+  const usada = m && (m.usada_bytes ?? m.processo_bytes); if (usada == null) return "";
+  const gb = (n) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString("pt-BR", {maximumFractionDigits: 1})} GB` : `${Math.round(n / 1024 ** 2)} MB`;
+  return `<p>Memória: <b>${gb(usada)}</b>${m.limite_bytes ? ` de ${gb(m.limite_bytes)} (${fmt(m.usada_pct)}%)` : '<span class="apagado">, sem limite definido para o contêiner</span>'}</p>`;
+};
+const comInicio = (rota) => (c) => rota + (c ? "&inicio=" + c : "");
 const OPERACAO = {};

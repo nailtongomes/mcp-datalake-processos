@@ -316,8 +316,8 @@ async def processos_da_pessoa(
 
 
 async def buscar(
-    conn: AsyncConnection, nome: str, cliente: str | None, limite: int = 50
-) -> list[dict[str, Any]]:
+    conn: AsyncConnection, nome: str, cliente: str | None, limite: int = 50, inicio: int = 0
+) -> dict[str, Any]:
     """Pessoas pelo nome (exato depois de normalizado): cada chave forte é uma linha, e quem
     só tem nome vem agrupado em ``sem documento`` — o curador decide se é a mesma pessoa.
     Advogado com mais de uma OAB é uma linha só, com todas em ``oabs`` (D-109)."""
@@ -340,17 +340,26 @@ async def buscar(
                 )
                 .where(*com_o_nome)
                 .group_by(vinculos.c.chave, vinculos.c.papel)
-                .order_by(func.count(func.distinct(vinculos.c.entidade)).desc())
-                .limit(limite),
+                .order_by(
+                    func.count(func.distinct(vinculos.c.entidade)).desc(),
+                    vinculos.c.chave,
+                    vinculos.c.papel,
+                )
+                # Desde o começo: quem já saiu numa página, com outra OAB, não sai de novo.
+                .limit(inicio + limite + 1),
                 cliente,
             )
         )
     ).all()
+    fim = inicio + limite
+    proximo, linhas = fim if len(linhas) > fim else None, linhas[:fim]
     mesmas = await _mesmas(conn, {r.chave for r in linhas if r.chave}, cliente)
     itens: list[dict[str, Any]] = []
     juntados: set[tuple[str, str]] = set()
-    for r in linhas:
+    for n, r in enumerate(linhas):
         chaves = mesmas.get(r.chave or "", [r.chave])
+        if len(chaves) == 1 and n < inicio:
+            continue
         if len(chaves) == 1:
             itens.append(
                 {
@@ -365,6 +374,8 @@ async def buscar(
         if (chaves[0], r.papel) in juntados:
             continue
         juntados.add((chaves[0], r.papel))
+        if n < inicio:
+            continue
         total = await conn.scalar(
             _no_escopo(
                 select(func.count(func.distinct(vinculos.c.entidade))).where(
@@ -382,7 +393,7 @@ async def buscar(
                 **_oabs(chaves),
             }
         )
-    return itens
+    return {"itens": itens, "proximo": proximo}
 
 
 async def homonimos(

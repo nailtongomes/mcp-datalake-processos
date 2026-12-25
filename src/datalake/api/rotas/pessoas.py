@@ -26,6 +26,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def buscar_pessoas(
         nome: str = Query(..., min_length=3, max_length=200, description="nome completo"),
         limite: int = Query(50, ge=1, le=200),
+        inicio: int = Query(0, ge=0, le=20_000, description="o ``proximo`` recebido"),
         ident: Identidade = leitor,
     ) -> dict[str, Any]:
         """Quem tem este nome: uma linha por chave forte e, à parte, quem só tem nome.
@@ -33,12 +34,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Nome não junta pessoas (D-57): duas linhas com o mesmo nome podem ser homônimos.
         Advogado com mais de uma OAB é uma linha, com todas em ``oabs`` (D-109)."""
 
-        async def ler(conn: AsyncConnection) -> Any:
-            itens = await pessoas.buscar(conn, nome, ident.escopo, limite)
-            return itens
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
+            return await pessoas.buscar(conn, nome, ident.escopo, limite, inicio)
 
-        itens = await servicos.db.num_passo(ler)
-        return {"itens": itens}
+        return await servicos.db.num_passo(ler)
 
     @app.get("/v1/pessoas/homonimos", tags=["pessoas"])
     async def ver_homonimos(

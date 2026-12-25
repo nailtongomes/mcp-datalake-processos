@@ -124,7 +124,7 @@ def _sem_captura() -> Select[Any]:
     return select(t.entidade, t.pecas).where(t.estado == "sem_captura", ~novas)
 
 
-async def pendentes(conn: AsyncConnection, limite: int = 50) -> dict[str, Any]:
+async def pendentes(conn: AsyncConnection, limite: int = 50, inicio: int = 0) -> dict[str, Any]:
     """O que espera o curador, com o que sairia de cada ficha."""
     t = releituras.c
     linhas = (
@@ -132,17 +132,21 @@ async def pendentes(conn: AsyncConnection, limite: int = 50) -> dict[str, Any]:
     ).all()
     contagem = Counter(campo for x in linhas for campo in _por_tipo(x.perdas))
     sem = (await conn.execute(_sem_captura().order_by(t.entidade))).all()
+    fim = inicio + limite
     return {
         "total": len(linhas),
         "sai": dict(contagem.most_common()),
         "itens": [
-            {"entidade": x.entidade, "perdas": x.perdas, "total": x.total} for x in linhas[:limite]
+            {"entidade": x.entidade, "perdas": x.perdas, "total": x.total}
+            for x in linhas[inicio:fim]
         ],
         "sem_captura": {
             "total": len(sem),
-            "entidades": [x.entidade for x in sem[:limite]],
+            "entidades": [x.entidade for x in sem[inicio:fim]],
             "pecas": sorted({p for x in sem for p in x.pecas}),
         },
+        # As duas listas andam juntas: acaba quando a maior acabar.
+        "proximo": fim if fim < max(len(linhas), len(sem)) else None,
     }
 
 

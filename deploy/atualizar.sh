@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Atualização automática da VPS (D-44). Rode no cron a cada 5 minutos:
-#   */5 * * * * /opt/datalake/deploy/atualizar.sh >> /var/log/datalake-atualizar.log 2>&1
+# Atualiza a VPS numa vez (D-44). Rode à mão, quando quiser trocar de versão:
+#   /opt/datalake/deploy/atualizar.sh
+# A produção não se atualiza sozinha (D-224): não ponha no cron.
 #
 # Se o GHCR tem imagem nova: backup consistente -> troca a imagem -> espera /ready e o smoke.
 # Se a versão nova não fica pronta em 3 minutos: volta a imagem anterior e o banco do backup

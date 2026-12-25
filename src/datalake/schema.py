@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import (
     JSON,
     BigInteger,
     Column,
+    ColumnClause,
     Float,
     ForeignKey,
     Index,
@@ -17,6 +20,7 @@ from sqlalchemy import (
     Text,
     TextClause,
     UniqueConstraint,
+    literal_column,
     text,
 )
 
@@ -206,7 +210,6 @@ entidades = Table(
     # Ficha parada fica compactada (D-210): no SQL, leia com ``compactado.em_texto``.
     Column("consolidado", JSONCompacto(), nullable=False),
 )
-Index("ix_entidades_conflitos", entidades.c.conflitos)
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
 Index("ix_entidades_ultimo_evento", entidades.c.ultimo_evento)
 Index("ix_entidades_mudou_em", entidades.c.mudou_em)
@@ -216,6 +219,20 @@ Index("ix_entidades_descoberta", entidades.c.enriquecida_em, entidades.c.minima_
 FONTE_INCOMPLETA = "json_type(resumo, '$.conferencia.incompletas[0]') IS NOT NULL"
 CAPTURA_PARCIAL = "json_extract(resumo, '$.campos.aviso_captura') IS NOT NULL"
 COM_SUGESTAO = "json_array_length(resumo, '$.sugestoes') > 0"
+COM_CONFLITO = "conflitos > 0"
+# O que as telas filtram dentro do resumo (D-222).
+AUDIENCIA = "json_extract(resumo, '$.audiencias[0].data')"  # a mais distante do processo
+TRIBUNAL = "upper(json_extract(resumo, '$.campos.tribunal'))"
+Index("ix_entidades_com_conflito", entidades.c.entidade, sqlite_where=text(COM_CONFLITO))
+Index(
+    "ix_entidades_audiencia",
+    text(AUDIENCIA),
+    entidades.c.entidade,
+    sqlite_where=text(f"{AUDIENCIA} IS NOT NULL"),
+)
+Index("ix_entidades_tribunal", text(TRIBUNAL), entidades.c.entidade)
+# Pôr em ordem de novidade os achados de uma busca sem abrir a linha de cada um.
+Index("ix_entidades_novidade", entidades.c.entidade, entidades.c.ultimo_evento)
 Index("ix_entidades_incompletas", entidades.c.entidade, sqlite_where=text(FONTE_INCOMPLETA))
 Index("ix_entidades_parciais", entidades.c.entidade, sqlite_where=text(CAPTURA_PARCIAL))
 Index("ix_entidades_sugestoes", entidades.c.entidade, sqlite_where=text(COM_SUGESTAO))
@@ -225,6 +242,12 @@ def so_os(condicao: str) -> TextClause:
     """A condição do índice parcial na consulta. Vai como texto, sem parâmetro: é assim que o
     SQLite reconhece que o índice serve."""
     return text(condicao.replace("(resumo", "(entidades.resumo"))
+
+
+def indexado(expressao: str) -> ColumnClause[Any]:
+    """A expressão de um índice, para comparar na consulta. ``func.json_extract`` mandaria o
+    caminho como parâmetro, e o SQLite leria a tabela inteira sem usar o índice (D-222)."""
+    return literal_column(expressao.replace("(resumo", "(entidades.resumo"))
 
 
 # Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI

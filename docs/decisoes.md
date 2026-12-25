@@ -2492,3 +2492,69 @@ Completa D-142.
 
 - `/ui#processo=NUMERO` abre a ficha no painel, depois de entrar. O link não dá acesso a ninguém: vale o de quem abre.
 - O número vai depois do `#`, que o navegador não manda ao servidor: não fica em log nem em proxy.
+
+## Trezentos mil processos (0.33.0)
+
+O teste da 0.32.0 com 300 mil processos e 900 mil eventos achou listas que paravam na primeira página e consultas que liam a base
+inteira para mostrar cinquenta linhas.
+
+**D-221. Toda lista tem continuação.**
+Completa D-66 e D-217.
+
+- Em `GET /v1/eventos`, `antes_de` lê do mais novo para o mais antigo, e `anterior` é o valor da página seguinte. `desde` e `proximo`
+  continuam como eram: quem acompanha as novidades não muda nada.
+- O cursor é o número do evento, não a posição. Evento que chega no meio da leitura não repete nem pula nada.
+- Etiquetas, pessoas com o mesmo nome, conferência, fichas em espera e pendências aceitam continuação e devolvem `proximo`, vazio no
+  fim. Onde a ordem é por importância, o cursor é a posição (`inicio`).
+- As pendências vêm da que segura mais capturas para a que segura menos.
+- No painel, a lista de processos que parava na primeira página ganhou o botão que traz o resto.
+
+**D-222. Consulta de tela usa índice, e um teste cobra.**
+Completa D-189. Substitui, em D-208, o trecho “nenhuma rota faz a consulta que varria a tabela”: havia uma.
+
+- O índice por expressão só é usado se a consulta escrever a expressão igual, com o caminho do JSON no texto e não como parâmetro. A
+  de audiências usava parâmetro e lia a base toda. `schema.indexado` escreve do jeito certo.
+- Índices novos: tribunal, data da audiência e ordem dos achados da busca. O de conflitos passou a guardar só os processos que têm
+  conflito. Somam 26 MB em 300 mil processos e 0,02 ms por ficha gravada.
+- Eventos por período: o serviço acha onde o período começa e lê dali. Com um tipo pedido, lia o histórico inteiro daquele tipo.
+- Os padrões de conflito abrem todas as fichas em conflito, e saíram da lista: são `GET /v1/conflitos/padroes`. No painel chegam depois
+  da lista. No MCP continua uma chamada só.
+- A busca nos textos conta os achados na primeira página. Nas seguintes, `candidatos` vem vazio: quem pede a segunda já sabe o total.
+- `tests/test_planos.py` executa as leituras das telas e pergunta ao SQLite por onde cada uma passou. Varrer `entidades` ou `eventos`
+  reprova, com e sem estatísticas. Tempo varia com a máquina; o caminho, não.
+
+| 300 mil processos | 0.32.0 | 0.33.0 |
+|---|---|---|
+| Conflitos, primeira página | 182 ms | 3 ms |
+| Audiências de 30 dias | 444 ms | 62 ms |
+| Tribunal com poucos processos | 460 ms | menos de 1 ms |
+| Eventos de um tipo, 24 horas | 67 ms | 1 ms |
+| Busca nos textos: primeira página, seguintes | 148, 153 ms | 92, 48 ms |
+| Resumo do dia | 194 ms | 143 ms |
+
+**D-223. O aviso de memória vem antes, e não conta o que o sistema devolve.**
+Completa D-42 e D-203.
+
+- Sem memória, o contêiner é encerrado e nada fica registrado. Por isso **Saúde** mostra o uso contra o limite (`DATALAKE_MEMORIA`), e
+  **Hoje** avisa a partir de 80%. Com 92% é urgente.
+- O cache de arquivos fica de fora da conta: um banco grande o enche até o limite em dia normal, e o sistema o devolve quando precisa.
+- Sem limite definido, ou fora de contêiner, mostra só o uso do processo e não avisa.
+- Um processo encerrado por falta de memória também avisa, mas só enquanto o contêiner for o mesmo. Se quem caiu foi o serviço, o
+  contêiner recomeça e a contagem volta a zero.
+
+**D-224. Sugestão recusada fica escrita, com o motivo e quando rever.**
+Completa D-192. Substitui, em D-44, a atualização automática da VPS, que o dono do serviço não quer.
+
+- Cada teste novo sugeria de novo o que já tinha sido medido e recusado. [recusadas.md](recusadas.md) é uma tabela: a sugestão, por que
+  não, e o que teria de mudar para valer outra conversa.
+- Quem testa ou propõe lê antes. Se o “rever quando” aconteceu, traz o número novo; se não, não repete.
+- “Rever quando” é algo que dá para verificar, não uma data. O teste recusa linha sem motivo, sem condição ou sem a decisão de origem.
+
+**D-225. A migração vale inteira ou não vale.**
+Completa D-02.
+
+- O driver do SQLite grava cada `CREATE` e `DROP` na hora, fora da transação. Uma queda no meio deixava parte da migração feita e a
+  versão antiga anotada: a subida seguinte repetia o que já estava feito, dava erro, e só o backup resolvia.
+- Agora a transação é aberta antes do primeiro comando. Caiu, volta tudo ao que era, e a próxima subida recomeça.
+- A prova `atualizacao_interrompida` achou isto derrubando o serviço cinco vezes durante a subida. Um teste interrompe a migração em
+  cada comando dela.
