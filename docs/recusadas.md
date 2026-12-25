@@ -22,7 +22,7 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 
 | Sugestão | Por que não | Rever quando | Decisão |
 |---|---|---|---|
-| Criar ficha para todo processo ligado que não temos | Enche a base de fichas vazias que ninguém acompanha. A ligação já aparece nos dois sentidos, com ou sem ficha do outro lado | A maioria dos ligados que faltam estiver sendo pedida à mão | D-159, D-224 |
+| Criar ficha para todo processo ligado que não temos | Enche a base de fichas vazias que ninguém acompanha. A ligação já aparece nos dois sentidos, com ou sem ficha do outro lado, e um botão pede a captura | A maioria dos ligados que faltam estiver sendo pedida à mão | D-159, D-224, D-228 |
 | Capturar sozinho o processo achado por vigia ou planilha | Uma planilha de 5 mil linhas ocuparia os robôs por descuido. A captura é pedida pela etiqueta | O dono do serviço pedir, para uma etiqueta | D-114, D-136 |
 | Juntar pessoas pelo nome | Homônimo juntaria processos de gente diferente. Só CPF, CNPJ ou OAB junta | A fila de homônimos crescer mais do que dá para conferir | D-57 |
 | IA dentro do serviço | O motor é sempre externo: custo, chave e escolha do modelo ficam com quem usa. Aqui se decide, por regra, o que fazer com a resposta | O dono do serviço mudar essa escolha | D-152 |

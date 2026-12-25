@@ -197,7 +197,9 @@ class Ligado(BaseModel):
     numero: str
     relacao: Literal["recurso", "origem", "apenso", "carta", "cumprimento", "relacionado"]
     tipo: str | None = None
-    certeza: Literal["fonte", "texto"] = Field(description="texto: citado num texto, confira")
+    certeza: Literal["fonte", "texto", "equipe"] = Field(
+        description="texto: citado num texto, confira; equipe: conferido por quem cuida da base"
+    )
     na_base: bool
     classe: str | None = None
     orgao: str | None = None

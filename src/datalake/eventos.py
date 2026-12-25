@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, desc, func, insert, or_, select
+from sqlalchemy import and_, desc, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .conhecimento import entidades_da_visao, entidades_do_cliente, ve_tudo
@@ -482,8 +482,3 @@ async def resumir(
         # Para seguir daqui sem perder nada: GET /v1/eventos?desde=.
         "proximo": max((e["id"] for e in lidos), default=0),
     }
-
-
-async def podar(conn: AsyncConnection, antes_de: float) -> int:
-    res = await conn.execute(delete(eventos).where(eventos.c.quando < antes_de))
-    return res.rowcount or 0

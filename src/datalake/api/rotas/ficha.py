@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, modelos
+from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, ligacoes, modelos
 from ...chaves import normalizar_entidade, numero_errado
 from ...ficha import ficha_markdown
 from ...pipeline import NaoEncontrado
@@ -81,6 +81,31 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             limite=limite,
             inicio=inicio,
         )
+
+    @app.get("/v1/entidades/{entidade:path}/caso", tags=["navegação"])
+    async def ver_caso(
+        entidade: str,
+        niveis: int = Query(ligacoes.NIVEIS, ge=1, le=ligacoes.NIVEIS),
+        ident: Identidade = consulta,
+    ) -> dict[str, Any]:
+        """O caso inteiro: o processo, os recursos, a origem e os incidentes, com o que cada um é e
+        em que pé está. ``nivel`` e ``de`` dizem a quem cada um se liga. Até 50; ``cortado`` avisa
+        que há mais. O cliente só passa pelos processos que ele vê (D-227)."""
+        nome = normalizar_entidade(entidade)
+
+        async def ler(conn: AsyncConnection) -> Any:
+            if ident.escopo is not None and not await conhecimento.visivel(
+                conn, nome, ident.escopo
+            ):
+                return None
+            if not await ligacoes.existem(conn, [nome]):
+                return None
+            return await ligacoes.caso(conn, nome, ident.escopo, niveis)
+
+        achado: dict[str, Any] | None = await servicos.db.num_passo(ler)
+        if achado is None:
+            raise NaoEncontrado("ficha não encontrada")
+        return achado
 
     @app.get("/v1/localizar", tags=["navegação"])
     async def localizar(

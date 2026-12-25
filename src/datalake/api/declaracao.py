@@ -8,6 +8,7 @@ de cada conexão, o teste das instruções e ``docs/ferramentas.md`` leem daqui.
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
 Tipo = Literal["leitura", "registro", "decisao"]
+_PARA_QUEM = re.compile(r"^(?:\((?:robô, )?ia ou curador\)|(?:(?:Robô, )?IA ou c|C)urador\.) ")
 F = TypeVar("F", bound=Callable[..., Any])
 
 ESSENCIAL, CURADORIA, COMPLETO = "essencial", "curadoria", "completo"
@@ -135,6 +137,13 @@ SUBSTITUIDAS = {
 }
 
 
+def _descricao(doc: str) -> str:
+    """O que o agente carrega em toda conversa: sem o recuo e as quebras de linha do código, e sem
+    dizer para quem é, porque a lista já vem filtrada pelo token."""
+    texto = re.sub(r"(?<!\n)\n(?![\n-])", " ", inspect.cleandoc(doc))
+    return _PARA_QUEM.sub("", texto)
+
+
 def declarar(
     servidor: MCPServer,
     tipo: Tipo,
@@ -160,8 +169,7 @@ def declarar(
         FERRAMENTAS[nome] = Ferramenta(nome, tipo, rotas, nomes, resumo, saida, longa)
         servidor.tool(
             title=titulo(nome),
-            # Até o Python 3.12, a docstring leva junto o recuo do código, que o agente pagaria.
-            description=inspect.cleandoc(funcao.__doc__ or ""),
+            description=_descricao(funcao.__doc__ or ""),
             annotations=_ANOTACOES["decisao" if apaga else tipo],
             structured_output=False,
         )(funcao)

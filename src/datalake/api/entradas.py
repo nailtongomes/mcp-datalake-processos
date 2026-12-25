@@ -7,13 +7,23 @@ import time
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import coletores, pedidos
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
 from ..ingestao import Entrada
 
+RelacaoDita = Literal[
+    "recurso",
+    "origem",
+    "apenso",
+    "carta",
+    "cumprimento",
+    "relacionado",
+    "separado",
+    "automatico",
+]
 TEXTO_CURTO = r"^[A-Za-z0-9._@-]{1,80}$"
 
 
@@ -328,6 +338,18 @@ class AnotacaoIn(BaseModel):
 
 class AnotacoesIn(BaseModel):
     itens: list[AnotacaoIn] = Field(min_length=1, max_length=5000)
+
+
+class LigacaoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    numero: str = Field(max_length=60, description="CNJ")
+    ligado: str = Field(max_length=60, description="CNJ do outro processo")
+    relacao: RelacaoDita = Field(description="o que ``ligado`` é de ``numero``")
+    motivo: str | None = Field(default=None, max_length=500)
+
+
+class LigacoesIn(BaseModel):
+    itens: list[LigacaoIn] = Field(min_length=1, max_length=200)
 
 
 class ContatoIn(BaseModel):

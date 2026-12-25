@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from datalake import backup, compactado, manutencao
 from datalake.cli import main
@@ -236,3 +239,84 @@ def test_comando_diz_por_que_nao_encolheu(
     monkeypatch.setattr(shutil, "disk_usage", lambda _: uso._replace(free=0))
     assert _pelo_comando(settings, monkeypatch, "--parado") == 1
     assert "MB livres em disco" in capsys.readouterr().err
+
+
+def test_backup_vai_ao_disco_aos_poucos(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escrita inteira na memória e despejada de uma vez, a cópia segurava a captura que chegasse
+    na hora (D-230). Nem a cópia, nem o pacote, nem o banco reaberto podem acumular."""
+    banco = settings.arquivo_banco
+    assert banco is not None
+    with closing(sqlite3.connect(banco)) as conn:
+        conn.execute("CREATE TABLE enchimento (x BLOB)")
+        conn.executemany(
+            "INSERT INTO enchimento VALUES (?)", [(os.urandom(3000),) for _ in range(4000)]
+        )
+        conn.commit()
+    monkeypatch.setattr(backup, "PEDACO", 1024 * 1024)
+    levados: dict[str, list[int]] = {}
+    de_verdade = os.fsync
+
+    def anotar(fd: int) -> None:
+        nome = Path(os.readlink(f"/proc/self/fd/{fd}")).name
+        levados.setdefault(nome.split(".", 1)[1], []).append(os.fstat(fd).st_size)
+        de_verdade(fd)
+
+    monkeypatch.setattr(os, "fsync", anotar)
+    feito = backup.fazer(settings)
+    backup.descompactar(Path(feito["arquivo"]), tmp_path / "x.reaberto")
+    assert set(levados) == {"parcial", "parcial.gz", "reaberto"}
+    for nome, tamanhos in levados.items():
+        total = feito["bytes"] if nome == "parcial.gz" else feito["bytes_aberto"]
+        passos = [b - a for a, b in zip([0, *tamanhos], [*tamanhos, total], strict=True)]
+        assert max(passos) <= 4 * 1024 * 1024, (nome, passos)
+
+
+def test_a_limpeza_grava_em_lotes(cliente: Cliente, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Apagar tudo numa gravação só segurava a captura que chegasse na hora (D-231)."""
+    banco = cliente.servicos.settings.arquivo_banco
+    assert banco is not None
+    monkeypatch.setattr(manutencao, "LOTE", 10)
+    monkeypatch.setattr(manutencao, "LEVA", 20)
+    cliente.enviar(CAPA, HTML)
+    cliente.processar()
+    with closing(sqlite3.connect(banco)) as conn:
+        conn.row_factory = sqlite3.Row
+        modelo = dict(conn.execute("SELECT * FROM brutos").fetchone())
+        corpo = dict(conn.execute("SELECT * FROM conteudos").fetchone())
+        evento = dict(conn.execute("SELECT * FROM eventos").fetchone())
+
+        def por(tabela: str, linha: dict[str, Any]) -> None:
+            campos = ", ".join(linha)
+            conn.execute(
+                f"INSERT INTO {tabela} ({campos}) VALUES ({', '.join('?' * len(linha))})",
+                list(linha.values()),
+            )
+
+        for i in range(45):
+            h = f"{i:064x}"
+            por("conteudos", corpo | {"hash": h})
+            por("brutos", modelo | {"id": 1000 + i, "hash_bruto": h, "processado_em": 1.0})
+            por("eventos", evento | {"id": 1000 + i, "quando": 1.0})
+        conn.commit()
+    gravacoes: list[int] = []
+
+    def contar(conn: Any, cursor: Any, comando: str, *_: Any) -> None:
+        if comando.startswith(("DELETE", "UPDATE brutos")):
+            gravacoes.append(cursor.rowcount)
+
+    motor = cliente.servicos.db.engine.sync_engine
+    event.listen(motor, "after_cursor_execute", contar)
+    try:
+        feito = cliente.http.portal.call(manutencao.descartar_corpos, cliente.servicos.db)
+    finally:
+        event.remove(motor, "after_cursor_execute", contar)
+    assert (feito["brutos_marcados"], feito["corpos_apagados"], feito["eventos_apagados"]) == (
+        45,
+        45,
+        45,
+    )
+    assert max(gravacoes) <= 10 and sum(gravacoes) == 135
+    # O que ainda é novo fica: a captura de hoje, com o corpo dela.
+    assert cliente.http.portal.call(manutencao.contar_corpos, cliente.servicos.db) == 1

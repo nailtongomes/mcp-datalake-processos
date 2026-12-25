@@ -19,7 +19,17 @@ from sqlalchemy import insert
 from sqlalchemy.exc import DBAPIError
 from starlette.middleware.base import RequestResponseEndpoint
 
-from .. import __version__, backup, pedidos, profundidade, radar, remoto, telemetria, trocas
+from .. import (
+    __version__,
+    backup,
+    pedidos,
+    profundidade,
+    radar,
+    remoto,
+    sinais,
+    telemetria,
+    trocas,
+)
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
 from ..config import Settings
@@ -69,6 +79,15 @@ async def _auditar_sistema(servicos: Servicos, acao: str, detalhes: Any) -> None
                 quando=time.time(), quem="sistema", acao=acao, detalhes=detalhes
             )
         )
+
+
+async def _anotar_lenta(servicos: Servicos, lenta: dict[str, Any]) -> None:
+    try:
+        async with servicos.db.escrita() as conn:
+            texto = f"{lenta['rota']} passou de 1 segundo várias vezes"
+            await sinais.do_sistema(conn, "lento", texto, {**lenta, "versao": __version__})
+    except Exception:
+        log.exception("falha ao anotar a consulta lenta")
 
 
 async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
@@ -131,7 +150,7 @@ def create_app(
             yield
         finally:
             parar.set()
-            for t in rodando:
+            for t in (*rodando, *anotando):
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(t, 10)
             await pilha.aclose()
@@ -152,6 +171,7 @@ def create_app(
     medidor = telemetria.Medidor()
     app.state.medidor = medidor
     c = Contexto(servicos, medidor)
+    anotando: set[asyncio.Task[None]] = set()
 
     # MCP (D-49): /mcp, com o token de leitor ou ia; cada ferramenta chama a rota da API.
     mcp = criar_servidor_mcp(app)
@@ -210,9 +230,13 @@ def create_app(
             resposta.headers["X-Datalake-Token-Dias"] = str(dias)  # vencendo (D-112)
         rota = request.scope.get("route")
         caminho = getattr(rota, "path", None) or "(sem rota)"
-        medidor.registrar(
-            request.method, caminho, resposta.status_code, (time.perf_counter() - inicio) * 1000
-        )
+        ms = (time.perf_counter() - inicio) * 1000
+        medidor.registrar(request.method, caminho, resposta.status_code, ms)
+        if lenta := medidor.lenta(request.method, caminho, resposta.status_code, ms):
+            # Depois da resposta: quem consultou não espera mais ainda por isto.
+            tarefa = asyncio.create_task(_anotar_lenta(servicos, lenta))
+            anotando.add(tarefa)
+            tarefa.add_done_callback(anotando.discard)
         return resposta
 
     app.add_middleware(Porteiro, settings=settings, autenticador=app.state.autenticador)

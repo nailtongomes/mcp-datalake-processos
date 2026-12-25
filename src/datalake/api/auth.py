@@ -45,6 +45,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "listar_entidades",
         "entidade",
         "ficha_ab2l",
+        "ver_caso",
         "documentos",
         "andamentos",
         "varias_fichas",
@@ -131,6 +132,7 @@ _CONSULTA = {
     "listar_entidades",
     "buscar_nos_textos",
     "entidade",
+    "ver_caso",
     "varias_fichas",
     "andamentos",
     "documentos",
@@ -209,6 +211,7 @@ ROTAS_DO_AGENTE = {
             "pedir",
             "etiquetar",
             "anotar",
+            "corrigir_ligacoes",
             "listar_sinais",
             "andamento_sinal",
         }

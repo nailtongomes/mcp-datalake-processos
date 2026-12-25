@@ -39,6 +39,9 @@ ferramentas alcançam e separe o que é decisão. Etiqueta de cliente só o cura
 Viu algo errado ou estranho? `reportar_problema`, um por chamada, com o número, o que esperava e o que veio. Se nada quebrou,
 `categoria="situacao_incomum"`. Antes, veja em `listar_sinais(numero="…")` se já está lá; se for o mesmo, anote nele com `sinal_id`.
 
+Processo ligado errado ou faltando? `anotar_processos(ligacoes=[…])` corrige, e a correção fica. Para ver principal, recursos e incidentes
+juntos, `obter_processos` com `formato="caso"`.
+
 Resposta longa vem em partes: repita a chamada com a `parte` que o fim dela indicar, só se precisar do resto.
 
 ## Consertar um parser

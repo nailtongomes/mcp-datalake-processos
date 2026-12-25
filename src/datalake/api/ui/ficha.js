@@ -129,12 +129,30 @@ function umaAudiencia(a) {
 }
 const listaDeAudiencias = (r, primeira = true) => r.itens.map(umaAudiencia).join("") || (primeira ? '<p class="apagado">Nenhuma audiência neste período.</p>' : "");
 const audienciasDaFicha = (itens) => (itens || []).length ? `<div class="cartao"><h3>Audiências (${itens.length})</h3>${itens.map(umaAudiencia).join("")}</div>` : "";
-// O recurso, a origem, o apenso (D-159).
-function processosLigados(ligados) {
-  if (!(ligados || []).length) return "";
-  return `<div class="cartao"><h3>Processos ligados (${ligados.length})</h3>${ligados.map((x) => `<div class="campo"><div>${x.na_base ? `<a href="#" data-abrir="${esc(x.numero)}">${esc(x.numero)}</a>` : esc(x.numero)}</div><div>${esc(x.descricao)}${x.tipo ? ` (${esc(x.tipo)})` : ""} ${x.certeza === "texto" ? '<span class="chip">citado no texto, confira</span>' : ""}${x.na_base ? "" : ' <span class="chip">ainda não está na base</span>'}
-    <div class="apagado">${esc([x.classe, x.orgao, x.fase].filter(Boolean).join(" · "))}</div>${x.ultimo ? `<div class="alt apagado">${esc(quando(x.ultimo.data).slice(0, 10))}: ${esc(x.ultimo.texto)}</div>` : ""}${x.trecho ? `<div class="alt apagado">“${esc(x.trecho)}”</div>` : ""}</div></div>`).join("")}</div>`;
+// O recurso, a origem, o apenso (D-159). Quem cura corrige aqui, e a correção fica (D-226).
+const RELACOES = {recurso: "recurso deste processo", origem: "processo de origem", apenso: "apenso ou por dependência", carta: "carta precatória", cumprimento: "cumprimento de sentença", relacionado: "relacionado"};
+const CERTEZA = {texto: '<span class="chip">citado no texto, confira</span>', equipe: '<span class="chip confirmado">conferido pela equipe</span>'};
+function umLigado(x) {
+  const de = x.de || atual; const par = `data-de="${esc(de)}" data-ligado="${esc(x.numero)}"`;
+  const botoes = x.nivel === 0 ? "" : `${!x.na_base && podePedir() ? ` <button class="mini" data-pedir-ligado="${esc(x.numero)}">pedir captura</button>` : ""}${x.certeza === "equipe" ? ` <button class="mini so-admin" ${par} data-relacao="automatico">desfazer correção</button>` : ` <button class="mini so-admin" ${par} data-relacao="separado">não é ligado</button>`}`;
+  return `<div class="campo"${x.nivel > 1 ? ` style="margin-left:${(x.nivel - 1) * 20}px"` : ""}><div>${x.na_base && x.numero !== atual ? `<a href="#" data-abrir="${esc(x.numero)}">${esc(x.numero)}</a>` : esc(x.numero)}</div><div>${x.nivel === 0 ? "<b>este processo</b>" : esc(x.descricao)}${x.tipo ? ` (${esc(x.tipo)})` : ""} ${CERTEZA[x.certeza] || ""}${x.na_base ? "" : ' <span class="chip">ainda não está na base</span>'}${botoes}
+    <div class="apagado">${esc([x.classe, x.orgao, x.fase].filter(Boolean).join(" · "))}</div>${x.ultimo ? `<div class="alt apagado">${esc(quando(x.ultimo.data).slice(0, 10))}: ${esc(x.ultimo.texto)}</div>` : ""}${x.trecho ? `<div class="alt apagado">“${esc(x.trecho)}”</div>` : ""}</div></div>`;
 }
+function processosLigados(nota) {
+  const ligados = nota.ligados || []; const separados = nota.separados || []; const equipe = eu.papel !== "leitor";
+  if (!ligados.length && !equipe) return "";
+  return `<div class="cartao"><h3>Processos ligados (${ligados.length}) ${ligados.some((x) => x.na_base) ? '<button class="mini" data-caso="1">ver o caso inteiro</button>' : ""}</h3>
+    <div id="ligados">${ligados.map(umLigado).join("") || '<p class="apagado">Nenhum encontrado nas fontes nem nos textos.</p>'}</div>
+    ${equipe ? `<details class="so-admin"><summary class="apagado">corrigir</summary>
+      <p>O processo <input id="ligarNumero" size="26" placeholder="número do outro processo" aria-label="número do outro processo"> é <select id="ligarRelacao" aria-label="relação">${Object.entries(RELACOES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select> <button class="mini" data-ligar="1">ligar</button></p>
+      ${separados.map((x) => `<p class="apagado">${esc(x.numero)} foi separado${x.motivo ? `: ${esc(x.motivo)}` : ""} <button class="mini" data-de="${esc(atual)}" data-ligado="${esc(x.numero)}" data-relacao="automatico">desfazer</button></p>`).join("")}</details>` : ""}</div>`;
+}
+async function verCaso() {
+  const de = atual; const c = await api(`/v1/entidades/${encodeURIComponent(de)}/caso`);
+  if (atual !== de || !$("ligados")) return;
+  $("ligados").innerHTML = `<p class="apagado">${c.total} processo(s) no caso${c.fora_da_base ? `, ${c.fora_da_base} fora da base` : ""}.${c.cortado ? " Há mais: a lista para aqui." : ""}</p>${c.itens.map(umLigado).join("")}`;
+}
+const ligar = (numero, ligado, relacao, motivo) => enviar("/v1/ligacoes", {itens: [{numero, ligado, relacao, motivo: motivo || null}]});
 
 function desenhar(nota) {
   const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}, marcos: []};
@@ -185,7 +203,7 @@ function desenhar(nota) {
     ${fontesCortadas(nota)}
     ${audienciasDaFicha(nota.audiencias)}
     ${intimacoesDaFicha(nota.intimacoes)}
-    ${processosLigados(nota.ligados)}
+    ${processosLigados(nota)}
     <div id="arquivos"></div>
     ${sugestoesDaIA(c.classificacao)}
     <div class="cartao"><h3>Visão consolidada ${c.conflitos.length ? `<span class="chip conflito">${c.conflitos.length} em aberto</span>` : ""}</h3>${campos || '<span class="apagado">nenhum campo</span>'}</div>
@@ -232,6 +250,24 @@ $("detalhe").addEventListener("click", async (ev) => {
     const alvo = b.parentElement.querySelector(".texto");
     if (!alvo.hidden) { alvo.hidden = true; return; }
     try { const t = await api(b.dataset.ler + "?inteiro=true"); alvo.textContent = t.texto; alvo.hidden = false; } catch (e) { erro(e); }
+    return;
+  }
+  if (b.dataset.caso || b.dataset.pedirLigado || b.dataset.ligar || b.dataset.relacao) {
+    b.disabled = true; erro();
+    try {
+      if (b.dataset.caso) { await verCaso(); b.remove(); return; }
+      if (b.dataset.pedirLigado) {
+        const r = await enviar("/v1/processos", {numeros: [b.dataset.pedirLigado], formato: "nenhum", atualizar: true});
+        b.outerHTML = emPe(r.itens[0].pedidos); return;
+      }
+      if (b.dataset.ligar) await ligar(atual, $("ligarNumero").value.trim(), $("ligarRelacao").value);
+      else {
+        const separar = b.dataset.relacao === "separado"; const motivo = separar ? prompt("Por que não são ligados? (opcional)") : "";
+        if (motivo === null) { b.disabled = false; return; }
+        await ligar(b.dataset.de, b.dataset.ligado, b.dataset.relacao, motivo.trim());
+      }
+      await abrir(atual);
+    } catch (e) { erro(e); b.disabled = false; }
     return;
   }
   if (b.dataset.pedirFalta || b.dataset.manter) {

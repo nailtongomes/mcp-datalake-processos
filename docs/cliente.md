@@ -32,6 +32,8 @@ Ao agente, peça em português: “pegue o processo 0801234-56.2024.8.20.0001 e 
 segunda?”, “quais audiências tenho nos próximos 15 dias?”. No menu do agente há três comandos prontos: Resumo do dia, Situação do processo e
 Preparar audiência. Resposta longa vem em partes, e ele sabe pedir a próxima.
 
+Recurso, origem e incidente aparecem na ficha como processos ligados. **Ver o caso inteiro**, no painel, junta todos; ao agente, peça “o caso inteiro”.
+
 ## Acompanhar
 
 | Pergunta | Painel | Agente (MCP) | API |

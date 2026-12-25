@@ -72,6 +72,7 @@ FORA = (
     "links_amostras",
     "releituras",
     "ligacoes",
+    "ligacoes_decididas",
     "textos",
     "agentes_dia",
     "envios",

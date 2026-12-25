@@ -180,8 +180,9 @@ def linha_do_ligado(x: dict[str, Any]) -> str:
     """Um processo ligado numa linha: o que é, de onde se soube e em que pé está."""
     tipo = f" ({_celula(x['tipo'])})" if x.get("tipo") else ""
     linha = f"- {x['numero']}: {x['descricao']}{tipo}"
-    if x["certeza"] == "texto":
-        linha += "; citado no texto, confira"
+    linha += {"texto": "; citado no texto, confira", "equipe": "; conferido pela equipe"}.get(
+        x["certeza"], ""
+    )
     if not x["na_base"]:
         return linha + ". Ainda não está na base."
     dados = [_celula(x[k]) for k in ("classe", "orgao", "fase") if x.get(k)]
@@ -191,6 +192,18 @@ def linha_do_ligado(x: dict[str, Any]) -> str:
         texto = _curto(" ".join(str(u["texto"]).split()), 160)
         linha += f". Último: {_data(u['data'])[:10]}, “{_celula(texto)}”"
     return linha + "."
+
+
+def linhas_do_caso(caso: dict[str, Any]) -> list[str]:
+    """O caso inteiro, um por linha. O recuo diz a quem cada um se liga."""
+    raiz, *outros = caso["itens"]
+    fora = f", {caso['fora_da_base']} fora da base" if caso["fora_da_base"] else ""
+    linhas = [f"Caso de {caso['entidade']}: {caso['total']} processo(s){fora}."]
+    este = linha_do_ligado({**raiz, "descricao": "este processo", "certeza": "fonte"})
+    linhas += [este, *("  " * x["nivel"] + linha_do_ligado(x) for x in outros)]
+    if caso["cortado"]:
+        linhas.append(f"Há mais: a lista para em {caso['total']} processos.")
+    return linhas
 
 
 def linhas_da_intimacao(i: dict[str, Any]) -> list[str]:

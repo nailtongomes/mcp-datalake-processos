@@ -17,9 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
-from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, suspeito
+from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, linhas_do_caso, suspeito
 from .classificador import Leitura
-from .declaracao import com_dados, declarar, objeto, onde_esta
+from .declaracao import VISIVEIS, com_dados, declarar, objeto, onde_esta
+from .entradas import RelacaoDita
 from .respostas import TETO, com_link, link_da_ficha
 from .servidor_mcp import Api, Limite, cnj_no_caminho, como_pedir, erro, falha
 
@@ -40,7 +41,7 @@ class Anotacao(BaseModel):
     evidencia: str | None = Field(default=None, description="o trecho que sustenta o valor")
     confianca: Literal["alta", "media", "baixa"] | None = None
     categoria: str | None = Field(default=None, description="ex.: financeiro")
-    documento: str | None = Field(default=None, description="id do documento lido")
+    documento: str | None = None
 
 
 SITUACAO_DO_PEDIDO = {
@@ -50,6 +51,14 @@ SITUACAO_DO_PEDIDO = {
     "nao_deu": "não deu para obter tudo",
     "nao_pedido": "falta capturar",
 }
+
+
+class Ligacao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    numero: str
+    ligado: str
+    relacao: RelacaoDita = Field(description="o que ligado é de numero")
+    motivo: str | None = None
 
 
 class DecisaoConflito(BaseModel):
@@ -188,21 +197,34 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def postar(ctx: Context, caminho: str, dados: dict[str, Any]) -> httpx.Response:
         return (await api.chamar(ctx, "POST", caminho, json=dados))[1]
 
-    @declarar(servidor, "leitura", "obter_processos", perfis="essencial consulta")
+    @declarar(servidor, "leitura", "obter_processos", "ver_caso", perfis="essencial consulta")
     async def obter_processos(
         ctx: Context,
         numeros: list[str] | str,
         pecas: list[str] | None = None,
         max_dias: int | None = None,
-        formato: Literal["auto", "completa", "sintese", "resumo", "json"] = "auto",
+        formato: Literal["auto", "completa", "sintese", "resumo", "json", "caso"] = "auto",
     ) -> str | CallToolResult:
         """Lê até 100 processos pelo CNJ: comece por aqui quando já tiver o número. Só lê: o que
         falta ou está velho volta como "falta capturar", e quem pede é solicitar_captura. Se já
         foi pedido, diz em que pé está. ``auto``: um número traz a ficha inteira; vários, um
         resumo de cada. ``sintese``: meia página, com a fonte de cada linha. ``json``: valor
-        direto em cada campo, para programa ler. ``pecas``: também confere peticao_inicial ou
+        direto em cada campo, para programa ler. ``caso``: de um processo, os recursos, a origem e
+        os incidentes ligados a ele, em até 3 níveis. ``pecas``: também confere peticao_inicial ou
         copia_integral. ``max_dias``: aceita captura de até N dias (padrão 7)."""
         lista = [numeros] if isinstance(numeros, str) else numeros
+        if formato == "caso":
+            if len(lista) != 1:
+                return falha("caso é de um processo por vez.", "Mande um número só.")
+            r = await ler(ctx, f"/v1/entidades/{cnj_no_caminho(lista[0])}/caso")
+            if r.status_code != 200:
+                return erro(r)
+            d = r.json()
+            linhas = linhas_do_caso(d)
+            fora = [x["numero"] for x in d["itens"] if not x["na_base"]]
+            if fora and {"solicitar_captura", "pedir_capturas"} & (VISIVEIS.get() or frozenset()):
+                linhas.append(como_pedir(fora))
+            return com_link("\n".join(linhas), d["entidade"])
         completa = formato == "completa" or (formato == "auto" and len(lista) == 1)
         r = await postar(
             ctx,
@@ -674,13 +696,30 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         verbo = "retirada(s)" if remover else "aplicada(s)"
         return f"{r.json()['alteradas']} etiqueta(s) {verbo} em {len(numeros)} processo(s)."
 
-    @declarar(servidor, "registro", "anotar", perfis="curadoria")
+    @declarar(servidor, "registro", "anotar", "corrigir_ligacoes", perfis="curadoria")
     async def anotar_processos(
-        ctx: Context, fonte: str, itens: list[Anotacao]
+        ctx: Context,
+        fonte: str | None = None,
+        itens: list[Anotacao] | None = None,
+        ligacoes: list[Ligacao] | None = None,
     ) -> str | CallToolResult:
-        """(ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, valor
-        estimado, próximo ato). Fica separado do dado do tribunal, com a ``fonte`` (ex.:
-        ia-triagem) e a evidência; anotar de novo o mesmo campo e fonte substitui o anterior."""
+        """(ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, próximo
+        ato), separado do dado do tribunal, com a ``fonte`` (ex.: ia-triagem) e a evidência. O
+        mesmo campo e fonte substitui o anterior. Ou corrige ``ligacoes`` entre processos:
+        ``separado``, não são ligados; ``automatico``, desfaz a correção."""
+        if ligacoes:
+            if itens:
+                return falha("itens e ligacoes não vão juntos.", "Faça duas chamadas.")
+            r = await postar(ctx, "/v1/ligacoes", {"itens": [x.model_dump() for x in ligacoes]})
+            if r.status_code != 200:
+                return erro(r)
+            d = r.json()
+            return (
+                f"{d['ligados']} ligado(s), {d['separados']} separado(s), {d['automaticos']} de "
+                f"volta ao automático; {d['sem_mudanca']} já estava(m) assim."
+            )
+        if not itens or not fonte:
+            return falha("Anotar pede fonte e itens.", "Para processos ligados, mande ligacoes.")
         if ruim := _numeros_errados([i.numero for i in itens]):
             return ruim
         corpo = [
@@ -729,7 +768,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         substituir: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar
-        um conflito ou corrigir um indicador. Copie em ``trecho`` a frase que sustenta cada valor:
+        um conflito ou corrigir um indicador. ``trecho`` é a frase que sustenta cada valor:
         sem trecho que confere e confiança alta, vira sugestão. Por padrão só ensaia: veja a
         ``situacao`` de cada item e repita com aplicar=true. Dado de tribunal nunca é trocado."""
         r = await postar(
@@ -756,10 +795,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         liberar_cliente: bool = False,
     ) -> str | CallToolResult:
         """(robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier:
-        planilha colada, CSV, lista de objetos ou de linhas. Basta o número; bom ter o que foi
-        pesquisado e de onde saiu, por linha ou para todas: ``busca`` (cnpj:..., cpf:...,
+        planilha colada, CSV, lista de objetos ou de linhas. Basta o número; ajuda
+        ter, por linha ou para todas, ``busca`` (cnpj:..., cpf:...,
         oab:RN12345, nome:...) e ``fonte`` ("certidão do TJRN"). Por padrão só mostra o que
-        entendeu e o que é novo; confira e repita com ``aplicar=true``. Coluna errada: corrija em
+        entendeu e o que é novo; repita com ``aplicar=true``. Coluna errada: corrija em
         ``colunas`` ({"Feito": "numero"}). Não pede captura: para isso, pedir_capturas."""
         r = await postar(
             ctx,
@@ -824,7 +863,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta`` ou ``parciais=true`` (fichas em que faltaram páginas) ou
+        ``etiqueta``, ``parciais=true`` (faltaram páginas),
         ``falta`` (só o que pode trazer este dado, com o código de o_que_falta) ou
         ``incompletas`` (a fonte que veio cortada, em ver_operacao(visao="conferencia")); nestes
         dois a peça já está dita, e os três últimos somam ``etiqueta``. ``pecas``: dados (capa e

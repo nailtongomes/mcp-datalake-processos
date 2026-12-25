@@ -39,7 +39,7 @@ class _Lido(BaseModel):
     trecho: str | None = Field(
         default=None,
         max_length=4000,
-        description="a frase que sustenta o valor, copiada como está (... entre pedaços)",
+        description="a frase, copiada como está (... entre pedaços)",
     )
     confianca: Certeza | None = None
     motivo: str | None = Field(default=None, max_length=1000)

@@ -77,7 +77,10 @@ def _nonce(prefixo: bytes, n: int) -> bytes:
 class Cifrador(io.RawIOBase):
     """Arquivo só de escrita: o que entra sai cifrado em ``destino``."""
 
-    def __init__(self, destino: IO[bytes], senha: str) -> None:
+    def __init__(
+        self, destino: IO[bytes], senha: str, a_cada_bloco: Callable[[], Any] = lambda: None
+    ) -> None:
+        self.a_cada_bloco = a_cada_bloco
         self.destino, self.resumo, self.bytes = destino, hashlib.sha256(), 0
         sal, self.prefixo = os.urandom(16), os.urandom(8)
         self.cabeca = MARCA + sal + self.prefixo
@@ -94,6 +97,7 @@ class Cifrador(io.RawIOBase):
         cifrado = self.chave.encrypt(_nonce(self.prefixo, self.n), dados, extra)
         self._por(struct.pack(">I?", len(cifrado), ultimo) + cifrado)
         self.n += 1
+        self.a_cada_bloco()
 
     def writable(self) -> bool:
         return True
@@ -389,7 +393,7 @@ def _empacotar(
 ) -> tuple[str, int]:
     assert s.backup_senha
     with destino.open("wb") as f:
-        cifra = Cifrador(f, s.backup_senha.get_secret_value())
+        cifra = Cifrador(f, s.backup_senha.get_secret_value(), backup.AosPoucos(destino))
         with tarfile.open(fileobj=cifra, mode="w|gz", compresslevel=6) as tar:
             encher(tar)
         cifra.fechar()
