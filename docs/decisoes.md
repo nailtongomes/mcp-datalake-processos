@@ -2603,4 +2603,13 @@ Completa D-43 e D-211.
   tudo.
 - A cópia e o pacote compactado agora esperam o disco a cada 8 MB. Vale também para reabrir o backup e montar o pacote do R2.
 - Num disco de 120 MB/s, com banco de 960 MB, a pior captura durante o backup foi de 4,1 s para 0,1 s, e o backup levou o mesmo tempo.
-- Quem achou foi o teste de estresse do CI, que falhou por isso depois da 0.33.0. O limite dele não mudou.
+- Apareceu na procura pela falha do CI depois da 0.33.0. Não era a causa dela, que está na D-231.
+
+**D-231. A limpeza diária grava em lotes.**
+Completa D-05, D-66 e D-69, e segue D-210.
+
+- Marcar o que venceu, apagar os corpos, podar versões e apagar eventos antigos eram uma gravação cada, do tamanho do que houvesse.
+  Quem chegava esperava a gravação inteira. Agora são 200 linhas por vez, e quem espera resposta passa entre um lote e outro.
+- Um corpo só sai se continuar sem uso na hora de gravar. Interrompida no meio, a limpeza segue no dia seguinte de onde parou.
+- Foi o que derrubou o teste de estresse do CI depois da 0.33.0, com 40 mil capturas vencidas de uma vez. Com o disco a 50 MB/s, a pior
+  captura durante a limpeza foi de 1,6 s para 0,4 s. O limite do teste não mudou.

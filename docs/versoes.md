@@ -4,7 +4,7 @@ A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-
 
 ## 0.34.0 • O caso inteiro
 
-Decisões: D-226 a D-230. Resolve o que faltava da issue 93. A 0.33.0 não teve imagem própria: as mudanças dela chegam nesta.
+Decisões: D-226 a D-231. Resolve o que faltava da issue 93. A 0.33.0 não teve imagem própria: as mudanças dela chegam nesta.
 
 ### Processos ligados
 
@@ -18,9 +18,11 @@ Decisões: D-226 a D-230. Resolve o que faltava da issue 93. A 0.33.0 não teve 
 
 A rota que passar de 1 segundo cinco vezes em uma hora entra em **Operação › Saúde › Problemas**, com o tempo e sem dado do processo.
 
-### Backup não segura mais a captura
+### Limpeza e backup não seguram mais a captura
 
-Durante o backup diário, uma captura podia esperar alguns segundos pelo disco. Num disco de 120 MB/s, a pior foi de 4,1 s para 0,1 s.
+- **Limpeza diária:** apagava tudo o que venceu numa gravação só. Agora vai em lotes, e a captura passa entre eles. Com 40 mil capturas
+  vencidas e disco a 50 MB/s, a pior espera foi de 1,6 s para 0,4 s.
+- **Backup diário:** ia ao disco de uma vez. Agora vai aos poucos. Com disco a 120 MB/s, a pior espera foi de 4,1 s para 0,1 s.
 
 ### Atualização
 

@@ -14,20 +14,21 @@ import os
 import shutil
 import sqlite3
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy import and_, delete, exists, func, select, update
 
 from . import arquivo_frio, estados
 from .compactado import MINIMO
 from .config import DIA, Settings
 from .conhecimento import EXTERNO
 from .db import Database
-from .eventos import podar as podar_eventos
-from .schema import auditoria, brutos, conteudos, entidades, limpos
+from .schema import auditoria, brutos, conteudos, entidades, eventos, limpos
 
-LOTE_ARQUIVO = 200
+LOTE = 200  # linhas por gravação: entre uma e outra, quem espera resposta passa na frente
+LEVA = 20_000  # chaves lidas de uma vez, para a lista não crescer com a base
 LOTE_COMPACTAR = 200  # linhas por vez, e no máximo ``LOTE_BYTES`` de texto: uns 30 ms de escrita
 LOTE_BYTES = 1024 * 1024
 GRANDE = 1024**3  # acima disto, devolver o espaço com o serviço no ar faria a gravação falhar
@@ -45,40 +46,65 @@ def _ainda_usado() -> Any:
     )
 
 
-async def _apagar_corpos(db: Database) -> tuple[int, int]:
-    """Apaga os corpos sem uso; com arquivo frio, só depois de escritos lá (em lotes, sem
-    segurar a escrita do banco enquanto grava os arquivos)."""
-    base = db.settings.arquivo_frio
-    if base is None:
-        async with db.escrita(fundo=True) as conn:
-            res = await conn.execute(delete(conteudos).where(~_ainda_usado()))
-        return res.rowcount or 0, 0
-    apagados = arquivados = 0
+async def _em_lotes(
+    db: Database,
+    chave: Any,
+    onde: Any,
+    comando: Any,
+    antes: Callable[[list[Any]], Awaitable[None]] | None = None,
+    conferir: bool = True,
+) -> int:
+    """Executa ``comando`` em tudo o que atende a ``onde``, em gravações curtas (D-231). A condição
+    é conferida de novo na hora de gravar, salvo se quem chama sabe que ela não volta atrás.
+    ``antes`` recebe as chaves de cada lote."""
+    feitas = 0
     while True:
         async with db.leitura() as conn:
-            lote = list(
+            chaves = list(await conn.scalars(select(chave).where(onde).limit(LEVA)))
+        for i in range(0, len(chaves), LOTE):
+            lote = chaves[i : i + LOTE]
+            if antes is not None:
+                await antes(lote)
+            async with db.escrita(fundo=True) as conn:
+                res = await conn.execute(
+                    comando.where(chave.in_(lote), *([onde] if conferir else []))
+                )
+            feitas += res.rowcount or 0
+        if len(chaves) < LEVA:
+            return feitas
+
+
+async def _apagar_corpos(db: Database) -> tuple[int, int]:
+    """Apaga os corpos sem uso; com arquivo frio, só depois de escritos lá."""
+    base = db.settings.arquivo_frio
+    arquivados = 0
+
+    async def arquivar(lote: list[Any]) -> None:
+        nonlocal arquivados
+        async with db.leitura() as conn:
+            linhas = list(
                 await conn.execute(
-                    select(conteudos.c.hash, conteudos.c.corpo, conteudos.c.compressao)
-                    .where(~_ainda_usado())
-                    .limit(LOTE_ARQUIVO)
+                    select(conteudos.c.hash, conteudos.c.corpo, conteudos.c.compressao).where(
+                        conteudos.c.hash.in_(lote)
+                    )
                 )
             )
-        if not lote:
-            return apagados, arquivados
 
-        def escrever(linhas: list[Any] = lote, pasta: Path = Path(base)) -> None:
+        def escrever() -> None:
             for linha in linhas:
-                arquivo_frio.guardar(pasta, linha.hash, linha.corpo, linha.compressao)
+                arquivo_frio.guardar(Path(str(base)), linha.hash, linha.corpo, linha.compressao)
 
-        await asyncio.to_thread(escrever)  # erro de disco interrompe sem apagar nada
-        arquivados += len(lote)
-        async with db.escrita(fundo=True) as conn:
-            res = await conn.execute(
-                delete(conteudos).where(
-                    conteudos.c.hash.in_([linha.hash for linha in lote]), ~_ainda_usado()
-                )
-            )
-            apagados += res.rowcount or 0
+        await asyncio.to_thread(escrever)  # erro de disco interrompe sem apagar o lote
+        arquivados += len(linhas)
+
+    apagados = await _em_lotes(
+        db,
+        conteudos.c.hash,
+        ~_ainda_usado(),
+        delete(conteudos),
+        arquivar if base is not None else None,
+    )
+    return apagados, arquivados
 
 
 async def podar_versoes(db: Database) -> int:
@@ -98,9 +124,9 @@ async def podar_versoes(db: Database) -> int:
     velhas = select(numeradas.c.id).where(
         numeradas.c.ordem > manter, numeradas.c.bruto_id.not_in(externas)
     )
-    async with db.escrita(fundo=True) as conn:
-        res = await conn.execute(delete(limpos).where(limpos.c.id.in_(velhas)))
-    return res.rowcount or 0
+    # Versão velha não volta a ser nova: conferir de novo leria a tabela inteira a cada lote.
+    onde = limpos.c.id.in_(velhas)
+    return await _em_lotes(db, limpos.c.id, onde, delete(limpos), conferir=False)
 
 
 async def _compactar(db: Database, coluna: Any, chave: Any, *onde: Any) -> int:
@@ -189,28 +215,26 @@ def devolver_espaco(settings: Settings, parado: bool = False) -> dict[str, Any]:
 async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str, Any]:
     agora = time.time() if agora is None else agora
     limite = agora - db.settings.retencao_bruto_seconds
-    async with db.escrita(fundo=True) as conn:
-        marcados = await conn.execute(
-            update(brutos)
-            .where(
-                brutos.c.estado.in_(estados.INCORPORADOS),
-                brutos.c.corpo_descartado_em.is_(None),
-                brutos.c.processado_em < limite,
-            )
-            .values(corpo_descartado_em=agora)
-        )
+    vencidos = and_(
+        brutos.c.estado.in_(estados.INCORPORADOS),
+        brutos.c.corpo_descartado_em.is_(None),
+        brutos.c.processado_em < limite,
+    )
+    marcar = update(brutos).values(corpo_descartado_em=agora)
+    marcados = await _em_lotes(db, brutos.c.id, vencidos, marcar)
     apagados, arquivados = await _apagar_corpos(db)
     versoes = await podar_versoes(db)
     compactados = await compactar(db, agora)
+    antigos = eventos.c.quando < agora - db.settings.retencao_eventos_dias * DIA
+    podados = await _em_lotes(db, eventos.c.id, antigos, delete(eventos))
     async with db.escrita(fundo=True) as conn:
-        eventos = await podar_eventos(conn, agora - db.settings.retencao_eventos_dias * 86_400)
         resultado = {
-            "brutos_marcados": marcados.rowcount or 0,
+            "brutos_marcados": marcados,
             "corpos_apagados": apagados,
             "corpos_arquivados": arquivados,
             "versoes_podadas": versoes,
             **compactados,
-            "eventos_apagados": eventos,
+            "eventos_apagados": podados,
         }
         if any(resultado.values()):
             await conn.execute(
