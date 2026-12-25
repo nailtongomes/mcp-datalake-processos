@@ -59,6 +59,7 @@ def test_cada_documento_tem_dono() -> None:
     assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {
         *("cliente", "curador", "agentes", "desenvolver"),
         *("api", "ferramentas", "decisoes", "recusadas", "versoes"),
+        *("resumo-decisoes", "etiquetas"),
     }
 
 
@@ -67,6 +68,24 @@ def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
     for guia in ("cliente", "curador", "agentes", "desenvolver"):
         texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
         assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200
+
+
+def test_o_resumo_acompanha_as_decisoes() -> None:
+    """Quem muda o projeto lê o resumo primeiro: decisão fora dele não seria vista (D-237)."""
+    todas = re.findall(
+        r"^\*\*(D-\d+)\. ", (RAIZ / "docs/decisoes.md").read_text(encoding="utf-8"), re.M
+    )
+    resumo = (RAIZ / "docs/resumo-decisoes.md").read_text(encoding="utf-8")
+    citadas = re.findall(r"D-\d+", resumo)
+    assert len(todas) == len(set(todas)) >= 237
+    assert sorted(set(todas) - set(citadas)) == [], "ponha a decisão nova em resumo-decisoes.md"
+    assert sorted(set(citadas) - set(todas)) == [], "o resumo cita decisão que não existe"
+    vale, historia = resumo.split("## Não valem mais")
+    assert "D-15 " in historia and "D-15)" not in vale
+    regras = [linha for linha in vale.splitlines() if linha.startswith("- ")]
+    assert not [r for r in regras if not re.search(r"D-\d+|recusadas", r)], "regra sem decisão"
+    assert len(resumo.split("\n")) <= 200
+    assert "docs/resumo-decisoes.md" in (RAIZ / "CLAUDE.md").read_text(encoding="utf-8")
 
 
 def test_sugestao_recusada_diz_o_motivo_e_quando_rever() -> None:

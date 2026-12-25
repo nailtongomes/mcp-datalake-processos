@@ -24,7 +24,7 @@ from ...schema import brutos
 from ...schema import envios as tabela_envios
 from ...simples import ficha_simples
 from ..auth import Identidade, _ate_virar, exigir
-from ..compartilhar import cnj_invalido, rotulo_da_carteira
+from ..compartilhar import cnj_invalido, rotulos_do_acesso
 from ..entradas import TEXTO_CURTO
 from ..obter import TETO
 from .apoio import Contexto
@@ -169,18 +169,18 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             )
 
     async def gravar(
-        lidos: list[tuple[Preparado, Resultado]], ident: Identidade, rotulo: str | None
+        lidos: list[tuple[Preparado, Resultado]], ident: Identidade, rotulos: list[str]
     ) -> list[int]:
         """Um processo por vez: o que derrubar um não tira os outros."""
         try:
-            return await servicos.pipeline.contribuir(lidos, ident.impressao, rotulo)
+            return await servicos.pipeline.contribuir(lidos, ident.impressao, rotulos)
         except DBAPIError:
             raise
         except Exception:
             # Nada se perde: entra como captura comum, e a esteira tenta de novo e diz por quê.
             log.exception("contribuição guardada para a esteira")
             for p, _ in lidos:
-                p.entrada.etiquetas = [rotulo] if rotulo else []
+                p.entrada.etiquetas = list(rotulos)
             r = await ingerir(db, [p.entrada for p, _ in lidos], ident.impressao)
             servicos.pipeline.acordar.set()
             return [x["id"] for x in r]
@@ -230,7 +230,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if _so_dele(ident) is None or ident.escopo is None:
             raise HTTPException(403, "contribuir é do acesso de um cliente; use /v1/brutos:lote")
         async with db.leitura() as conn:
-            rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
+            rotulos = await rotulos_do_acesso(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
         cota.gastar(str(ident.cliente), corpo.usuario, len(corpo.itens))
         async with db.escrita() as conn:
             envio = await envios.criar(
@@ -239,7 +239,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 ident.impressao,
                 ident.rotulo,
                 CONTRIBUICAO,
-                [rotulo] if rotulo else [],
+                rotulos,
             )
         leituras = await asyncio.gather(
             *(ler(i, envio) for i in corpo.itens), return_exceptions=True
@@ -263,7 +263,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     dito["dica"] = ensaio.DICAS_DO_SOFTWARE.get(r.motivo) or r.erro
         ids: dict[int, int] = {}
         for grupo in por_processo.values():
-            feitos = await gravar([(p, r) for _, p, r in grupo], ident, rotulo)
+            feitos = await gravar([(p, r) for _, p, r in grupo], ident, rotulos)
             ids |= dict(zip((n for n, _, _ in grupo), feitos, strict=True))
         b = brutos.c
         async with db.escrita() as conn:

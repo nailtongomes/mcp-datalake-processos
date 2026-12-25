@@ -65,8 +65,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}`; etiqueta `*`: visão geral (D-104) |
-| `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "contribuir"?: true, "dias"?}`; renovar mantém o segredo (D-104) |
-| `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}` (D-104) |
+| `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "contribuir"?: true, "etiqueta_automatica"?, "dias"?}`; `abre_para` diz quem mais verá o que entrar (D-234); renovar mantém o segredo (D-104) |
+| `POST /v1/solicitacoes` · `GET` | leitor pede · leitor, ia veem | `{"numero", "pecas": ["dados", "peticao_inicial", "copia_integral"]}`; o que a base já tem volta `pronto` na hora, menos em segredo de justiça (D-104, D-236) |
 | `POST /v1/solicitacoes/{id}/decidir` | ia | `{"acao": "encaminhar"\|"recusar", "liberar"?}` |
 | `POST /v1/contribuicoes` | leitor com `contribuir` | `{usuario, itens: [{numero, fonte, conteudo, anexo_do_usuario?, tipo?, formato?, motor?, url?, capturado_em?}], etiqueta?}`: até 30; grava e devolve a ficha de cada processo na hora (D-232) |
 | `GET /v1/contribuicoes?limite=` · `GET .../{codigo}` · `POST .../{codigo}/desfazer` | leitor com `contribuir` (as próprias) · curador | O que cada chamada trouxe, o destino de cada item e como tirar: `{aplicar}` (D-232) |

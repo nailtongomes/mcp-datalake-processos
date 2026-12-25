@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import agentes_ia, conexoes, conhecimento, entrega, eventos, pedidos
+from .. import agentes_ia, conexoes, conhecimento, curadoria, entrega, eventos, pedidos
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
@@ -78,12 +78,18 @@ class Compartilhar(BaseModel):
     dias: int = Field(default=30, ge=1, le=365)
     pedidos: Modo | None = Field(
         default=None,
-        description="nao; revisar: a equipe aprova cada pedido; direto: vai para os robôs",
+        description="nao; revisar: a equipe aprova cada captura nova; direto: vai para os robôs",
     )
     solicitar: bool = Field(default=False, description="0.5.0: true equivale a pedidos=revisar")
     contribuir: bool = Field(
         default=False,
         description="o software do cliente também manda o que obteve, em POST /v1/contribuicoes",
+    )
+    etiqueta_automatica: str | None = Field(
+        default=None,
+        max_length=80,
+        description="todo processo que este acesso mandar ou pedir ganha esta etiqueta, também "
+        "com visão geral e no de um agente",
     )
 
     @model_validator(mode="after")
@@ -111,6 +117,9 @@ class Alterar(BaseModel):
     dias: int | None = Field(default=None, ge=1, le=365, description="renova a partir de hoje")
     pedidos: Modo | None = None
     contribuir: bool | None = None
+    etiqueta_automatica: str | None = Field(
+        default=None, max_length=80, description="vale do próximo envio em diante; vazia: tira"
+    )
     nome: str | None = Field(default=None, max_length=80)
     permissoes: list[Permissao] | None = Field(default=None, min_length=1)
     fontes: list[Fonte] | None = Field(default=None, max_length=50, description="[]: todas")
@@ -230,19 +239,32 @@ async def registrar_acao(
     )
 
 
-async def rotulo_da_carteira(conn: AsyncConnection, cliente: str, pedida: str | None) -> str | None:
-    """A etiqueta que faz o processo aparecer para o cliente. ``None``: visão geral, já vê."""
+async def rotulo_da_carteira(
+    conn: AsyncConnection, cliente: str, pedida: str | None, do_acesso: str | None = None
+) -> str | None:
+    """A etiqueta que faz o processo aparecer para o cliente. ``None``: visão geral, já vê.
+    A do acesso, quando é uma das dele, dispensa dizer qual."""
     minhas = sorted(await conhecimento.etiquetas_do_cliente(conn, cliente))
     if pedida:
         rotulo = conhecimento.normalizar_etiqueta(pedida)
         if rotulo not in minhas:
             raise HTTPException(422, f"etiqueta fora da carteira: use {', '.join(minhas)}")
         return rotulo
+    if do_acesso in minhas:
+        return do_acesso
     if (await conhecimento.carteira_de(conn, cliente)).geral:
         return None
     if len(minhas) != 1:
         raise HTTPException(422, f"diga a etiqueta: uma de {', '.join(minhas) or 'nenhuma'}")
     return minhas[0]
+
+
+async def rotulos_do_acesso(
+    conn: AsyncConnection, cliente: str, pedida: str | None, do_acesso: str | None
+) -> list[str]:
+    """O que marca um processo que entra pelo acesso: a etiqueta da carteira e a dele (D-234)."""
+    carteira = await rotulo_da_carteira(conn, cliente, pedida, do_acesso)
+    return list(dict.fromkeys(r for r in (carteira, do_acesso) if r))
 
 
 async def pedir_direto(
@@ -299,6 +321,18 @@ async def pedir_direto(
     return codigo, estado
 
 
+def etiqueta_do_acesso(texto: str | None) -> str | None:
+    return conhecimento.normalizar_etiqueta(texto) if texto and texto.strip() else None
+
+
+async def quem_mais_ve(conn: AsyncConnection, rotulo: str | None, dono: str) -> list[str]:
+    """Os clientes que passam a ver o que entrar com a etiqueta do acesso, fora o dono dele."""
+    if rotulo is None:
+        return []
+    veem = await curadoria.clientes_que_veem(conn, [rotulo])
+    return [c for c in veem.get(rotulo, []) if c != dono]
+
+
 def chave_aberta(cliente: str, numero: str, peca: str | None) -> str:
     """Uma pendência por cliente, processo e peça. Sem peça é a chave da 0.5.0."""
     texto = f"{cliente}:{numero}" + (f":{peca}" if peca else "")
@@ -333,6 +367,7 @@ def registrar(
             "fontes": corpo.fontes,
             "por_dia": corpo.por_dia,
         }
+        marca = etiqueta_do_acesso(corpo.etiqueta_automatica)
         async with db.escrita() as conn:
             if await conn.scalar(
                 select(t.id).where(t.cliente == dono, t.revogado == 0, t.expira > time.time())
@@ -350,10 +385,12 @@ def registrar(
                     revogado=0,
                     nome=corpo.nome,
                     agente=dados,
+                    etiqueta=marca,
                 )
                 .returning(t.id)
             )
             assert codigo is not None
+            abre = await quem_mais_ve(conn, marca, dono)
             await registrar_acao(conn, ident, "criar_compartilhamento", codigo, dono)
         return {
             "id": codigo,
@@ -362,6 +399,8 @@ def registrar(
             "token": token,
             "expira_em": expira,
             **dados,
+            "etiqueta_automatica": marca,
+            "abre_para": abre,
             "conexao": {
                 "cabecalho": f"Authorization: Bearer {token}",
                 "mcp": "/mcp",
@@ -407,6 +446,7 @@ def registrar(
         if corpo.agente:
             return await criar_agente(corpo, ident, token, expira)
         assert corpo.cliente is not None
+        marca = etiqueta_do_acesso(corpo.etiqueta_automatica)
         async with db.escrita() as conn:
             geral = await definir_acesso(conn, corpo, corpo.cliente)
             etiquetas = await conhecimento.etiquetas_do_cliente(conn, corpo.cliente)
@@ -421,10 +461,12 @@ def registrar(
                         revogado=0,
                         nome=corpo.nome,
                         contribuir=int(corpo.contribuir),
+                        etiqueta=marca,
                     )
                     .returning(t.id)
                 )
             ).scalar_one()
+            abre = await quem_mais_ve(conn, marca, corpo.cliente)
             await registrar_acao(conn, ident, "criar_compartilhamento", codigo, corpo.cliente)
         return dict(
             id=codigo,
@@ -437,6 +479,8 @@ def registrar(
             contribuir=corpo.contribuir,
             acesso="geral" if geral else "etiqueta",
             etiquetas=sorted(etiquetas),
+            etiqueta_automatica=marca,
+            abre_para=abre,
             conexao={
                 "cabecalho": f"Authorization: Bearer {token}",
                 "api": "/v1",
@@ -452,11 +496,10 @@ def registrar(
         ``agentes``: os da equipe, com o que podem, o gasto de hoje e o que fizeram em 30 dias."""
         agora = time.time()
         async with db.leitura() as conn:
-            gerais = set(
-                await conn.scalars(
-                    select(visoes.c.cliente).where(visoes.c.etiqueta == conhecimento.GERAL)
-                )
-            )
+            veem: dict[str, list[str]] = {}
+            for v in await conn.execute(select(visoes).order_by(visoes.c.cliente)):
+                veem.setdefault(v.etiqueta, []).append(v.cliente)
+            gerais = set(veem.get(conhecimento.GERAL, []))
             rows = (
                 await conn.execute(
                     select(compartilhamentos).where(t.revogado == 0).order_by(t.id.desc())
@@ -473,6 +516,10 @@ def registrar(
         medidos = app.state.medidor.tokens
         saida: dict[str, Any] = {"ativos": [], "vencidos": [], "agentes": []}
         for r in rows:
+            marca = {
+                "etiqueta_automatica": r.etiqueta,
+                "abre_para": [x for x in veem.get(r.etiqueta, []) if x != r.cliente],
+            }
             uso = medidos.get(f"token:{r.digest[:10]}")
             if r.agente:
                 nome = r.cliente.removeprefix(agentes_ia.PREFIXO)
@@ -485,6 +532,7 @@ def registrar(
                         "vencido": r.expira <= agora,
                         "dias_restantes": max(0, int((r.expira - agora) // DIA)),
                         **r.agente,
+                        **marca,
                         "hoje": gastos.get(r.id, {}),
                         "em_30_dias": feitos[nome],
                         "usos": uso.n if uso else 0,
@@ -503,6 +551,7 @@ def registrar(
                     "solicitar": int(r.solicitar > 0),
                     "pedidos": PEDIDOS[r.solicitar],
                     "contribuir": bool(r.contribuir),
+                    **marca,
                     "acesso": "geral" if r.cliente in gerais else "etiqueta",
                     "usos": uso.n if uso else 0,
                     "aplicativos": ligados.get(r.id, []),
@@ -514,7 +563,8 @@ def registrar(
     async def alterar_compartilhamento(
         codigo: int, corpo: Alterar, ident: Identidade = curador
     ) -> dict[str, Any]:
-        """Renova, muda o modo de pedidos, a permissão de contribuir ou o nome sem trocar o token.
+        """Renova, muda o modo de pedidos, a permissão de contribuir, a etiqueta automática ou o
+        nome sem trocar o token.
         No de um agente, também ``permissoes``, ``fontes`` e ``por_dia``. Vale na chamada
         seguinte."""
         valores: dict[str, Any] = {}
@@ -526,9 +576,13 @@ def registrar(
             valores["nome"] = corpo.nome
         if corpo.contribuir is not None:
             valores["contribuir"] = int(corpo.contribuir)
+        if corpo.etiqueta_automatica is not None:
+            valores["etiqueta"] = etiqueta_do_acesso(corpo.etiqueta_automatica)
         agente = corpo.do_agente()
         if not valores and not agente:
-            raise HTTPException(422, "informe dias, pedidos, contribuir ou nome")
+            raise HTTPException(
+                422, "informe dias, pedidos, contribuir, etiqueta_automatica ou nome"
+            )
         async with db.escrita() as conn:
             atual = (
                 await conn.execute(select(t.agente).where(t.id == codigo, t.revogado == 0))
@@ -549,9 +603,13 @@ def registrar(
                 )
             ).one()
             await registrar_acao(conn, ident, "alterar_compartilhamento", codigo, r.cliente)
+            marca = {
+                "etiqueta_automatica": r.etiqueta,
+                "abre_para": await quem_mais_ve(conn, r.etiqueta, r.cliente),
+            }
         if r.agente:
             nome = r.cliente.removeprefix(agentes_ia.PREFIXO)
-            return {"id": codigo, "agente": nome, "expira_em": r.expira, **r.agente}
+            return {"id": codigo, "agente": nome, "expira_em": r.expira, **r.agente, **marca}
         return {
             "id": codigo,
             "cliente": r.cliente,
@@ -559,6 +617,7 @@ def registrar(
             "expira_em": r.expira,
             "pedidos": PEDIDOS[r.solicitar],
             "contribuir": bool(r.contribuir),
+            **marca,
         }
 
     @app.post("/v1/compartilhamentos/{codigo}/revogar")
@@ -578,41 +637,77 @@ def registrar(
             await registrar_acao(conn, ident, "revogar_compartilhamento", codigo, cliente)
         return {"revogado": codigo}
 
+    async def em_dia(
+        conn: AsyncConnection, numero: str, pecas: list[str], corpo: Pedida
+    ) -> list[str]:
+        """Das peças pedidas, as que a base tem e servem de resposta."""
+        prontas = []
+        for p in pecas if not corpo.atualizar else []:
+            vale = corpo.vale(p)
+            desde = 0.0 if vale is None else time.time() - vale
+            if not await pedidos.vencidos(
+                conn, servicos.biblioteca, [pedidos.Novo(numero, p)], desde
+            ):
+                prontas.append(p)
+        return prontas
+
     async def atender(
         ident: Identidade, numero: str, corpo: Pedida, publicacao: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """O pedido de um processo, numa transação só dele: um lote não segura o banco."""
+        """O pedido de um processo, numa transação só dele: um lote não segura o banco.
+
+        O que a base já tem sai na hora, com a etiqueta de quem pediu, também no modo com revisão:
+        a equipe decide o que ocupa robô (D-236). Em segredo de justiça, decide tudo."""
         assert ident.escopo is not None
         pecas = corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
         direto = ident.pedidos == "direto"
-        aviso = None
+        aviso, excedente = None, False
         itens: list[dict[str, Any]] = []
         async with db.escrita() as conn:
-            if direto:
-                pecas = pecas or list(ATALHOS["dados"])
+            segredo = await conhecimento.em_segredo(conn, numero)
+            if direto and segredo and not await conhecimento.visivel(conn, numero, ident.escopo):
+                direto = False  # e não se diz por quê: seria contar o que a base sabe (D-197)
+                aviso = "este pedido espera a aprovação do curador"
+            reusa = not direto and not segredo and await conhecimento.tem_ficha(conn, numero)
+            rotulos: list[str] = []
+            if direto or reusa:
+                try:
+                    rotulos = await rotulos_do_acesso(
+                        conn, ident.escopo, corpo.etiqueta, ident.etiqueta
+                    )
+                except HTTPException:
+                    if direto:
+                        raise
+                    reusa = False  # não se sabe em que etiqueta entra: a equipe diz ao aprovar
+            if direto or reusa:
+                pedidas = pecas or list(ATALHOS["dados"])
                 hoje = await conn.scalar(
                     select(func.count())
                     .select_from(solicitacoes)
                     .where(s.cliente == ident.escopo, s.criado_em >= time.time() - DIA)
                 )
                 restantes = servicos.settings.solicitacoes_diretas_por_dia - (hoje or 0)
-                if len(pecas) > restantes:
-                    direto = False
+                if len(pedidas) > restantes:
+                    direto = reusa = False
+                    excedente = True
                     aviso = "limite diário de pedidos atingido: este espera a aprovação do curador"
-            if direto:
-                rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
-                if rotulo:
-                    await conhecimento.etiquetar(conn, [numero], [rotulo], ident.impressao)
-                for peca in pecas:
+            prontas: list[str] = []
+            if direto or reusa:
+                if not segredo:
+                    await conhecimento.etiquetar(conn, [numero], rotulos, ident.impressao)
+                prontas = pedidas if direto else await em_dia(conn, numero, pedidas, corpo)
+                if direto or len(prontas) == len(pedidas):
+                    pecas = pedidas
+                for peca in prontas if pecas else []:
                     codigo, estado = await pedir_direto(
                         conn, servicos.biblioteca, ident, numero, peca, corpo
                     )
                     itens.append({"id": codigo, "peca": peca, **no_pedido(estado)})
                     await registrar_acao(conn, ident, "solicitar_captura", codigo, ident.escopo)
-            else:
+            if not direto:
                 sem_peca: list[str | None] = [None]
-                for pedida in pecas or sem_peca:
-                    codigo = await pendurar(conn, ident, numero, pedida, publicacao, bool(aviso))
+                for pedida in [p for p in pecas if p not in prontas] if pecas else sem_peca:
+                    codigo = await pendurar(conn, ident, numero, pedida, publicacao, excedente)
                     itens.append({"id": codigo, "peca": pedida, **no_pedido("pendente")})
         if direto:
             servicos.sinal_pedidos.avisar()
@@ -631,8 +726,9 @@ def registrar(
         """Pede dados do processo, petição inicial ou cópia integral: ``{"numero": "...",
         "pecas": ["dados", "copia_integral"]}``.
 
-        Credencial com pedidos diretos: vai para os robôs e o processo entra na carteira.
-        Com revisão: fica pendente até a equipe decidir, sem mudar o que o cliente vê."""
+        O que a base já tem volta ``pronto`` na hora, e o processo entra na carteira. O resto, com
+        pedidos diretos, vai para os robôs; com revisão, fica ``em_analise`` até a equipe decidir.
+        Processo em segredo de justiça sempre passa pela equipe (D-236)."""
         if not ident.escopo:
             raise HTTPException(403, "use uma credencial de cliente")
         return await atender(ident, corpo.cnj(), corpo, corpo.publicacao)
@@ -649,7 +745,7 @@ def registrar(
         corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
         if ident.pedidos == "direto":
             async with db.leitura() as conn:
-                await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
+                await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
         itens: list[dict[str, Any]] = []
         for numero in dict.fromkeys(normalizar_entidade(n) for n in corpo.numeros):
             if motivo := cnj_invalido(numero):
@@ -696,6 +792,7 @@ def registrar(
                 aberta=chave,
                 peca=peca,
                 excedente=int(excedente),
+                etiqueta=ident.etiqueta,
             )
             .on_conflict_do_nothing(index_elements=["aberta"])
             .returning(s.id)
@@ -772,6 +869,8 @@ def registrar(
                     item["peca"] == "copia_integral" or origem.endswith(":arquivo")
                 ):
                     item["baixar"] = f"/v1/entidades/{item['numero']}/arquivos/{item['peca']}"
+                if not ident.escopo and item["estado"] == "pendente":
+                    item["segredo"] = await conhecimento.em_segredo(conn, item["numero"])
                 if ident.escopo:  # os estados internos só interessam a quem faz a triagem
                     del item["estado"], item["captura"]
                 itens.append(item)
@@ -786,19 +885,25 @@ def registrar(
                     update(solicitacoes)
                     .where(s.id == codigo, s.estado == "pendente")
                     .values(estado=estado, aberta=None)
-                    .returning(s.numero, s.cliente, s.peca, s.excedente)
+                    .returning(s.numero, s.cliente, s.peca, s.excedente, s.etiqueta)
                 )
             ).first()
             if not r:
                 raise HTTPException(409, "solicitação ausente ou já decidida")
             if r.excedente and ident.papel != "curador":
                 raise HTTPException(403, "acima do limite do cliente: só o curador decide")
+            libera = corpo.liberar and estado == "encaminhada"
+            if (
+                libera
+                and ident.papel != "curador"
+                and await conhecimento.em_segredo(conn, r.numero)
+            ):
+                raise HTTPException(403, "segredo de justiça: só o curador libera (D-236)")
             if estado == "encaminhada":
                 peca = corpo.peca or r.peca or "capa"
                 if corpo.liberar:
-                    rotulo = await rotulo_da_carteira(conn, r.cliente, corpo.etiqueta)
-                    if rotulo:
-                        await conhecimento.etiquetar(conn, [r.numero], [rotulo], ident.impressao)
+                    rotulos = await rotulos_do_acesso(conn, r.cliente, corpo.etiqueta, r.etiqueta)
+                    await conhecimento.etiquetar(conn, [r.numero], rotulos, ident.impressao)
                 resultado = await pedidos.criar(
                     conn, servicos.biblioteca, [pedidos.Novo(r.numero, peca)], ident.impressao
                 )

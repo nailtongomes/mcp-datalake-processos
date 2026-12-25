@@ -686,6 +686,7 @@ curl -X POST $URL/v1/solicitacoes:decidir -H "$AUTH" -H 'Content-Type: applicati
 Sem `liberar`, o cliente não passa a ver o processo. O que não der volta em `erros`, com o motivo.
 Um só: `POST /v1/solicitacoes/{id}/decidir`, com o mesmo corpo sem `ids`.
 Pedido com `"excedente": true` passou do limite diário do cliente: só o curador decide (D-144).
+Com `"segredo": true`, só o curador libera. O que a base já tinha nem chega aqui: o cliente recebeu na hora (D-236).
 
 ## `carteira` — Software ou pessoa do cliente: o que eu enxergo
 

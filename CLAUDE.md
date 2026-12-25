@@ -1,7 +1,10 @@
 # Instruções para agentes
 
-- Antes de mudar qualquer comportamento, leia `docs/decisoes.md`. Se a mudança contraria uma
-  decisão, proponha um item novo que a substitua; não altere o comportamento em silêncio.
+- Antes de mudar qualquer comportamento, leia `docs/resumo-decisoes.md` (o que vale hoje) e, em `docs/decisoes.md`, os
+  itens que ele cita sobre o assunto. Se a mudança contraria uma decisão, proponha um item novo que a substitua e
+  atualize a linha do resumo; não altere o comportamento em silêncio.
+- Etiqueta nos exemplos e nos testes com prefixo (`cliente_`, `parceiro_`, `projeto_`). Rota nova só com quem vai usá-la.
+  Sugestão de desempenho, só com a medida de antes e depois (D-237).
 - Vai testar o serviço ou propor melhoria? Leia `docs/recusadas.md` e não repita o que está lá, a não ser que o
   “rever quando” tenha acontecido. Recusou uma sugestão? Acrescente a linha.
 - Documentação, mensagens e nomes do domínio em português.

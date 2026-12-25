@@ -22,7 +22,7 @@ curl -X POST "$URL/v1/processos" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"numeros": ["0801234-56.2024.8.20.0001"]}'
 ```
 
-Também dá para pedir a petição inicial ou a cópia integral em PDF. Se o seu acesso pede aprovação, o pedido espera a equipe,
+Também dá para pedir a petição inicial ou a cópia integral em PDF. O que a base já tem volta na hora. Se o seu acesso pede aprovação, a captura nova espera a equipe,
 e a resposta diz isso.
 
 Enquanto espera, cada peça traz a `situacao`, o `motivo` em português e, quando a fila anda, a `previsao` pelo tempo real

@@ -27,7 +27,7 @@ Object.assign(OPERACAO, {
     };
     op(`<p class="apagado">Um acesso por agente. Ele só alcança o que você marcar, e aqui aparece o que entregou.</p>
       ${agentes.map((a) => `<div class="grupo"><div><b>${esc(a.agente)}</b> ${a.permissoes.map((p) => `<span class="chip">${esc(PODE[p][0])}</span>`).join(" ")} ${a.vencido ? '<span class="chip conflito">vencido</span>' : ""}</div>
-        <div class="apagado">${a.fontes.length ? `só em ${esc(a.fontes.join(", "))}` : "todas as fontes"} · ${esc(hoje(a))} · ${a.usos} chamadas · vale até ${new Date(a.expira * 1000).toLocaleDateString("pt-BR")}</div>
+        <div class="apagado">${a.fontes.length ? `só em ${esc(a.fontes.join(", "))}` : "todas as fontes"} · ${esc(hoje(a))} · ${a.usos} chamadas · vale até ${new Date(a.expira * 1000).toLocaleDateString("pt-BR")}</div>${marcaDoAcesso(a)}
         ${feito(a).map((t) => `<div>${esc(t)}</div>`).join("") || '<div class="apagado">Nada feito nos últimos 30 dias.</div>'}
         ${a.aplicativos.map((c) => `<div>${esc(c.aplicativo)} <span class="apagado">${esc(c.destino)}</span> <button class="mini" data-desligar="${c.id}" data-nome="${esc(c.aplicativo)}">desligar</button></div>`).join("")}
         <div class="alt"><button class="mini" data-mudar="${a.id}">mudar</button> <button class="mini" data-renovar="${a.id}">renovar</button> <button class="mini" data-revogar="${a.id}" data-nome="${esc(a.agente)}">revogar</button></div></div>`).join("") || '<p class="apagado">Nenhum agente ainda: crie o primeiro acesso ao lado.</p>'}
@@ -36,29 +36,30 @@ Object.assign(OPERACAO, {
         <div>${e.contagem.capturas} captura(s) de ${e.contagem.processos} processo(s): ${e.contagem.na_ficha} na ficha${e.contagem.pendentes ? `, ${e.contagem.pendentes} pendente(s)` : ""}${e.contagem.lendo ? `, ${e.contagem.lendo} sendo lida(s)` : ""}</div>
         ${e.contagem.capturas ? `<div class="alt"><button class="mini" data-desfazer="${esc(e.codigo)}">desfazer</button></div>` : ""}</div>`).join("")}`);
     const formulario = (a) => {
-      det(`<div class="cartao"><h2>${a ? `Mudar ${esc(a.agente)}` : "Novo agente"}</h2>
+      det(`<div class="cartao"><h2>${a ? `Mudar ${esc(a.agente)}` : "Novo acesso"}</h2>${a ? "" : botoesDeTipo()}
         ${a ? "" : '<label>Nome <input id="agNome" size="20" maxlength="30" placeholder="robo-rn" autocomplete="off"></label>'}
-        ${a ? "" : '<p><button class="mini" id="agOperador">Operador do dia a dia</button> <span class="apagado">marca o que um agente precisa para cadastrar, organizar e anotar problemas com você</span></p>'}
         ${marcarPode("agPode", a ? a.permissoes : ["capturar"])}
         <label>Fontes <input id="agFontes" size="26" placeholder="todas" value="${esc((a?.fontes || []).join(", "))}"></label>
         <p class="apagado">Separe por vírgula. <code>tjrn-*</code> vale para todas que começam assim. Limita pedidos, capturas e parsers.</p>
         <label>Limite por dia <input id="agDia" type="number" min="1" size="8" placeholder="sem limite" value="${a?.por_dia || ""}"></label>
+        <label>Etiqueta automática <input id="agMarca" list="etiquetasConhecidas" size="22" placeholder="nenhuma" value="${esc(a?.etiqueta_automatica || "")}"></label>
+        <p class="apagado">Marca tudo o que ele mandar. Deixe vazia no robô que atende todo mundo.</p>
         <p><button class="primario" id="agSalvar">${a ? "Salvar" : "Criar acesso"}</button>${a ? ' <button id="agNovo">Criar outro</button>' : ""}</p>
         <div id="segredo" aria-live="polite"></div></div>`);
-      if ($("agOperador")) $("agOperador").onclick = () => {
-        document.querySelectorAll('input[name="agPode"]').forEach((c) => { c.checked = ["operar", "enviar", "ler"].includes(c.value); });
-        $("agNome").value ||= "operador";
-      };
+      if (!a) ligarTipos("agentes", "robo", (_, t) => {
+        document.querySelectorAll('input[name="agPode"]').forEach((c) => { c.checked = t.pode.includes(c.value); });
+        $("agNome").placeholder = t.sugestao || "robo-rn";
+      });
       if ($("agNovo")) $("agNovo").onclick = () => formulario(null);
       $("agSalvar").onclick = async () => {
         erro();
-        const permissoes = lerPode("agPode"), fontes = lerFontes("agFontes"), por_dia = Number($("agDia").value) || 0;
+        const permissoes = lerPode("agPode"), fontes = lerFontes("agFontes"), por_dia = Number($("agDia").value) || 0, marca = $("agMarca").value.trim();
         if (!permissoes.length) return erro("Marque o que o agente pode fazer.");
         try {
-          if (a) { await enviar("/v1/compartilhamentos/" + a.id, {permissoes, fontes, por_dia}, "PATCH"); return await OPERACAO.agentes(); }
+          if (a) { await enviar("/v1/compartilhamentos/" + a.id, {permissoes, fontes, por_dia, etiqueta_automatica: marca}, "PATCH"); return await OPERACAO.agentes(); }
           const agente = $("agNome").value.trim();
           if (!agente) return erro("Dê um nome ao agente.");
-          const r = await enviar("/v1/compartilhamentos", {agente, permissoes, fontes, dias: 365, ...(por_dia ? {por_dia} : {})});
+          const r = await enviar("/v1/compartilhamentos", {agente, permissoes, fontes, dias: 365, ...(por_dia ? {por_dia} : {}), ...(marca ? {etiqueta_automatica: marca} : {})});
           await OPERACAO.agentes();
           $("segredo").innerHTML = `<p><b>Acesso de ${esc(agente)}.</b> O token aparece só agora.</p>
             <textarea readonly rows="15" id="agTexto"></textarea><button id="agCopiar" class="primario">Copiar</button>`;

@@ -162,6 +162,8 @@ _DV_CORRIGIDO = {
 def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     """O banco de antes da 0028, para um teste que finge um mais antigo."""
     conn.execute("ALTER TABLE compartilhamentos DROP COLUMN contribuir")
+    conn.execute("ALTER TABLE compartilhamentos DROP COLUMN etiqueta")
+    conn.execute("ALTER TABLE solicitacoes DROP COLUMN etiqueta")
     conn.execute("DROP TABLE ligacoes_decididas")
     for nome in ("com_conflito", "audiencia", "tribunal", "novidade"):
         conn.execute(f"DROP INDEX ix_entidades_{nome}")

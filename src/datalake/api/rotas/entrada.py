@@ -185,10 +185,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return await _ingerir_um(item, ident)
 
     async def _ingerir_um(item: BrutoIn, ident: Identidade) -> dict[str, Any]:
-        await c.conferir_entrega(ident, [item.entrada()])
-        [resultado] = await ingerir(
-            servicos.db, [item.entrada()], ident.impressao, servicos.biblioteca
-        )
+        entradas = [item.entrada()]
+        await c.conferir_entrega(ident, entradas)
+        [resultado] = await ingerir(servicos.db, entradas, ident.impressao, servicos.biblioteca)
         if resultado["status"] == "invalido":
             raise ValueError(resultado["erro"])
         servicos.pipeline.acordar.set()

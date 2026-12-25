@@ -24,7 +24,7 @@ Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descre
 `/conectar`. Um processo inteiro cabe numa pergunta: “resuma o 0801234-56.2024.8.20.0001 e diga a próxima audiência”.
 
 [Rotas da API](docs/api.md) · [ferramentas do MCP](docs/ferramentas.md) · [histórico de versões](docs/versoes.md) ·
-[decisões de projeto](docs/decisoes.md) · [sugestões recusadas](docs/recusadas.md) · [site com o painel ao vivo](https://nailtongomes.github.io/mcp-datalake-processos/)
+[decisões de projeto](docs/decisoes.md) · [o que vale hoje](docs/resumo-decisoes.md) · [sugestões recusadas](docs/recusadas.md) · [site com o painel ao vivo](https://nailtongomes.github.io/mcp-datalake-processos/)
 
 ## O que ele faz
 
@@ -41,7 +41,7 @@ Para um sistema de gestão ou um ERP que já baixa páginas do tribunal ou publi
 obteve e recebe, **na mesma resposta**, a ficha do processo com tudo o que a base sabe. O que ele manda fica guardado e melhora a
 ficha para as próximas consultas.
 
-**1. Crie o acesso.** No painel, em **Clientes › Acessos**, dê um nome ao software, marque **É um software que também manda dados**
+**1. Crie o acesso.** No painel, em **Clientes › Acessos**, dê um nome ao software, escolha **Software que contribui**
 e crie. Copie o código: ele aparece uma vez só. Um software que já é cliente ganha a permissão na lista de tokens, em **contribui**,
 sem trocar o código. Guarde o código no servidor do software, nunca no navegador nem no aplicativo.
 
@@ -76,6 +76,9 @@ curl -X POST "$URL/v1/contribuicoes" -H "Authorization: Bearer $TOKEN" \
 | `recusada` | O número, a fonte ou o conteúdo não serve | Corrija pelo que diz a `dica` |
 
 Um item ruim não derruba os outros, e repetir a mesma chamada não duplica nada. Guarde o código em `contribuicao`.
+
+**Quer separar o que veio dele?** Em **Mais opções**, ponha uma **etiqueta automática**, como `parceiro_gestor`: tudo o que entrar por
+esse acesso sai marcado. Veja as [boas práticas de etiquetas](docs/etiquetas.md).
 
 **4. Acompanhe.** O processo entra na carteira do software: dali em diante, leia sem mandar nada em `POST /v1/processos` e cadastre
 um [webhook](docs/cliente.md#ser-avisado-quando-algo-muda) para saber quando muda.

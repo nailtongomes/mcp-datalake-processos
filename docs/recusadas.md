@@ -40,6 +40,8 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Código Python por cliente para mudar o formato | Ninguém usava, e era código para manter. O formato nasce de um exemplo preenchido | Um cliente real precisar de conta que o exemplo não expresse | D-165 |
 | Rota pública, sem código de acesso, para mandar e consultar | Quem usa de graça não devolve nada, e a cota por endereço de rede é fácil de contornar. Quem contribui é software de confiança, com acesso próprio | O dono do serviço quiser divulgá-lo | D-232 |
 | Analisar uma página sem gravar, para o software | Várias publicações e páginas do mesmo processo juntas fazem ficha melhor do que cada uma sozinha, e o que não foi lido precisa ficar para o conserto. Quem quer só ensaiar tem `POST /v1/testes/captura` | Um cliente real não puder deixar os dados guardados | D-232 |
+| Ficha separada para cada parceiro | Desfaz a junção das fontes, que é o que a base tem de melhor, e multiplica a captura. A etiqueta já separa quem vê o processo | Um parceiro exigir em contrato que o que ele manda não sirva a mais ninguém | D-234 |
+| Medir cobrança dentro do serviço | Ninguém é cobrado ainda. A contagem por etiqueta e os pedidos já dão o número | A forma de cobrar estar decidida | D-236 |
 | Ferramenta MCP para contribuir | A página inteira passaria pela conversa do agente, e quem manda é um software, pela API | Um agente em uso precisar mandar páginas sem ter como chamar a API | D-205, D-232 |
 
 ## Operação

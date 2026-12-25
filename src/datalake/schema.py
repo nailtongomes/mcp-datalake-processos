@@ -665,6 +665,7 @@ compartilhamentos = Table(
     # Acesso de um agente da equipe, e não de cliente (D-176): permissões, fontes e limite.
     Column("agente", JSON),
     Column("contribuir", Integer),  # 1: o software do cliente também manda dados (D-232)
+    Column("etiqueta", String(80)),  # marca o que entra por este acesso; NULL: nenhuma (D-234)
 )
 # Aplicativos conectados por OAuth (D-140). Cada linha pende de um compartilhamento: revogado ou
 # vencido ele, nenhuma entra. Só resumos (SHA-256) dos segredos.
@@ -702,6 +703,9 @@ solicitacoes = Table(
     Column("aberta", String(120), unique=True),
     Column("peca", String(40)),  # NULL: pedido da 0.5.0, a peça sai na triagem
     Column("excedente", Integer, nullable=False, server_default="0"),  # 1: só o curador aprova
+    Column(
+        "etiqueta", String(80)
+    ),  # a do acesso que pediu, posta quando o pedido é aprovado (D-234)
 )
 # O formato de saída de cada cliente (D-105): um JSON Schema por cliente, nunca código.
 modelos = Table(

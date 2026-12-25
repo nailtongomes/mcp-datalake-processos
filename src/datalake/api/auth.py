@@ -242,6 +242,7 @@ class Identidade:
     geral: bool = False  # visão geral do cliente (D-104)
     contribui: bool = False  # o software do cliente também manda dados (D-232)
     agente: Agente | None = None  # acesso de um agente da equipe (D-176)
+    etiqueta: str | None = None  # marca o que entra por este acesso (D-234)
 
     @property
     def dias_restantes(self) -> int | None:
@@ -459,6 +460,7 @@ class Autenticador:
                 t.solicitar,
                 t.agente,
                 t.contribuir,
+                t.etiqueta,
                 v.etiqueta.label("geral"),
             )
             .select_from(
@@ -483,6 +485,7 @@ class Autenticador:
                 r.digest,
                 r.expira,
                 agente=agentes_ia.montar(r.id, r.cliente, r.agente),
+                etiqueta=r.etiqueta,
             )
         return Identidade(
             "leitor",
@@ -494,6 +497,7 @@ class Autenticador:
             PEDIDOS[r.solicitar],
             r.geral is not None,
             contribui=bool(r.contribuir),
+            etiqueta=r.etiqueta,
         )
 
     async def motivo_recusa(self, token: str) -> str:

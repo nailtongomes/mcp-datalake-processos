@@ -58,6 +58,8 @@
   .apagado { color:var(--apagado); font-size:12px; }
   .cartao { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
   .cartao h3 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--apagado); display:flex; gap:8px; align-items:center; }
+  .tipos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0 12px; } .tipos button { text-align:left; padding:8px 10px; white-space:normal; }
+  .tipos b, .tipos span { display:block; } .tipos span { font-size:12px; color:var(--apagado); } .tipos [aria-pressed="true"] { border-color:var(--acao); box-shadow:inset 0 0 0 1px var(--acao); }
   .cartao h3.nome { text-transform:none; letter-spacing:0; font-size:15px; color:inherit; }
   .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:4px 0; border-bottom:1px dashed var(--borda); } .campo > * { overflow-wrap:anywhere; min-width:0; }
   .campo:last-child { border:0; } .alt { margin:3px 0 0; }

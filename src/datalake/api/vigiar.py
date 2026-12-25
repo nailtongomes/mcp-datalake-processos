@@ -70,7 +70,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         por, valor = vigias.ler_alvo(corpo.alvo)
         settings = servicos.settings
         async with db.escrita() as conn:
-            rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta)
+            rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
             if rotulo is None:  # visão geral não tem etiqueta: ganha a dele, para achar depois
                 rotulo = conhecimento.normalizar_etiqueta(f"cliente_{ident.escopo}")
                 await conhecimento.definir_visao(conn, ident.escopo, rotulo, True)

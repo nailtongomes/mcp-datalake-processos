@@ -135,6 +135,8 @@ def registrar(
             await conferir_etiquetas(
                 servicos, ident, sorted({e for es in rotulos.values() for e in es})
             )
+        if ident.etiqueta:  # a do acesso, também no processo que veio repetido (D-234)
+            rotulos = {n: list(dict.fromkeys([ident.etiqueta, *es])) for n, es in rotulos.items()}
         async with db.leitura() as conn:
             situacao = await relacoes.comparar(conn, r.itens)
             abre = await curadoria.clientes_que_veem(
