@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from datalake.api.declaracao import FERRAMENTAS, SUBSTITUIDAS
+from datalake.config import Settings
 
 from .conftest import Cliente
 from .test_ferramentas_juntas import _ferramentas
@@ -69,3 +70,21 @@ def test_variaveis_existem_e_nada_aposentado(guia: str) -> None:
         conhecido = nome in codigo or nome.removeprefix("DATALAKE_").lower() in campos
         assert conhecido, nome
     assert not [a for a in APOSENTADO if a in guia]
+
+
+def test_env_de_exemplo_mostra_tudo_o_que_se_ajusta() -> None:
+    """Variável nova entra no exemplo com o valor que já vale, ou vira constante (D-240)."""
+    texto = (RAIZ / "deploy" / ".env.example").read_text("utf-8")
+    exemplo = {
+        nome.lower(): valor
+        for nome, valor in re.findall(r"^(?:# )?DATALAKE_([A-Z0-9_]+)=(.*)$", texto, re.M)
+    }
+    do_compose = {"dominio", "tag", "memoria"}
+    assert set(exemplo) == set(Settings.model_fields) | do_compose
+    for nome, campo in Settings.model_fields.items():
+        if isinstance(campo.default, int | float) and nome not in {
+            "retencao_bruto_seconds",
+            "versoes_por_chave",
+        }:  # com o arquivo frio ligado, a produção guarda menos no banco
+            valor = {"true": "1", "false": "0"}.get(exemplo[nome], exemplo[nome])
+            assert float(valor) == float(campo.default), nome

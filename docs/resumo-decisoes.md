@@ -61,7 +61,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
 - Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
 - Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
-- Papéis fixos: supervisor só lê, e o de amostras tem cota (D-80, D-91).
+- O papel supervisor só lê (D-80).
 - SQL livre só para quem foi autorizado, dentro da carteira e com teto de memória (D-75, D-195).
 
 ## Pedidos e captura
@@ -107,7 +107,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Retrato da pessoa: números da base por polo, tribunal e desfecho (D-59).
 - Busca de palavras nos textos, no próprio SQLite (D-158).
 - PDF fica fora do banco; o serviço guarda o link e entrega o que alcança. O texto é lido fora (D-36, D-61, D-106, D-151, D-160).
-- A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista tem continuação (D-221).
+- A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista continua com
+  `depois_de` = o `proximo` recebido, e `desde` é sempre data (D-221, D-239).
 - Webhook: um endereço por cliente, aviso leve, entregue pelo mensageiro. Carga e releitura não avisam (D-212, D-213, D-214).
 
 ## MCP e agentes
@@ -151,9 +152,10 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
 - Rotas e telas em arquivos por assunto (D-163).
 - Um guia por leitor, e guia vencido sai (D-174, D-192).
-- Etiqueta com prefixo, um acesso por software, rota nova só com quem vai usar (D-237).
+- Etiqueta com prefixo, um acesso por software, rota nova só com quem vai usar, e o que ninguém usa sai (D-237, D-238).
+- Só é variável de ambiente o que alguém ajusta; todas estão no `.env.example` (D-240).
 
 ## Não valem mais
 
-Ficam em [decisoes.md](decisoes.md) só como história: D-15 (trocada pela D-48), D-63 (a migração única era de antes da produção) e
-D-100 (fechamento da 0.4.0).
+Ficam em [decisoes.md](decisoes.md) só como história: D-15 (trocada pela D-48), D-63 (a migração única era de antes da produção),
+D-88 e D-91 (plantão e papel de amostras, retirados pela D-238) e D-100 (fechamento da 0.4.0).

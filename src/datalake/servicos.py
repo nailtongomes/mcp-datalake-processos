@@ -93,8 +93,7 @@ class Servicos:
         )
 
     async def iniciar(self) -> dict[str, Any]:
-        if self.settings.auto_migrate:
-            await asyncio.to_thread(migrate, self.settings)
+        await asyncio.to_thread(migrate, self.settings)
         await self.recuperar_publicacao()
         async with self.db.escrita() as conn:
             await atualizacao.registrar(conn)

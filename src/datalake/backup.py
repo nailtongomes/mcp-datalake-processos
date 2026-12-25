@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Settings
+from .db import ESPERA_SEGUNDOS
 
 PREFIXO = "datalake-"
 BLOCO = 1024 * 1024
@@ -177,9 +178,7 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
     for velho in (copia, pacote):
         velho.unlink(missing_ok=True)
     try:
-        with closing(
-            sqlite3.connect(banco, timeout=settings.sqlite_busy_timeout_ms / 1000)
-        ) as conn:
+        with closing(sqlite3.connect(banco, timeout=ESPERA_SEGUNDOS)) as conn:
             # A cópia para por um instante a cada pedaço, até ele chegar ao disco.
             conn.set_progress_handler(AosPoucos(copia), PASSOS)
             conn.execute("VACUUM INTO ?", (str(copia),))

@@ -29,6 +29,11 @@ def _sync_url(url: str) -> str:
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
 
 
+ESPERA_SEGUNDOS = 5  # quanto uma escrita espera a outra soltar o banco
+# FULL: o 202 vale mesmo com queda de energia (mesma escolha do mensageiro, D-64 de lá).
+SINCRONIA = "FULL"
+
+
 def _preparar_sqlite(settings: Settings, url: str) -> None:
     database = make_url(url).database
     if database and database != ":memory:":
@@ -39,8 +44,8 @@ def _pragmas(settings: Settings) -> Any:
     def on_connect(dbapi_conn: Any, _: Any) -> None:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute(f"PRAGMA synchronous={settings.sqlite_synchronous}")
-        cur.execute(f"PRAGMA busy_timeout={int(settings.sqlite_busy_timeout_ms)}")
+        cur.execute(f"PRAGMA synchronous={SINCRONIA}")
+        cur.execute(f"PRAGMA busy_timeout={ESPERA_SEGUNDOS * 1000}")
         cur.execute("PRAGMA foreign_keys=ON")
         # Uma carga grande deixa o arquivo do WAL com o tamanho do pico, para sempre.
         cur.execute(f"PRAGMA journal_size_limit={64 * 1024 * 1024}")

@@ -2692,3 +2692,38 @@ Completa D-174, D-192 e D-224.
 - **Etiqueta com prefixo:** `cliente_`, `parceiro_` ou `projeto_`. É recomendação, e não validação: as que existem continuam valendo.
 - **Um acesso por software**, nunca dividido.
 - **Rota nova só entra com quem vai usá-la.** Sugestão de desempenho vem com a medida de antes e depois.
+
+O serviço cresceu 36 versões seguidas. Cada parte sem uso continua cobrando leitura, teste e cuidado. A 0.37.0 só tira.
+
+**D-238. O que ninguém usa sai.**
+Encerra D-80, no que toca ao radar guardado, D-88 e D-91. Completa D-237.
+
+- Uma rota fica se o painel, uma ferramenta do MCP, um programa do repositório ou um robô documentado depende dela. As que só tinham
+  teste saíram, com o código que servia só a elas. A lista e o que usar no lugar estão nas [notas da 0.37.0](versoes.md).
+- O plantão e o boletim diário do radar saíram: **O que fazer hoje** e a saúde das fontes mostram o mesmo, na hora.
+- O papel `amostras` saiu: o link do dia faz isso, sem token fixo (D-120). Um `.env` antigo que ainda o traga sobe normalmente, e
+  esse token não abre nada.
+- A tabela `relatorios` fica no banco, sem uso, até a próxima migração. Assim esta versão não muda o esquema, e voltar à anterior é só
+  trocar a imagem.
+- Ferramenta que saiu continua explicando, a quem a chamar, qual usar no lugar (D-161).
+
+**D-239. Toda lista continua do mesmo jeito: `depois_de` = o `proximo` recebido.**
+Substitui, em D-221, os nomes `antes_de`, `anterior` e `inicio`, e a frase que mantinha `desde` como cursor.
+
+- Eram quatro nomes para a mesma ação, e o agente errava ao passar de uma lista a outra. Agora é um só, na API e no MCP, e quem recebe
+  não precisa saber se o número é posição ou código. `proximo` vazio é o fim.
+- `desde` é sempre uma data. `inicio` ficou só para a posição dentro de um texto longo (texto de arquivo e corpo de um conserto).
+- No acompanhamento de novidades, `proximo` nunca vem vazio: é o que se guarda para a próxima volta. Com `recentes=true`, a leitura vai
+  do mais novo ao mais antigo e termina.
+- Dois nomes antigos continuam aceitos, sem aparecer na documentação, porque estão em programa já baixado: `desde` em `/v1/eventos` e
+  `antes_de` nos andamentos. Nos outros, `inicio` e `antes_de` recebem erro com o nome certo, também com token da equipe: ignorado,
+  o nome antigo devolvia sempre a primeira página.
+- Um teste reprova lista nova com outro nome.
+
+**D-240. Só é variável o que alguém ajusta.**
+Completa D-204.
+
+- O que nunca foi ajustado nem documentado virou constante, no módulo que usa. O valor é o mesmo de antes.
+- Tudo o que sobrou está no `deploy/.env.example`, separado em três: o que preencher, o que já vem pronto para produção e o que só se
+  mexe se precisar. Um teste confere a lista e os valores.
+- Variável que não existe mais é ignorada: o `.env` de hoje sobe sem mudança.

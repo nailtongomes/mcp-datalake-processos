@@ -58,6 +58,17 @@ def _captura(i: int, versao: int = 0) -> dict[str, Any]:
     return {"chave": chave, "conteudo": conteudo, "etiquetas": f"cliente_{'ab'[i % 2]}"}
 
 
+# O serviço de verdade, sem a telemetria guardada e olhando a fila mais vezes: a carga é curta.
+SERVIR = """
+from datalake import cli, pipeline
+from datalake.api.rotas import apoio
+
+apoio.CACHE_TELEMETRIA, pipeline.INTERVALO_SEGUNDOS = 0, 0.2
+if __name__ == "__main__":
+    raise SystemExit(cli.main(["serve"]))
+"""
+
+
 class Servico:
     """O processo que roda em produção, numa porta e num banco só deste teste."""
 
@@ -82,8 +93,6 @@ class Servico:
             "DATALAKE_PORT": str(self.porta),
             "DATALAKE_LIMITE_POR_MINUTO": "0",
             "DATALAKE_SOLICITACOES_DIRETAS_POR_DIA": "100000",
-            "DATALAKE_TELEMETRIA_CACHE_SECONDS": "0",
-            "DATALAKE_WORKER_INTERVALO_SECONDS": "0.2",
         }
         self.processo: subprocess.Popen[bytes] | None = None
 
@@ -93,7 +102,7 @@ class Servico:
     def subir(self) -> None:
         with self.registro.open("ab") as saida:
             self.processo = subprocess.Popen(
-                self.comando("serve"), env=self.env, stdout=saida, stderr=saida
+                [sys.executable, "-c", SERVIR], env=self.env, stdout=saida, stderr=saida
             )
         for _ in range(150):
             assert self.processo.poll() is None, self.registro.read_text()[-2000:]

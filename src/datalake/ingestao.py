@@ -133,7 +133,7 @@ def preparar(
     chave_cache = (digest, formato)
     resumo = cache.get(chave_cache) if cache is not None else None
     if resumo is None:
-        resumo = (assinatura(texto, formato), trecho(texto, formato, settings.trecho_chars))
+        resumo = (assinatura(texto, formato), trecho(texto, formato))
         if cache is not None:
             cache[chave_cache] = resumo
     return Preparado(

@@ -145,8 +145,8 @@ def test_captura_que_quebra_nao_leva_as_do_mesmo_processo(
     assert situacoes["tjrn-pje-1g"] == "falhou"
 
 
-def test_fila_cheia_traz_as_irmas(cliente: Cliente) -> None:
-    cliente.servicos.settings.worker_lote = 2
+def test_fila_cheia_traz_as_irmas(cliente: Cliente, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "LOTE", 2)
     cliente.enviar(f"jusbr:{A}:captura", _movimentos(1))
     cliente.enviar(f"jusbr:{B}:captura", _capa(B))
     outro = _cnj("0800003", "2024.8.20.0001")

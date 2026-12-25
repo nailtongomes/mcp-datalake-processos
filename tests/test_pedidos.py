@@ -420,8 +420,9 @@ def test_arquivo_recusa_local_sem_esquema_aceito(cliente: Cliente) -> None:
     assert "arquivos" not in listas
 
 
-def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
-    settings = cliente.servicos.settings
+def test_erros_reserva_vencida_e_validade(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
     [pid] = _pedir(cliente, [{"entidade": CNJ, "peca": "capa"}])["ids"]
     # Erro volta para a fila, até esgotar as tentativas.
     for esperado in ("aberto", "aberto", "falhou"):
@@ -432,7 +433,7 @@ def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
     assert _reservar(cliente, "pje-tjxx-1g") == []
 
     # Reserva vencida (robô caiu): volta para a fila e conta tentativa.
-    settings.pedidos_reserva_seconds = 0
+    monkeypatch.setattr(pedidos, "RESERVA_SEGUNDOS", 0)
     [pid] = _pedir(cliente, [{"entidade": CNJ, "peca": "movimentos"}])["ids"]
     assert [p["id"] for p in _reservar(cliente, "pje-tjxx-1g")] == [pid]
     time.sleep(0.01)
@@ -444,7 +445,7 @@ def test_erros_reserva_vencida_e_validade(cliente: Cliente) -> None:
     assert _pedido(cliente, pid)["tentativas"] == 2
 
     # Validade vencida: expira sem ser entregue.
-    settings.pedidos_reserva_seconds = 900
+    monkeypatch.undo()
     r = _pedir(cliente, [{"entidade": CNJ, "peca": "documentos"}], validade_dias=1e-6)
     [pid] = r["ids"]
     time.sleep(0.15)

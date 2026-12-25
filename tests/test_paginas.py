@@ -95,6 +95,13 @@ def test_o_feed_de_sempre_nao_mudou(com_eventos: Cliente) -> None:
     assert r == {"itens": [], "proximo": 11}
 
 
+def test_nome_antigo_do_cursor_e_recusado_com_o_certo(cliente: Cliente) -> None:
+    # Ignorado, o robô releria a primeira página para sempre, também o da equipe.
+    for rota in ("/v1/pessoas?nome=ana&inicio=20", "/v1/sinais?antes_de=9"):
+        r = cliente.get(rota, "ia")
+        assert r.status_code == 422 and "depois_de" in r.json()["detail"], r.text
+
+
 def test_toda_lista_continua_do_mesmo_jeito(cliente: Cliente) -> None:
     """Uma lista nova com outro nome para a mesma coisa reprova aqui (D-239)."""
     texto_longo = ("/texto", "/reparo")  # onde ``inicio`` é a posição dentro de um texto

@@ -108,7 +108,7 @@ def assinatura(texto: str, formato: Formato) -> str:
     return _assinatura_texto(texto)
 
 
-def trecho(texto: str, formato: Formato, limite: int) -> str:
+def trecho(texto: str, formato: Formato, limite: int = 400) -> str:
     """Início legível do conteúdo, espaços colapsados: a referência que fica após a retenção."""
     base = texto
     if formato == "html":

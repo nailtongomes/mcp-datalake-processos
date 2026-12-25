@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from datalake import leitura
+from datalake.api.rotas import apoio
 from datalake.schema import auditoria, brutos, compartilhamentos, entidades, etiquetas, pedidos
 
 from .carteira_sintetica import gravar
@@ -335,8 +336,10 @@ def _itens(cliente: Cliente, tipo: str, papel: str = "curador") -> list[dict[str
     return [i for i in r.json()["itens"] if i["tipo"] == tipo]
 
 
-def test_fila_do_dia_aponta_ferramentas_que_existem(cliente: Cliente) -> None:
-    cliente.servicos.settings.telemetria_cache_seconds = 0
+def test_fila_do_dia_aponta_ferramentas_que_existem(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(apoio, "CACHE_TELEMETRIA", 0)
     # Sem backup recente, isso é o primeiro da fila; com ele, não sobra nada.
     assert _itens(cliente, "backup_atrasado")[0]["prioridade"] == 1
     cliente.servicos.settings.backup_diario = False

@@ -106,6 +106,9 @@ async def usar_envio(
         e.envio = codigo
 
 
+CACHE_TELEMETRIA = 30  # segundos
+
+
 class Contexto:
     """Serviços, configuração e as permissões prontas (``ia``, ``curador``...), num lugar só."""
 
@@ -197,7 +200,7 @@ class Contexto:
         tribunais: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Um bloco da fila. O agente pega no próprio nome, nas fontes e no limite dele."""
-        a, s = ident.agente, self.settings
+        a = ident.agente
         async with self.servicos.db.escrita() as conn:
             if a:
                 a.conferir_fonte(sistema)
@@ -210,8 +213,6 @@ class Contexto:
                 sistema,
                 worker if worker and not a else ident.quem,
                 n,
-                s.pedidos_reserva_seconds,
-                s.pedidos_max_tentativas,
                 pecas,
                 tribunais,
             )
@@ -241,7 +242,7 @@ class Contexto:
 
     async def _retrato(self) -> dict[str, Any]:
         agora, cache = time.time(), self.cache_telemetria
-        if cache and agora - cache["em"] < self.settings.telemetria_cache_seconds:
+        if cache and agora - cache["em"] < CACHE_TELEMETRIA:
             return cast(dict[str, Any], cache["retrato"])
         async with self.servicos.db.leitura() as conn:
             if not self._cache_devagar or agora - self._cache_devagar["em"] > 600:

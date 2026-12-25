@@ -13,10 +13,13 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.tools.base import Tool
 from sqlalchemy.engine import make_url
 
+from datalake import db
 from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.db import migrate
 from datalake.servicos import Servicos
+
+db.SINCRONIA = "NORMAL"  # a suíte não precisa sobreviver a queda de energia
 
 RAIZ = Path(__file__).resolve().parent.parent
 PACOTE = RAIZ / "pacotes" / "juridico"
@@ -108,7 +111,6 @@ def settings(tmp_path: Path, pacote: Path) -> Settings:
         ],
         executor_processos=1,
         script_timeout_seconds=5,
-        sqlite_synchronous="NORMAL",
         avisos_aceitos=["sem_backup_remoto"],
         reler_fichas=False,  # os testes que olham a releitura ligam (D-149)
     )

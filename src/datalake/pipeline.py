@@ -39,6 +39,8 @@ from .ingestao import Entrada, Preparado, de_contribuicao, descomprimir, gravar,
 from .schema import acessos, auditoria, brutos, conteudos, entidades, grupos, limpos
 
 log = logging.getLogger(__name__)
+LOTE = 32  # capturas por volta do classificador
+INTERVALO_SEGUNDOS = 2.0  # entre uma olhada e outra na fila parada
 TROPECOS = 3  # publicações que falham antes de a captura virar pendência
 
 
@@ -891,7 +893,7 @@ class Pipeline:
 
     async def processar_lote(self) -> int:
         await self._devolver_presos()
-        linhas = await self._reservar(self.db.settings.worker_lote)
+        linhas = await self._reservar(LOTE)
         por_processo: dict[str, list[Any]] = {}
         for b in linhas:
             por_processo.setdefault(b.entidade, []).append(b)
@@ -938,7 +940,7 @@ class Pipeline:
         return total
 
     async def rodar(self, parar: asyncio.Event) -> None:
-        intervalo = normal = self.db.settings.worker_intervalo_seconds
+        intervalo = normal = INTERVALO_SEGUNDOS
         while not parar.is_set():
             try:
                 n = await self.processar_lote()

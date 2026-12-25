@@ -482,7 +482,7 @@ def test_fim_sem_captura_avisa_uma_vez(
         from datalake import pedidos
 
         async with cliente.servicos.db.escrita() as conn:
-            await pedidos.varrer(conn, time.time(), 3)
+            await pedidos.varrer(conn, time.time())
 
     for _ in range(2):
         cliente.http.portal.call(varrer)  # type: ignore[union-attr]

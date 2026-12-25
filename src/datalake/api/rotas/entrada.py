@@ -37,9 +37,11 @@ def _decodificar(corpo: bytes, charset: str | None) -> str:
         return corpo.decode("cp1252", "replace")
 
 
+MAX_LOTE = 500
+
+
 def registrar(app: FastAPI, c: Contexto) -> None:
     servicos = c.servicos
-    settings = c.settings
     medidor = c.medidor
     navegador = c.navegador
     ia = c.ia
@@ -120,8 +122,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.post("/v1/brutos:lote", tags=["robôs"])
     async def enviar_lote(lote: LoteIn, ident: Identidade = navegador) -> dict[str, Any]:
-        if len(lote.itens) > settings.max_lote_itens:
-            raise ValueError(f"no máximo {settings.max_lote_itens} itens por lote")
+        if len(lote.itens) > MAX_LOTE:
+            raise ValueError(f"no máximo {MAX_LOTE} itens por lote")
         entradas = [i.entrada() for i in lote.itens]
         await c.conferir_entrega(ident, entradas)
         await c.usar_envio(ident, lote.envio, entradas)
