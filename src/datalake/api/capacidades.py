@@ -7,7 +7,7 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 
 from .. import consulta_sql
-from ..agentes_ia import OPERAR
+from ..agentes_ia import ANALISAR, OPERAR
 from ..config import Settings
 from .auth import (
     ESCRITAS_COMPARTILHADAS,
@@ -48,11 +48,18 @@ def _validade(ident: Identidade) -> dict[str, Any]:
     }
 
 
-def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str, Any]:
+def _do_agente(
+    ident: Identidade, settings: Settings, indice: dict[str, frozenset[str]]
+) -> dict[str, Any]:
     """Só o que as permissões dele abrem (D-176)."""
     assert ident.agente is not None
     a, rotas = ident.agente, ident.rotas & indice.keys()
     so_o_seu = {} if a.pode(OPERAR) else {"sinal_id": "obrigatorio", "somente_proprios": True}
+    analise = {
+        "rota": "POST /v1/analises/ficha",
+        "max_bytes": settings.analise_max_bytes,
+        "por_minuto": settings.analise_por_minuto or None,
+    }
     return {
         "papel": "agente",
         "agente": a.nome,
@@ -62,6 +69,7 @@ def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str
         "ferramentas": sorted(f.nome for f in FERRAMENTAS.values() if rotas.intersection(f.rotas)),
         "restricoes": {"listar_sinais": so_o_seu} if so_o_seu else {},
         "escopo_cliente": False,
+        **({"analise": analise} if a.pode(ANALISAR) else {}),
         **_validade(ident),
     }
 
@@ -71,7 +79,7 @@ def catalogo(
 ) -> dict[str, Any]:
     papel = ident.papel
     if ident.agente:
-        return _do_agente(ident, indice)
+        return _do_agente(ident, settings, indice)
     permitidas = {nome for nome, perfis in indice.items() if papel in perfis}
     # Com a telemetria pública, o leitor também lê; mas a ferramenta tem outras onze visões que não.
     if papel in ("curador", "supervisor", "ia"):

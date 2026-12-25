@@ -19,7 +19,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
-from ..agentes_ia import CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
+from ..agentes_ia import ANALISAR, CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -216,7 +216,10 @@ ROTAS_DO_AGENTE = {
             "andamento_sinal",
         }
     ),
+    ANALISAR: frozenset({"analisar_ficha"}),
 }
+# Quem só analisa não pega tarefa nem anota problema: isso lê e grava na base (D-233).
+SO_ANALISA = ROTAS_DO_AGENTE[ANALISAR] | {"quem_sou", "minhas_capacidades"}
 
 
 def _dia(instante: float | None) -> str:
@@ -282,6 +285,8 @@ class Identidade:
     def rotas(self) -> frozenset[str]:
         """As rotas de um agente: o básico e o das permissões dele."""
         assert self.agente is not None
+        if self.agente.pode(ANALISAR):
+            return SO_ANALISA
         return DO_AGENTE.union(*(ROTAS_DO_AGENTE[p] for p in self.agente.permissoes))
 
     @property
@@ -574,7 +579,10 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             _recusar_desconhecidos(request)
         # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
         n = medidor.consumo(ident, ip_de(request))
-        limite = request.app.state.settings.limite_por_minuto
+        settings = request.app.state.settings
+        limite = settings.limite_por_minuto
+        if ident.agente and ident.agente.pode(ANALISAR):
+            limite = settings.analise_por_minuto
         if limite and n > limite and ident.papel != "curador":
             medidor.barrado(ident)
             raise HTTPException(

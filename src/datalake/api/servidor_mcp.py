@@ -1382,7 +1382,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         nome: str | None = None,
         dias: int | None = None,
         agente: str | None = None,
-        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler"]] | None = None,
+        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler", "analisar"]]
+        | None = None,
         fontes: list[str] | None = None,
         por_dia: int | None = None,
         revogar: bool = False,
@@ -1394,7 +1395,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         curador. ``pedidos``: se pode pedir captura (direto aos robôs ou com revisão). ``nome``:
         de quem é o token. Para um agente seu, no lugar de cliente: ``agente``, ``permissoes`` e,
         se quiser, ``fontes`` (tjrn-*; []: todas) e ``por_dia`` (0: sem limite). O segredo aparece
-        uma única vez: não o ponha em logs ou canais públicos.
+        uma vez só: fora de logs e canais públicos.
         Com ``codigo``: renova por ``dias`` a partir de hoje e muda pedidos, nome, permissoes,
         fontes ou por_dia, sem trocar o token em uso. ``revogar=true``: encerra na hora."""
         novo = {

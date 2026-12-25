@@ -28,12 +28,14 @@ DIA = 86_400
 PREFIXO = "agente:"
 CAPTURAR, ENVIAR, PROPOR, LER = "capturar", "enviar", "propor", "ler"
 OPERAR = "operar"
+ANALISAR = "analisar"  # sozinha: quem a tem só alcança a análise sem gravar (D-233)
 PERMISSOES = {
     CAPTURAR: "pegar pedidos, capturar e entregar",
     ENVIAR: "mandar páginas, planilhas e documentos que já tem",
     PROPOR: "consertar e propor parser, coletor e roteiro",
     LER: "ler fichas e textos e devolver o que entendeu",
     OPERAR: "cuidar do dia a dia: consultar, organizar, pedir captura e anotar problemas",
+    ANALISAR: "receber a ficha do que mandar, sem ver nem gravar nada na base",
 }
 # O que conta no limite do dia. Entregar o que foi pedido não gasta: pegar o pedido já gastou.
 GASTOS = {
@@ -42,6 +44,7 @@ GASTOS = {
     "propostas": "parsers, coletores e roteiros enviados",
     "leituras": "processos lidos",
     "solicitados": "capturas que ele pediu",
+    "analises": "páginas analisadas sem gravar",
 }
 
 

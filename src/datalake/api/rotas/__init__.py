@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from . import (
     administracao,
+    analisar,
     analises,
     biblioteca,
     consulta,
@@ -39,6 +40,7 @@ ASSUNTOS = (
     pessoas,
     organizacao,
     pedidos,
+    analisar,
     analises,
     qualidade,
     painel,

@@ -21,6 +21,14 @@ Para o seu sistema, as rotas estão em: ${location.origin}/docs/cliente
 O código vale como senha: não cole na conversa com o agente.`;
 const instrucaoAgente = (r) => {
   const pode = (p) => r.permissoes.includes(p), partes = [];
+  if (pode("analisar")) return `Token: ${r.token}
+Endereço: POST ${location.origin}/v1/analises/ficha (o token vai no cabeçalho Authorization: Bearer)
+
+Mande a página como foi capturada e receba a ficha dela:
+{"fonte": "tjrn-pje-1g", "conteudo": "<html>...</html>"}
+
+O campo "situacao" diz se deu certo, e "diagnostico", o que faltou. Nada é gravado, e este acesso não vê a base.
+O token vale como senha: guarde-o na configuração do sistema, não na conversa.`;
   if (pode("enviar")) partes.push(`Para mandar uma pasta do seu computador, abra o terminal nela, rode o comando e cole o token quando ele pedir:
 uv run ${location.origin}/datalake.py ligar
 Depois peça à IA nessa pasta: mande isto para o datalake e ajuste o que precisar.`);

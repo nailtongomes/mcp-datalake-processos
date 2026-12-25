@@ -58,7 +58,7 @@ from . import tarefas as tarefas_dos_agentes
 from . import textos as rotas_de_texto
 from .auth import Autenticador
 from .portal import router as portal_router
-from .porteiro import Porteiro
+from .porteiro import Porteiro, teto
 from .rotas.apoio import Contexto, auditar, rota_de
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
@@ -196,12 +196,13 @@ def create_app(
     async def _medir(request: Request, call_next: RequestResponseEndpoint) -> Response:
         inicio = time.perf_counter()
         tamanho = request.headers.get("content-length", "")
-        if tamanho.isdigit() and int(tamanho) > settings.max_requisicao_bytes:
+        maximo = teto(settings, request.url.path)
+        if tamanho.isdigit() and int(tamanho) > maximo:
             medidor.recusa(
                 "(qualquer rota)", "requisição grande demais (413)"
             )  # sem o caminho: pode ter CNJ
             return JSONResponse(
-                {"detail": f"requisição maior que {settings.max_requisicao_bytes} bytes"},
+                {"detail": f"requisição maior que {maximo} bytes"},
                 status_code=413,
             )
         midia = request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -209,7 +210,7 @@ def create_app(
             not midia or midia == "application/json" or midia.endswith("+json")
         ):
             corpo = await request.body()
-            if len(corpo) > settings.max_requisicao_bytes:
+            if len(corpo) > maximo:
                 return JSONResponse({"detail": "requisição grande demais"}, status_code=413)
             profundo = (
                 profundidade.excessiva(corpo)

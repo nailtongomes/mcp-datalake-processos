@@ -2613,3 +2613,27 @@ Completa D-05, D-66 e D-69, e segue D-210.
 - Um corpo só sai se continuar sem uso na hora de gravar. Interrompida no meio, a limpeza segue no dia seguinte de onde parou.
 - Foi o que derrubou o teste de estresse do CI depois da 0.33.0, com 40 mil capturas vencidas de uma vez. Com o disco a 50 MB/s, a pior
   captura durante a limpeza foi de 1,6 s para 0,4 s. O limite do teste não mudou.
+
+**D-232. Analisar sem gravar: a página entra, a ficha sai e nada fica.**
+Completa D-132 e D-185. Issue 94.
+
+- `POST /v1/analises/ficha` usa os mesmos parsers, limpeza e consolidação da captura. Um teste compara a ficha com a que a captura
+  publicaria.
+- A análise não recebe conexão com o banco: não tem como misturar, mostrar nem gravar o que está na base. Por isso a ficha não diz se
+  o processo ligado existe aqui, nem o que a equipe anotou.
+- Sem `tipo`, tenta captura, capa e publicação, cujos parsers provam que a página é deles. Os outros aceitam quase qualquer texto, e um
+  formato novo pareceria reconhecido.
+- Não reconhecer é resposta 200, com o que foi tentado. Erro 422 é só do pedido malfeito.
+- A leitura usa no máximo os processos de parser menos um: a captura nunca espera a fila de quem analisa. Com um processo só, dividem.
+
+**D-233. A permissão “analisar” vai sozinha e tem limite próprio.**
+Completa D-176 e D-55.
+
+- Quem a tem alcança a análise, `quem-sou` e `capacidades`. Nem a próxima tarefa nem anotar problema: as duas leem ou gravam na base.
+  Junto de outra permissão, o acesso é recusado, para “só analisa” ser sempre verdade.
+- Limites: 2 MB por chamada, 30 chamadas por minuto e, se o curador quiser, por dia e por fonte. O contador do dia e a data do último
+  uso do acesso são o que se grava, como em qualquer acesso.
+- Página que nenhum parser leu soma um no sistema de origem, em memória, e aparece na telemetria. Sistema fora da lista de prioridade
+  vira “outro sistema”: o nome vem de quem chama e poderia trazer dado. `DATALAKE_ANALISE_CONTAR=false` desliga.
+- Guardar a página que falhou fica para depois: exige decidir o que reter e por quanto tempo.
+- Não há ferramenta no MCP: é para software, e página inteira não deve passar pela conversa de um agente.

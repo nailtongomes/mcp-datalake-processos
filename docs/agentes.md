@@ -134,6 +134,21 @@ Para quem só acompanha existe o papel `supervisor` no `.env` do servidor: lê a
 não decide. O papel `amostras` só baixa capturas recentes para quem desenvolve, com teto (`DATALAKE_AMOSTRAS_DIAS` e
 `DATALAKE_AMOSTRAS_LIMITE`); hoje o **link do dia** faz isso sem token novo.
 
+## Só transformar uma página em ficha
+
+Para um sistema que quer a ficha e não deve ver nem mudar a base, o curador cria um acesso com **Só analisar**. Ele alcança uma rota:
+
+```bash
+curl -X POST https://seu-dominio/v1/analises/ficha -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"fonte": "tjrn-pje-1g", "conteudo": "<html>…</html>"}'
+```
+
+- `conteudo` é HTML, texto ou JSON do PJe, eproc, Jus.br, DataJud ou DJEN. O número vai em `numero`, ou sai do próprio conteúdo.
+- `situacao`: `completa`; `parcial`, com o que faltou em `diagnostico.falta`; `nao_lida`, o parser conhece e não conseguiu;
+  `nao_reconhecida`, nenhum parser lê.
+- Petição inicial precisa de `tipo: "peticao-inicial"`: qualquer texto passaria por uma.
+- Até 2 MB por chamada (413) e 30 chamadas por minuto (429). Nada do que você manda é guardado.
+
 ## Integrar por programa
 
 A instância se descreve sem token em `/llms.txt`, `/integracoes.json` e `/openapi.json`. O `integrar.py` lista as

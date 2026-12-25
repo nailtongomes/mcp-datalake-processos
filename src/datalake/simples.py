@@ -73,7 +73,7 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
             {
                 **_so(x, numero="numero", relacao="relacao", tipo="tipo", certeza="certeza"),
                 **_so(x, classe="classe", orgao="orgao", fase="fase", ultimo="ultimo"),
-                "na_base": x["na_base"],
+                **({"na_base": x["na_base"]} if "na_base" in x else {}),
             }
             for x in nota.get("ligados", [])
         ],

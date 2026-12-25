@@ -193,13 +193,16 @@ class AchadosNosTextos(BaseModel):
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
 
 
-class Ligado(BaseModel):
+class LigadoLido(BaseModel):
     numero: str
     relacao: Literal["recurso", "origem", "apenso", "carta", "cumprimento", "relacionado"]
     tipo: str | None = None
     certeza: Literal["fonte", "texto", "equipe"] = Field(
         description="texto: citado num texto, confira; equipe: conferido por quem cuida da base"
     )
+
+
+class Ligado(LigadoLido):
     na_base: bool
     classe: str | None = None
     orgao: str | None = None
@@ -214,12 +217,15 @@ class Documento(BaseModel):
     tipo: str | None = None
 
 
-class Arquivo(BaseModel):
+class ArquivoLido(BaseModel):
     id: str
     nome: str | None = None
     paginas: int | None = None
-    baixar: str = Field(description="caminho do arquivo, com o mesmo token")
     tem_texto: bool = False
+
+
+class Arquivo(ArquivoLido):
+    baixar: str = Field(description="caminho do arquivo, com o mesmo token")
     ler: str | None = Field(default=None, description="caminho do texto, quando a base tem")
 
 

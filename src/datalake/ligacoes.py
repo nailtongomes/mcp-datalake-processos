@@ -146,6 +146,14 @@ def achar(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, Any]]:
     return list(achados.values())[:MAX]
 
 
+def lidos(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os ligados que o próprio conteúdo diz, sem consultar se estão na base (D-232)."""
+    return [
+        {"numero": x["ligado"], **{k: x[k] for k in ("relacao", "tipo", "certeza")}}
+        for x in achar(entidade, consolidado)
+    ]
+
+
 async def gravar(conn: AsyncConnection, entidade: str, consolidado: dict[str, Any] | None) -> None:
     await conn.execute(delete(ligacoes).where(ligacoes.c.entidade == entidade))
     if consolidado and (achados := achar(entidade, consolidado)):

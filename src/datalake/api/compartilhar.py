@@ -34,8 +34,15 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
-Permissao = Literal["operar", "capturar", "enviar", "propor", "ler"]
+Permissao = Literal["operar", "capturar", "enviar", "propor", "ler", "analisar"]
 Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
+
+
+def conferir_sozinha(permissoes: list[Permissao] | None) -> None:
+    if permissoes and "analisar" in permissoes and len(set(permissoes)) > 1:
+        raise ValueError(
+            "analisar vai sozinha: o acesso não alcança mais nada. Para as outras, crie outro"
+        )
 
 
 class Compartilhar(BaseModel):
@@ -53,7 +60,8 @@ class Compartilhar(BaseModel):
         description="do agente. operar: o dia a dia (consultar, etiquetar, anotar, pedir captura e "
         "registrar problemas); capturar: pegar pedidos e entregar; enviar: mandar dados "
         "que já tem (pasta, planilha), que ele mesmo desfaz; propor: parser, coletor e "
-        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu",
+        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu; "
+        "analisar: só a ficha do que mandar, sem ver a base; vai sozinha",
     )
     fontes: list[Fonte] = Field(
         default_factory=list,
@@ -89,7 +97,10 @@ class Compartilhar(BaseModel):
         de_agente = self.permissoes or self.fontes or self.por_dia
         de_cliente = self.acesso or self.etiqueta or self.pedidos or self.solicitar
         if self.agente and not self.permissoes:
-            raise ValueError("diga o que o agente pode: operar, capturar, enviar, propor, ler")
+            raise ValueError(
+                "diga o que o agente pode: operar, capturar, enviar, propor, ler ou analisar"
+            )
+        conferir_sozinha(self.permissoes)
         if (self.cliente and de_agente) or (self.agente and de_cliente):
             raise ValueError(
                 "permissoes, fontes e por_dia são de agente; acesso, etiqueta e pedidos, de cliente"
@@ -108,6 +119,11 @@ class Alterar(BaseModel):
     permissoes: list[Permissao] | None = Field(default=None, min_length=1)
     fontes: list[Fonte] | None = Field(default=None, max_length=50, description="[]: todas")
     por_dia: int | None = Field(default=None, ge=0, le=100_000, description="0: sem limite")
+
+    @model_validator(mode="after")
+    def _sozinha(self) -> Self:
+        conferir_sozinha(self.permissoes)
+        return self
 
     def do_agente(self) -> dict[str, Any]:
         d = self.model_dump(include={"permissoes", "fontes", "por_dia"}, exclude_none=True)
@@ -357,8 +373,11 @@ def registrar(
             **dados,
             "conexao": {
                 "cabecalho": f"Authorization: Bearer {token}",
-                "mcp": "/mcp",
-                "comece_por": "proxima_tarefa",
+                **(
+                    {"rota": "POST /v1/analises/ficha"}
+                    if agentes_ia.ANALISAR in corpo.permissoes
+                    else {"mcp": "/mcp", "comece_por": "proxima_tarefa"}
+                ),
             },
         }
 

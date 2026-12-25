@@ -2,6 +2,35 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.35.0 • Analisar sem gravar
+
+Decisões: D-232 e D-233. Resolve a issue 94.
+
+### Uma página entra, a ficha sai
+
+- `POST /v1/analises/ficha` recebe HTML, texto ou JSON e devolve a ficha no formato `simples`. Nada do que veio é gravado, e a base não é
+  consultada.
+- A resposta diz a `situacao` (completa, parcial, não lida ou não reconhecida), que parser leu e o que faltou.
+
+### Um acesso que só faz isso
+
+- Em **Clientes › Acessos › Agentes de IA**, marque **Só analisar**. O token não lê, não busca e não grava.
+- Limites próprios: 2 MB por chamada, 30 por minuto e, se você quiser, por dia e por fonte.
+
+### O que nenhum parser leu
+
+A telemetria conta, por sistema, as páginas analisadas que não foram reconhecidas. Só o número. Com cinco do mesmo sistema, vira melhoria
+em **Operação › Saúde**.
+
+### Prévia mais completa
+
+A prévia de `POST /v1/testes/captura` agora mostra também intimações com prazo, audiências e processos ligados.
+
+### Atualização
+
+Faça o backup, baixe a imagem e suba. Sem migração. Três variáveis novas, opcionais: `DATALAKE_ANALISE_MAX_BYTES`,
+`DATALAKE_ANALISE_POR_MINUTO` e `DATALAKE_ANALISE_CONTAR`.
+
 ## 0.34.0 • O caso inteiro
 
 Decisões: D-226 a D-231. Resolve o que faltava da issue 93. A 0.33.0 não teve imagem própria: as mudanças dela chegam nesta.

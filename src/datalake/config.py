@@ -113,6 +113,14 @@ class Settings(BaseSettings):
     max_lote_itens: int = 500
     trecho_chars: int = 400
 
+    # --- Análise sem gravar (D-232, D-233) ---------------------------------
+    # Corpo de POST /v1/analises/ficha: acima disso, 413 antes de ler o resto.
+    analise_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    # Chamadas por minuto de um token que só analisa. 0 = sem teto.
+    analise_por_minuto: int = Field(default=30, ge=0)
+    # Conta por sistema as páginas que nenhum parser leu. Só o número, em memória.
+    analise_contar: bool = True
+
     # --- Classificação ---------------------------------------------------
     # Pares fonte:tipo habilitados para descarte auditado de páginas curtas de erro.
     descartar_ruido_html: Annotated[list[str], NoDecode] = Field(default_factory=list)
