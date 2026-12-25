@@ -133,9 +133,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return {"retirada": anotacao_id, "entidade": nome}
 
     @app.get("/v1/etiquetas", tags=["organização"])
-    async def listar_etiquetas(_: Identidade = ia) -> dict[str, Any]:
+    async def listar_etiquetas(
+        limite: int = Query(500, ge=1, le=1_000),
+        depois_de: str = Query("", max_length=80, description="o ``proximo`` recebido"),
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """As etiquetas em ordem alfabética, com quantos processos têm e que clientes as veem."""
         async with servicos.db.leitura() as conn:
-            return {"etiquetas": await conhecimento.contar_etiquetas(conn)}
+            return await conhecimento.contar_etiquetas(conn, limite, depois_de)
 
     @app.get("/v1/carteira", tags=["organização"])
     async def ver_carteira(

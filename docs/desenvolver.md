@@ -13,7 +13,7 @@ DATALAKE_TOKENS="robo:troque-isto-robo-123456,curador:troque-isto-curador-1234" 
 ```
 
 Leia o [`CLAUDE.md`](../CLAUDE.md) e, antes de mudar um comportamento, as [decisões](decisoes.md). Mudança que contraria uma
-decisão vem com um item novo que a substitui.
+decisão vem com um item novo que a substitui. Vai sugerir algo? Veja antes as [recusadas](recusadas.md).
 
 ## Como funciona
 
@@ -181,7 +181,7 @@ Medido numa base sintética de 300 mil processos (2,8 GB sem os corpos das captu
 | Pipeline (receber, classificar, consolidar) | ~9 ms por captura: ~400 mil por hora |
 | Busca por CNJ (inteiro, sem máscara ou começo) | 6 ms |
 | Busca por nome/classe que não existe | 24 ms |
-| Filtro `conflitos`, `novidades_desde`, `alterado_desde` | 5 a 6 ms |
+| Filtro `conflitos`, `tribunal`, `novidades_desde`, `alterado_desde` | até 6 ms |
 | Ficha, ficha em Markdown, documentos | 4 a 9 ms |
 | Contagem por tribunal (base inteira) | 1,6 s; com etiqueta, 0,35 s |
 | Tabela JSONL de 43 mil linhas | 3,4 s (streaming) |

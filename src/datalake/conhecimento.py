@@ -461,23 +461,30 @@ async def etiquetas_de(conn: AsyncConnection, nomes: list[str]) -> dict[str, lis
     return saida
 
 
-async def contar_etiquetas(conn: AsyncConnection) -> list[dict[str, Any]]:
-    linhas = await conn.execute(
-        select(etiquetas.c.etiqueta, func.count().label("entidades"))
-        .group_by(etiquetas.c.etiqueta)
-        .order_by(etiquetas.c.etiqueta)
-    )
+async def contar_etiquetas(
+    conn: AsyncConnection, limite: int = 500, depois_de: str = ""
+) -> dict[str, Any]:
+    linhas = (
+        await conn.execute(
+            select(etiquetas.c.etiqueta, func.count().label("entidades"))
+            .where(etiquetas.c.etiqueta > depois_de)
+            .group_by(etiquetas.c.etiqueta)
+            .order_by(etiquetas.c.etiqueta)
+            .limit(limite + 1)
+        )
+    ).all()
     clientes: dict[str, list[str]] = {}
     for c, r in (await conn.execute(select(visoes.c.cliente, visoes.c.etiqueta))).all():
         clientes.setdefault(r, []).append(c)
-    return [
+    itens = [
         {
             "etiqueta": r.etiqueta,
             "entidades": r.entidades,
             "clientes": sorted(clientes.get(r.etiqueta, [])),
         }
-        for r in linhas.all()
+        for r in linhas[:limite]
     ]
+    return {"etiquetas": itens, "proximo": itens[-1]["etiqueta"] if len(linhas) > limite else None}
 
 
 async def definir_visao(conn: AsyncConnection, cliente: str, etiqueta: str, ativa: bool) -> None:

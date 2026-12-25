@@ -2,6 +2,8 @@
 
 - Antes de mudar qualquer comportamento, leia `docs/decisoes.md`. Se a mudança contraria uma
   decisão, proponha um item novo que a substitua; não altere o comportamento em silêncio.
+- Vai testar o serviço ou propor melhoria? Leia `docs/recusadas.md` e não repita o que está lá, a não ser que o
+  “rever quando” tenha acontecido. Recusou uma sugestão? Acrescente a linha.
 - Documentação, mensagens e nomes do domínio em português.
 - Mudança de esquema: só com migration Alembic nova em `src/datalake/migrations/versions/`
   (o teste `test_schema_matches_migrations` precisa passar).

@@ -185,8 +185,9 @@ class ProcessoAchado(BaseModel):
 class AchadosNosTextos(BaseModel):
     q: str
     palavras: list[str]
-    candidatos: int = Field(
-        description="processos que têm as palavras, mesmo que em textos diferentes"
+    candidatos: int | None = Field(
+        description="processos que têm as palavras, mesmo que em textos diferentes; pode vir nulo "
+        "da segunda página em diante"
     )
     itens: list[ProcessoAchado]
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")

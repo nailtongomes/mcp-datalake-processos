@@ -54,6 +54,7 @@ Object.assign(OPERACAO, {
     const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
     op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc(t.estado)}</span>
         <button class="mini" data-op="saude">atualizar</button></div>
+      ${memoriaHtml(t.infra.memoria)}
       <h3>Processo de controle por fonte</h3>
       <p class="apagado">Um processo que você conhece, recapturado todo dia. Se ele deixar de sair como sempre, a página da fonte pode ter mudado.</p>
       ${controles.map((c) => `<div class="grupo${c.problemas.length ? " gravidade-alta" : ""}"><b>${esc(c.fonte)}</b> <span class="chip ${c.problemas.length ? "conflito" : c.situacao === "ok" ? "confirmado" : ""}">${esc(CONTROLE[c.situacao])}</span> <a href="#" data-processo="${esc(c.numero)}">${esc(c.numero)}</a>

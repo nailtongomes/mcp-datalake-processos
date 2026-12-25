@@ -1,7 +1,7 @@
 # Produção na VPS com a imagem publicada no GHCR (D-44). Na pasta deploy/:
 #   cp .env.example .env   (preencha tokens e DATALAKE_DOMINIO)
 #   docker compose -f compose.producao.yaml --profile https up -d
-# Atualização automática: deploy/atualizar.sh no cron (ver README, "Produção").
+# Atualizar: à mão, como está em docs/curador.md (D-224).
 name: datalake
 
 services:

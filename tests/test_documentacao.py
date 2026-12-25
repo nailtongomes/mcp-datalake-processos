@@ -58,7 +58,7 @@ def test_cada_documento_tem_dono() -> None:
     """Guia de uma versão só envelhece sem ninguém ver: o texto novo entra num destes (D-192)."""
     assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {
         *("cliente", "curador", "agentes", "desenvolver"),
-        *("api", "ferramentas", "decisoes", "versoes"),
+        *("api", "ferramentas", "decisoes", "recusadas", "versoes"),
     }
 
 
@@ -67,3 +67,22 @@ def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
     for guia in ("cliente", "curador", "agentes", "desenvolver"):
         texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
         assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200
+
+
+def test_sugestao_recusada_diz_o_motivo_e_quando_rever() -> None:
+    """Sem a condição, a recusa vira para sempre; sem o motivo, volta no próximo teste (D-224)."""
+    decisoes = (RAIZ / "docs/decisoes.md").read_text(encoding="utf-8")
+    texto = (RAIZ / "docs/recusadas.md").read_text(encoding="utf-8")
+    linhas = [
+        [c.strip() for c in linha.strip("|").split("|")]
+        for linha in texto.splitlines()
+        if linha.startswith("|") and not linha.startswith(("|---", "| Sugestão "))
+    ]
+    assert len(linhas) >= 20
+    for linha in linhas:
+        assert len(linha) == 4 and all(linha), linha
+        citadas = re.findall(r"D-\d+", linha[3])
+        assert citadas and all(f"**{d}. " in decisoes for d in citadas), linha
+    nomes = [linha[0].casefold() for linha in linhas]
+    assert len(nomes) == len(set(nomes))
+    assert "docs/recusadas.md" in (RAIZ / "CLAUDE.md").read_text(encoding="utf-8")

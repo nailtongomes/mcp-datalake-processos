@@ -33,7 +33,7 @@ from datalake.isolamento import AvaliacaoInterrompida, Isolado
 from datalake.servicos import Servicos
 from datalake.telemetria import _disco
 
-from .conftest import TOKENS, Cliente, cabecalho
+from .conftest import TOKENS, Cliente, cabecalho, desfazer_0028
 from .test_descoberta import _capa
 from .test_esteira import CNJ, HTML, _cnj
 from .test_estresse import Servico
@@ -82,6 +82,7 @@ def test_a_data_que_ja_tinha_entrado_e_corrigida(settings: Settings, tmp_path: P
         assert "ANTIGA" in str(antes) and "NOVA" not in str(antes)
     with sqlite3.connect(banco) as conn:
         conn.execute("UPDATE alembic_version SET version_num = '0024'")
+        desfazer_0028(conn)
         conn.execute("DROP TABLE lacunas")  # criada pela 0026
         conn.execute("DROP TABLE webhooks")  # e o que a 0027 cria
         conn.execute("ALTER TABLE eventos DROP COLUMN silencioso")

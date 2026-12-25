@@ -123,7 +123,7 @@ async function iniciar() {
     $("tem").value = atualTem;
   } catch (e) { /* papel sem acesso às análises */ }
   try {
-    const { etiquetas } = await api("/v1/etiquetas");
+    const { etiquetas } = await api("/v1/etiquetas?limite=1000"); // sugestões do campo: passou disso, basta digitar
     $("etiquetasConhecidas").innerHTML = etiquetas.map((e) =>
       `<option value="${esc(e.etiqueta)}">${esc(e.etiqueta)} (${e.entidades}${e.clientes.length ? " · " + esc(e.clientes.join(", ")) : ""})</option>`).join("");
   } catch (e) { erro(e); }

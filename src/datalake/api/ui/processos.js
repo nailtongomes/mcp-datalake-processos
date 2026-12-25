@@ -3,8 +3,7 @@
 async function pendencias() {
   erro();
   try {
-    const { grupos } = await api("/v1/grupos?estado=aberto");
-    $("grupos").innerHTML = grupos.length ? grupos.map((g) => `
+    await emPaginas($("grupos"), comInicio("/v1/grupos?estado=aberto&limite=50"), ({grupos}) => grupos.length ? grupos.map((g) => `
       <div class="grupo" data-grupo="${g.id}">
         <div><b>grupo #${g.id}</b> <span class="chip conflito">${esc(g.motivo)}</span> <span class="chip">${esc(g.fonte)}</span> <span class="chip">${esc(g.tipo)}</span> <span class="chip">${esc(g.formato)}</span></div>
         <div class="apagado">${g.itens} item(ns) parado(s) · há ${idade(g.idade_seconds)}${g.reaberturas ? ` · reaberto ${g.reaberturas}x` : ""}</div>
@@ -12,7 +11,7 @@ async function pendencias() {
         ${g.exemplo ? `<div class="texto" style="max-height:90px">${esc(g.exemplo.trecho || "")}</div>` : ""}
         <div class="alt">${g.exemplo ? `<button class="mini" data-exemplo="${g.exemplo.id}" data-grupo="${g.id}">ver amostra completa</button>` : ""}
           <button class="mini" data-reprocessar="${g.id}">reprocessar (após script novo)</button></div>
-      </div>`).join("") : '<p class="apagado">Nenhum formato pendente: tudo o que chegou foi padronizado.</p>';
+      </div>`).join("") : '<p class="apagado">Nenhum formato pendente: tudo o que chegou foi padronizado.</p>');
   } catch (e) { erro(e); }
 }
 

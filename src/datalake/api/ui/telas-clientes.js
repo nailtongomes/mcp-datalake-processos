@@ -241,8 +241,9 @@ Object.assign(OPERACAO, {
       const nov = ev.target.closest("[data-novidades]");
       if (nov) {
         try {
-          const r = await api("/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {})}));
-          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3>${r.itens.map(novidade).join("") || `<p class="apagado">nada novo</p>`}</div>`);
+          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3><div id="kNovidades"></div></div>`);
+          await emPaginas($("kNovidades"), (antes) => "/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {}), ...(antes ? {antes_de: antes} : {})}),
+            (r, primeira) => r.itens.map(novidade).join("") || (primeira ? `<p class="apagado">nada novo</p>` : ""), {cursor: (r) => r.anterior, rotulo: "mais antigas"});
           $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
         } catch (e) { erro(e); }
       }

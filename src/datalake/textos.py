@@ -176,7 +176,8 @@ async def buscar(
     """Processos em que as palavras aparecem no mesmo texto, do mais recente para o mais antigo.
 
     ``proximo`` é o ``inicio`` da página seguinte. ``candidatos`` conta os processos que têm as
-    palavras em algum lugar; em parte deles elas estão em textos diferentes e eles não aparecem."""
+    palavras em algum lugar; em parte deles elas estão em textos diferentes e eles não aparecem.
+    Da segunda página em diante só vem se já estiver na mão: contar custa caro (D-222)."""
     lista = termos(q)
     if not lista:
         raise ValueError("diga ao menos uma palavra para procurar")
@@ -194,13 +195,18 @@ async def buscar(
     base = Filtro(etiqueta=etiqueta, novidades_desde=None if onde == "arquivos" else desde).aplicar(
         select(entidades.c.entidade).where(entidades.c.entidade.in_(com_palavras)), cliente
     )
-    total = (await conn.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
     ordem = base.order_by(entidades.c.ultimo_evento.desc().nulls_last(), entidades.c.entidade)
-    nomes = list((await conn.execute(ordem.offset(inicio).limit(LIDOS))).scalars())
+    nomes = list((await conn.execute(ordem.offset(inicio).limit(LIDOS + 1))).scalars())
+    total: int | None = inicio + len(nomes)
+    if len(nomes) > LIDOS:
+        contar = select(func.count()).select_from(base.subquery())
+        total = (await conn.execute(contar)).scalar_one() if not inicio else None
+    elif not nomes and inicio:
+        total = None  # passou do fim: daqui não dá para saber quantos são
     padroes = _padroes(lista)
     itens: list[dict[str, Any]] = []
     lidos = 0
-    for nome in nomes:
+    for nome in nomes[:LIDOS]:
         if len(itens) == limite:
             break
         lidos += 1
@@ -232,11 +238,10 @@ async def buscar(
                 "total": quantos,
             }
         )
-    seguinte = inicio + lidos
     return {
         "q": q,
         "palavras": lista,
         "candidatos": total,
         "itens": itens,
-        "proximo": seguinte if seguinte < total else None,
+        "proximo": inicio + lidos if lidos < len(nomes) else None,
     }

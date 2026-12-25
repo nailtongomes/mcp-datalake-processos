@@ -14,12 +14,14 @@ async function conflitosEmLote(depois) {
     return `<label class="opcao"><input type="radio" name="cf${i}" value="${j}" ${sugerido && c.sugestao.certeza === "alta" ? "checked" : ""} ${curador ? "" : "disabled"}> ${esc(fmt(v.valor))} <span class="apagado">${esc(v.fontes.join(", "))}</span>${sugerido ? ` <span class="chip ${c.sugestao.certeza === "alta" ? "confirmado" : ""}" title="${esc(c.sugestao.motivo)}">sugestão · certeza ${esc(c.sugestao.certeza)}</span>` : ""}</label>`;
   }).join("");
   det(`<div class="cartao"><h2>Conflitos</h2>
-    ${(r.padroes || []).filter((p) => p.processos > 2).map((p) => `<p class="apagado">${esc(p.campo)}: ${esc(p.fontes.join(" × "))} discordam em ${p.processos} processos. Repetição pede correção de script.</p>`).join("")}
+    <div id="cfPadroes"></div>
     ${r.itens.map((c, i) => `<div class="grupo"><b>${esc(c.campo)}</b> <button class="mini" data-abrir="${esc(c.entidade)}">${esc(c.entidade)}</button>${opcoes(c, i)}</div>`).join("") || '<p class="apagado">Nenhum conflito em aberto.</p>'}
     ${curador && r.itens.length ? '<p><input id="cfMotivo" size="40" maxlength="500" placeholder="motivo (fica na auditoria)"> <button class="primario" id="cfAplicar">Decidir os marcados</button></p>' : ""}
     ${r.proximo ? '<button class="mini" id="cfMais">próximos</button>' : ""}</div>`);
   document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
   if ($("cfMais")) $("cfMais").onclick = () => conflitosEmLote(r.proximo).catch(erro);
+  // À parte: abre milhares de fichas, e a lista não precisa esperar por isto.
+  if (!depois && r.itens.length) api("/v1/conflitos/padroes").then(({padroes}) => { if ($("cfPadroes")) $("cfPadroes").innerHTML = padroes.filter((p) => p.processos > 2).map((p) => `<p class="apagado">${esc(p.campo)}: ${esc(p.fontes.join(" × "))} discordam em ${p.processos} processos. Repetição pede correção de script.</p>`).join(""); }).catch(erro);
   if ($("cfAplicar")) $("cfAplicar").onclick = async () => {
     erro();
     const itens = r.itens.flatMap((c, i) => { const m = document.querySelector(`input[name="cf${i}"]:checked`); return m ? [{entidade: c.entidade, campo: c.campo, valor: c.valores[+m.value].valor}] : []; });
@@ -36,8 +38,8 @@ async function conflitosEmLote(depois) {
 }
 
 // Parser novo leria menos do que a ficha tem (D-149): o curador vê o que sai e decide uma vez.
-async function fichasEmEspera() {
-  const r = await api("/v1/reanalises/em-espera?limite=50");
+async function fichasEmEspera(inicio = 0) {
+  const r = await api("/v1/reanalises/em-espera?limite=50&inicio=" + inicio);
   const curador = eu.papel === "curador"; const s = r.sem_captura;
   det(`${r.total ? `<div class="cartao"><h2>O que o parser novo tiraria</h2>
     <p class="apagado">Um parser mudou e, relidas, estas fichas ficariam sem algum dado. Pode ser limpeza (duplicata, advogado listado como parte) ou perda de verdade. O resto já foi atualizado.</p>
@@ -48,7 +50,8 @@ async function fichasEmEspera() {
       <p class="apagado">Sem marcar nenhuma, ${r.total > 1 ? `vale para as ${r.total} fichas` : "vale para a ficha acima"}.</p>` : ""}</div>` : ""}
     ${s.total ? `<div class="cartao"><h3>Sem a captura original</h3><p>${s.total} ficha(s) vieram de um parser antigo e o original já foi apagado. Só uma captura nova as atualiza.</p>
       <p>${s.entidades.map((e) => `<button class="mini" data-abrir="${esc(e)}">${esc(e)}</button>`).join(" ")}</p></div>` : ""}
-    ${r.total || s.total ? "" : '<p class="apagado">Nenhuma ficha esperando.</p>'}`);
+    ${r.total || s.total ? "" : '<p class="apagado">Nenhuma ficha esperando.</p>'}${r.proximo ? '<button class="mini" id="reMais">próximas</button>' : ""}`);
+  if ($("reMais")) $("reMais").onclick = () => fichasEmEspera(r.proximo).catch(erro);
   document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
   document.querySelectorAll("[data-releitura]").forEach((b) => b.onclick = async () => {
     erro();
@@ -104,8 +107,8 @@ function sugestoesDaIA(pareceres) {
 // O prazo como está escrito na publicação; o vencimento não é calculado (D-157).
 const prazosDe = (i) => i.prazos.map((p) => `<div><b>${esc(p.prazo)}</b>${p.para ? `, para ${esc(p.para)}` : ""}<div class="alt apagado">“${esc(p.trecho)}”</div></div>`).join("");
 const intimados = (i) => i.intimados.length ? `<div class="apagado">intimados: ${esc(i.intimados.slice(0, 4).join("; "))}</div>` : "";
-const listaDeIntimacoes = (r) => r.itens.map((i) => `<div class="campo"><div><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div class="apagado">${esc(i.data || "sem data")}</div></div><div>${prazosDe(i)}${intimados(i)}</div></div>`).join("")
-  + (r.proximo ? `<p class="apagado">e mais ${r.processos - r.proximo} processo(s)</p>` : "") || '<p class="apagado">Nenhuma publicação com prazo escrito neste período.</p>';
+const listaDeIntimacoes = (r, primeira = true) => r.itens.map((i) => `<div class="campo"><div><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div class="apagado">${esc(i.data || "sem data")}</div></div><div>${prazosDe(i)}${intimados(i)}</div></div>`).join("")
+  || (primeira ? '<p class="apagado">Nenhuma publicação com prazo escrito neste período.</p>' : "");
 const AVISO_PRAZO = "O prazo é o que está escrito na publicação. Confira o vencimento nos autos.";
 function intimacoesDaFicha(itens) {
   if (!(itens || []).length) return "";
@@ -124,7 +127,7 @@ function umaAudiencia(a) {
   return `<div class="campo"><div><b>${esc(a.data.split("-").reverse().join("/"))}${a.hora ? ` ${esc(a.hora)}` : ""}</b>${a.numero ? `<div><a href="#" data-abrir="${esc(a.numero)}">${esc(a.numero)}</a></div>` : ""}</div><div><span class="chip ${COR_AUDIENCIA[a.situacao] || ""}">${esc(a.situacao.replace("nao_", "não "))}${a.para ? ` para ${esc(a.para)}` : a.era ? `, era ${esc(a.era)}` : ""}</span> ${esc([a.tipo, a.modo, a.local].filter(Boolean).join(" · "))}${link}
     <div class="alt apagado">${esc(a.dito_em)}: “${esc(a.trecho)}”</div></div></div>`;
 }
-const listaDeAudiencias = (r) => r.itens.map(umaAudiencia).join("") + (r.proximo ? `<p class="apagado">e mais ${r.total - r.proximo}</p>` : "") || '<p class="apagado">Nenhuma audiência neste período.</p>';
+const listaDeAudiencias = (r, primeira = true) => r.itens.map(umaAudiencia).join("") || (primeira ? '<p class="apagado">Nenhuma audiência neste período.</p>' : "");
 const audienciasDaFicha = (itens) => (itens || []).length ? `<div class="cartao"><h3>Audiências (${itens.length})</h3>${itens.map(umaAudiencia).join("")}</div>` : "";
 // O recurso, a origem, o apenso (D-159).
 function processosLigados(ligados) {

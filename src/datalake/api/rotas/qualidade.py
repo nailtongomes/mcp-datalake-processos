@@ -38,13 +38,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         fonte: str | None = Query(None, max_length=120, description="só esta fonte"),
         etiqueta: str | None = Query(None, max_length=800),
         limite: int = Query(50, ge=1, le=1000),
+        inicio: int = Query(0, ge=0, le=1_000_000, description="o ``proximo`` recebido"),
         _: Identidade = operacao,
     ) -> dict[str, Any]:
         """Processos em que uma fonte mostra um trecho de andamentos e a outra não: a captura veio
         cortada (D-171). Para pedir de novo: ``POST /v1/pedidos:lote`` com ``incompletas``."""
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            return await consultas.fontes_incompletas(conn, fonte, etiqueta, limite)
+            return await consultas.fontes_incompletas(conn, fonte, etiqueta, limite, inicio=inicio)
 
         return await servicos.db.num_passo(ler)
 
@@ -149,12 +150,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.get("/v1/reanalises/em-espera", tags=["qualidade"])
     async def fichas_em_espera(
-        limite: Annotated[int, Query(ge=1, le=500)] = 50, _: Identidade = ia
+        limite: Annotated[int, Query(ge=1, le=500)] = 50,
+        inicio: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+        _: Identidade = ia,
     ) -> dict[str, Any]:
         """Fichas que a releitura com parser novo não atualizou sozinha, porque sairia algum dado
         delas, e as que não têm mais a captura original (D-149)."""
         async with servicos.db.leitura() as conn:
-            return await releitura.pendentes(conn, limite)
+            return await releitura.pendentes(conn, limite, inicio)
 
     @app.post("/v1/reanalises/em-espera", tags=["qualidade"])
     async def decidir_fichas_em_espera(

@@ -26,8 +26,8 @@ Object.assign(OPERACAO, {
       || (podePedir() ? "Nenhum pedido ainda. Busque um número: se não estiver aqui, dá para pedir na hora." : "Este acesso não faz pedidos.");
     $("iMudou").innerHTML = diaEmGrupos(mudou, 5);
     $("iMudou").classList.remove("apagado");
-    $("iAudiencias").innerHTML = listaDeAudiencias(agenda);
-    $("iPrazos").innerHTML = listaDeIntimacoes(prazos); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
+    await emPaginas($("iAudiencias"), comInicio("/v1/audiencias?limite=5"), listaDeAudiencias, {pagina: agenda});
+    await emPaginas($("iPrazos"), comInicio("/v1/intimacoes?limite=5"), listaDeIntimacoes, {pagina: prazos}); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
   },
 
   async faltas() {
@@ -35,9 +35,10 @@ Object.assign(OPERACAO, {
       <div class="filtros"><input id="ftEtiqueta" list="etiquetasConhecidas" placeholder="etiqueta (vazio: a base toda)" size="28"><button id="ftVer">Ver</button></div><div id="ftLista"></div><div id="ftCortadas"></div>`);
     const carregar = async () => {
       const etiqueta = $("ftEtiqueta").value.trim();
-      const c = await api("/v1/qualidade/conferencia?limite=20" + (etiqueta ? "&etiqueta=" + encodeURIComponent(etiqueta) : ""));
-      $("ftCortadas").innerHTML = `<h3>Capturas cortadas</h3><p class="apagado">Outra fonte do mesmo processo mostra andamentos que faltam nesta, em sequência.</p>` + (c.total ? `<p>${Object.entries(c.fontes).map(([f, n]) => `<button class="mini" data-cortada="${esc(f)}">pedir de novo a ${esc(f)} (${n})</button>`).join(" ")}</p>
-        ${c.itens.map((i) => `<div class="campo"><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div>${esc(i.resumo)}</div></div>`).join("")}${c.total > c.itens.length ? `<p class="apagado">e mais ${c.total - c.itens.length}</p>` : ""}` : '<p class="apagado">Nenhuma: onde há duas fontes, elas batem.</p>');
+      const cortadas = comInicio("/v1/qualidade/conferencia?limite=20" + (etiqueta ? "&etiqueta=" + encodeURIComponent(etiqueta) : ""));
+      const c = await api(cortadas(null));
+      $("ftCortadas").innerHTML = `<h3>Capturas cortadas</h3><p class="apagado">Outra fonte do mesmo processo mostra andamentos que faltam nesta, em sequência.</p>` + (c.total ? `<p>${Object.entries(c.fontes).map(([f, n]) => `<button class="mini" data-cortada="${esc(f)}">pedir de novo a ${esc(f)} (${n})</button>`).join(" ")}</p><div id="ftFichas"></div>` : '<p class="apagado">Nenhuma: onde há duas fontes, elas batem.</p>');
+      if (c.total) await emPaginas($("ftFichas"), cortadas, (r) => r.itens.map((i) => `<div class="campo"><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div>${esc(i.resumo)}</div></div>`).join(""), {pagina: c});
       const f = await api("/v1/faltas" + (etiqueta ? "?etiqueta=" + encodeURIComponent(etiqueta) : ""));
       $("ftLista").innerHTML = `<p>${f.processos} processo(s) · ${f.minimas} só com o número ou pouco mais</p>
         <table><thead><tr><th>Dado</th><th>Sem ele</th><th>Vale pedir</th><th></th></tr></thead><tbody>${f.itens.map((i) => `<tr><td>${esc(i.o_que)}</td><td>${i.processos}</td><td>${i.da_para_pedir}</td>
@@ -124,21 +125,23 @@ Object.assign(OPERACAO, {
       <div class="cartao"><h3>Audiências <select id="evAgenda" aria-label="Período"><option value="30">dos próximos 30 dias</option><option value="7">dos próximos 7 dias</option><option value="180">dos próximos 6 meses</option></select></h3><div id="evAudiencias">Carregando…</div></div>
       <div class="cartao"><h3>Intimações com prazo <select id="evDias" aria-label="Período"><option value="15">dos últimos 15 dias</option><option value="30">dos últimos 30 dias</option><option value="90">dos últimos 90 dias</option></select></h3><p class="apagado">${AVISO_PRAZO}</p><div id="evPrazos">Carregando…</div></div>
       <h3>Tudo, em ordem</h3><div class="filtros"><select id="evTipo"><option value="">tudo</option>${Object.entries(EVENTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="evEntidade" placeholder="CNJ" size="24"><input id="evEtiqueta" placeholder="etiqueta" size="14">
-      <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p class="apagado">Os 100 mais recentes; filtre por tipo, CNJ ou etiqueta para ir mais fundo.</p>`);
-    let itens = [];
-    const carregar = async () => {
-      const p = new URLSearchParams({recentes: "true", limite: "100"});
-      for (const [id, k] of [["evTipo", "tipo"], ["evEntidade", "entidade"], ["evEtiqueta", "etiqueta"]]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
-      itens = (await api("/v1/eventos?" + p)).itens;
+      <button id="evBuscar">Filtrar</button></div><table><thead><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Alvo</th></tr></thead><tbody id="evLista"></tbody></table><p><button class="mini" id="evMais" hidden>mais antigos</button></p>`);
+    let itens = [], anterior = null, p = null;
+    const carregar = async (antes) => { // continuar usa o filtro da lista na tela, não o que está sendo digitado
+      if (antes) p.set("antes_de", antes); else p = new URLSearchParams({recentes: "true", limite: "100"});
+      if (!antes) for (const [id, k] of [["evTipo", "tipo"], ["evEntidade", "entidade"], ["evEtiqueta", "etiqueta"]]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
+      const r = await api("/v1/eventos?" + p);
+      itens = antes ? [...itens, ...r.itens] : r.itens; anterior = r.anterior; $("evMais").hidden = !anterior;
       $("evLista").innerHTML = itens.map((e, i) => `<tr class="linha" data-ev="${i}"><td>${e.id}</td><td class="apagado">${data(e.quando)}</td><td><span class="chip" title="${esc(e.tipo)}">${esc(EVENTO[e.tipo] || e.tipo)}</span></td><td>${esc(e.entidade || e.pessoa || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nada novo.</td></tr>`;
     };
     $("evBuscar").onclick = () => carregar().catch(erro);
+    $("evMais").onclick = () => carregar(anterior).catch(erro);
     $("evLista").onclick = (ev) => { const tr = ev.target.closest("[data-ev]"); if (tr) { const e = itens[+tr.dataset.ev]; det(`<div class="cartao"><h3>${esc(EVENTO[e.tipo] || e.tipo)} · ${data(e.quando)}</h3>${e.entidade ? `<p><a href="#" data-abrir="${esc(e.entidade)}">abrir ${esc(e.entidade)}</a></p>` : ""}${json(e.detalhes)}</div>`); } };
     const resumir = async () => { const alvo = $("evResumo"); const dia = await api("/v1/eventos/resumo?limite=20&horas=" + $("evPeriodo").value); alvo.innerHTML = diaEmGrupos(dia, 20); alvo.classList.remove("apagado"); };
     $("evPeriodo").onchange = () => resumir().catch(erro);
-    const intimar = async () => { const alvo = $("evPrazos"); const r = await api("/v1/intimacoes?limite=20&dias=" + $("evDias").value); alvo.innerHTML = listaDeIntimacoes(r); };
+    const intimar = async () => { await emPaginas($("evPrazos"), comInicio("/v1/intimacoes?limite=20&dias=" + $("evDias").value), listaDeIntimacoes); };
     $("evDias").onchange = () => intimar().catch(erro);
-    const agendar = async () => { const alvo = $("evAudiencias"); alvo.innerHTML = listaDeAudiencias(await api("/v1/audiencias?dias=" + $("evAgenda").value)); };
+    const agendar = async () => { await emPaginas($("evAudiencias"), comInicio("/v1/audiencias?limite=20&dias=" + $("evAgenda").value), listaDeAudiencias); };
     $("evAgenda").onchange = () => agendar().catch(erro);
     $("evResumo").onclick = $("evPrazos").onclick = $("evAudiencias").onclick = (ev) => { const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); abrir(a.dataset.abrir); } };
     await Promise.all([carregar(), resumir(), intimar(), agendar()]);

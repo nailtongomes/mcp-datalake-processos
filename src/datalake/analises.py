@@ -49,7 +49,18 @@ from .conhecimento import (
 from .consolidacao import comparavel, normalizar, sem_acento
 from .db import Database
 from .pessoas import POLOS, entidades_com
-from .schema import CAPTURA_PARCIAL, brutos, entidades, etiquetas, limpos, so_os, visoes
+from .schema import (
+    CAPTURA_PARCIAL,
+    COM_CONFLITO,
+    TRIBUNAL,
+    brutos,
+    entidades,
+    etiquetas,
+    indexado,
+    limpos,
+    so_os,
+    visoes,
+)
 
 _INDICADOR = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 _CNJ_SOLTO = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
@@ -158,11 +169,7 @@ class Filtro:
         # Filtros seletivos vão por subconsulta: assim o SQLite usa o índice do filtro e
         # não varre a base inteira na ordem do CNJ (300 mil processos: 600 ms -> 0 ms).
         if self.conflitos:
-            consulta = consulta.where(
-                entidades.c.entidade.in_(
-                    select(entidades.c.entidade).where(entidades.c.conflitos > 0)
-                )
-            )
+            consulta = consulta.where(so_os(COM_CONFLITO))
         if self.fonte:
             consulta = consulta.where(
                 func.instr(func.json(entidades.c.fontes), f'"{self.fonte}"') > 0
@@ -216,7 +223,7 @@ class Filtro:
             return func.json_extract(entidades.c.resumo, f"$.campos.{nome}")
 
         if self.tribunal:
-            consulta = consulta.where(func.upper(campo("tribunal")) == self.tribunal.upper())
+            consulta = consulta.where(indexado(TRIBUNAL) == self.tribunal.upper())
         if self.classe:
             consulta = consulta.where(
                 func.instr(func.lower(campo("classe")), self.classe.lower()) > 0

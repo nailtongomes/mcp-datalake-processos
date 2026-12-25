@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import sqlite3
+from typing import Any
+
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import func, select, text
+from sqlalchemy import Engine, event, func, select, text
 
 from datalake.config import Settings
 from datalake.db import (
@@ -127,7 +131,9 @@ def test_0024_refaz_as_tabelas_sem_perder_nada(settings: Settings) -> None:
         with engine.begin() as conn:
             assert conn.execute(text(f"SELECT {campos} FROM entidades")).all() == antes
             agora = conn.execute(text("SELECT id, dados, script, bruto_id FROM limpos")).all()
-            assert agora == limpo and nomes <= set(conn.execute(objetos).scalars())
+            # A 0028 trocou este índice por um menor; os outros têm de estar todos lá.
+            restam = nomes - {"ix_entidades_conflitos"}
+            assert agora == limpo and restam <= set(conn.execute(objetos).scalars())
             colunas = [c[1] for c in conn.execute(text("PRAGMA table_info(entidades)"))]
             assert colunas[-1] == "consolidado"
             assert conn.execute(achar).scalars().all() == [2]
@@ -160,3 +166,51 @@ def test_contagens_do_dia_usam_o_indice(settings: Settings) -> None:
                 assert indice in str(plano), (indice, plano)
     finally:
         engine.dispose()
+
+
+ESCRITAS = {"CREATE", "DROP", "ALTER", "INSERT", "UPDATE", "DELETE"}
+
+
+@pytest.mark.parametrize("de", ["0023", "0027"])
+def test_cair_no_meio_da_migracao_nao_deixa_metade(settings: Settings, de: str) -> None:
+    """Uma queda em qualquer comando volta tudo, e a subida seguinte termina o serviço (D-225)."""
+
+    class Queda(BaseException):
+        pass
+
+    def retrato() -> list[Any]:
+        with sqlite3.connect(str(settings.arquivo_banco)) as conn:
+            versao = conn.execute("SELECT version_num FROM alembic_version").fetchall()
+            return (
+                versao
+                + conn.execute("SELECT name, sql FROM sqlite_master ORDER BY type, name").fetchall()
+            )
+
+    restam = 0
+
+    def cair(_c: Any, _cur: Any, sql: str, *_: Any) -> None:
+        nonlocal restam
+        if (
+            sql.strip()
+            .upper()
+            .startswith(("CREATE", "DROP", "ALTER", "INSERT", "UPDATE", "DELETE"))
+        ):
+            restam -= 1
+            if restam < 0:
+                raise Queda
+
+    migrate(settings, de)
+    antes = retrato()
+    event.listen(Engine, "before_cursor_execute", cair)
+    try:
+        for comando in range(1, 500):
+            restam = comando
+            try:
+                migrate(settings)
+            except Queda:
+                assert retrato() == antes, f"sobrou metade no comando {comando}"
+            else:
+                break
+    finally:
+        event.remove(Engine, "before_cursor_execute", cair)
+    assert comando > 5 and current_revision(settings) == head_revision(settings)
