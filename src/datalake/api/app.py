@@ -244,7 +244,13 @@ def create_app(
             tarefa.add_done_callback(anotando.discard)
         return resposta
 
-    app.add_middleware(Porteiro, settings=settings, autenticador=app.state.autenticador)
+    app.add_middleware(
+        Porteiro,
+        settings=settings,
+        autenticador=app.state.autenticador,
+        medidor=medidor,
+        travas=servicos.travas,
+    )
 
     @app.exception_handler(RequestValidationError)
     async def _validacao(request: Request, exc: RequestValidationError) -> Response:

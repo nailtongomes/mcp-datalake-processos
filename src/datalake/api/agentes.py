@@ -455,7 +455,8 @@ def registrar(
                 parados=parados,
                 piorando=piorando,
                 repetidas=await aprendizado.repetidas(conn, bib),
-                configuracao=a_avisar(servicos.settings),
+                configuracao=a_avisar(servicos.settings, app.state.medidor.endereco_errado),
+                travados=servicos.travas.travados(),
                 webhooks=await servicos.webhooks.parados(conn),
             )
             decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])

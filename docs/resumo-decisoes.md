@@ -140,7 +140,11 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Segurança e operação
 
-- Token fraco impede a subida. Há limite por minuto e freio para código errado (D-55, D-77, D-196).
+- Token fraco impede a subida. O curador nunca é barrado por limite (D-55, D-77).
+- O limite é por cliente, somando os acessos dele; as chamadas ao mesmo tempo esperam a vez (D-246).
+- Sem código, o limite é baixo e por endereço, e o corpo é descartado. Código errado em série tem freio (D-196, D-246).
+- O Caddy decide o endereço de quem chama e entrega um só ao serviço (D-246).
+- Quem copia a base em lote é travado até o curador liberar. A própria carteira não conta (D-247).
 - Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
 - As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).
 - O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza (D-241).

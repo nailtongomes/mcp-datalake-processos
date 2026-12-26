@@ -36,6 +36,7 @@ class QuemSou(BaseModel):
     expira_em: int | None = None
     dias_restantes: int | None = None
     aviso: str | None = None
+    travado: str | None = None
 
 
 class Previsao(BaseModel):

@@ -119,7 +119,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             if limite_entidades is not None and limite_entidades > 500:
                 raise ValueError("md: até 500 fichas por chamada (retome com depois_de)")
             limite_entidades = limite_entidades or 50
-        fluxo = analises.fichas(servicos.db, filtro, depois_de, limite_entidades, escopo)
+        fluxo = servicos.travas.acompanhar(
+            ident.cliente if ident.geral else None,
+            analises.fichas(servicos.db, filtro, depois_de, limite_entidades, escopo),
+        )
         await auditar(servicos, ident, "fichas", formato, {"filtro": sem_vazios(filtro)})
 
         def linha(item: dict[str, Any]) -> str:
@@ -262,7 +265,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         direto no Excel em português. Em streaming: 30 mil linhas sem segurar memória."""
         filtro.validar()
         cols = Colunas(servicos.biblioteca, lista_param(campos), parte, evidencias)
-        fluxo = analises.linhas(servicos.db, filtro, cols, ident.escopo, limite=limite)
+        fluxo = servicos.travas.acompanhar(
+            ident.cliente if ident.geral else None,
+            analises.linhas(servicos.db, filtro, cols, ident.escopo, limite=limite),
+        )
         await auditar(
             servicos, ident, "tabela", formato, {"filtro": sem_vazios(filtro), "parte": parte}
         )

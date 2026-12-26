@@ -24,6 +24,7 @@ from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
 from .schema import auditoria, scripts
 from .schema import propostas as tabela_propostas
+from .travas import Travas
 from .webhooks import Despachante
 
 log = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ class Servicos:
         self._refazendo: asyncio.Task[int] | None = None
         self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
         self.webhooks = Despachante(self.db, settings)
+        self.travas = Travas(self.db, settings.processos_por_dia)
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,
@@ -95,6 +97,7 @@ class Servicos:
     async def iniciar(self) -> dict[str, Any]:
         await asyncio.to_thread(migrate, self.settings)
         await self.recuperar_publicacao()
+        await self.travas.carregar()
         async with self.db.escrita() as conn:
             await atualizacao.registrar(conn)
         return await self.recarregar_biblioteca()

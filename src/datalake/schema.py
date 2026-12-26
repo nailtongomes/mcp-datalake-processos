@@ -644,6 +644,17 @@ usos = Table(
     Column("erros", Integer, nullable=False),
 )
 
+# Cliente travado por extração em lote ou insistência, ou com a trava desligada (D-247).
+travas = Table(
+    "travas",
+    metadata,
+    Column("cliente", String(80), primary_key=True),
+    Column("desligada", Integer, nullable=False),  # 1: o curador disse que é uso normal
+    Column("desde", Float),  # NULL: não está travado
+    Column("motivo", String(20)),  # extracao, insistencia
+    Column("detalhes", String(300)),
+)
+
 referencias = Table(
     "referencias",
     metadata,

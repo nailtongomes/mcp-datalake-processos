@@ -45,7 +45,7 @@ def test_token_fraco_nao_sobe(entrada: str) -> None:
 def test_token_bom_e_padroes(settings: Settings) -> None:
     assert problema_token("k3Jx9-pQ_2vLm8RtZ0aYwE4sN7bC1dHf") is None
     validar_tokens([f"ia:{TOKENS['ia']}"])
-    assert Settings.model_fields["limite_por_minuto"].default == 600
+    assert Settings.model_fields["limite_por_minuto"].default == 1200
     avisos = {a.codigo for a in verificar_config(settings)}
     assert "sem_teto" not in avisos
     zerado = settings.model_copy(update={"limite_por_minuto": 0, "consulta_sql": ["leitor@*"]})
@@ -65,11 +65,11 @@ def test_configuracao_arriscada_aparece_em_hoje_com_a_correcao(cliente: Cliente)
     assert achado and achado["prioridade"] == 3 and achado["quem_decide"] == "curador"
     correcoes = {e["codigo"]: e["correcao"] for e in achado["exemplos"]}
     assert correcoes == {
-        "sem_teto": "DATALAKE_LIMITE_POR_MINUTO=600",
+        "sem_teto": "DATALAKE_LIMITE_POR_MINUTO=1200",
         "sql_todo_leitor": "DATALAKE_CONSULTA_SQL=ia",
     }
     texto = _ferramenta(cliente, "ia", "o_que_fazer_hoje")
-    assert "DATALAKE_LIMITE_POR_MINUTO=600" in texto and "DATALAKE_AVISOS_ACEITOS" in texto
+    assert "DATALAKE_LIMITE_POR_MINUTO=1200" in texto and "DATALAKE_AVISOS_ACEITOS" in texto
     # Risco aceito sai da fila; a conferência completa continua mostrando.
     s.avisos_aceitos = [*s.avisos_aceitos, *correcoes]
     assert item() is None

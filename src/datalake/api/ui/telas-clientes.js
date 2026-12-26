@@ -118,15 +118,20 @@ Object.assign(OPERACAO, {
 
   async visoes() {
     // Clientes (D-104): um cartão emite o acesso inteiro; a tabela mostra quem lê o quê.
-    const { visoes } = await api("/v1/visoes");
-    const clientes = [...new Set(visoes.map((v) => v.cliente))];
+    const [{ visoes }, { travas }] = await Promise.all([api("/v1/visoes"), api("/v1/travas")]);
+    const clientes = [...new Set([...travas, ...visoes].map((v) => v.cliente))]; // travado vem antes
+    const trava = Object.fromEntries(travas.map((t) => [t.cliente, t]));
+    const botaoTrava = (c, acao, texto, dica) => `<button class="mini" data-trava="${esc(c)}" data-acao="${acao}" title="${dica}">${texto}</button>`;
+    const travados = travas.filter((t) => t.desde).map((t) => `<div class="aviso erro"><b>${esc(t.cliente)} está travado</b> desde ${data(t.desde)}: ${esc(t.detalhes)}. É uso normal? Libere.
+      <div class="filtros" style="margin:8px 0 2px">${botaoTrava(t.cliente, "liberar", "Liberar", "volta a atender e recomeça a conta")}${botaoTrava(t.cliente, "desligar", "Não travar mais este cliente", "o uso normal dele é assim")}</div></div>`).join("");
+    const situacao = (c) => !trava[c] ? "" : trava[c].desde ? '<div><span class="chip conflito">travado</span></div>' : `<div class="apagado">sem trava</div>`;
     const carteiras = await Promise.all(clientes.map((c) => api("/v1/carteira?cliente=" + encodeURIComponent(c)).catch(() => null)));
     const tirar = (c, etiqueta) => `<a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(etiqueta)}" title="tirar este acesso">×</a>`;
-    op(`<table><thead><tr><th>Cliente</th><th>Processos</th><th>O que enxerga</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
+    op(`${travados}<table><thead><tr><th>Cliente</th><th>Processos</th><th>O que enxerga</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
         const k = carteiras[i] || {etiquetas: [], processos: "?"};
-        return `<tr><td><b>${esc(c)}</b></td><td>${k.processos}</td><td>${k.geral ? `<span class="chip confirmado">visão geral ${tirar(c, "*")}</span>` : ""}${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
+        return `<tr><td><b>${esc(c)}</b>${situacao(c)}</td><td>${k.processos}</td><td>${k.geral ? `<span class="chip confirmado">visão geral ${tirar(c, "*")}</span>` : ""}${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
             ${tirar(c, e.etiqueta)}</span>`).join("")}</td>
-          <td>${k.consulta_sql ? "sim" : "não"}</td><td><button class="mini" data-ver-como="${esc(c)}">ver como cliente</button></td></tr>`;
+          <td>${k.consulta_sql ? "sim" : "não"}</td><td><button class="mini" data-ver-como="${esc(c)}">ver como cliente</button>${!trava[c] ? ` ${botaoTrava(c, "desligar", "não travar", "para quem lê a base em lote por combinação com você")}` : trava[c].desde ? "" : ` ${botaoTrava(c, "ligar", "voltar a vigiar", "trava de novo se ele tirar a base em lote")}`}</td></tr>`;
       }).join("") || `<tr><td colspan="5" class="apagado">Nenhum cliente ainda: crie o primeiro acesso ao lado.</td></tr>`}</tbody></table>
       <details style="margin-top:12px"><summary>Acrescentar uma etiqueta a um cliente</summary>
         <p class="apagado">A mesma etiqueta pode ser de vários clientes: o mesmo processo pode interessar a mais de um (D-71).</p>
@@ -242,6 +247,11 @@ Object.assign(OPERACAO, {
     $("painelOp").onclick = (ev) => {
       const t = ev.target.closest("[data-tirar]");
       if (t) { ev.preventDefault(); if (confirm(t.dataset.etiqueta === "*" ? `Tirar de ${t.dataset.tirar} a visão geral?` : `Tirar de ${t.dataset.tirar} a etiqueta ${t.dataset.etiqueta}?`)) definir(t.dataset.tirar, t.dataset.etiqueta, false); return; }
+      const {trava: de, acao} = ev.target.dataset;
+      if (de) {
+        if (acao === "desligar" && !confirm(`Deixar ${de} ler quantos processos quiser, sem trava?`)) return;
+        enviar("/v1/travas/" + encodeURIComponent(de), {acao}, "PUT").then(() => { trocar("visoes"); }).catch(erro); return;
+      }
       const v = ev.target.closest("[data-ver-como]"); if (v) { comoCliente = v.dataset.verComo; trocar("carteira"); }
     };
   },

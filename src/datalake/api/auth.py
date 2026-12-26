@@ -326,9 +326,35 @@ def _montar(entradas: list[str]) -> list[tuple[bytes, Identidade]]:
     return tokens
 
 
-def _ate_virar() -> dict[str, str]:
+def ate_virar() -> dict[str, str]:
     """As contas são por minuto cheio: quem foi barrado no segundo 50 espera 10, e não 60."""
     return {"Retry-After": str(61 - int(time.time() % 60))}
+
+
+class PorMinuto:
+    """Quanto cada um gastou no minuto cheio de agora. Só memória, com teto de chaves."""
+
+    MAXIMO = 10_000
+
+    def __init__(self) -> None:
+        self._minuto = 0
+        self._usos: Counter[Any] = Counter()
+
+    def n(self, chave: Any) -> int:
+        if (minuto := int(time.time() // 60)) != self._minuto:
+            self._minuto = minuto
+            self._usos.clear()
+        return self._usos.get(chave, 0)
+
+    def somar(self, chave: Any, n: int = 1) -> int:
+        total = self.n(chave) + n
+        if chave in self._usos or len(self._usos) < self.MAXIMO:
+            self._usos[chave] = total
+        return total
+
+
+def rede(ip: str) -> str:
+    return ":".join(ip.split(":")[:4]) if ":" in ip else ip  # IPv6: a rede, não o aparelho
 
 
 class Freio:
@@ -337,31 +363,21 @@ class Freio:
 
     def __init__(self, por_minuto: int) -> None:
         self.por_minuto = por_minuto
-        self._minuto = 0
-        self._erros: Counter[str] = Counter()
+        self.erros = PorMinuto()
         self._bons: set[bytes] = set()
 
-    @staticmethod
-    def _rede(ip: str) -> str:
-        return ":".join(ip.split(":")[:4]) if ":" in ip else ip  # IPv6: a rede, não o aparelho
-
     def conferir(self, ip: str, token: str) -> None:
-        minuto = int(time.time() // 60)
-        if minuto != self._minuto:
-            self._minuto = minuto
-            self._erros.clear()
-        if not self.por_minuto or self._erros[self._rede(ip)] < self.por_minuto:
+        if not self.por_minuto or self.erros.n(rede(ip)) < self.por_minuto:
             return
         if hashlib.sha256(token.encode()).digest() not in self._bons:
             raise HTTPException(
                 429,
                 "muitas tentativas com código errado deste endereço; tente no próximo minuto",
-                headers=_ate_virar(),
+                headers=ate_virar(),
             )
 
     def errou(self, ip: str) -> None:
-        if len(self._erros) < 10_000:
-            self._erros[self._rede(ip)] += 1
+        self.erros.somar(rede(ip))
 
     def entrou(self, token: str) -> None:
         if len(self._bons) >= 5_000:
@@ -438,6 +454,14 @@ class Autenticador:
             self.freio.errou(ip)
         else:
             self.freio.entrou(token)
+        return ident
+
+    async def da_chamada(self, scope: Any) -> Identidade | None:
+        """Quem está chamando. Confere uma vez por requisição: porteiro, rota e MCP perguntam."""
+        if "datalake.acesso" not in scope:
+            token = token_de(scope)
+            scope["datalake.acesso"] = await self.entrar(token, ip_de(scope)) if token else None
+        ident: Identidade | None = scope["datalake.acesso"]
         return ident
 
     async def autenticar(self, token: str) -> Identidade | None:
@@ -555,8 +579,15 @@ def _recusar_desconhecidos(request: Request) -> None:
         raise HTTPException(422, f"{'; '.join(trechos)}. Aceitos: {', '.join(aceitos) or 'nenhum'}")
 
 
-def ip_de(request: Request) -> str:
-    return request.client.host if request.client else "?"
+def ip_de(scope: Any) -> str:
+    return str((scope.get("client") or ("?",))[0])
+
+
+def token_de(scope: Any) -> str:
+    """O código que veio em ``Authorization: Bearer``, ou vazio."""
+    cabecalho = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
+    esquema, _, token = cabecalho.partition(" ")
+    return token.strip() if esquema.lower() == "bearer" else ""
 
 
 def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
@@ -565,16 +596,13 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
     autorizados = frozenset((*papeis, "curador"))
 
     async def dependencia(request: Request, _credencial: object = bearer) -> Identidade:
-        medidor = request.app.state.medidor
-        cabecalho = request.headers.get("authorization", "")
-        esquema, _, token = cabecalho.partition(" ")
-        if esquema.lower() != "bearer" or not token:
+        if not (token := token_de(request.scope)):
             raise HTTPException(401, "envie Authorization: Bearer <token>")
         autenticador: Autenticador = request.app.state.autenticador
-        ident = await autenticador.entrar(token.strip(), ip_de(request))
+        ident = await autenticador.da_chamada(request.scope)
         if ident is None:
-            medidor.falha_autenticacao(ip_de(request))
-            raise HTTPException(401, await autenticador.motivo_recusa(token.strip()))
+            request.app.state.medidor.falha_autenticacao(ip_de(request.scope))
+            raise HTTPException(401, await autenticador.motivo_recusa(token))
         request.state.ident = ident  # para contar o uso, inclusive o que for recusado (D-241)
         if ident.aviso_validade:
             request.state.token_dias = ident.dias_restantes
@@ -599,16 +627,6 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
         # Da equipe, só os nomes antigos do cursor: ignorados, o robô relia a página 1 (D-239).
         if nomes and (ident.escopo is not None or {"inicio", "antes_de"} & set(nomes)):
             _recusar_desconhecidos(request)
-        # Observar primeiro (D-55); o teto, se ligado, é a última defesa.
-        n = medidor.consumo(ident, ip_de(request))
-        limite = request.app.state.settings.limite_por_minuto
-        if limite and n > limite and ident.papel != "curador":
-            medidor.barrado(ident)
-            raise HTTPException(
-                429,
-                f"mais de {limite} requisições por minuto com este token; tente no próximo minuto",
-                headers=_ate_virar(),
-            )
         return ident
 
     dependencia.__dict__["perfis_autorizados"] = autorizados

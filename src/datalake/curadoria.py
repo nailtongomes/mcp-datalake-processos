@@ -366,6 +366,7 @@ async def hoje(
     repetidas: Sequence[dict[str, Any]] = (),
     configuracao: Sequence[Aviso] = (),
     webhooks: Sequence[dict[str, Any]] = (),
+    travados: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador, e ``para``, quem deve pegar: ``curador``, ``ia`` ou
@@ -381,6 +382,22 @@ async def hoje(
         if (alta := m["gravidade"] == "alta") or m["codigo"] == "memoria":
             vez = 1 if alta else 3
             itens.append(_item(m["codigo"], vez, m["titulo"], 1, [], "ver_operacao", SITUACAO))
+
+    if travados:
+        itens.append(
+            _item(
+                "clientes_travados",
+                1,
+                "Clientes travados: libere se for alarme falso",
+                len(travados),
+                [{"cliente": t["cliente"], "o_que": t["detalhes"]} for t in travados]
+                if curador
+                else [],
+                None,  # só o curador, em Clientes › Acessos
+                {},
+                decide="curador",
+            )
+        )
 
     s = solicitacoes.c
     linhas = (

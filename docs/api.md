@@ -7,7 +7,7 @@ As rotas e o que cada uma faz. O contrato completo, com campos e respostas, est�
 Autenticação: `Authorization: Bearer <token>`. Papéis em [D-10](decisoes.md).
 
 Recusas que valem em toda rota: 408, o envio parou no meio; 413, corpo grande demais; 422, número, data ou campo inválido
-(`capturado_em` no futuro também); 429, chamadas demais ou código errado em série; 507, servidor sem espaço. Em 429 e 507,
+(`capturado_em` no futuro também); 429, chamadas demais (o texto diz qual limite) ou código errado em série; 507, servidor sem espaço. Em 429 e 507,
 espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 
 | Método e rota | Papel | Para quê |
@@ -60,6 +60,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
 | `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
+| `GET /v1/travas` · `PUT /v1/travas/{cliente}` | curador | Clientes travados por copiar a base ou insistir acima do limite; `{"acao": "liberar"}`, `desligar` ou `ligar` (D-247) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}`; etiqueta `*`: visão geral (D-104) |
 | `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "contribuir"?: true, "etiqueta_automatica"?, "dias"?}`; `abre_para` diz quem mais verá o que entrar (D-234); renovar mantém o segredo (D-104) |
@@ -114,6 +115,22 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
 | `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |
 | `GET /health`, `GET /ready` | — | Saúde; `aviso` quando há script local sobre a biblioteca (D-109) |
+
+## Limites
+
+| Quem chama | Limite | O que acontece |
+|---|---|---|
+| Sem código de acesso | 60 chamadas por minuto de cada endereço | 429. `/health` e `/ready` ficam de fora |
+| Código errado | 30 por minuto de cada endereço | 429; quem já entrou continua entrando |
+| Cliente | 1.200 por minuto, somando todos os acessos dele, na API e no MCP | 429 |
+| Cliente | 8 chamadas ao mesmo tempo | As outras esperam a vez, sem erro |
+| Cliente | 3.000 processos diferentes da base em 24 horas, fora os da carteira dele | 403: travado até o curador liberar |
+| Cliente | O dobro do limite por minuto, em 30 minutos de uma hora: ignora o 429 | 403: travado até o curador liberar |
+| Software que contribui | 90 itens por minuto de cada usuário, 900 ao todo e 2 GB por dia | 429; nada daquela chamada é gravado |
+| IA, robô e agente da equipe | 1.200 por minuto de cada acesso | 429 |
+| Curador | nenhum | |
+
+Os números mudam no `.env`; os nomes estão em `deploy/.env.example` (D-246, D-247).
 
 ## Para o robô, é um POST
 

@@ -139,7 +139,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude", troca_piorou: "parsers", trocas_desfeitas: "parsers", trocas_automaticas: "parsers", webhooks: "webhook"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude", troca_piorou: "parsers", trocas_desfeitas: "parsers", trocas_automaticas: "parsers", webhooks: "webhook", clientes_travados: "visoes"};
 
 // O número de Hoje e o do título da aba do navegador: só o que espera uma pessoa.
 function contarHoje(h) {

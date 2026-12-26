@@ -691,7 +691,9 @@ def _celula(valor: Any, decimal: str) -> str:
     if isinstance(valor, float):
         texto = f"{valor:.2f}" if valor != int(valor) else str(int(valor))
         return texto.replace(".", decimal)
-    return str(valor)
+    # Texto que vem de página não pode virar fórmula quando a planilha abrir (D-246).
+    texto = str(valor)
+    return f"'{texto}" if texto[:1] in ("=", "+", "-", "@", "\t", "\r") else texto
 
 
 def csv_cabecalho(nomes: list[str], separador: str) -> str:

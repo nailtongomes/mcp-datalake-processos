@@ -2800,3 +2800,39 @@ Completa D-111, D-190 e D-216. Muda o desenho de D-118 e D-173: as cinco áreas,
 - **Desenho.** Navegação ao lado, detalhe que só ocupa espaço quando aberto, tema claro e escuro pelo sistema, sinais com forma além da
   cor. A marca são as camadas do ícone, a mesma no painel, nas páginas públicas e no site. Continua uma página só, sem biblioteca,
   sem fonte de fora e sem etapa de montagem (D-77).
+
+## Proteger de abuso (0.41.0)
+
+**D-246. O limite é do cliente, e quem não tem código tem o seu, baixo e por endereço.**
+Substitui, em D-55, D-77 e D-196, a conta por token do cliente e o corpo de até 1 MB lido de quem não entrou.
+
+- **Tudo num lugar.** O porteiro (`api/porteiro.py`) confere o código uma vez por requisição, antes de qualquer trabalho, e conta. A rota
+  não conta mais nada. Medido em 26/12/2026, com 48 conexões atacando e outro cliente lendo fichas: um corpo de 1 MB sem código fazia o
+  vizinho esperar 8,3 segundos, porque o JSON era lido antes de conferir quem mandava.
+- **Sem código:** 60 chamadas por minuto de cada endereço, e o corpo não é guardado nem interpretado. `/health` e `/ready` ficam de fora. Quem tem código que
+  vale nunca é barrado pelo endereço. Só `/oauth/` lê corpo de quem não entrou, até 64 KB. O corpo
+  recusado é descartado por até 2 segundos: fechar antes apagaria a resposta, e o robô veria "conexão perdida" em vez do motivo.
+- **Por cliente:** 1.200 chamadas por minuto, somando todos os acessos dele, na API e no MCP, atendidas ou negadas. Uma ferramenta do MCP
+  conta uma vez. Token da equipe continua com conta própria, e o curador nunca é barrado.
+- **Ao mesmo tempo:** oito chamadas de cada cliente. As outras esperam a vez, sem erro; depois de 30 segundos ou com 100 na fila, 429.
+- **O 429 diz qual limite foi** e quando tentar. O software do cliente que contribui ganhou também uma cota de 2 GB por dia.
+- **O endereço é decidido no Caddy, uma vez.** O serviço recebe um valor só. `deploy/Caddyfile` usa `Cf-Connecting-Ip` quando a conexão
+  vem da rede interna, por onde o túnel chega, e o endereço da conexão no resto. Com o túnel, as portas 80 e 443 ficam fechadas.
+- **Proxy mal configurado não derruba ninguém.** Endereço da rede interna pode ser de todos: o limite ali é dez vezes maior. Se o endereço
+  que chega não é o que a Cloudflare disse, **Hoje** avisa e diz o que trocar.
+- **Planilha:** texto que começa com `=`, `+`, `-` ou `@` sai com apóstrofo na frente, para não virar fórmula ao abrir.
+
+**D-247. Quem copia a base em lote é travado, até o curador liberar.**
+Completa D-246: um limite por minuto generoso deixaria copiar tudo devagar.
+
+- **Extração:** mais de 3.000 processos diferentes em 24 horas, somando os acessos do cliente. Reler o mesmo não soma. Conta o que sai da
+  base inteira: a visão geral, em qualquer rota ou ferramenta, e a contribuição usada só para abrir a ficha dos outros. O que já é da
+  carteira do cliente não conta, e a equipe também não.
+- **Insistência:** o dobro do limite por minuto em 30 minutos de uma mesma hora. Quem espera o `Retry-After` não chega lá, e um pico não trava.
+- **Travado**, o cliente recebe 403 com o motivo, na API e no MCP, em todos os acessos. `GET /v1/quem-sou` continua respondendo e traz o
+  mesmo texto em `travado`. O download que passou do limite para no meio.
+- **Alarme falso** se resolve em **Clientes › Acessos**: *Liberar* recomeça a conta; *Não travar mais este cliente* desliga a trava dele, e
+  *Voltar a vigiar* religa. Hoje mostra quem está travado. Só o curador vê e decide, e fica na auditoria.
+- A conta é da memória e recomeça quando o serviço reinicia. A trava fica no banco. `DATALAKE_PROCESSOS_POR_DIA` muda o número; 0 desliga
+  para todos, com aviso.
+- Limite conhecido: quem tem a consulta SQL liberada pode disfarçar os números. Ela continua desligada por padrão para clientes.

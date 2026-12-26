@@ -590,10 +590,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in i["argumentos"].items()
             )
             quem = " (só curador decide)" if i["quem_decide"] == "curador" else ""
-            linhas.append(
-                f"{n}. {i['titulo']}: {i['total']}{quem} → {i['ferramenta']}({argumentos})"
-                f"{onde_esta(i['ferramenta'])}"
+            onde = (
+                f"{i['ferramenta']}({argumentos}){onde_esta(i['ferramenta'])}"
+                if i["ferramenta"]
+                else "no painel"
             )
+            linhas.append(f"{n}. {i['titulo']}: {i['total']}{quem} → {onde}")
             if i["exemplos"]:
                 linhas.append(f"   ex.: {json.dumps(i['exemplos'], ensure_ascii=False)[:400]}")
         if (dev := d["desenvolvimento"])["chamar"] == "agora":

@@ -2,6 +2,48 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.41.0 • Proteção contra abuso
+
+Decisões: D-246 e D-247.
+
+### Trava para quem copia a base
+
+- Um cliente que tira **mais de 3.000 processos diferentes em 24 horas**, ou que ignora o aviso de limite por meia hora, é travado.
+- O que já é da carteira dele não conta. A sua equipe e as suas IAs também não.
+- Foi alarme falso? Em **Clientes › Acessos** há *Liberar* e *Não travar mais este cliente*. **Hoje** mostra quem está travado.
+- Quem foi travado recebe a explicação na API e no MCP, e não um erro solto.
+
+### Limites
+
+- **Por cliente:** 1.200 chamadas por minuto, somando todos os acessos dele. Antes eram 600 por código, e bastava pedir outro.
+- **Ao mesmo tempo:** oito por cliente. As outras esperam a vez, sem erro, e ninguém mais sente a rajada.
+- **Sem código de acesso:** 60 por minuto de cada endereço. O corpo da requisição é descartado sem ser interpretado.
+- **Software que contribui:** até 2 GB por dia, além da cota por minuto.
+- A resposta 429 diz qual limite foi e quando tentar de novo. Tudo se ajusta no `.env`; veja `deploy/.env.example`.
+
+### Correções
+
+- Texto de página que começa com `=`, `+`, `-` ou `@` não vira mais fórmula ao abrir a planilha.
+- Robô que desiste no meio de um envio não gera mais erro no log.
+
+### Atualização
+
+Há uma migração (0033), que cria uma tabela pequena e roda sozinha.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
+O `atualizar.sh` troca só a imagem. Para receber também o Caddyfile e o compose novos:
+
+```bash
+git -C /opt/datalake pull
+```
+
+**Se você usa Caddy ou o túnel da Cloudflare, troque a configuração do Caddy** pela de `deploy/Caddyfile`. Sem isso, o serviço vê todos no
+mesmo endereço, ou aceita endereço inventado. **Hoje** avisa quando for o caso. O passo a passo está no
+[guia do curador](curador.md#instalar).
+
 ## 0.40.0 • Painel novo para acompanhar
 
 Decisão: D-245.

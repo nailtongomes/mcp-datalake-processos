@@ -49,7 +49,10 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Sugestão | Por que não | Rever quando | Decisão |
 |---|---|---|---|
 | A VPS se atualizar sozinha, por cron ou Watchtower | O dono do serviço prefere baixar e subir a versão quando quiser | O dono do serviço pedir | D-174, D-224 |
-| Juntar as migrações antigas numa só | Mexe em banco de produção sem ganho: as 33 rodam em 0,3 segundo numa base vazia | A subida de uma base nova passar de 5 segundos | D-225 |
+| Limitar por endereço quem tem código de acesso | Escritório, túnel e nuvem põem muita gente no mesmo endereço, e o limite por cliente já resolve | Um código vazado ser usado de muitos lugares ao mesmo tempo | D-246 |
+| Guardar os contadores de limite no banco ou no Redis | É um processo só. Cada chamada viraria uma escrita, e reiniciar zera no máximo um dia de conta | O serviço passar a rodar em mais de um processo | D-246, D-247 |
+| Planos com limites diferentes por cliente | São poucos clientes, e o limite geral é folgado. Quem precisa de mais tem a trava desligada no painel | Dois clientes precisarem de limites por minuto diferentes | D-247 |
+| Juntar as migrações antigas numa só | Mexe em banco de produção sem ganho: as 34 rodam em 0,3 segundo numa base vazia | A subida de uma base nova passar de 5 segundos | D-225 |
 | Apagar do histórico as fotos antigas do painel | Obrigaria a reescrever o repositório inteiro, com as tags. Fotos novas não entram mais | O clone completo começar a atrapalhar o CI ou a VPS | D-243 |
 | Mascarar os dados das amostras de desenvolvimento | A máscara quebra o que o parser lê: de 26 casos, só 7 deram os mesmos campos. O link vence e só baixa o pacote | Outra pessoa além do dono passar a receber o link | D-120 |
 | Retirar as rotas de robô e de lote que o painel não chama (`/v1/descobertas:lote`, `/v1/localizar`, contatos, anotações, itens de análise, cancelar pedidos) | Quem chama é programa de fora, e isso não se vê pelo código. `/v1/descobertas:lote` é a entrada do robô que varre nomes | Um mês de uso contado mostrar que ninguém chama, em `ver_operacao(visao="uso")` | D-238, D-241 |

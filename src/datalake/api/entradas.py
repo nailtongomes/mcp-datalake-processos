@@ -482,6 +482,15 @@ class VisaoIn(BaseModel):
     ativa: bool = True
 
 
+class TravaIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    acao: Literal["liberar", "desligar", "ligar"] = Field(
+        description="liberar: tira a trava e recomeça a conta; desligar: também não trava mais "
+        "este cliente; ligar: volta a vigiar"
+    )
+
+
 class ControleIn(BaseModel):
     model_config = {"extra": "forbid"}
 
