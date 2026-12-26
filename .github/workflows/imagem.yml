@@ -35,7 +35,7 @@ jobs:
       nova: ${{ steps.versao.outputs.nova }}
       commit: ${{ steps.versao.outputs.commit }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       # Versão nova = a do pyproject.toml, se ainda não existe a tag. Só a partir da main.
@@ -56,14 +56,14 @@ jobs:
             echo "commit=$commit"
             echo "curto=${commit:0:7}"
           } | tee -a "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -71,7 +71,7 @@ jobs:
             type=raw,value=sha-${{ steps.versao.outputs.curto }},priority=100
             type=raw,value=${{ steps.versao.outputs.versao }},priority=300,enable=${{ steps.versao.outputs.nova }}
             type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: true
@@ -92,7 +92,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.publicar.outputs.commit }}
       # As notas são a seção da versão em docs/versoes.md; sem ela, o GitHub lista os PRs.
@@ -118,7 +118,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 .github/scripts/purgar_imagens.py "$GITHUB_REPOSITORY"
         env:
           GITHUB_TOKEN: ${{ github.token }}
