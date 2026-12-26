@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Mesma estrutura do mensageiro: imagens base com versão exata, build com uv, runtime sem root.
-FROM ghcr.io/astral-sh/uv:0.11.33 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.13.18-slim-trixie AS build
 COPY --from=uv /uv /bin/uv
