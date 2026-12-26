@@ -93,7 +93,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/brutos/{id}/descartar` | curador | Página de erro, captcha: sai das pendências |
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
-| `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
+| `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=&quem=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
 | `POST /v1/entidades/{entidade}/reanalisar` | ia simula, curador aplica | Refaz a ficha com os scripts atuais: simula (padrão) ou `{"aplicar": true}` (D-39) |
 | `POST /v1/reanalises:lote` | ia simula, curador aplica | `{"entidades": [...]}`, `{"script": "..."}` ou `{"defasadas": true}`, com `fonte`, `aplicar` e `limite` (até 200); há mais: `proximo` volta em `depois_de` (D-109) |
 | `GET /v1/audiencias?dias=30&de=&etiqueta=` | leitor, ia | Audiências marcadas no período, com hora, local ou link e o trecho (D-170) |
@@ -101,7 +101,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/qualidade/conferencia?fonte=&etiqueta=&depois_de=` | ia | Processos em que uma fonte veio cortada perto de outra (D-171) |
 | `GET` · `PUT /v1/controles` · `DELETE .../{fonte}` | ia · trocar, aceitar e tirar: curador | O processo de controle de cada fonte (D-172) |
 | `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo` · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
-| `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191) |
+| `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191). `para` diz quem pega cada item, e `desenvolvimento`, se vale chamar a IA que programa (D-245) |
+| `GET /v1/auditoria/resumo?dias=7` | curador | O que cada acesso fez: ações e capturas entregues, do mais recente para o mais antigo (D-245) |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |

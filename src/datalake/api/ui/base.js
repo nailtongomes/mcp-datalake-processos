@@ -97,6 +97,7 @@ async function iniciar() {
     return supervisionar();
   }
   document.body.classList.toggle("curador", eu.papel === "curador");
+  document.body.classList.toggle("equipe", eu.papel !== "leitor");
   document.body.classList.toggle("cliente", eu.papel === "leitor");
   if (eu.papel === "leitor") return iniciarCliente();
   const pedido = doLink();
@@ -186,11 +187,14 @@ function desenharConjuntos(visiveis, nome) {
   }).join("");
 }
 
+// Telas em que o detalhe é parte do trabalho (formulário, relatório): não se fecha.
+const FORMULARIOS = ["visoes", "agentes", "formato", "webhook", "saude", "manutencao", "sql", "amostras"];
 const trocarConjuntos = () => { if (eu.papel !== "leitor" && painel) desenharConjuntos(daArea(areaAtual), painel); };
 let areaAtual = "hoje";
 
 function trocar(nome) {
   painel = nome; erro(); trocando++;
+  document.body.classList.toggle("formulario", FORMULARIOS.includes(nome));
   atual = null; // sem isto, um botão da tela nova reabriria a ficha da tela anterior por cima
   const cliente = eu.papel === "leitor";
   const area = cliente ? "cliente" : areaDe(document.querySelector(`#abas [data-aba="${nome}"]`)).find((a) => a !== "cliente");
@@ -200,15 +204,18 @@ function trocar(nome) {
     ultimaAba[conjuntoDe(nome)] = nome;
     desenharConjuntos(visiveis, nome);
     visiveis = visiveis.filter((b) => conjuntoDe(b.dataset.aba) === conjuntoDe(nome));
+    document.querySelector(`#areas [data-area="${area}"]`).after($("conjuntos"));
+    $("titulo").textContent = conjuntoDe(nome);
   }
+  $("titulo").hidden = cliente || nome === "hoje"; // Hoje abre com o estado do dia
   $("abas").hidden = !cliente && visiveis.length < 2;
-  abas().forEach((b) => { b.hidden = !visiveis.includes(b); b.classList.toggle("ativa", b.dataset.aba === nome); });
-  document.querySelectorAll("#areas button").forEach((b) => b.classList.toggle("ativa", b.dataset.area === area));
-  $("esteira").hidden = area !== "operacao";
+  abas().forEach((b) => { b.hidden = !visiveis.includes(b); b.style.order = cliente ? 0 : ORDEM.indexOf(b.dataset.aba); b.classList.toggle("ativa", b.dataset.aba === nome); });
+  document.querySelectorAll("#areas [data-area]").forEach((b) => b.classList.toggle("ativa", b.dataset.area === area));
+  $("esteira").hidden = cliente || conjuntoDe(nome) !== "Saúde";
   $("painelBase").hidden = nome !== "base"; $("painelPendencias").hidden = nome !== "pendencias"; $("painelOp").hidden = !(nome in OPERACAO);
   $("eBase").classList.toggle("ativa", nome === "base"); $("ePadronizacao").classList.toggle("ativa", nome === "pendencias");
   $("segredo")?.replaceChildren(); $("painelOp").onclick = null;
-  if (nome === "base" || nome === "pendencias") $("detalhe").innerHTML = `<p class="apagado">Escolha um processo para ver a ficha consolidada${nome === "pendencias" ? ", ou um grupo pendente para ver a amostra" : ""}.</p>`;
+  $("detalhe").innerHTML = "";
   if (nome === "base") buscar(true).finally(() => trocando--); else if (nome === "pendencias") pendencias().finally(() => trocando--);
-  else { op('<p class="apagado">Carregando…</p>'); $("detalhe").innerHTML = ""; OPERACAO[nome]().catch(erro).finally(() => trocando--); }
+  else { op('<p class="apagado">Carregando…</p>'); OPERACAO[nome]().catch(erro).finally(() => trocando--); }
 }

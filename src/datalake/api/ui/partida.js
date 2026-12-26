@@ -57,8 +57,8 @@ async function verProposta(id) {
     ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
       ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
     ${lista("Campos alterados", (teste.exemplos?.mudou || []).map((x) => x.entidade && x.campos ? `${x.entidade}: ${x.campos.join(", ")}` : x))}
-    <div class="cartao"><h3>avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
-    <div class="cartao"><h3>código</h3>${codigoHtml(codigo)}</div>`);
+    <div class="cartao"><h3>Avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
+    <div class="cartao"><h3>Código</h3>${codigoHtml(codigo)}</div>`);
   if (!aberta && !desfaz) return;
   const decidir = async (caminho, corpo, pergunta) => {
     erro(); if (!confirm(pergunta)) return;
@@ -112,6 +112,17 @@ async function procurar(texto) {
 $("abas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-aba]"); if (b) trocar(b.dataset.aba); });
 $("conjuntos").addEventListener("click", (ev) => { const c = ev.target.closest("button")?.dataset.conjunto; if (c) trocar(ultimaAba[c] || CONJUNTOS[c].find((a) => permitida(document.querySelector(`#abas [data-aba="${a}"]`)))); });
 $("areas").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-area]"); if (b) trocar(ultimaAba[b.dataset.area] || daArea(b.dataset.area)[0].dataset.aba); });
+$("fechar").onclick = () => { atual = null; $("detalhe").innerHTML = ""; document.querySelectorAll("tr.ativa,.grupo.ativo").forEach((e) => e.classList.remove("ativa", "ativo")); };
+$("ir").onsubmit = (ev) => {
+  ev.preventDefault(); const texto = $("irTexto").value.trim(); if (!texto) return;
+  $("etiqueta").value = ""; $("q").value = texto; trocar("base");
+  if (texto.replace(/\D/g, "").length === 20) abrir(texto).catch(erro);
+};
+// Voltou à aba depois de um tempo: os números se atualizam, e Hoje também se nada estiver aberto.
+addEventListener("visibilitychange", () => {
+  if (document.hidden || !document.body.classList.contains("equipe") || document.body.classList.contains("supervisor") || Date.now() - contados < 300000) return;
+  contadores(); if (painel === "hoje" && !$("detalhe").innerHTML) OPERACAO.hoje().catch(erro);
+});
 $("topo").onclick = () => scrollTo({top: 0, behavior: "smooth"});
 addEventListener("scroll", () => $("topo").classList.toggle("visivel", scrollY > 500), {passive: true});
 if (token) $("token").value = token;

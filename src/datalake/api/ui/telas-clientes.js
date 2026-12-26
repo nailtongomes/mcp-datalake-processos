@@ -16,7 +16,6 @@ Object.assign(OPERACAO, {
         <option value="encaminhada">Encaminhadas</option><option value="disponivel">Já disponíveis</option><option value="recusada">Recusadas</option></select></label>
       <div id="todosPendentes" class="bloco" hidden></div>
       <div id="pedidosLista"></div><button id="proxPedidos" hidden>Carregar mais</button>`);
-    det('<p class="apagado">Escolha um protocolo para conferir os detalhes.</p>');
     let cursor = null;
     const filtro = $("estadoFila");
     filtro.value = cliente ? "" : "pendente";
@@ -269,14 +268,13 @@ Object.assign(OPERACAO, {
       const nov = ev.target.closest("[data-novidades]");
       if (nov) {
         try {
-          det(`<div class="cartao"><h3>novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3><div id="kNovidades"></div></div>`);
+          det(`<div class="cartao"><h3>Novidades · ${esc(nov.dataset.novidades || "visão geral")}</h3><div id="kNovidades"></div></div>`);
           await emPaginas($("kNovidades"), (depois) => "/v1/eventos?" + new URLSearchParams({recentes: "true", limite: "50", ...(nov.dataset.novidades ? {etiqueta: nov.dataset.novidades} : {}), ...(depois ? {depois_de: depois} : {})}),
             (r, primeira) => r.itens.map(novidade).join("") || (primeira ? `<p class="apagado">nada novo</p>` : ""), {rotulo: "mais antigas"});
           $("detalhe").onclick = (ev2) => { const a = ev2.target.closest("[data-abrir]"); if (a && a.dataset.abrir) { ev2.preventDefault(); abrir(a.dataset.abrir); } };
         } catch (e) { erro(e); }
       }
     };
-    if (!$("detalhe").innerHTML.trim()) det(`<p class="apagado">Escolha uma etiqueta para ver os processos ou as novidades.</p>`);
   },
 
   async formato() {

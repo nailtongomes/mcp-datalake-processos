@@ -31,7 +31,6 @@ Object.assign(OPERACAO, {
       ${trocasHtml(mudancas.trocas)}${notasHtml(notas)}
       <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}${sozinhos[s.nome] ? (sozinhos[s.nome].parada_em ? ' <span class="chip conflito">parou de aprovar sozinho</span>' : ' <span class="chip">aprova sozinho</span>') : ""}</td>
         <td>${esc(s.tipo)} <span class="apagado">${esc((s.formatos || []).join(", "))}${s.motores.length ? " · " + esc(s.motores.join(", ")) : ""}</span></td><td>${u ? `${u.total} · <span class="chip ${u.falhas ? "conflito" : "confirmado"}">${u.sucesso_pct}%</span>` : '<span class="apagado">–</span>'}</td></tr>`; }).join("")}</tbody></table>`);
-    det('<p class="apagado">Escolha um parser.</p>');
     $("painelOp").onclick = async (ev) => {
       const arq = ev.target.closest("[data-arquivar]");
       if (arq) {
@@ -144,7 +143,7 @@ Object.assign(OPERACAO, {
     $("colNovo").onclick = () => editar(null);
     $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-coletor]"); if (g) { erro(); const c = coletores.find((x) => x.nome === g.dataset.coletor); ver(c.nome, c.situacao === "rascunho" ? c.versao : null).catch(erro); } };
     const mostrar = coletores.find((c) => c.nome === aberto);
-    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null); else det('<p class="apagado">Escolha um coletor ou envie um novo.</p>');
+    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null);
   },
 
   // Roteiros (D-127): como usar os coletores na prática.
@@ -187,7 +186,7 @@ Object.assign(OPERACAO, {
     $("rotNovo").onclick = () => editar(null);
     $("painelOp").onclick = (ev) => { const g = ev.target.closest("[data-roteiro]"); if (g) { erro(); const r = roteiros.find((x) => x.nome === g.dataset.roteiro); ver(r.nome, r.situacao === "rascunho" ? r.versao : null).catch(erro); } };
     const mostrar = roteiros.find((r) => r.nome === aberto);
-    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null); else det('<p class="apagado">Escolha um roteiro ou escreva um.</p>');
+    if (mostrar) await ver(mostrar.nome, mostrar.rascunho || null);
   },
 
   // Regras de indicador (D-125): o que o texto precisa dizer para virar desfecho, liminar...
@@ -212,7 +211,7 @@ Object.assign(OPERACAO, {
       det(`<div class="cartao"><h3>${esc(nome)}</h3>${d.avisos.map((a) => `<p class="aviso alerta">${esc(a)}</p>`).join("")}
           <p>${!d.em_uso ? "Indicador novo: ainda não procura nada." : `Em uso: ${d.origem === "producao" ? `regra de produção, v${d.versao}` : "a que veio no pacote"}.`}</p>${regrasHtml(d.em_uso)}
           ${d.origem === "producao" && curador ? '<div class="filtros"><button id="regPacote">Voltar à do pacote</button></div>' : ""}</div>
-        ${d.versoes.map((v) => `<div class="cartao"><h3>v${v.versao} <span class="chip ${estado[v.estado][0]}">${estado[v.estado][1]}</span></h3><p>${esc(v.motivo)} <span class="apagado">${data(v.criado_em)}</span></p>${v.estado === "rascunho" ? medida(v.avaliacao) : ""}
+        ${d.versoes.map((v) => `<div class="cartao"><h3>V${v.versao} <span class="chip ${estado[v.estado][0]}">${estado[v.estado][1]}</span></h3><p>${esc(v.motivo)} <span class="apagado">${data(v.criado_em)}</span></p>${v.estado === "rascunho" ? medida(v.avaliacao) : ""}
           <details ${v.estado === "rascunho" ? "open" : ""}><summary>Regras</summary>${regrasHtml(v.definicao)}</details>
           ${curador && v.estado === "rascunho" ? `<div class="filtros"><button class="primario" data-decidir="aprovar" data-codigo="${v.id}">Aprovar</button><button data-decidir="recusar" data-codigo="${v.id}">Recusar</button></div>` : ""}${curador && v.estado === "substituida" ? `<div class="filtros"><button data-decidir="aprovar" data-codigo="${v.id}">Voltar a esta</button></div>` : ""}</div>`).join("")}`);
       const depois = async (r) => { await OPERACAO.regras(nome); contadores(); if ("fichas_refeitas" in r) $("detalhe").insertAdjacentHTML("afterbegin", `<p class="aviso">${r.fichas_refeitas == null ? "As fichas ainda estão sendo refeitas." : `${r.fichas_refeitas} ficha(s) refeita(s).`}</p>`); };
@@ -230,7 +229,7 @@ Object.assign(OPERACAO, {
       const g = ev.target.closest("[data-indicador]"); if (g) { erro(); ver(g.dataset.indicador).catch(erro); }
     };
     const alvo = aberto || indicadores.find((i) => i.rascunhos.length)?.indicador;
-    if (alvo) await ver(alvo); else det('<p class="apagado">Escolha um indicador.</p>');
+    if (alvo) await ver(alvo);
   },
 
   // Amostras (D-120): o link do dia, para o ambiente de desenvolvimento.

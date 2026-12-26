@@ -596,6 +596,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             )
             if i["exemplos"]:
                 linhas.append(f"   ex.: {json.dumps(i['exemplos'], ensure_ascii=False)[:400]}")
+        if (dev := d["desenvolvimento"])["chamar"] == "agora":
+            linhas += ["", f"Vale chamar a IA de desenvolvimento: {dev['motivo']}"]
         return "\n".join(linhas)
 
     @declarar(servidor, "leitura", "listar_conflitos", perfis="curadoria")

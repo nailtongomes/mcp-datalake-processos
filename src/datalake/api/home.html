@@ -12,8 +12,8 @@
 <link rel="alternate" type="text/plain" href="/llms.txt">
 <style>
 *{box-sizing:border-box}
-:root{--ink:#101d33;--blue:#1547cb;--rule:#cdd4e0;--muted:#485971}
-body{margin:0;background:#f8fafc;color:var(--ink);font:17px/1.55 Arial,sans-serif}
+:root{--ink:#10243a;--blue:#0a5fc2;--rule:#d5dee7;--muted:#52667a}
+body{margin:0;background:#f3f6f9;color:var(--ink);font:17px/1.55 Arial,sans-serif}
 header,main,footer{width:min(1160px,90%);margin:auto}
 header,nav,.brand,.actions,footer,.row{display:flex;align-items:center;gap:24px}
 header,footer{justify-content:space-between;padding:22px 0;font-size:15px}
@@ -33,7 +33,7 @@ p{color:var(--muted);max-width:490px;margin:23px 0 30px;font-size:19px}
 h2{font-size:32px;letter-spacing:-1.2px;line-height:1.15;margin-bottom:22px}
 .row{padding:20px 4px;border-top:1px solid var(--rule);display:grid;grid-template-columns:26% 1fr auto 24px;gap:14px}
 .row:last-child{border-bottom:1px solid var(--rule)}
-.row:hover{background:#edf2ff;text-decoration:none}
+.row:hover{background:#e5f0fc;text-decoration:none}
 .row strong{font-size:20px;letter-spacing:-.5px}
 .row span,footer{color:var(--muted)}
 code,.row b{color:var(--blue);font-size:16px}
@@ -63,7 +63,7 @@ h1{font-size:clamp(32px,10vw,52px)}
 </head>
 <body>
 <header>
-<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#1547cb" d="M0 8 16 0 32 8 16 16ZM0 16l5-2.5L16 19l11-5.5 5 2.5-16 8ZM0 24l5-2.5L16 27l11-5.5 5 2.5-16 8Z"/></svg>Datalake de processos</div>
+<div class="brand"><img src="/favicon.svg" alt="" width="32" height="32">Datalake</div>
 <nav aria-label="Principal"><a href="#integracoes">Integrações</a><a href="/docs">Docs da API</a><a href="/ui">Painel</a></nav>
 </header>
 <main>
@@ -76,12 +76,12 @@ h1{font-size:clamp(32px,10vw,52px)}
 <svg viewBox="0 0 520 350" role="img" aria-label="Capturas em HTML, JSON e texto convergem no Datalake e ficam disponíveis por MCP e API.">
 <defs>
 <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1" fill="#bdcce2"/></pattern>
-<g id="layer"><path d="M-94 0v16l94 48 94-48V0" fill="#123799"/><path d="M0 48v16l94-48V0" fill="#477cff"/><path d="M-94 0 0-48 94 0 0 48Z" fill="#1c50de" stroke="#9fc4ff"/></g>
+<g id="layer"><path d="M-94 0v16l94 48 94-48V0" fill="#0d2744"/><path d="M0 48v16l94-48V0" fill="#47aafc"/><path d="M-94 0 0-48 94 0 0 48Z" fill="#123964" stroke="#73deed"/></g>
 </defs>
 <rect width="520" height="350" fill="url(#dots)"/>
-<g fill="none" stroke="#2257da" stroke-width="2"><path d="M72 64H116Q140 64 140 88V143Q140 175 174 175H72M72 286H116Q140 286 140 262V207Q140 175 174 175M340 175H360Q390 175 390 145V120Q390 96 414 96H448M360 175Q390 175 390 205V230Q390 254 414 254H448"/></g>
-<g fill="#1547cb"><circle cx="72" cy="64" r="5"/><circle cx="72" cy="175" r="5"/><circle cx="72" cy="286" r="5"/><circle cx="448" cy="96" r="5"/><circle cx="448" cy="254" r="5"/></g>
-<g font-family="monospace" font-size="17" fill="#142c57" font-weight="bold"><text x="12" y="70">HTML</text><text x="12" y="181">JSON</text><text x="12" y="292">TXT</text><text x="465" y="102">MCP</text><text x="465" y="260">API</text></g>
+<g fill="none" stroke="#0a5fc2" stroke-width="2"><path d="M72 64H116Q140 64 140 88V143Q140 175 174 175H72M72 286H116Q140 286 140 262V207Q140 175 174 175M340 175H360Q390 175 390 145V120Q390 96 414 96H448M360 175Q390 175 390 205V230Q390 254 414 254H448"/></g>
+<g fill="#0a5fc2"><circle cx="72" cy="64" r="5"/><circle cx="72" cy="175" r="5"/><circle cx="72" cy="286" r="5"/><circle cx="448" cy="96" r="5"/><circle cx="448" cy="254" r="5"/></g>
+<g font-family="monospace" font-size="17" fill="#0d2744" font-weight="bold"><text x="12" y="70">HTML</text><text x="12" y="181">JSON</text><text x="12" y="292">TXT</text><text x="465" y="102">MCP</text><text x="465" y="260">API</text></g>
 <use href="#layer" x="260" y="212"/><use href="#layer" x="260" y="167"/><use href="#layer" x="260" y="122"/>
 <path d="m216 122 44-22 44 22-44 22Z" fill="none" stroke="white" stroke-width="2"/><path d="m239 122 21-10 21 10-21 10Z" fill="white"/>
 </svg>

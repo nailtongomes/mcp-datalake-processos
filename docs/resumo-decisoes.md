@@ -124,7 +124,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Painel
 
 - Cinco áreas e doze abas, uma por assunto. O cliente vê só a parte dele (D-76, D-78, D-118, D-173).
-- **Hoje** junta o que espera decisão, com avisos de configuração e de atualização (D-190, D-191, D-204).
+- **Hoje** separa o que é seu, da IA do dia a dia e da IA de desenvolvimento, diz quando chamar esta e quem fez o quê (D-245).
+- Avisos de configuração e de atualização também ficam em Hoje (D-190, D-191, D-204).
+- Página única, sem nada de fora, em tema claro e escuro (D-77, D-245).
 - As telas do README são geradas sozinhas e ficam no site, fora do repositório (D-79, D-243).
 
 ## Banco e desempenho

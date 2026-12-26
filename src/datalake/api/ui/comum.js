@@ -128,7 +128,8 @@ function salvarArquivo(texto, nome) {
 }
 
 function contador(id, n, alerta) { const el = $(id); el.textContent = n ?? "–"; el.classList.toggle("alerta", !!alerta && n > 0); }
-const BOLA = {verde: "🟢", amarelo: "🟡", vermelho: "🔴", sem_dados: "⚪"};
+const COR_DO_SINAL = {verde: "bom", amarelo: "atenção", vermelho: "ruim", sem_dados: "sem dados"};
+const bola = (s) => `<i class="bola ${s}" role="img" aria-label="${COR_DO_SINAL[s]}" title="${COR_DO_SINAL[s]}"></i>`;
 const CONFIA = {em_dia: ["confirmado", "Sim, a captura está em dia"], conferir: ["conflito", "Em parte: confira os conflitos"], recapturar: ["conflito", "Ainda não: peça nova captura"], restrito: ["", "Só o número e a origem: segredo de justiça"]};
 function confianca(c) {
   if (!c) return "";
@@ -140,8 +141,15 @@ function confianca(c) {
 // Onde cada item da fila do dia se resolve no painel.
 const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude", troca_piorou: "parsers", trocas_desfeitas: "parsers", trocas_automaticas: "parsers", webhooks: "webhook"};
 
+// O número de Hoje e o do título da aba do navegador: só o que espera uma pessoa.
+function contarHoje(h) {
+  const meus = h.itens.filter((i) => i.para === "curador");
+  contador("cHoje", meus.length, meus.some((i) => i.prioridade === 1)); document.title = `${meus.length ? `(${meus.length}) ` : ""}Datalake · painel`;
+  contados = Date.now();
+}
+let contados = 0;
 async function contadores() {
-  try { const h = await api("/v1/curadoria/hoje"); contador("cHoje", h.itens.length, h.itens.some((i) => i.prioridade === 1)); } catch (e) { contador("cHoje", null); }
+  try { const h = await api("/v1/curadoria/hoje"); contarHoje(h); } catch (e) { contador("cHoje", null); }
   const contar = async (id, ler) => { try { const [n, a] = await ler(); contador(id, n, a); return [n, a]; } catch (e) { contador(id, null); return [0, false]; } };
   const [nSaude, aSaude] = await contar("cSaude", async () => { const t = await api("/v1/telemetria"); return [t.melhorias.length, t.estado !== "ok"]; });
   const [nPropostas, aPropostas] = await contar("cPropostas", async () => { const { propostas } = await api("/v1/propostas?estado=avaliada"); return [propostas.length, propostas.length > 0]; });

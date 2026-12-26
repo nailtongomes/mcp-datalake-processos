@@ -140,6 +140,9 @@ def semear(api: Api) -> None:
             "curador",
             {"cliente": cliente, "etiqueta": etiqueta, "ativa": True},
         )
+    for i in range(2):
+        numero = _cnj(f"082000{i}", "2025.8.20.0001")
+        api("POST", "/v1/solicitacoes", "leitor@a", {"numero": numero})
     api(
         "POST",
         "/v1/consultas:sql",
@@ -188,9 +191,12 @@ def capturar(url: str, pasta: Path) -> list[str]:
 
         entrar("curador")
         aba("hoje")
-        pagina.click("[data-conflitos]")
-        pagina.evaluate("document.querySelector('#esquerda').scrollTo(0, 0); scrollTo(0, 0)")
         foto("11-hoje")
+        for botao in ('[data-pedido="ia"]', '[data-pedido="dev"]', "[data-conflitos]"):
+            if pagina.locator(botao).count():  # o detalhe abre sem erro
+                pagina.click(botao)
+                pagina.wait_for_selector("#detalhe:not(:empty)")
+                pagina.click("#fechar")
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
