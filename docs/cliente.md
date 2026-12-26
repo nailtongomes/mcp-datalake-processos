@@ -34,6 +34,14 @@ Preparar audiência. Resposta longa vem em partes, e ele sabe pedir a próxima.
 
 Recurso, origem e incidente aparecem na ficha como processos ligados. **Ver o caso inteiro**, no painel, junta todos; ao agente, peça “o caso inteiro”.
 
+### Com um modelo pequeno, na sua máquina
+
+Funciona com modelo pequeno que saiba usar ferramentas (Qwen 3.5 de 2B ou 4B no Ollama, llama.cpp ou LM Studio):
+
+- **Contexto de 16 mil tokens ou mais.** As dez ferramentas ocupam uns 3,5 mil antes da primeira pergunta, e há programa que vem com 4 mil.
+- Use o endereço `/mcp`, sem `?perfil=`: é a lista curta.
+- Uma pergunta por vez, com o número do processo quando tiver. Confira na ficha as datas e os valores que ele citar.
+
 ## Acompanhar
 
 | Pergunta | Painel | Agente (MCP) | API |

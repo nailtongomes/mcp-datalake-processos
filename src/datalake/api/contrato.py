@@ -286,6 +286,9 @@ class ProcessoPedido(BaseModel):
     situacao: Literal["pronto", "capturando", "em_analise", "nao_deu", "invalido"]
     motivo: str | None = Field(default=None, description="só quando o número é inválido")
     pedidos: list[PecaPedida] = []
+    outros_pedidos: list[str] = Field(
+        default=[], description="com pedir=false: peças já pedidas, fora das que você conferiu"
+    )
     aviso: str | None = None
     ficha: FichaSimples | dict[str, Any] | str | None = Field(
         default=None, description="no formato pedido; vem também enquanto a nova não chega"
