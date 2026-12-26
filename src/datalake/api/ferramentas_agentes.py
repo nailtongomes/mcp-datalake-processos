@@ -432,6 +432,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 return erro(r)
             itens = r.json()["itens"]
             return com_dados("\n".join(map(_vigia, itens)) or "Ninguém vigiado ainda.", r.json())
+        if CNJ_FORMATADO.match(numero := normalizar_entidade(alvo)):
+            como = f'manter_atualizado(numero="{numero}", dias={dias})'
+            return falha(
+                "vigiar procura processos novos de uma pessoa; este alvo é um processo.",
+                f"Repita com {como}."
+                if "manter_atualizado" in (VISIVEIS.get() or ())
+                else "Processo da carteira já é acompanhado: veja em o_que_mudou.",
+            )
         corpo = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
         _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
         if r.status_code != 200:
@@ -891,8 +899,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
         if numeros and (etiqueta or parciais or falta or incompletas):
             return falha(
-                "Com numeros, tire o resto: etiqueta, parciais, falta e incompletas escolhem "
-                "processos, e etiqueta aqui não marca nenhum.",
+                "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
+                "escolhem processos, e etiqueta aqui não marca nenhum.",
                 "Repita só com numeros e aplicar. Para cadastrar processo novo já com etiqueta: "
                 "enviar_relacao(dados=[números], etiquetas=[...], aplicar=true).",
             )

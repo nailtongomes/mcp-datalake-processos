@@ -153,7 +153,10 @@ def _acao(r: httpx.Response) -> str:
         return "Não repita agora: o limite é por período. Tente mais tarde ou reduza o pedido."
     if r.status_code == 507:
         return "Guarde o que ia enviar e repita em alguns minutos; avise quem opera o serviço."
-    return "Confira os argumentos e as restrições da ferramenta."
+    return (
+        "Repetir igual dá o mesmo erro: corrija o que está dito acima. Se faltar um dado que você "
+        "não tem, pergunte a quem pediu."
+    )
 
 
 def erro(r: httpx.Response) -> CallToolResult:
@@ -1196,7 +1199,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``categoria``; ``situacao_incomum``: nada quebrou, mas alguém precisa olhar. A equipe
         revisa: diga o que esperava, o que veio e onde. (equipe) Com ``sinal_id``, o ``texto`` é o
         diagnóstico de um que já existe, ligado ou não a um ``grupo_id`` de pendências."""
-        if sinal_id is not None:
+        if sinal_id:  # modelo pequeno preenche com zero o que não usa
             if categoria or numero:
                 return falha("categoria e numero são de aviso novo.", "Mande sinal_id e texto.")
             return await postar(
