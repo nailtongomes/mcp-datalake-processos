@@ -241,6 +241,14 @@ def registrar(
             "situacao": entrega.do_conjunto(i["situacao"] for i in itens),
             "pedidos": itens,
         }
+        if saida["situacao"] == entrega.NAO_PEDIDO:
+            async with db.leitura() as conn:
+                feitos = (await entrega.ultimos(conn, [nome], ident.escopo)).get(nome, {})
+            saida["outros_pedidos"] = [
+                p
+                for p, u in feitos.items()
+                if entrega.situacao(u["estado"], u["captura"], visivel)[0] in ESPERANDO
+            ]
         if aviso:
             saida["aviso"] = aviso
         if visivel:
