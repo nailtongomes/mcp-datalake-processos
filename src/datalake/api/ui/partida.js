@@ -80,6 +80,7 @@ async function iniciarCliente() {
     semSql = !k.consulta_sql || eu.solicitar !== undefined; // SQL é do token de papel, não do compartilhado
   } catch (e) { erro(e); }
   if (eu.aviso) $("resumo").textContent += ` · ${eu.aviso}`;
+  if (eu.travado) erro(eu.travado);
   try {
     const { indicadores } = await api("/v1/analises/colunas");
     $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");

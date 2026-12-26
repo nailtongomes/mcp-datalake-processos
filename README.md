@@ -85,7 +85,7 @@ um [webhook](docs/cliente.md#ser-avisado-quando-algo-muda) para saber quando mud
 
 O que vale sempre:
 
-- **Cota:** 90 itens por minuto para cada `usuario` e 900 para o software inteiro. Passou, a resposta é 429 com `Retry-After`, e nada
+- **Cota:** 90 itens por minuto para cada `usuario`, 900 para o software inteiro e 2 GB por dia. Passou, a resposta é 429 com `Retry-After`, e nada
   daquela chamada é gravado. Ajuste em `DATALAKE_CONTRIBUICAO_POR_USUARIO` e `DATALAKE_CONTRIBUICAO_POR_SOFTWARE`.
 - **Segredo de justiça:** `em_segredo: true`. A ficha traz só o que veio naquela chamada, e o processo não entra na carteira.
 - **Anexo de usuário** pode ter sido alterado. Ele só preenche o que falta, aparece como `enviado-por-usuario` e dá lugar ao

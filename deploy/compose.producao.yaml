@@ -27,12 +27,15 @@ services:
   caddy:
     image: caddy:2
     profiles: [https]
-    command: caddy reverse-proxy --from ${DATALAKE_DOMINIO:?defina DATALAKE_DOMINIO no .env} --to datalake:8080
+    environment:
+      DATALAKE_DOMINIO: ${DATALAKE_DOMINIO:?defina DATALAKE_DOMINIO no .env}
+    # Com o túnel da Cloudflare, apague "ports": só o cloudflared precisa chegar aqui (D-246).
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - caddy-data:/data
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
     depends_on: [datalake]
 

@@ -89,9 +89,16 @@ class Settings(BaseSettings):
     # Arquivo com uma entrada por linha (mesmo formato; # comenta). Relido quando muda, sem
     # reiniciar (D-55): somado aos tokens do ambiente. Arquivo inválido mantém a lista anterior.
     tokens_arquivo: Path | None = None
-    # Teto de requisições por token por minuto (D-55). 0 = só observar (padrão); o curador
-    # nunca é barrado. Use alto (ex.: 1200): é a última defesa, não o controle de custo.
-    limite_por_minuto: int = 600  # D-77: ligado por padrão; 0 = só observar (D-55)
+    # Teto de chamadas por minuto (D-246): de cada cliente, somando os acessos dele, e de cada
+    # token da equipe. 0 = só observar; o curador nunca é barrado.
+    limite_por_minuto: int = Field(default=1200, ge=0)
+    # Chamadas do mesmo cliente atendidas ao mesmo tempo; as outras esperam a vez (D-246).
+    chamadas_juntas: int = Field(default=8, ge=0)
+    # Processos diferentes que saem da base para um cliente em 24 h antes de ele ser travado, até
+    # o curador liberar (D-247). O que já é da carteira dele não conta. 0 = sem trava.
+    processos_por_dia: int = Field(default=3000, ge=0)
+    # Sem código de acesso: chamadas por minuto de cada endereço (D-246). 0 = sem limite.
+    sem_codigo_por_minuto: int = Field(default=60, ge=0)
     # Tentativas com código errado, por endereço e por minuto (D-196). 0 = sem freio.
     falhas_por_minuto: int = 30
     # Corpo de requisição parado há tantos segundos: a conexão é fechada (D-196).
@@ -120,6 +127,8 @@ class Settings(BaseSettings):
     # 0 = sem limite.
     contribuicao_por_usuario: int = Field(default=90, ge=0)
     contribuicao_por_software: int = Field(default=900, ge=0)
+    # Megabytes que ele manda em 24 h (D-246): o que protege o disco. 0 = sem limite.
+    contribuicao_mb_por_dia: int = Field(default=2000, ge=0)
     # Vigias que o cliente cria sem aprovação, e quantos processos novos cada uma pode trazer
     # assim. O que passar espera o curador (D-144).
     vigias_por_cliente: int = Field(default=5, ge=0)

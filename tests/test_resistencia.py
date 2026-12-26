@@ -326,7 +326,7 @@ def test_codigo_errado_em_serie_e_freado_sem_barrar_quem_ja_entrou(cliente: Clie
     assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= 61
     assert cliente.http.get("/v1/amostras/pacote", headers=errado).status_code in (404, 429)
     freio = cliente.http.app.state.autenticador.freio  # type: ignore[attr-defined]
-    freio._minuto -= 1  # no minuto seguinte, tenta de novo
+    freio.erros._minuto -= 1  # no minuto seguinte, tenta de novo
     assert cliente.http.get(rota, headers=errado).status_code == 401
 
 
@@ -349,13 +349,16 @@ def test_corpo_parado_e_corpo_sem_dono_nao_prendem_o_servico(tmp_path: Path) -> 
     dono = f"Authorization: Bearer {TOKENS['robo']}\r\n"
     try:
         inicio = time.monotonic()
-        paradas = [abrir(dono + "Content-Type: application/json\r\nContent-Length: 999")]
-        paradas += [abrir("Content-Length: 999", b"{") for _ in range(20)]
+        json_parado = dono + "Content-Type: application/json\r\nContent-Length: 999"
+        paradas = [abrir(json_parado) for _ in range(20)]
+        # Sem código, a resposta sai sem esperar o corpo (D-246).
+        sem_dono = [abrir("Content-Length: 999", b"{") for _ in range(20)]
         assert httpx.get(s.url + "/ready").status_code == 200
-        for c in paradas:
-            assert b" 408 " in resposta(c)
+        for esperado, conexoes in ((b" 401 ", sem_dono), (b" 408 ", paradas)):
+            for c in conexoes:
+                assert esperado in resposta(c)
         assert time.monotonic() - inicio < 8
-        # Sem código que valha, o serviço não guarda mais que 1 MB; e o teto vale sem tamanho dito.
+        # Sem código que valha, nada do corpo é guardado; e o teto vale sem tamanho dito.
         pedaco = b"40000\r\n" + b"x" * 0x40000 + b"\r\n"
         c = abrir("Transfer-Encoding: chunked")
         with contextlib.suppress(OSError):  # o serviço pode fechar enquanto ainda se envia

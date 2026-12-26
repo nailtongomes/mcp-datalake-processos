@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import delete, exists, select
@@ -18,12 +18,13 @@ from sqlalchemy.exc import DBAPIError
 
 from ... import conhecimento, consultas, ensaio, envios, estados, faltas, leitura
 from ...chaves import FONTE_DESCOBERTA, FONTE_USUARIO, documento_forte, normalizar_entidade
+from ...config import DIA
 from ...ingestao import CONTRIBUICAO, Entrada, Preparado, ingerir
 from ...pipeline import Resultado, diz_segredo
-from ...schema import brutos
+from ...schema import brutos, entidades
 from ...schema import envios as tabela_envios
 from ...simples import ficha_simples
-from ..auth import Identidade, _ate_virar, exigir
+from ..auth import Identidade, PorMinuto, ate_virar, exigir
 from ..compartilhar import cnj_invalido, rotulos_do_acesso
 from ..entradas import TEXTO_CURTO
 from ..obter import TETO
@@ -91,31 +92,41 @@ class ContribuicaoIn(BaseModel):
 
 
 class Cota:
-    """Itens por minuto de cada usuário e do software inteiro. Um não gasta a vez do outro."""
+    """Itens por minuto de cada usuário e do software inteiro, e megabytes por dia, que é o que
+    enche o disco. Um não gasta a vez do outro."""
 
-    def __init__(self, por_usuario: int, por_software: int) -> None:
+    def __init__(self, por_usuario: int, por_software: int, mb_por_dia: int) -> None:
         self.por_usuario, self.por_software = por_usuario, por_software
-        self._minuto = 0
-        self._usos: Counter[tuple[str, str]] = Counter()
+        self.mb_por_dia = mb_por_dia
+        self._usos = PorMinuto()
+        self._dia = 0
+        self._bytes: Counter[str] = Counter()
 
-    def gastar(self, software: str, usuario: str, n: int) -> None:
-        minuto = int(time.time() // 60)
-        if minuto != self._minuto:
-            self._minuto = minuto
-            self._usos.clear()
+    def gastar(self, software: str, usuario: str, n: int, tamanho: int) -> None:
+        if (dia := int(time.time() // DIA)) != self._dia:
+            self._dia = dia
+            self._bytes.clear()
+        if self.mb_por_dia and self._bytes[software] + tamanho > self.mb_por_dia * 1_000_000:
+            raise HTTPException(
+                429,
+                f"mais de {self.mb_por_dia} MB por dia deste software: nada desta chamada foi "
+                "gravado; volta a aceitar à meia-noite UTC",
+                headers={"Retry-After": str(DIA - int(time.time() % DIA) + 1)},
+            )
         for chave, teto, de_quem in (
             ((software, usuario), self.por_usuario, "deste usuário"),
             ((software, ""), self.por_software, "deste software"),
         ):
-            if teto and self._usos[chave] + n > teto:
+            if teto and self._usos.n(chave) + n > teto:
                 raise HTTPException(
                     429,
                     f"mais de {teto} itens por minuto {de_quem}: nada desta chamada foi gravado; "
                     "repita no próximo minuto",
-                    headers=_ate_virar(),
+                    headers=ate_virar(),
                 )
-        self._usos[software, usuario] += n
-        self._usos[software, ""] += n
+        self._usos.somar((software, usuario), n)
+        self._usos.somar((software, ""), n)
+        self._bytes[software] += tamanho
 
 
 def _so_dele(ident: Identidade) -> str | None:
@@ -137,7 +148,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     servicos, settings, db = c.servicos, c.settings, c.servicos.db
     # A leitura divide os processos com quem publica as capturas: um fica sempre livre para elas.
     vagas = asyncio.Semaphore(max(1, settings.executor_processos - 1))
-    cota = Cota(settings.contribuicao_por_usuario, settings.contribuicao_por_software)
+    cota = Cota(
+        settings.contribuicao_por_usuario,
+        settings.contribuicao_por_software,
+        settings.contribuicao_mb_por_dia,
+    )
     leitor = Depends(exigir("leitor"))
 
     async def ler(item: ItemIn, envio: str) -> tuple[Preparado, Resultado]:
@@ -220,7 +235,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         return saida
 
     @app.post("/v1/contribuicoes", tags=["consumo"], response_model=None)
-    async def contribuir(corpo: ContribuicaoIn, ident: Identidade = leitor) -> JSONResponse:
+    async def contribuir(
+        corpo: ContribuicaoIn, request: Request, ident: Identidade = leitor
+    ) -> JSONResponse:
         """Mande o que o seu software obteve de um ou mais processos, até 30 itens, e receba a
         ficha de cada um na hora. O que chega é gravado e melhora a base; o que não deu para ler
         fica guardado e vira tarefa da equipe. O processo entra na sua carteira.
@@ -231,7 +248,20 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             raise HTTPException(403, "contribuir é do acesso de um cliente; use /v1/brutos:lote")
         async with db.leitura() as conn:
             rotulos = await rotulos_do_acesso(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
-        cota.gastar(str(ident.cliente), corpo.usuario, len(corpo.itens))
+            # Mandar qualquer página de um número abriria a ficha dele: a dos outros conta (D-247).
+            nomes = list({normalizar_entidade(i.numero) for i in corpo.itens})
+            minhas = await conhecimento.visiveis(conn, nomes, ident.escopo)
+            e = entidades.c
+            novas = await conn.execute(
+                select(e.entidade).where(
+                    e.entidade.in_([n for n in nomes if n not in minhas]),
+                    e.consolidado.is_not(None),
+                )
+            )
+            da_base = list(novas.scalars())
+        cota.gastar(str(ident.cliente), corpo.usuario, len(corpo.itens), len(await request.body()))
+        if await servicos.travas.leu(str(ident.cliente), da_base):
+            raise HTTPException(403, servicos.travas.mensagem(ident.cliente))
         async with db.escrita() as conn:
             envio = await envios.criar(
                 conn,

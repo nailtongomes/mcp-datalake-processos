@@ -35,7 +35,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         ``datalake verificar-config``. Nunca mostra token."""
         from ...verificacao import como_dict, verificar_config
 
-        return {**versao(), "avisos": como_dict(verificar_config(settings))}
+        return {
+            **versao(),
+            "avisos": como_dict(verificar_config(settings, c.medidor.endereco_errado)),
+        }
 
     @app.post("/v1/biblioteca/recarregar", tags=["biblioteca"])
     async def recarregar(ident: Identidade = publicador) -> dict[str, Any]:

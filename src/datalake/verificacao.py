@@ -32,16 +32,17 @@ def _padrao(campo: str) -> str:
     return f"DATALAKE_{campo.upper()}={Settings.model_fields[campo].default}"
 
 
-def a_avisar(s: Settings) -> list[Aviso]:
+def a_avisar(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
     """O que pede ação (D-204). Alerta que o dono aceitou sai; erro não se aceita."""
     return [
         a
-        for a in verificar_config(s)
+        for a in verificar_config(s, endereco_errado)
         if a.nivel == ERRO or (a.nivel == ALERTA and a.codigo not in s.avisos_aceitos)
     ]
 
 
-def verificar_config(s: Settings) -> list[Aviso]:
+def verificar_config(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
+    """``endereco_errado``: visto no ar, pelo ``Medidor``; antes de subir não dá para saber."""
     avisos: list[Aviso] = []
 
     def add(nivel: str, codigo: str, mensagem: str, correcao: str = "") -> None:
@@ -75,6 +76,21 @@ def verificar_config(s: Settings) -> list[Aviso]:
             "sem_teto",
             "DATALAKE_LIMITE_POR_MINUTO=0: um robô em laço enche a fila",
             _padrao("limite_por_minuto"),
+        )
+    if s.processos_por_dia == 0:
+        add(
+            ALERTA,
+            "sem_trava",
+            "DATALAKE_PROCESSOS_POR_DIA=0: um cliente com visão geral pode copiar a base inteira",
+            _padrao("processos_por_dia"),
+        )
+    if endereco_errado:
+        add(
+            ALERTA,
+            "endereco_do_visitante",
+            "o proxy não entrega o endereço de quem chama, e o limite por endereço junta todos ou "
+            "aceita endereço inventado",
+            "use o deploy/Caddyfile no seu Caddy e reinicie-o",
         )
     if "leitor@*" in s.consulta_sql:
         add(

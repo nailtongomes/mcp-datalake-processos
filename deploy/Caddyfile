@@ -1,0 +1,18 @@
+# HTTPS e o endereço de quem chama (D-246). Serve com e sem o túnel da Cloudflare.
+#
+# O endereço de verdade é decidido aqui, uma vez, e o serviço recebe um valor só. O cabeçalho da
+# Cloudflare vale apenas quando a conexão vem da rede interna, que é por onde o cloudflared chega.
+# Com o túnel, feche as portas 80 e 443 da VPS para fora: sem isso, dá para inventar o endereço.
+{
+	servers {
+		trusted_proxies static private_ranges
+		client_ip_headers Cf-Connecting-Ip X-Forwarded-For
+		trusted_proxies_strict
+	}
+}
+
+{$DATALAKE_DOMINIO} {
+	reverse_proxy {$DATALAKE_DESTINO:datalake:8080} {
+		header_up X-Forwarded-For {client_ip}
+	}
+}

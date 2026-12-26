@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Path, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -20,6 +20,7 @@ from ..entradas import (
     EtiquetagemIn,
     LigacoesIn,
     ResolucaoIn,
+    TravaIn,
     VisaoIn,
 )
 from .apoio import Contexto, auditar, conferir_etiquetas
@@ -221,6 +222,22 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 )
             ).all()
         return {"visoes": [dict(r._mapping) for r in linhas]}
+
+    @app.get("/v1/travas", tags=["organização"])
+    async def listar_travas(_: Identidade = curador) -> dict[str, Any]:
+        """Clientes travados por tirar a base em lote ou insistir acima do limite, e os que o
+        curador mandou não travar (D-247)."""
+        return {"travas": servicos.travas.listar()}
+
+    @app.put("/v1/travas/{cliente}", tags=["organização"])
+    async def decidir_trava(
+        corpo: TravaIn,
+        cliente: str = Path(pattern=TEXTO_CURTO),
+        ident: Identidade = curador,
+    ) -> dict[str, Any]:
+        """Alarme falso: libere, ou desligue a trava deste cliente. Vale na hora."""
+        await servicos.travas.decidir(cliente, corpo.acao, ident.quem)
+        return {"travas": servicos.travas.listar()}
 
     @app.put("/v1/visoes", tags=["organização"])
     async def visao(corpo: VisaoIn, ident: Identidade = curador) -> dict[str, Any]:

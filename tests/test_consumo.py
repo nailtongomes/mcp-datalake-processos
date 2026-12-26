@@ -85,7 +85,7 @@ def test_consumo_publico_por_papel_e_detalhe_so_para_ia(http: TestClient) -> Non
     assert http.get("/v1/telemetria/consumo", headers=cabecalho("leitor_a")).status_code == 403
     detalhe = http.get("/v1/telemetria/consumo", headers=cabecalho("ia")).json()
     quem = {t["quem"]: t for t in detalhe["tokens"]}
-    assert quem["leitor@a"]["n"] == 1
+    assert quem["leitor@a"]["n"] == 2  # o que foi negado também conta (D-246)
     assert quem["leitor@a"]["token"].startswith("token:")
     assert detalhe["falhas_autenticacao"] == {"testclient": 1}
     assert detalhe["limite_por_minuto"] == 3
@@ -94,7 +94,7 @@ def test_consumo_publico_por_papel_e_detalhe_so_para_ia(http: TestClient) -> Non
 def test_alerta_de_consumo_alto_sem_teto(settings: Settings) -> None:
     from datalake.telemetria import PICO_ALERTA
 
-    for http in _cliente(settings):
+    for http in _cliente(settings.model_copy(update={"limite_por_minuto": 0})):
         medidor = http.app.state.medidor  # type: ignore[attr-defined]
         # Simula o pico sem fazer 600 requisições.
         http.get("/v1/entidades", headers=cabecalho("leitor_a"))

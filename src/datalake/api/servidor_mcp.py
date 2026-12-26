@@ -26,7 +26,6 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, Prompt, TextContent, Tool
 from pydantic import Field, ValidationError
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -34,7 +33,7 @@ from starlette.routing import Route
 from .. import __version__, uso
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from . import comandos
-from .auth import Autenticador, Identidade
+from .auth import Autenticador, Identidade, token_de
 from .declaracao import (
     COMPLETO,
     DE_AGENTE,
@@ -1740,25 +1739,11 @@ class _Protegido:
 
     async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
         if scope["type"] == "http":
-            cabecalhos = {
-                k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]
-            }
-            esquema, _, token = cabecalhos.get("authorization", "").partition(" ")
-            ip = (scope.get("client") or ("?",))[0]
-            try:
-                ident = (
-                    await self.autenticador.entrar(token.strip(), ip)
-                    if esquema.lower() == "bearer"
-                    else None
-                )
-            except HTTPException as exc:
-                await JSONResponse(
-                    {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
-                )(scope, receive, send)
-                return
+            token = token_de(scope)
+            ident = await self.autenticador.da_chamada(scope)
             if ident is None:
                 detalhe = "envie Authorization: Bearer <token>"
-                motivo = await self.autenticador.motivo_recusa(token.strip()) if token else ""
+                motivo = await self.autenticador.motivo_recusa(token) if token else ""
                 if motivo.startswith("token vencido"):
                     detalhe = motivo
                 resposta = json.dumps({"detail": detalhe}, ensure_ascii=False).encode()

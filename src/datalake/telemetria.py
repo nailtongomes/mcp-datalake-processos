@@ -126,6 +126,7 @@ class Medidor:
         self.recusas: Counter[tuple[str, str]] = Counter()
         self.tokens: dict[str, _Consumo] = {}
         self.falhas: Counter[str] = Counter()  # token inválido, por IP
+        self.enderecos: Counter[bool] = Counter()
         self.ultimas: deque[tuple[float, bool]] = deque(maxlen=2_000)  # (ms, erro interno)
 
     def consumo(self, ident: Any, ip: str, agora: float | None = None) -> int:
@@ -142,6 +143,15 @@ class Medidor:
         if ip in c.ips or len(c.ips) < 20:  # teto contra IP variado
             c.ips[ip] += 1
         return c.n_minuto
+
+    def endereco(self, certo: bool) -> None:
+        """Se o endereço que o proxy entregou é o que a Cloudflare disse ser o do visitante."""
+        self.enderecos[certo] += 1
+
+    @property
+    def endereco_errado(self) -> bool:
+        """O limite por endereço junta todos, ou aceita o que quem chama escrever (D-246)."""
+        return self.enderecos[False] >= 20 and self.enderecos[False] > self.enderecos[True]
 
     def barrado(self, ident: Any) -> None:
         if c := self.tokens.get(ident.impressao):

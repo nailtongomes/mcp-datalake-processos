@@ -102,9 +102,10 @@ Precisa da permissão de contribuir, que a equipe liga sem trocar o código. O p
 |---|---|
 | 401 | O código está errado, venceu ou foi revogado. Peça outro |
 | 403 | O seu acesso não cobre esta ação |
+| 403, “acesso travado” | Você leu da base mais processos por dia do que o combinado, ou insistiu acima do limite. Repetir não adianta: fale com quem forneceu o código |
 | 404 | O processo não está na sua carteira ou ainda não foi capturado: peça |
 | 422 | O número ou um campo está errado; a mensagem diz qual |
-| 429 | Muitas chamadas, ou código errado várias vezes: espere o tempo indicado |
+| 429 | Mais de 1.200 chamadas por minuto, somando os seus acessos, ou código errado várias vezes: espere o tempo de `Retry-After`. Até 8 chamadas são atendidas ao mesmo tempo; as outras esperam a vez, sem erro |
 | 507 | O servidor está sem espaço para gravar. Ler continua funcionando; repita o pedido mais tarde |
 
 [Mais exemplos em Python e n8n](../examples/consumo/README.md) · [descobrir tudo por programa](agentes.md#integrar-por-programa)

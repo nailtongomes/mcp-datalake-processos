@@ -21,6 +21,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
+| Cliente travado | Tirou processos demais da base, ou ignorou o 429 por meia hora | Liberar, se for alarme falso ([como](#cliente-travado-d-247)) |
 | Cliente sem receber o aviso | O mensageiro recusou o endereço ou o token | Ler o motivo e corrigir em **Integração** |
 | Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou aceitar com `DATALAKE_AVISOS_ACEITOS` |
 
@@ -41,6 +42,12 @@ recebe na hora; a captura nova vai direto ou passa por você. O painel entrega o
 
 Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
 processo a ele; o serviço avisa antes. Nomes, etiqueta automática de cada acesso e contagem por cliente: [boas práticas](etiquetas.md).
+
+### Cliente travado (D-247)
+
+Quem tira da base mais de 3.000 processos diferentes em 24 horas, ou ignora o 429 por meia hora, é travado e recebe o motivo. O que já
+é da carteira dele não conta. Em **Clientes › Acessos**, **Liberar** recomeça a conta e **Não travar mais este cliente** serve para quem lê a
+base em lote por combinação com você. Não reconhece o uso? Deixe travado e revogue o código. Os [limites](api.md#limites) mudam no `.env`.
 
 ## Pôr um agente de IA para trabalhar
 
@@ -91,9 +98,6 @@ O passo a passo de quem conserta, investiga uma ficha ou manda acervo antigo est
 
 ```bash
 git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
-```
-
-```bash
 cd /opt/datalake/deploy && cp .env.example .env
 ```
 
@@ -101,11 +105,12 @@ Preencha os tokens (24 caracteres ou mais) e `DATALAKE_DOMINIO`, confira e suba:
 
 ```bash
 docker compose -f compose.producao.yaml run --rm datalake verificar-config
-```
-
-```bash
 docker compose -f compose.producao.yaml --profile https up -d
 ```
+
+**Caddy e túnel (D-246).** O limite de quem não tem código é por endereço, e quem diz o endereço é o Caddy, com o
+[Caddyfile](../deploy/Caddyfile) deste repositório. Seu Caddy atende outros sites? Copie o bloco `servers`, no topo, e o `header_up`, no site
+do datalake. **Com o túnel da Cloudflare, feche as portas 80 e 443 para fora.** Se o endereço chegar errado, **Hoje** avisa.
 
 ### Atualizar
 
@@ -141,13 +146,7 @@ O backup local é diário, em `/data/backups`. O banco cresceu? `datalake compac
 
 ```bash
 docker compose -f compose.producao.yaml stop datalake
-```
-
-```bash
 docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/ARQUIVO.db.gz
-```
-
-```bash
 docker compose -f compose.producao.yaml up -d datalake
 ```
 

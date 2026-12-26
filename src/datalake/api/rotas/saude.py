@@ -81,6 +81,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "expira_em": ident.expira_em,
                 "dias_restantes": ident.dias_restantes,
                 "aviso": ident.aviso_validade,
+                "travado": c.servicos.travas.mensagem(ident.cliente),
             }
         return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
 
