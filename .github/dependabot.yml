@@ -1,0 +1,29 @@
+# Uma vez por mês, um PR só com as versões novas das bibliotecas, das imagens base e das actions
+# (D-244). O CI testa; o merge é de quem cuida do projeto.
+version: 2
+
+multi-ecosystem-groups:
+  mensal:
+    schedule:
+      interval: monthly
+      timezone: America/Sao_Paulo
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: mensal
+
+  - package-ecosystem: docker
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: mensal
+    ignore:
+      # Correção do Python entra; trocar de 3.13 para 3.14 é decisão, não rotina.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: mensal

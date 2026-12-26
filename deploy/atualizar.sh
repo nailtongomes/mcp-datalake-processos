@@ -42,11 +42,13 @@ atual=$(docker inspect -f '{{.Image}}' "$container")
 "${COMPOSE[@]}" pull -q "$SERVICO"
 nova=$(docker image inspect -f '{{.Id}}' "$IMAGEM")
 if [ "$atual" = "$nova" ]; then
+  log "já está na versão mais nova"
   exit 0
 fi
 RECUSADA=.imagem-recusada
 if [ -f "$RECUSADA" ] && [ "$(cat "$RECUSADA")" = "$nova" ]; then
   docker tag "$atual" "$IMAGEM"  # mantém a versão boa até sair outra imagem
+  log "esta imagem já falhou aqui; espere sair outra (ou apague deploy/$RECUSADA para tentar de novo)"
   exit 0
 fi
 

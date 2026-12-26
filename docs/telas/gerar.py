@@ -2,10 +2,10 @@
 
 Sobe o serviço num diretório temporário com tokens e dados **sintéticos** (nada real),
 semeia uma base pequena, abre o painel no Chromium (Playwright) como curador e como cliente
-(``leitor@a``) e grava os PNG nesta pasta. O workflow ``telas`` roda isto a cada mudança do
-painel na main e commita as imagens, para o README mostrar sempre o painel atual.
+(``leitor@a``) e grava os PNG na pasta pedida. O workflow ``site`` roda isto e publica as
+imagens no site, de onde o README as lê: no repositório elas não entram (D-243).
 
-Uso: ``uv run --with playwright python docs/telas/gerar.py`` (com o Chromium do Playwright).
+Uso: ``uv run --with playwright python docs/telas/gerar.py PASTA`` (com o Chromium do Playwright).
 """
 
 # ruff: noqa: S310, S607 - script local: só localhost e o comando `datalake`
@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any
 
 RAIZ = Path(__file__).resolve().parents[2]
-PASTA = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
 
 from tests.conftest import fixture_texto  # noqa: E402
@@ -149,7 +148,7 @@ def semear(api: Api) -> None:
     )
 
 
-def capturar(url: str) -> list[str]:
+def capturar(url: str, pasta: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
     feitas: list[str] = []
@@ -179,7 +178,7 @@ def capturar(url: str) -> list[str]:
 
         def foto(nome: str) -> None:
             pagina.wait_for_timeout(700)
-            pagina.screenshot(path=str(PASTA / f"{nome}.png"))
+            pagina.screenshot(path=str(pasta / f"{nome}.png"))
             feitas.append(nome)
 
         def aba(nome: str) -> None:
@@ -236,6 +235,11 @@ def capturar(url: str) -> list[str]:
 
 
 def main() -> int:
+    if len(sys.argv) != 2:
+        print("Diga a pasta: python docs/telas/gerar.py PASTA", file=sys.stderr)
+        return 2
+    pasta = Path(sys.argv[1])
+    pasta.mkdir(parents=True, exist_ok=True)
     porta = _porta_livre()
     with tempfile.TemporaryDirectory() as dados:
         env = {
@@ -260,11 +264,11 @@ def main() -> int:
                 except (urllib.error.URLError, ConnectionError):
                     time.sleep(0.5)
             semear(Api(url))
-            feitas = capturar(url)
+            feitas = capturar(url, pasta)
         finally:
             servidor.terminate()
             servidor.wait(10)
-    print("\n".join(f"docs/telas/{n}.png" for n in feitas))
+    print("\n".join(str(pasta / f"{n}.png") for n in feitas))
     return 0
 
 

@@ -333,7 +333,8 @@ class Schema:
             if _do_minimo(erro):
                 if not minimo:
                     continue
-                jeitos = [" e ".join(j.get("required", [])) for j in erro.validator_value]
+                exigidos: Any = erro.validator_value  # o ``anyOf`` do schema: sempre uma lista
+                jeitos = [" e ".join(j.get("required", [])) for j in exigidos]
                 texto = f"falta o mínimo: {', ou '.join(j for j in jeitos if j)}"
             saida.append(f"{caminho}: {texto}")
             if len(saida) >= limite:

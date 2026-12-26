@@ -107,35 +107,31 @@ docker compose -f compose.producao.yaml --profile https up -d
 
 ### Atualizar
 
-A versão nova só entra quando você quiser. Leia as [notas](versoes.md) e faça um backup antes: a versão anterior pode não
-abrir um banco já migrado.
+A versão nova só entra quando você quiser. Leia as [notas](versoes.md) e rode:
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
+Ele faz o backup, baixa a imagem, troca e confere. Se algo falhar, volta sozinho para a imagem e o banco anteriores. Quer
+ver antes? Isto sobe a versão nova sobre uma cópia do backup, com a produção no ar, compara todas as fichas e diz se pode
+atualizar (D-202):
 
 ```bash
 docker compose -f compose.producao.yaml exec datalake datalake backup
-```
-
-```bash
 docker compose -f compose.producao.yaml pull
-```
-
-Quer ver antes? Isto sobe a versão nova sobre uma cópia desse backup, com a produção no ar, compara todas as fichas, diz se
-pode atualizar e apaga a cópia (D-202):
-
-```bash
 docker compose -f compose.producao.yaml run --rm datalake ensaiar
 ```
 
-Se puder, troque e confira:
+### Todo mês (D-244)
 
-```bash
-docker compose -f compose.producao.yaml up -d
-```
+1. **Atualize** a VPS com o comando acima e veja se **Hoje** e **Saúde** estão sem aviso.
+2. **Bibliotecas:** o GitHub abre um PR com as versões novas. CI verde, faça o merge.
+3. **Parsers:** gere o link em **Operação › Manutenção › Amostras** e mande à IA de desenvolvimento. Ela confere se algo deixou
+   de ser lido e lê os problemas anotados.
+4. **Uso:** mande também o que **Saúde** mostra como nunca chamado. Depois de um mês contado, o que ninguém usa pode sair.
 
-```bash
-docker compose -f compose.producao.yaml exec datalake datalake smoke
-```
-
-`deploy/atualizar.sh` faz os quatro passos numa vez e volta sozinho para a imagem e o banco anteriores se algo falhar.
+Fora disso, mexa só se algo quebrar ou um cliente pedir.
 
 ### Restaurar
 

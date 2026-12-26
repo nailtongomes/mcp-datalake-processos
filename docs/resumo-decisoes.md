@@ -125,7 +125,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 - Cinco áreas e doze abas, uma por assunto. O cliente vê só a parte dele (D-76, D-78, D-118, D-173).
 - **Hoje** junta o que espera decisão, com avisos de configuração e de atualização (D-190, D-191, D-204).
-- As telas do README são geradas sozinhas (D-79).
+- As telas do README são geradas sozinhas e ficam no site, fora do repositório (D-79, D-243).
 
 ## Banco e desempenho
 
@@ -147,6 +147,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
 - Dá para ensaiar a atualização antes de trocar a imagem (D-202).
+- A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
 ## Desenvolvimento
 

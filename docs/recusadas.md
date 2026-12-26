@@ -49,6 +49,8 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Sugestão | Por que não | Rever quando | Decisão |
 |---|---|---|---|
 | A VPS se atualizar sozinha, por cron ou Watchtower | O dono do serviço prefere baixar e subir a versão quando quiser | O dono do serviço pedir | D-174, D-224 |
+| Juntar as migrações antigas numa só | Mexe em banco de produção sem ganho: as 33 rodam em 0,3 segundo numa base vazia | A subida de uma base nova passar de 5 segundos | D-225 |
+| Apagar do histórico as fotos antigas do painel | Obrigaria a reescrever o repositório inteiro, com as tags. Fotos novas não entram mais | O clone completo começar a atrapalhar o CI ou a VPS | D-243 |
 | Mascarar os dados das amostras de desenvolvimento | A máscara quebra o que o parser lê: de 26 casos, só 7 deram os mesmos campos. O link vence e só baixa o pacote | Outra pessoa além do dono passar a receber o link | D-120 |
 | Retirar as rotas de robô e de lote que o painel não chama (`/v1/descobertas:lote`, `/v1/localizar`, contatos, anotações, itens de análise, cancelar pedidos) | Quem chama é programa de fora, e isso não se vê pelo código. `/v1/descobertas:lote` é a entrada do robô que varre nomes | Um mês de uso contado mostrar que ninguém chama, em `ver_operacao(visao="uso")` | D-238, D-241 |
 | Transformar em constante as variáveis já documentadas (tetos da consulta SQL, prazo do envio parado, reserva) | O dono pode tê-las ajustado, e a troca mudaria o valor em silêncio | O dono confirmar que o `.env` dele não as muda | D-240 |
