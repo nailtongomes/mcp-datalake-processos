@@ -141,17 +141,17 @@ _PAGINA = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Conectar · Datalake de processos</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
-*{{box-sizing:border-box}}body{{margin:0;background:#f8fafc;color:#101d33;
+*{{box-sizing:border-box}}body{{margin:0;background:#f3f6f9;color:#10243a;
 font:17px/1.5 Arial,sans-serif}}main{{width:min(460px,92%);margin:8vh auto;background:#fff;
-border:1px solid #cdd4e0;border-radius:12px;padding:28px}}h1{{font-size:26px;line-height:1.15;
-margin:0 0 14px;letter-spacing:-.5px;overflow-wrap:anywhere}}p{{margin:0 0 16px;color:#485971}}
-b{{color:#101d33;overflow-wrap:anywhere}}label{{display:block;font-weight:700}}
+border:1px solid #d5dee7;border-radius:12px;padding:28px}}h1{{font-size:26px;line-height:1.15;
+margin:0 0 14px;letter-spacing:-.5px;overflow-wrap:anywhere}}p{{margin:0 0 16px;color:#52667a}}
+b{{color:#10243a;overflow-wrap:anywhere}}label{{display:block;font-weight:700}}
 input{{width:100%;margin:8px 0 16px;padding:13px;font:inherit;border:1px solid #8a97ab;
 border-radius:8px}}button{{width:100%;padding:14px;font:inherit;font-weight:700;color:#fff;
-background:#1547cb;border:0;border-radius:8px;cursor:pointer}}
+background:#0a5fc2;border:0;border-radius:8px;cursor:pointer}}
 :focus-visible{{outline:3px solid #b24b05;outline-offset:3px}}.erro{{color:#a11212;font-weight:700}}
-small{{display:block;margin-top:16px;color:#485971}}.cancelar{{display:block;text-align:center;
-margin-top:14px;color:#1547cb}}</style></head><body><main>{miolo}</main></body></html>"""
+small{{display:block;margin-top:16px;color:#52667a}}.cancelar{{display:block;text-align:center;
+margin-top:14px;color:#0a5fc2}}</style></head><body><main>{miolo}</main></body></html>"""
 
 
 def _pagina(miolo: str, status: int = 200) -> HTMLResponse:

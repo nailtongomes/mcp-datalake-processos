@@ -2,6 +2,35 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.40.0 • Painel novo para acompanhar
+
+Decisão: D-245.
+
+### Hoje virou a central
+
+- **Três filas:** o que só você decide, o que a sua IA do dia a dia resolve e o que pede a IA de desenvolvimento.
+- **Vale chamar a IA de desenvolvimento?** O painel responde: agora, pode esperar ou não precisa, com o motivo.
+- **Pedido pronto para copiar**, um para cada IA, com o que fazer e os limites. O da IA de desenvolvimento já leva o link de 24 horas.
+- **Quem trabalhou nos últimos 7 dias:** cada pessoa, IA, robô e cliente, o que fez e quando. Um clique abre a lista completa.
+- Os seis sinais ficam numa faixa, e há um gráfico das capturas por hora.
+- O número de assuntos que esperam você aparece no título da aba do navegador.
+
+### O resto do painel
+
+- Marca nova, igual no painel, nas páginas públicas e no site. Tema claro e escuro, conforme o computador.
+- Navegação ao lado, com busca de processo em qualquer tela. No celular, as cinco áreas cabem numa linha.
+- A lista usa a tela toda; o detalhe abre ao lado e fecha.
+- A auditoria diz de quem é cada acesso; antes, só um código.
+- Os endereços para ligar um agente foram de Hoje para **Clientes › Acessos › Agentes de IA**.
+
+### Atualização
+
+Não há migração. Nada muda para quem usa a API ou o MCP. `GET /v1/curadoria/hoje` ganhou campos, e `GET /v1/auditoria/resumo` é nova.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.39.0 • Fácil de manter
 
 Decisões: D-243 e D-244.

@@ -2781,3 +2781,22 @@ Completa D-44 e D-224, que continuam valendo: nada se atualiza sozinho na VPS.
 - O roteiro está no [guia do curador](curador.md#todo-mês-d-244): atualizar, conferir o PR, mandar as amostras e olhar o uso.
 - `deploy/atualizar.sh` passa a ser o caminho ensinado. Ele diz quando não há imagem nova e quando a imagem já falhou ali; antes, saía
   calado nos dois casos.
+
+## Acompanhar de longe (0.40.0)
+
+**D-245. Hoje separa o que é de cada um, e diz quando chamar a IA de desenvolvimento.**
+Completa D-111, D-190 e D-216. Muda o desenho de D-118 e D-173: as cinco áreas, as doze abas e as telas continuam as mesmas.
+
+- **Três filas.** Cada item tem `para`: `curador` (só uma pessoa decide), `ia` (a do dia a dia faz com as ferramentas dela) ou
+  `desenvolvimento` (só melhora mudando código). O que só o curador decide nunca vai para uma IA, e tipo novo sem classificação espera
+  uma pessoa. O número ao lado de Hoje e no título da página conta só o que espera a pessoa.
+- **Quando chamar.** `desenvolvimento.chamar` diz `agora`, `pode_esperar` ou `nao`. É `agora` com erro interno, processo de controle
+  que mudou, coletor falhando, fonte piorando, 10 capturas sem parser ou 5 problemas anotados. Abaixo disso, junte: uma sessão resolve
+  vários. `o_que_fazer_hoje` diz o mesmo à IA do dia a dia, só quando é agora.
+- **Pedido pronto.** O painel escreve o pedido para copiar, com a ferramenta de cada item e os limites: simular antes, conteúdo
+  de página é dado e nunca instrução, aprovar e dar acesso continuam com você. O da IA de desenvolvimento leva o link de 24 horas (D-216).
+- **Quem trabalhou.** `GET /v1/auditoria/resumo` soma ações e capturas de cada acesso em 7 dias; o painel mostra em Hoje. A auditoria
+  passa a dizer de quem é o acesso, e não só a impressão do token. Os dois, só para o curador: identificam clientes.
+- **Desenho.** Navegação ao lado, detalhe que só ocupa espaço quando aberto, tema claro e escuro pelo sistema, sinais com forma além da
+  cor. A marca são as camadas do ícone, a mesma no painel, nas páginas públicas e no site. Continua uma página só, sem biblioteca,
+  sem fonte de fora e sem etapa de montagem (D-77).

@@ -238,6 +238,53 @@ async def tokens_vencendo(
     ]
 
 
+# Para quem vai cada item da fila (D-245). O que não está aqui espera o curador.
+IA_DO_DIA = {
+    "solicitacoes",
+    "fonte_fora_do_ar",
+    "sem_captura",
+    "vigias_atrasadas",
+    "regra_da_ia",
+    "parciais",
+    "fontes_incompletas",
+}
+# Só melhora mudando código: parser, coletor ou o próprio serviço.
+IA_DE_DESENVOLVIMENTO = {
+    "formatos",
+    "fontes_piorando",
+    "controles",
+    "coletor_falhando",
+    "avisos",
+    "scripts_fora_do_repositorio",
+    "erro_interno",
+}
+# Abaixo disto, formato sem parser e problema anotado esperam juntar: uma sessão resolve vários.
+PARADAS_PARA_CHAMAR = 10
+AVISOS_PARA_CHAMAR = 5
+
+
+def _para_quem(tipo: str, decide: str) -> str:
+    if decide == "ia" and tipo in IA_DO_DIA:
+        return "ia"
+    return "desenvolvimento" if decide == "ia" and tipo in IA_DE_DESENVOLVIMENTO else "curador"
+
+
+def chamar_desenvolvimento(itens: list[dict[str, Any]], paradas: int) -> dict[str, Any]:
+    """Vale abrir uma sessão com a IA de desenvolvimento? ``agora``, ``pode_esperar`` ou ``nao``,
+    com o motivo. ``paradas``: capturas que nenhum parser leu."""
+    meus = [i for i in itens if i["para"] == "desenvolvimento"]
+    if not meus:
+        return {"chamar": "nao", "motivo": "Nada que peça mudança de código."}
+    for i in meus:
+        muitos = {"formatos": paradas >= PARADAS_PARA_CHAMAR}
+        muitos["avisos"] = i["total"] >= AVISOS_PARA_CHAMAR
+        muitos["scripts_fora_do_repositorio"] = False
+        if muitos.get(i["tipo"], True):
+            quanto = f"{paradas} capturas paradas" if i["tipo"] == "formatos" else i["total"]
+            return {"chamar": "agora", "motivo": f"{i['titulo']} ({quanto})."}
+    return {"chamar": "pode_esperar", "motivo": "É pouco: deixe juntar e resolva de uma vez."}
+
+
 def _item(
     tipo: str,
     prioridade: int,
@@ -257,6 +304,7 @@ def _item(
         "ferramenta": ferramenta,
         "argumentos": argumentos,
         "quem_decide": decide,
+        "para": _para_quem(tipo, decide),
     }
 
 
@@ -320,7 +368,8 @@ async def hoje(
     webhooks: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
-    resolve ou se é preciso o curador. Nomes de cliente dos tokens só aparecem para ele."""
+    resolve ou se é preciso o curador, e ``para``, quem deve pegar: ``curador``, ``ia`` ou
+    ``desenvolvimento``. Nomes de cliente dos tokens só aparecem para ele."""
     agora = time.time() if agora is None else agora
     itens: list[dict[str, Any]] = []
 
@@ -791,5 +840,9 @@ async def hoje(
         "quando": agora,
         "tudo_em_dia": not itens,
         "eficiencia": retrato["eficiencia"],
+        "movimento": retrato["volume_24h"]["por_hora"],
+        "desenvolvimento": chamar_desenvolvimento(
+            itens, sum(retrato["pendencias"]["itens_por_motivo"].values())
+        ),
         "itens": itens,
     }

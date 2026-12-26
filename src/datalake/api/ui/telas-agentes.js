@@ -35,6 +35,9 @@ Object.assign(OPERACAO, {
       ${envios.map((e) => `<div class="grupo"><div><b>${esc(e.nome)}</b> <span class="apagado">${esc(e.autor)} · ${data(e.criado_em)} · ${esc(e.codigo)}</span> ${e.desfeito_em ? '<span class="chip">desfeita</span>' : ""}</div>
         <div>${e.contagem.capturas} captura(s) de ${e.contagem.processos} processo(s): ${e.contagem.na_ficha} na ficha${e.contagem.pendentes ? `, ${e.contagem.pendentes} pendente(s)` : ""}${e.contagem.lendo ? `, ${e.contagem.lendo} sendo lida(s)` : ""}</div>
         ${e.contagem.capturas ? `<div class="alt"><button class="mini" data-desfazer="${esc(e.codigo)}">desfazer</button></div>` : ""}</div>`).join("")}`);
+    $("painelOp").insertAdjacentHTML("beforeend", `<details style="margin-top:12px"><summary>Endereços para ligar um agente ou um robô</summary>
+        <p class="apagado">O endereço escolhe a tarefa: o agente recebe só as ferramentas dela e gasta menos contexto. O token é o do acesso criado aqui.</p>
+        <table><tbody>${[["Consultar e pedir", "/mcp?perfil=consulta"], ["Curadoria do dia (é o que vem sem perfil)", "/mcp"], ["Corrigir parsers", "/mcp?perfil=parsers"], ["Dia a dia, o que o cliente recebe", "/mcp?perfil=essencial"], ["Tudo", "/mcp?perfil=completo"], ["Capturar o que falta, na sua máquina", "/captura.py"], ["Consertar um parser, na sua máquina", "/reparo.py"], ["Robô modelo (Python)", "/robo.py"], ["Rotas do cliente", "/docs/cliente"]].map(([t, u]) => `<tr><td>${t}</td><td><code>${location.origin}${u}</code></td></tr>`).join("")}</tbody></table></details>`);
     const formulario = (a) => {
       det(`<div class="cartao"><h2>${a ? `Mudar ${esc(a.agente)}` : "Novo acesso"}</h2>${a ? "" : botoesDeTipo()}
         ${a ? "" : '<label>Nome <input id="agNome" size="20" maxlength="30" placeholder="robo-rn" autocomplete="off"></label>'}

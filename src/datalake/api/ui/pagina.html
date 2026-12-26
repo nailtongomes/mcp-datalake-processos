@@ -4,46 +4,38 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>datalake · painel</title>
+<title>Datalake · painel</title>
+<meta name="theme-color" content="#0d2744">
 <style>
 __ESTILO__
 </style>
 </head>
 <body>
 <header>
-  <h1>datalake</h1>
-  <span class="papel" id="papel" hidden></span>
-  <span class="resumo" id="resumo">Informe seu token para acessar o painel.</span>
-  <span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
-  <input id="token" type="password" placeholder="código de acesso" size="22" autocomplete="off">
+  <div class="marca"><img src="/favicon.svg" alt="" width="30" height="30"><h1>Datalake</h1></div>
+  <form id="ir" role="search"><input id="irTexto" type="search" placeholder="Buscar processo" aria-label="Abrir processo ou buscar"></form>
+  <span class="resumo" id="resumo">Dados processuais para agentes de IA e sistemas. Entre com o seu código de acesso.</span>
+  <input id="token" type="password" placeholder="código de acesso" aria-label="código de acesso" size="22" autocomplete="off">
   <button id="entrar" class="primario">Entrar</button>
-  <button id="sair" hidden title="apaga o token desta aba">Sair</button>
+  <nav id="areas" aria-label="Áreas">
+    <button data-area="hoje">Hoje <span class="cont" id="cHoje">–</span></button>
+    <button data-area="processos">Processos</button>
+    <button data-area="clientes">Clientes</button>
+    <button data-area="scripts">Scripts <span class="cont" id="cScripts">–</span></button>
+    <button data-area="operacao">Operação <span class="cont" id="cOperacao">–</span></button>
+    <div id="conjuntos" role="group" aria-label="Abas da área"></div>
+  </nav>
+  <div class="pe"><span class="papel" id="papel" hidden></span><span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
+    <button id="sair" hidden title="apaga o token desta aba">Sair</button></div>
 </header>
 <section id="supervisao" hidden>
   <button id="reler">Atualizar</button>
   <h2>Supervisão · somente leitura</h2>
   <div id="relatorio" aria-live="polite"></div>
 </section>
-<nav class="areas" id="areas" aria-label="Áreas">
-  <button data-area="hoje">Hoje <span class="cont" id="cHoje">–</span></button>
-  <button data-area="processos">Processos</button>
-  <button data-area="clientes">Clientes</button>
-  <button data-area="scripts">Scripts <span class="cont" id="cScripts">–</span></button>
-  <button data-area="operacao">Operação <span class="cont" id="cOperacao">–</span></button>
-</nav>
-<div class="esteira so-admin" id="esteira" hidden>
-  <div class="etapa" id="eEntrada"><div class="titulo">1 · Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
-  <div class="seta">→</div>
-  <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">2 · Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
-  <div class="seta">→</div>
-  <div class="etapa" id="eLimpos"><div class="titulo">3 · Limpos (24h)</div><div class="numero">–</div><div class="sub">versões publicadas</div></div>
-  <div class="seta">→</div>
-  <div class="etapa ativa" id="eBase" data-painel="base"><div class="titulo">4 · Base consolidada</div><div class="numero">–</div><div class="sub">processos</div></div>
-  <div class="seta">·</div>
-  <div class="etapa" id="ePedidos" style="cursor:pointer" title="fila de pedidos aos robôs"><div class="titulo">5 · Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
-</div>
-<nav class="abas" id="conjuntos" aria-label="Abas da área"></nav>
-<nav class="abas" id="abas" aria-label="Telas da aba">
+<div id="conteudo">
+<div class="barra"><h2 id="titulo" hidden></h2>
+<nav id="abas" aria-label="Telas da aba">
   <button data-aba="inicio" data-area="cliente">Início</button>
   <button data-aba="hoje" data-area="hoje">O que fazer</button>
   <button data-aba="base" data-area="processos cliente">Processos</button>
@@ -69,7 +61,18 @@ __ESTILO__
   <button data-aba="saude" data-area="operacao">Saúde <span class="cont" id="cSaude">–</span></button>
   <button data-aba="manutencao" data-area="operacao">Manutenção</button>
   <button data-aba="auditoria" data-area="operacao">Auditoria</button>
-</nav>
+</nav></div>
+<div class="esteira so-admin" id="esteira" hidden>
+  <div class="etapa" id="eEntrada"><div class="titulo">Entrada (24h)</div><div class="numero">–</div><div class="sub">capturas recebidas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="ePadronizacao" data-painel="pendencias"><div class="titulo">Padronização</div><div class="numero">–</div><div class="sub">formatos sem script</div></div>
+  <div class="seta">→</div>
+  <div class="etapa" id="eLimpos"><div class="titulo">Limpos (24h)</div><div class="numero">–</div><div class="sub">versões publicadas</div></div>
+  <div class="seta">→</div>
+  <div class="etapa ativa" id="eBase" data-painel="base"><div class="titulo">Base consolidada</div><div class="numero">–</div><div class="sub">processos</div></div>
+  <div class="seta">←</div>
+  <div class="etapa" id="ePedidos" title="fila de pedidos aos robôs"><div class="titulo">Pedidos aos robôs</div><div class="numero">–</div><div class="sub">em aberto</div></div>
+</div>
 
 <main>
   <section id="esquerda">
@@ -119,8 +122,9 @@ __ESTILO__
     <div id="painelOp" hidden></div>
     <div id="erro"></div>
   </section>
-  <section id="detalhe"><p class="apagado">Escolha um processo para ver a ficha consolidada, os conflitos e as fontes; ou um grupo pendente para ver a amostra.</p></section>
+  <button id="fechar" title="Fechar o detalhe" aria-label="Fechar o detalhe">×</button><section id="detalhe"></section>
 </main>
+</div>
 <button id="topo">↑ Topo</button>
 <script>
 __SCRIPT__

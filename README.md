@@ -108,7 +108,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 | Processos e ficha consolidada ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/01-processos.png) | Clientes: quem lê quais etiquetas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/02-clientes.png) |
 | Carteiras: "ver como cliente" ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/04-propostas.png) |
 | Saúde: melhorias, configuração e consumo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/06-consulta-sql.png) |
-| Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
+| Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: o que é seu, da sua IA e da IA de desenvolvimento ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
 | O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
 
 | Cliente (token `leitor@a`) | |

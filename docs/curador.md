@@ -4,8 +4,10 @@ Para quem mantém a base: o que olhar por dia, como atender os clientes e como c
 
 ## O dia
 
-Abra **Hoje**, ou peça à sua IA “o que fazer hoje?”. A fila vem na ordem do que mais atrasa o cliente, e cada item abre a
-tela que o resolve. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfil=parsers`.
+Abra **Hoje**. Há três filas, cada uma na ordem do que mais atrasa o cliente, e cada item abre a tela que o resolve:
+**Você decide**; **Peça à sua IA**, com um botão que copia o pedido pronto; e **IA de desenvolvimento**, que diz se vale chamar
+agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A IA conecta em `/mcp`; para corrigir parser, em
+`/mcp?perfil=parsers`.
 
 | Item | O que é | O que fazer |
 |---|---|---|

@@ -419,6 +419,17 @@ class Autenticador:
         self.recarregar()
         return {i.cliente for _, i in self._tokens if i.papel == "leitor" and i.cliente}
 
+    async def nomes(self, conn: AsyncConnection) -> dict[str, str]:
+        """Impressão -> de quem é o acesso. É a impressão que fica na auditoria e nas capturas."""
+        self.recarregar()
+        fixos = {i.impressao: i.rotulo for _, i in self._tokens}
+        t = compartilhamentos.c
+        feitos = {
+            f"token:{r.digest[:10]}": r.cliente if r.agente else f"leitor@{r.cliente}"
+            for r in await conn.execute(select(t.digest, t.cliente, t.agente))
+        }
+        return fixos | feitos
+
     async def entrar(self, token: str, ip: str) -> Identidade | None:
         """``autenticar`` com o freio: é por aqui que toda porta de fora confere o código."""
         self.freio.conferir(ip, token)

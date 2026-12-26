@@ -11,7 +11,6 @@ Object.assign(OPERACAO, {
       <div class="cartao"><h3>O que mudou em 7 dias</h3><div id="iMudou" class="apagado">Carregando…</div></div>
       ${k.etiquetas.length > 1 ? `<div class="cartao"><h3>Por etiqueta</h3>${k.etiquetas.map((e) => `<button class="mini" data-ir="${esc(e.etiqueta)}">${esc(e.etiqueta)} · ${e.processos}</button>`).join(" ")}</div>` : ""}
       <p><a href="/conectar" target="_blank"><b>Conectar meu agente de IA</b></a> <span class="apagado">Claude, ChatGPT, Grok, Muse, n8n e outros, ou o seu sistema.</span></p>`);
-    det('<p class="apagado">Busque um processo ou escolha um da lista.</p>');
     $("busca").onsubmit = (ev) => { ev.preventDefault(); procurar($("buscaTexto").value.trim()).catch(erro); };
     $("painelOp").onclick = (ev) => {
       const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); return abrir(a.dataset.abrir); }
@@ -155,10 +154,10 @@ Object.assign(OPERACAO, {
       <textarea id="sqlTexto" class="sql" spellcheck="false" placeholder="SELECT tribunal, count(*) FROM processos GROUP BY 1 ORDER BY 2 DESC">${esc(localStorage.getItem("datalake-sql") || "")}</textarea>
       <div class="filtros" style="margin-top:6px"><button class="primario" id="sqlRodar">Executar (Ctrl+Enter)</button><button id="sqlCsv">Baixar CSV</button><span class="apagado" id="sqlInfo"></span></div>
       <div style="overflow:auto"><table class="resultado"><thead id="sqlCab"></thead><tbody id="sqlLinhas"></tbody></table></div>`);
-    det(`<div class="cartao"><h3>visões</h3>${Object.entries(e.visoes).map(([nome, v]) => `<details><summary><b>${esc(nome)}</b> <span class="apagado">${esc(v.descricao)}</span></summary><table>${Object.entries(v.colunas).map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td class="apagado">${esc(d)}</td></tr>`).join("")}</table></details>`).join("")}</div>
-      <div class="cartao"><h3>funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div><div id="sqlLentas"></div>`);
+    det(`<div class="cartao"><h3>Visões</h3>${Object.entries(e.visoes).map(([nome, v]) => `<details><summary><b>${esc(nome)}</b> <span class="apagado">${esc(v.descricao)}</span></summary><table>${Object.entries(v.colunas).map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td class="apagado">${esc(d)}</td></tr>`).join("")}</table></details>`).join("")}</div>
+      <div class="cartao"><h3>Funções aceitas</h3><p class="apagado">${e.funcoes.map(esc).join(" · ")}</p></div><div id="sqlLentas"></div>`);
     api("/v1/consultas/lentas").then((l) => {
-      $("sqlLentas").innerHTML = `<div class="cartao"><h3>mais lentas (7 dias) · p95 ${l.p95_ms ?? "–"} ms · ${l.estouradas} estouraram o tempo</h3>${l.itens.map((i) =>
+      $("sqlLentas").innerHTML = `<div class="cartao"><h3>Mais lentas (7 dias) · p95 ${l.p95_ms ?? "–"} ms · ${l.estouradas} estouraram o tempo</h3>${l.itens.map((i) =>
         `<div class="campo"><span>${i.ms} ms · ${esc(i.quem)}</span><code class="apagado" title="clique para usar" data-sql="${esc(i.sql)}" style="cursor:pointer">${esc(i.sql.slice(0, 160))}</code></div>`).join("") || `<p class="apagado">nenhuma consulta ainda</p>`}</div>`;
       $("sqlLentas").onclick = (ev) => { const c = ev.target.closest("[data-sql]"); if (c) $("sqlTexto").value = c.dataset.sql; };
     }).catch(() => { /* só curador */ });

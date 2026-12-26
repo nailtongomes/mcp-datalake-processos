@@ -4,9 +4,9 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>datalake · painel</title>
+<title>Datalake · painel</title>
 <style>
-  :root { --fundo:#fafaf8; --texto:#1d1d1b; --fraco:#6b6b66; --linha:#e4e3de; --ok:#2f7d4f; --atencao:#b7791f; --critico:#b83232; }
+  :root { --fundo:#f3f6f9; --texto:#10243a; --fraco:#52667a; --linha:#d5dee7; --ok:#066b4b; --atencao:#b7791f; --critico:#b83232; }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--fundo); color:var(--texto); }
   header, main { max-width:1100px; margin:0 auto; padding:16px 20px; }
@@ -25,12 +25,12 @@
   th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--linha); vertical-align:top; }
   th { color:var(--fraco); font-weight:500; }
   td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
-  .melhoria { background:#fff; border:1px solid var(--linha); border-left:4px solid var(--fraco); border-radius:6px; padding:10px 14px; margin-bottom:8px; }
-  .melhoria.alta { border-left-color:var(--critico); } .melhoria.media { border-left-color:var(--atencao); }
+  .melhoria { background:#fff; border:1px solid var(--linha); border-radius:6px; padding:10px 14px; margin-bottom:8px; }
+  .melhoria.alta { border-color:var(--critico); } .melhoria.media { border-color:var(--atencao); }
   .melhoria small { color:var(--fraco); display:block; }
-  code { font-size:12px; background:#f0efea; padding:1px 4px; border-radius:3px; word-break:break-all; }
+  code { font-size:12px; background:#e3e9ef; padding:1px 4px; border-radius:3px; word-break:break-all; }
   .barras { display:flex; align-items:flex-end; gap:2px; height:60px; background:#fff; border:1px solid var(--linha); padding:6px; border-radius:8px; }
-  .barras div { flex:1; background:#8a9a8f; min-height:1px; }
+  .barras div { flex:1; background:#0a5fc2; min-height:1px; }
   .aviso { color:var(--fraco); }
   form { display:flex; gap:8px; margin-top:8px; }
   input { flex:1; padding:6px 8px; border:1px solid var(--linha); border-radius:6px; font:inherit; }
@@ -39,7 +39,7 @@
 </head>
 <body>
 <header>
-  <h1>datalake de processos</h1>
+  <h1><img src="favicon.svg" alt="" width="22" height="22" style="vertical-align:-5px;margin-right:8px">Datalake</h1>
   <span id="estado" class="estado">…</span>
   <nav><a id="portal" hidden>Integrações MCP e API</a><a href="docs.html?doc=README.md">Documentação</a><a href="docs.html?doc=agentes.md">Para agentes</a><a href="docs.html?doc=decisoes.md">Decisões</a><a href="api.html">API</a></nav>
 </header>
@@ -95,7 +95,7 @@ async function carregar() {
     return;
   }
   $("origem").innerHTML = `Serviço <code>${esc(url)}</code> · versão ${esc(t.servico.versao)} · ${esc(t.servico.agora)} · atualiza a cada minuto · <a href="${esc(url)}/v1/telemetria.md">versão para agentes</a>`;
-  $("estado").className = `estado ${t.estado}`; $("estado").textContent = t.estado;
+  $("estado").className = `estado ${t.estado}`; $("estado").textContent = {ok: "tudo certo", atencao: "atenção", critico: "crítico"}[t.estado] || t.estado;
   const e = t.esteira, v = t.volume_24h;
   const cartoes = [
     [v.recebidos, "recebidos em 24 h"],
