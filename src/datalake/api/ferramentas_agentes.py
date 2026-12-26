@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import date
 from typing import Any, Literal
 
 import httpx
@@ -165,13 +166,21 @@ def _entrega(i: dict[str, Any]) -> str:
     return "\n".join(linhas)
 
 
+def _dia_falado(iso: str) -> str:
+    """O dia como se fala. Em 2026-12-31 modelo pequeno troca o dia pelo de hoje."""
+    d = date.fromisoformat(iso[:10])
+    nomes = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+    return f"{nomes[d.weekday()]}, {d:%d/%m/%Y}"
+
+
 def _audiencias(d: dict[str, Any]) -> list[str]:
     if not d["itens"]:
         return [f"Nenhuma audiência de {d['de']} a {d['ate']} no que a base tem."]
     linhas = [f"{d['marcadas']} audiência(s) marcada(s) até {d['ate']}:"]
     for a in d["itens"]:
         partes = _texto(" x ".join(filter(None, a["partes"][:2])), 120)
-        linhas.append(f"- Processo {a['numero']}, {partes}\n  {linha_da_audiencia(a)[2:]}")
+        quando = linha_da_audiencia({**a, "data": _dia_falado(a["data"])})[2:]
+        linhas.append(f"- Processo {a['numero']}, {partes}\n  {quando}")
     return [*linhas, "Saiu dos andamentos e das publicações; confirme nos autos."]
 
 
