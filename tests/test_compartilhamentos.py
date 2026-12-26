@@ -81,6 +81,7 @@ def test_triagem_cliente(cliente: Cliente) -> None:
     )
     retorno = json.loads(resposta.json()["result"]["content"][0]["text"])
     codigo = retorno["id"]
+    assert "Terminou aqui" in retorno.pop("proximo_passo")
     assert cliente.http.post(FILA, headers=h, json={"numero": NOVO}).json() == retorno
     assert (
         cliente.http.post(FILA, headers=h, json={"numero": CNJ, "publicacao": pub}).status_code
