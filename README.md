@@ -101,20 +101,20 @@ Todos os campos estão em `/docs/cliente`, na sua instância. As regras: [D-232 
 
 ## O painel (`/ui`)
 
-As imagens são refeitas sozinhas, com dados sintéticos, a cada mudança do painel (D-79).
+As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do projeto (D-243).
 
 | Curador | |
 |---|---|
-| Processos e ficha consolidada ![](docs/telas/01-processos.png) | Clientes: quem lê quais etiquetas ![](docs/telas/02-clientes.png) |
-| Carteiras: "ver como cliente" ![](docs/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](docs/telas/04-propostas.png) |
-| Saúde: melhorias, configuração e consumo ![](docs/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](docs/telas/06-consulta-sql.png) |
-| Eventos (o que mudou) ![](docs/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](docs/telas/11-hoje.png) |
-| O que falta, e pedir só isso ![](docs/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](docs/telas/14-coletores.png) |
+| Processos e ficha consolidada ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/01-processos.png) | Clientes: quem lê quais etiquetas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/02-clientes.png) |
+| Carteiras: "ver como cliente" ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/03-carteira-ver-como.png) | Propostas de script com bloqueio de segurança ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/04-propostas.png) |
+| Saúde: melhorias, configuração e consumo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/06-consulta-sql.png) |
+| Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: eficiência, fila do dia e conflitos ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
+| O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
 
 | Cliente (token `leitor@a`) | |
 |---|---|
-| Início: busca, pedidos e o que mudou ![](docs/telas/08-cliente-carteira.png) | Novidades ![](docs/telas/09-cliente-novidades.png) |
-| Processos da carteira ![](docs/telas/10-cliente-processos.png) | No celular ![](docs/telas/13-celular.png) |
+| Início: busca, pedidos e o que mudou ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/08-cliente-carteira.png) | Novidades ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/09-cliente-novidades.png) |
+| Processos da carteira ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/10-cliente-processos.png) | No celular ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/13-celular.png) |
 
 ## Licença
 

@@ -54,6 +54,25 @@ def test_nenhum_link_quebrado_entre_os_documentos() -> None:
     assert quebrados == []
 
 
+def test_o_site_so_leva_a_guia_que_existe() -> None:
+    paginas = {p.name: p.read_text(encoding="utf-8") for p in (RAIZ / "site").glob("*.html")}
+    citados = set(re.findall(r'"(?:docs\.html\?doc=)?(\w+\.md)"', "".join(paginas.values())))
+    guias = {"README.md", *(p.name for p in (RAIZ / "docs").glob("*.md"))}
+    assert {"README.md", "agentes.md"} <= citados <= guias
+
+
+def test_as_telas_do_readme_sao_as_que_o_site_publica() -> None:
+    """As fotos ficam no site (D-243): nome trocado de um lado só viraria imagem quebrada."""
+    readme = (RAIZ / "README.md").read_text(encoding="utf-8")
+    usadas = re.findall(r"github\.io/mcp-datalake-processos/telas/([\w-]+)\.png", readme)
+    gerar = (RAIZ / "docs/telas/gerar.py").read_text(encoding="utf-8")
+    assert usadas and sorted(usadas) == sorted(re.findall(r'foto\("([\w-]+)"\)', gerar))
+    assert "gerar.py _site/telas" in (RAIZ / ".github/workflows/site.yml").read_text(
+        encoding="utf-8"
+    )
+    assert not list((RAIZ / "docs").rglob("*.png"))
+
+
 def test_cada_documento_tem_dono() -> None:
     """Guia de uma versão só envelhece sem ninguém ver: o texto novo entra num destes (D-192)."""
     assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {

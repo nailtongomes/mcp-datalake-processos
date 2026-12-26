@@ -2761,3 +2761,23 @@ O que os fez errar ou dar voltas foi corrigido, e está em `tests/test_jornadas.
 - **Quem e quais:** a busca diz o polo de cada parte e desde quando o processo está parado; o que falta diz os números, quando são até dez.
 - **Prévia:** dado já separado não é captura. A resposta indica `enviar_relacao`, que também simula. O serviço não finge que leria uma
   captura que, ao gravar, ficaria pendente.
+
+## Manter com pouco esforço (0.39.0)
+
+**D-243. As telas do painel ficam no site, e não no repositório.**
+Substitui D-79 no lugar onde as imagens moram.
+
+- Cada versão gravava fotos novas em `docs/telas/`. Medido em 26/12/2026: 76 dos 80 MB do repositório eram essas imagens.
+- `docs/telas/gerar.py` continua igual, com dados sintéticos. Quem o roda agora é o workflow `site`, que publica as fotos em
+  `telas/`, no GitHub Pages. O README aponta para lá. O workflow `telas`, que gravava na `main`, saiu.
+- As fotos antigas continuam no histórico: tirá-las obrigaria a reescrevê-lo.
+- Um painel que não abre, ou com erro de JavaScript, faz a publicação do site falhar. O site no ar não muda.
+
+**D-244. A manutenção é mensal e cabe em quatro passos.**
+Completa D-44 e D-224, que continuam valendo: nada se atualiza sozinho na VPS.
+
+- O Dependabot abre **um** PR por mês com as versões novas das bibliotecas, das imagens base e das actions. O CI testa e o merge é
+  de quem cuida do projeto. O Python só recebe correção: trocar de 3.13 para 3.14 é decisão, não rotina.
+- O roteiro está no [guia do curador](curador.md#todo-mês-d-244): atualizar, conferir o PR, mandar as amostras e olhar o uso.
+- `deploy/atualizar.sh` passa a ser o caminho ensinado. Ele diz quando não há imagem nova e quando a imagem já falhou ali; antes, saía
+  calado nos dois casos.

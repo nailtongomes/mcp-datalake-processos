@@ -2,6 +2,25 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.39.0 • Fácil de manter
+
+Decisões: D-243 e D-244.
+
+- **Bibliotecas em dia:** 13 atualizadas, entre elas a do MCP (2.4.1) e a da API (FastAPI 0.168.5).
+- **Um PR por mês**, aberto pelo GitHub, com as versões novas das bibliotecas e das imagens base. O CI testa e você decide o merge.
+- **Roteiro do mês** no [guia do curador](curador.md), em quatro passos.
+- **Atualizar a VPS** passa a ter um comando só no guia, `deploy/atualizar.sh`. Ele agora avisa quando não há versão nova.
+- **As fotos do painel** ficam no site do projeto. O repositório para de crescer a cada versão.
+- O menu do site leva ao guia dos agentes; antes, apontava para uma página que não existia mais.
+
+### Atualização
+
+Nada muda na API, no MCP nem no banco: não há migração.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.38.0 • Saber o que se usa e responder melhor
 
 Decisões: D-241 e D-242.
