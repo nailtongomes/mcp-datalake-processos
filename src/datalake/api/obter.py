@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -28,6 +28,7 @@ from .. import (
 )
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
+from ..entender import Numeros, Pecas
 from ..ficha import ficha_markdown
 from ..pipeline import NaoEncontrado
 from ..servicos import Servicos
@@ -48,7 +49,7 @@ class Obter(Pedida):
     pedir: bool = Field(
         default=True, description="false: só lê; o que falta volta como nao_pedido, sem ir à fila"
     )
-    numeros: list[Annotated[str, Field(max_length=60)]] = Field(
+    numeros: Numeros = Field(
         min_length=1, max_length=MAX_NUMEROS, description="CNJs, com ou sem pontuação"
     )
     formato: Literal["simples", "md", "sintese", "resumo", "nenhum"] = Field(
@@ -67,7 +68,7 @@ class ManterIn(BaseModel):
     etiqueta: str | None = Field(default=None, max_length=80)
     numero: str | None = Field(default=None, max_length=60)
     dias: int = Field(ge=1, le=365, description="captura de novo a cada N dias")
-    pecas: list[str] = Field(default_factory=lambda: ["dados"], min_length=1, max_length=6)
+    pecas: Pecas = Field(default_factory=lambda: ["dados"], min_length=1, max_length=6)
     simular: bool = Field(default=False, description="só diz o peso da regra na fila")
 
     @model_validator(mode="after")

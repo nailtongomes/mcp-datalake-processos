@@ -397,7 +397,7 @@ def test_reverter_local_e_depois_imagem(cliente: Cliente) -> None:
 def test_falha_na_fila_desfaz_publicacao(cliente: Cliente, monkeypatch) -> None:
     from datalake.pipeline import Conflito
 
-    async def falha(conn):
+    async def falha(conn, **_):
         raise Conflito("falha simulada")
 
     serv = cliente.servicos

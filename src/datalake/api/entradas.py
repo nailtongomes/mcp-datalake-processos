@@ -8,11 +8,12 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from .. import coletores, pedidos
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
+from ..entender import Valor, lista_de_numeros, lista_de_pecas
 from ..ingestao import Entrada
 
 RelacaoDita = Literal[
@@ -278,13 +279,13 @@ class FiltroIn(BaseModel):
     documento: str | None = Field(default=None, max_length=20)
     oab: str | None = Field(default=None, max_length=20)
     polo: Literal["ativo", "passivo", "outros"] | None = None
-    tribunal: str | None = Field(default=None, max_length=20)
+    tribunal: str | None = Field(default=None, max_length=80)
     classe: str | None = Field(default=None, max_length=120)
     fase: str | None = Field(default=None, max_length=40)
-    distribuido_desde: str | None = Field(default=None, max_length=10)
-    distribuido_ate: str | None = Field(default=None, max_length=10)
-    valor_min: float | None = None
-    valor_max: float | None = None
+    distribuido_desde: str | None = Field(default=None, max_length=25)
+    distribuido_ate: str | None = Field(default=None, max_length=25)
+    valor_min: Valor | None = None
+    valor_max: Valor | None = None
     parado_ha_dias: int | None = Field(default=None, ge=0, le=36500)
     sem_atualizacao_dias: int | None = Field(default=None, ge=0, le=36500)
     falta: str | None = Field(default=None, max_length=40)
@@ -418,9 +419,9 @@ class PedidosIn(BaseModel):
         max_length=80,
         description="leitor: etiqueta de uma visão sua; os processos pedidos entram nela",
     )
-    numeros: list[Annotated[str, Field(max_length=40)]] = Field(
-        default_factory=list, max_length=5000, description="CNJs: pede ``pecas`` para todos"
-    )
+    numeros: Annotated[
+        list[Annotated[str, Field(max_length=40)]], BeforeValidator(lista_de_numeros)
+    ] = Field(default_factory=list, max_length=5000, description="CNJs: pede ``pecas`` para todos")
     parciais: bool = Field(
         default=False, description="pede ``pecas`` para as fichas com captura parcial"
     )
@@ -436,7 +437,9 @@ class PedidosIn(BaseModel):
         description="pede só o que pode trazer este dado, onde falta (GET /v1/faltas); "
         "soma com etiqueta e escolhe a peça sozinho",
     )
-    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(
+    pecas: Annotated[
+        list[Annotated[str, Field(pattern=_PECA)]], BeforeValidator(lista_de_pecas)
+    ] = Field(
         default_factory=list,
         max_length=6,
         description="com numeros, etiqueta ou parciais; dados = capa e movimentos",
@@ -450,7 +453,9 @@ class ReservaIn(BaseModel):
     sistema: str = Field(pattern=_SISTEMA, description="sistema em que o worker está logado")
     worker: str = Field(default="robo", pattern=TEXTO_CURTO)
     n: int = Field(default=10, ge=1, le=100)
-    pecas: list[Annotated[str, Field(pattern=_PECA)]] = Field(default_factory=list)
+    pecas: Annotated[
+        list[Annotated[str, Field(pattern=_PECA)]], BeforeValidator(lista_de_pecas)
+    ] = Field(default_factory=list)
     tribunais: list[Annotated[str, Field(pattern=r"^\d\.\d{2}$")]] = Field(
         default_factory=list, description="J.TR que o sistema atende, além do catálogo"
     )

@@ -26,15 +26,16 @@ from mcp.server.lowlevel import Server
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, Prompt, TextContent, Tool
-from pydantic import Field, ValidationError
+from pydantic import BeforeValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import __version__, uso
+from .. import __version__, entender, uso
 from ..analises import FASES
-from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
+from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
+from ..entender import Pecas, Valor, lista_de_numeros
 from ..pessoas import POLOS
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
@@ -374,10 +375,14 @@ def _fase(texto: str) -> str | None:
     return next((FASES[n] for raiz, n in inicio.items() if raiz in limpo), None)
 
 
-def lista_de_numeros(valor: list[str] | str) -> list[str]:
-    """Os números, venham em lista, num texto só ou com as aspas que o modelo escreveu junto."""
-    textos = [valor] if isinstance(valor, str) else valor
-    return [n for t in textos for n in re.split(r"[\s,;\[\]\"']+", t) if n]
+def _continua(valor: Any) -> Any:
+    """Data em ``depois_de`` é engano comum: diz onde ela vai."""
+    if isinstance(valor, str) and re.search(r"\d[/-]\d", valor):
+        raise ValueError("é o número que veio no fim da resposta; data vai em desde ou desde_data")
+    return valor
+
+
+Continua = Annotated[int, BeforeValidator(_continua)]
 
 
 def _dia_em_texto(dia: dict[str, Any]) -> str:
@@ -460,8 +465,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         polo: Annotated[str | None, Field(json_schema_extra={"enum": list(POLOS)})] = None,
         distribuido_desde: str | None = None,
         distribuido_ate: str | None = None,
-        valor_min: float | None = None,
-        valor_max: float | None = None,
+        valor_min: Valor | None = None,
+        valor_max: Valor | None = None,
         parado_ha_dias: int | None = None,
         sem_atualizacao_dias: int | None = None,
         minima: bool = False,
@@ -485,12 +490,16 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
             return await _nos_textos(ctx, q, etiqueta, novidades_desde, limite, depois_de, formato)
-        if q and not documento and documento_forte(q):
-            documento, q = q, None
+        if q and not (documento or oab) and (achada := entender.pessoa(q)):
+            q = None
+            documento, oab = (achada[1], None) if achada[0] == "documento" else (None, achada[1])
         aviso = ""
+        if tribunal and entender.por_estado(tribunal):  # o estado tem mais de um tribunal (D-248)
+            aviso = f"Entendi tribunal={tribunal[:40]} como {entender.tribunal(tribunal)}. "
+            tribunal = entender.tribunal(tribunal)
         if polo and q and not (documento or oab):
             # O erro com a chamada certa não bastava: modelo pequeno repetia o pedido (D-248).
-            polo, aviso = None, SEM_POLO
+            polo, aviso = None, aviso + SEM_POLO
         if fase and (certa := _fase(fase)) is None:
             return falha(f"fase não aceita {fase[:40]!r}.", f"Use uma destas: {', '.join(FASES)}.")
         elif fase:
@@ -565,7 +574,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return aviso + "Repetir não muda: tente outra palavra ou menos filtros."
         linhas = []
         for i in itens:
-            extra = [str(v) for v in (i.get("resumo") or {}).values() if v not in (None, "")]
+            extra = [
+                entender.reais(v) if k == "valor_causa" else str(v)
+                for k, v in (i.get("resumo") or {}).items()
+                if v not in (None, "")
+            ]
             if i.get("partes"):
                 polos = i["polos"]
                 nomes = [
@@ -667,7 +680,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 if v["papel"] == "parte":
                     papeis.append(f"parte, polo {v.get('polo')}")
                 elif v["papel"] == "advogado":
-                    papeis.append(f"advogado de {v.get('representa') or '?'}")
+                    de = v.get("representa")
+                    papeis.append(f"advogado de {de}" if de else "advogado (de quem, não consta)")
                 else:
                     papeis.append("achado pela busca (ainda sem capa que confirme)")
             classe = f" — {i['classe']}" if i.get("classe") else ""
@@ -705,7 +719,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         linhas.append(
             f"{p.get('processos', 0)} processo(s) na base"
             + (
-                f"; valor da causa somado R$ {base['valor_causa_soma']:,.2f}"
+                f"; valor da causa somado {entender.reais(base['valor_causa_soma'])}"
                 if base.get("valor_causa_soma")
                 else ""
             )
@@ -769,7 +783,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         pessoa: str | None = None,
         etiqueta: str | None = None,
         tipo: str | None = None,
-        depois_de: int = 0,
+        depois_de: Continua = 0,
         limite: Limite = 50,
         formato: Literal["texto", "json"] = "texto",
         resumo: bool = False,
@@ -887,7 +901,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         estado: Literal["aberto", "resolvido"] = "aberto",
         sinal_id: int | None = None,
         numero: str | None = None,
-        depois_de: int | None = None,
+        depois_de: Continua | None = None,
     ) -> str | CallToolResult:
         """Os problemas anotados, resumidos, 20 por vez, com a etapa e quantas vezes se repetiram;
         ``numero``: os de um processo. Para continuar, ``depois_de`` = o ``proximo``. Com
@@ -1131,7 +1145,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         q: str | None = None,
         desde: str | None = None,
         limite: Limite = 50,
-        depois_de: int = 0,
+        depois_de: Continua = 0,
     ) -> str | CallToolResult:
         """Índice de documentos do processo (mais recente primeiro), com ids e links em cada
         sistema. ``tipo``: parte do tipo (sentença, petição); ``q``: parte do nome;
@@ -1193,14 +1207,17 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         if status != 200:
             return erro(r)
         d = r.json()
-        linhas = [f"Total: {d['total']} processo(s); valor da causa somado: {d['valor_causa']}"]
+        soma = entender.reais(d["valor_causa"])
+        linhas = [f"Total: {d['total']} processo(s); valor da causa somado: {soma}"]
         linhas.append("| " + " | ".join([*d["por"], "processos", "valor_causa"]) + " |")
         linhas.append("|" + "---|" * (len(d["por"]) + 2))
         for g in d["grupos"][:200]:
             celulas = [str(g.get(c) if g.get(c) not in (None, "") else "—") for c in d["por"]]
             linhas.append(
                 "| "
-                + " | ".join([*celulas, str(g["entidades"]), str(g.get("valor_causa", 0))])
+                + " | ".join(
+                    [*celulas, str(g["entidades"]), entender.reais(g.get("valor_causa", 0))]
+                )
                 + " |"
             )
         if len(d["grupos"]) > 200:
@@ -1463,7 +1480,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ctx: Context,
         ids: list[int] | None = None,
         envio: str | None = None,
-        depois_de: int = 0,
+        depois_de: Continua = 0,
         desfazer: bool = False,
         aplicar: bool = False,
     ) -> str | CallToolResult:
@@ -1574,7 +1591,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     async def solicitar_captura(
         ctx: Context,
         numeros: list[str] | str | None = None,
-        pecas: list[str] | None = None,
+        pecas: Pecas | None = None,
         etiqueta: str | None = None,
         atualizar: bool = False,
         publicacao: dict[str, Any] | None = None,
@@ -1737,7 +1754,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ctx: Context,
         estado: Literal["pendente", "encaminhada", "recusada", "disponivel"] | None = None,
         numero: str | None = None,
-        depois_de: int | None = None,
+        depois_de: Continua | None = None,
         limite: Limite = 20,
     ) -> str | CallToolResult:
         """Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que

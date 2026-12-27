@@ -8,16 +8,17 @@ from __future__ import annotations
 import json
 import time
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
+from ..entender import Pecas, escolha, lista_de_numeros
 from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, linhas_do_caso, suspeito
 from .classificador import Leitura
 from .declaracao import VISIVEIS, com_dados, declarar, objeto, onde_esta
@@ -25,12 +26,12 @@ from .entradas import RelacaoDita
 from .respostas import TETO, com_link, link_da_ficha
 from .servidor_mcp import (
     Api,
+    Continua,
     Limite,
     cnj_no_caminho,
     como_pedir,
     erro,
     falha,
-    lista_de_numeros,
 )
 
 MAX_NUMEROS = 500
@@ -219,7 +220,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def obter_processos(
         ctx: Context,
         numeros: list[str] | str,
-        pecas: list[str] | None = None,
+        pecas: Pecas | None = None,
         max_dias: int | None = None,
         formato: Literal["auto", "completa", "sintese", "resumo", "json", "caso"] = "auto",
     ) -> str | CallToolResult:
@@ -471,7 +472,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         desde: str | None = None,
         ate: str | None = None,
         limite: Limite = 30,
-        depois_de: int | None = None,
+        depois_de: Continua | None = None,
         formato: Literal["texto", "json"] = "texto",
     ) -> str | CallToolResult:
         """Todos os andamentos (ou as publicações, com o texto) de um processo, do mais novo para
@@ -509,11 +510,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     @declarar(servidor, "leitura", "intimacoes", "audiencias", perfis="essencial consulta")
     async def agenda(
         ctx: Context,
-        ver: Literal["audiencias", "prazos"],
+        ver: Annotated[
+            Literal["audiencias", "prazos"],
+            BeforeValidator(escolha(audiencia="audiencias", prazo="prazos", intimacoes="prazos")),
+        ],
         dias: int | None = None,
         etiqueta: str | None = None,
         oab: str | None = None,
-        depois_de: int | None = None,
+        depois_de: Continua | None = None,
         formato: Literal["texto", "json"] = "texto",
     ) -> str | CallToolResult:
         """O que pede ação, em todos os processos. ``audiencias``: as dos próximos ``dias`` (30)

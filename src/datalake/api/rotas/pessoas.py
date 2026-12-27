@@ -39,21 +39,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
         return await servicos.db.num_passo(ler)
 
-    @app.get("/v1/pessoas/{chave}", tags=["pessoas"])
-    async def ver_pessoa(chave: str, ident: Identidade = leitor) -> dict[str, Any]:
-        """CPF, CNPJ ou OAB: nomes como aparecem, papéis e quantos processos (leitor: só na
-        carteira dele; fora dela, 404 como se não existisse)."""
-
-        async def ler(conn: AsyncConnection) -> Any:
-            achada = await pessoas.pessoa(conn, chave_da_pessoa(chave), ident.escopo)
-            return achada
-
-        achada: dict[str, Any] | None = await servicos.db.num_passo(ler)
-        if achada is None:
-            raise NaoEncontrado("nenhum processo com esta pessoa")
-        return achada
-
-    @app.get("/v1/pessoas/{chave}/processos", tags=["pessoas"])
+    @app.get("/v1/pessoas/{chave:path}/processos", tags=["pessoas"])
     async def processos_da_pessoa(
         chave: str,
         polo: Literal["ativo", "passivo", "outros"] | None = None,
@@ -82,7 +68,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         r = await servicos.db.num_passo(ler)
         return r
 
-    @app.get("/v1/pessoas/{chave}/perfil", tags=["pessoas"])
+    @app.get("/v1/pessoas/{chave:path}/perfil", tags=["pessoas"])
     async def perfil_da_pessoa(
         chave: str,
         contatos_: bool = Query(
@@ -123,7 +109,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             )
         return achado
 
-    @app.get("/v1/pessoas/{chave}/contatos", tags=["pessoas"])
+    @app.get("/v1/pessoas/{chave:path}/contatos", tags=["pessoas"])
     async def contatos_da_pessoa(
         chave: str,
         finalidade: str | None = Query(None, max_length=120),
@@ -177,7 +163,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         await auditar(servicos, ident, "apagar_contato", str(contato_id))
         return {"apagados": n}
 
-    @app.delete("/v1/pessoas/{chave}/contatos", tags=["pessoas"])
+    @app.delete("/v1/pessoas/{chave:path}/contatos", tags=["pessoas"])
     async def eliminar_contatos(chave: str, ident: Identidade = curador) -> dict[str, Any]:
         """Pedido de eliminação do titular (LGPD, art. 18): apaga todos os contatos dele,
         em qualquer das OABs que a base sabe serem da mesma pessoa."""
@@ -187,3 +173,18 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             n = await contatos.apagar(conn, None, chaves)
         await auditar(servicos, ident, "eliminar_contatos", alvo, {"apagados": n, "chaves": chaves})
         return {"chave": alvo, "apagados": n}
+
+    # Por último: a chave aceita barra (CNPJ com máscara) e pegaria as de cima.
+    @app.get("/v1/pessoas/{chave:path}", tags=["pessoas"])
+    async def ver_pessoa(chave: str, ident: Identidade = leitor) -> dict[str, Any]:
+        """CPF, CNPJ ou OAB: nomes como aparecem, papéis e quantos processos (leitor: só na
+        carteira dele; fora dela, 404 como se não existisse)."""
+
+        async def ler(conn: AsyncConnection) -> Any:
+            achada = await pessoas.pessoa(conn, chave_da_pessoa(chave), ident.escopo)
+            return achada
+
+        achada: dict[str, Any] | None = await servicos.db.num_passo(ler)
+        if achada is None:
+            raise NaoEncontrado("nenhum processo com esta pessoa")
+        return achada

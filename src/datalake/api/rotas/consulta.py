@@ -34,8 +34,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def conferir_etiqueta(conn: Any, etiqueta: str | None, ident: Identidade) -> None:
         if etiqueta and ident.escopo is not None:  # D-78: só etiqueta da carteira
             proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
-            if conhecimento.normalizar_etiqueta(etiqueta) not in proprias:
-                raise ValueError("leitor filtra só pelas etiquetas da carteira")
+            pedidas = {
+                t.lstrip("!").strip().lower() for t in conhecimento.separar_etiquetas(etiqueta)
+            }
+            if not pedidas <= proprias:
+                raise ValueError(
+                    f"etiqueta: use uma da sua carteira ({', '.join(sorted(proprias))})"
+                )
 
     @app.get("/v1/eventos/resumo", tags=["consumo"])
     async def resumo_do_dia(
@@ -147,18 +152,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Entidades consolidadas, para navegar, filtrar e etiquetar em bloco."""
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
-            if ident.escopo is not None and (filtro.etiqueta or filtro.sem_etiqueta):
-                # Leitor filtra só pelas etiquetas das visões dele (D-78): filtrar por outra
-                # revelaria rótulo interno nos processos da carteira.
-                proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
-                pedidas = {
-                    t.lstrip("!").strip().lower()
-                    for t in conhecimento.separar_etiquetas(filtro.etiqueta)
-                }
-                if filtro.sem_etiqueta or not pedidas <= proprias:
-                    raise ValueError(
-                        "leitor filtra só pelas etiquetas da carteira (GET /v1/carteira)"
-                    )
+            # Filtrar por outra etiqueta revelaria rótulo interno nos processos da carteira.
+            await conferir_etiqueta(conn, filtro.etiqueta, ident)
+            if ident.escopo is not None and filtro.sem_etiqueta:
+                raise ValueError("sem_etiqueta é da equipe: na sua carteira todos têm etiqueta")
             return await consultas.listar_entidades(
                 conn, cliente=ident.escopo, filtro=filtro, depois_de=depois_de, limite=limite
             )

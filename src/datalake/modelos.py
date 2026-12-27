@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .biblioteca import Biblioteca
 from .db import inserir
+from .entender import dinheiro
 from .schema import modelos
 
 MAX_BYTES = 65_536
@@ -467,10 +468,9 @@ def ajustar(valor: Any, ajustes: tuple[Ajuste, ...]) -> Any:
             valor = m.strftime(formato)
         elif a == "moeda_br":
             try:
-                texto = f"{float(valor):,.2f}"
+                valor = dinheiro(float(valor))
             except (TypeError, ValueError):
                 continue
-            valor = texto.translate(str.maketrans(",.", ".,"))
         elif a == "maiusculas":
             valor = str(valor).upper()
         elif a == "minusculas":

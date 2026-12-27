@@ -11,12 +11,14 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import insert
 from sqlalchemy.exc import DBAPIError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import (
@@ -47,6 +49,7 @@ from . import (
     conectar,
     consumo,
     contrato,
+    mensagens,
     oauth,
     obter,
     oficina,
@@ -255,10 +258,20 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def _validacao(request: Request, exc: RequestValidationError) -> Response:
         # Só local e tipo do erro: a mensagem do pydantic repete o valor recebido.
-        for erro in exc.errors()[:3]:
+        erros = exc.errors()
+        for erro in erros[:3]:
             local = ".".join(str(p) for p in erro.get("loc", ()) if p != "body")
             medidor.recusa(rota_de(request), f"{erro.get('type')} em {local or 'corpo'}")
-        return await request_validation_exception_handler(request, exc)
+        ditos = [{"type": e["type"], "loc": e["loc"], "msg": mensagens.frase(e)} for e in erros]
+        return JSONResponse({"detail": ditos}, status_code=422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc: StarletteHTTPException) -> Response:
+        if exc.detail not in ("Not Found", "Method Not Allowed"):  # estes são do roteador
+            return await http_exception_handler(request, exc)
+        rotas = ((r.path, r.methods or ()) for r in app.routes if isinstance(r, APIRoute))
+        texto = mensagens.sem_rota(request.method, request.url.path, rotas)
+        return JSONResponse({"detail": texto}, status_code=exc.status_code, headers=exc.headers)
 
     @app.exception_handler(Conflito)
     async def _conflito(_: Request, exc: Conflito) -> JSONResponse:

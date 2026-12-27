@@ -9,6 +9,7 @@ from fastapi import Depends, Query
 
 from ... import analises, faltas
 from ...analises import Filtro
+from ...entender import Valor
 
 
 def _filtro_query(
@@ -33,13 +34,13 @@ def _filtro_query(
     polo: Literal["ativo", "passivo", "outros"] | None = Query(
         None, description="com documento ou oab: só nesse polo"
     ),
-    tribunal: str | None = Query(None, max_length=20, description="TJRN, TRF5..."),
+    tribunal: str | None = Query(None, max_length=80, description="TJRN, TRF5..."),
     classe: str | None = Query(None, max_length=120, description="trecho da classe"),
     fase: str | None = Query(None, max_length=40, description=" | ".join(analises.FASES)),
-    distribuido_desde: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
-    distribuido_ate: str | None = Query(None, max_length=10, description="AAAA-MM-DD"),
-    valor_min: float | None = Query(None, description="valor da causa a partir de"),
-    valor_max: float | None = Query(None, description="valor da causa até"),
+    distribuido_desde: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
+    distribuido_ate: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
+    valor_min: Valor | None = Query(None, description="valor da causa a partir de"),
+    valor_max: Valor | None = Query(None, description="valor da causa até"),
     parado_ha_dias: int | None = Query(
         None, ge=0, le=36500, description="último andamento ou publicação há N dias ou mais"
     ),
