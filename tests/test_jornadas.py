@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from . import carteira_sintetica as cs
-from .conftest import FIXTURES, Cliente
+from .conftest import FIXTURES, TOKENS, Cliente
 from .test_autonomia import _cnj
 from .test_compartilhamentos import rpc
 from .test_consumo_cliente import emitir
@@ -217,8 +217,8 @@ def test_que_prazos_estao_abertos_e_para_quem(escritorio: Agente) -> None:
     escritorio.c.processar()
     linhas = escritorio.usar("agenda", ver="prazos").splitlines()
     [n] = [n for n, x in enumerate(linhas) if NOVO in x]
-    assert "15 dias" in linhas[n] and "Intimados" not in linhas[n]
-    assert linhas[n + 1].strip().startswith("Intimados na publicação: BANCO EXEMPLO")
+    assert "15 dias" in linhas[n + 1] and "Intimados" not in linhas[n + 1]
+    assert linhas[n + 2].strip().startswith("Intimados na publicação: BANCO EXEMPLO")
     escritorio.gastou(1, 900)
 
 
@@ -239,9 +239,9 @@ def test_o_que_esta_em_recurso(escritorio: Agente) -> None:
 def test_de_que_lado_esta_o_banco(escritorio: Agente) -> None:
     texto = escritorio.usar("buscar_processos", q="banco exemplo")
     assert "BANCO EXEMPLO S.A. (passivo)" in texto
-    erro = escritorio.usar("buscar_processos", erro=True, q="banco exemplo", polo="passivo")
-    assert "tire o polo" in erro
-    escritorio.gastou(2, 900)
+    com_polo = escritorio.usar("buscar_processos", q="banco exemplo", polo="passivo")
+    assert "polo só filtra documento ou oab" in com_polo and "(passivo)" in com_polo
+    escritorio.gastou(2, 1_000)
 
 
 def test_o_que_esta_parado_e_desde_quando(escritorio: Agente) -> None:
@@ -303,3 +303,90 @@ def test_a_equipe_pergunta_o_que_ninguem_usa(escritorio: Agente) -> None:
     uso = json.loads(_ferramenta(escritorio.c, "ia", "ver_operacao", visao="uso"))
     assert isinstance(uso["sem_uso"]["rotas"], int) and "não quer dizer" in uso["aviso"]
     assert "buscar_processos" not in uso["sem_uso"]["ferramentas"]
+
+
+# --- Onde o modelo pequeno travava (D-248) ----------------------------------------------------
+
+
+def test_filtro_da_equipe_nao_vai_na_lista_do_cliente(escritorio: Agente) -> None:
+    """Ligados à toa, zeravam a busca. Quem já os mandava continua atendido."""
+    lista = rpc(escritorio.c, escritorio.acesso, "tools/list").json()["result"]["tools"]
+    [busca] = [t for t in lista if t["name"] == "buscar_processos"]
+    campos = busca["inputSchema"]["properties"]
+    for campo in ("conflitos", "minima", "apenas_parciais", "falta", "sem_atualizacao_dias"):
+        assert campo not in campos and f"``{campo}``" not in busca["description"]
+    assert "Recursal" in campos["fase"]["enum"] and campos["polo"]["enum"][0] == "ativo"
+    texto = escritorio.usar("buscar_processos", q="clara mendes", minima=True)
+    assert "Nenhum processo com q=clara mendes, minima=true" in texto and NOVO in texto
+    completo = rpc(escritorio.c, _da_equipe(escritorio.c), "tools/list").json()["result"]["tools"]
+    [busca] = [t for t in completo if t["name"] == "buscar_processos"]
+    assert "conflitos" in busca["inputSchema"]["properties"]
+
+
+def _da_equipe(c: Cliente) -> dict[str, Any]:
+    return {"token": TOKENS["ia"]}
+
+
+@pytest.mark.parametrize("dita", ["Recurso", "recursal", "em grau de recurso"])
+def test_fase_como_a_pessoa_fala(escritorio: Agente, dita: str) -> None:
+    assert RECURSO in escritorio.usar("buscar_processos", fase=dita)
+    assert "Use uma destas" in escritorio.usar("buscar_processos", erro=True, fase="xyz")
+
+
+def test_busca_vazia_diz_onde_esta(escritorio: Agente) -> None:
+    assert RECURSO in escritorio.usar("buscar_processos", q="recurso")  # é uma fase
+    texto = escritorio.usar("buscar_processos", q="penhora")  # só está nas publicações
+    assert PEDIDO in texto and "nos_textos=true" in texto
+    # Classe muda o assunto da pergunta: conta, mas não responde outra coisa.
+    texto = escritorio.usar("buscar_processos", q="banco exemplo", classe="Monitória")
+    assert "Sem classe há" in texto and NOVO not in texto
+    texto = escritorio.usar("buscar_processos", q="zeferino")
+    assert "Repetir não muda" in texto
+    escritorio.gastou(4, 1_200)
+
+
+def test_numero_e_cpf_escritos_de_outro_jeito(escritorio: Agente) -> None:
+    for jeito in (f'"{NOVO}"', f'["{NOVO}"]', f"{NOVO}, {RECURSO}", re.sub(r"\D", "", NOVO)):
+        assert NOVO in escritorio.usar("obter_processos", numeros=jeito, formato="resumo")
+        assert "inválido" not in escritorio.usar("obter_processos", numeros=jeito, formato="resumo")
+    assert NOVO in escritorio.usar("processos_da_pessoa", nome="000.000.001-91")
+    assert NOVO in escritorio.usar("buscar_processos", q="000.000.001-91")
+    texto = escritorio.usar("obter_processos", erro=True, numeros=["000.000.001-91"])
+    assert 'processos_da_pessoa(documento_ou_oab="000.000.001-91")' in texto
+    assert "cpf:" in escritorio.usar(
+        "processos_da_pessoa", nome="clara mendes silva", formato="perfil"
+    )
+    parte = escritorio.usar("processos_da_pessoa", nome="clara mendes")
+    assert 'buscar_processos(q="clara mendes")' in parte
+
+
+def test_ja_pedi_e_ja_chegou(escritorio: Agente) -> None:
+    """O PDF pedido aparecia como "falta capturar", e o agente pedia de novo."""
+    feito = escritorio.usar("solicitar_captura", numeros=[FORA], pecas=["copia_integral"])
+    assert "Terminou aqui" in json.loads(feito)["proximo_passo"]
+    texto = escritorio.usar("obter_processos", numeros=[FORA])
+    assert "já pedido: copia_integral" in texto and "falta capturar" not in texto
+    chegou = json.loads(escritorio.usar("listar_solicitacoes", estado="recusada"))
+    assert chegou["itens"] and "Nenhum pedido" in chegou["aviso"]
+    escritorio.gastou(3, 700)
+
+
+def test_o_que_mudou_em_um_processo_com_resumo(escritorio: Agente) -> None:
+    assert NOVO in escritorio.usar("o_que_mudou", numero=NOVO, resumo=True)
+
+
+def test_documento_que_nao_existe_diz_que_o_filtro_e_do_nome(escritorio: Agente) -> None:
+    texto = escritorio.usar("documentos_processo", numero=RECURSO, q="honorários")
+    assert "não no texto" in json.loads(texto)["aviso"]
+
+
+def test_a_equipe_erra_e_sabe_o_que_fazer(escritorio: Agente) -> None:
+    c = escritorio.c
+    r = rpc(c, _da_equipe(c), "tools/call", name="vigiar", arguments={"alvo": NOVO, "dias": 7})
+    texto = r.json()["result"]["content"][0]["text"]
+    assert f'manter_atualizado(numero="{NOVO}", dias=7)' in texto
+    pedido = {"numeros": [FORA], "etiqueta": "projeto_novo"}
+    r = rpc(c, _da_equipe(c), "tools/call", name="pedir_capturas", arguments=pedido)
+    assert "enviar_relacao" in r.json()["result"]["content"][0]["text"]
+    aviso = {"texto": "classe errada", "categoria": "dado_errado", "numero": NOVO, "sinal_id": 0}
+    assert "categoria e numero" not in _ferramenta(c, "ia", "reportar_problema", **aviso)

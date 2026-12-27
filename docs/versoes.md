@@ -2,6 +2,38 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.42.0 • MCP para modelo pequeno
+
+Decisão: D-248.
+
+Testamos o MCP com um modelo pequeno (Qwen 3.5 de 2B e 4B), que roda num computador comum. Os ajustes valem para qualquer agente.
+
+### Buscas que não travam mais
+
+- Fase como a pessoa fala: “recurso”, “em execução”, “arquivados”.
+- CPF ou CNPJ no campo do nome ou da busca, e número de processo entre aspas ou separado por vírgula.
+- Não achou na ficha? A busca olha também os textos das publicações e dos andamentos, e avisa.
+- Não achou por causa de um filtro? Diz qual, quantos há sem ele e a chamada pronta.
+
+### Pedidos e agenda
+
+- Pedido de captura feito diz que terminou ali. O agente não fica mais consultando sem parar.
+- `obter_processos` mostra o que já foi pedido, e não só o que falta. Na API, com `pedir=false`, vem em `outros_pedidos`.
+- Audiência com o dia da semana: “quinta, 31/12/2026 às 14:00”.
+
+### Menos o que ler
+
+- Cinco filtros de quem cuida da base saíram da lista de ferramentas do cliente. Quem já os usa continua atendido.
+- Os guias do [cliente](cliente.md) e dos [agentes](agentes.md) dizem o que configurar num modelo pequeno.
+
+### Atualização
+
+Não há migração.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.41.0 • Proteção contra abuso
 
 Decisões: D-246 e D-247.

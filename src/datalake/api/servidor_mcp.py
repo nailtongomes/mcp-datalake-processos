@@ -12,6 +12,7 @@ Conexão: ``https://<domínio>/mcp`` (Streamable HTTP, sem sessão), com
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Callable, MutableMapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -31,7 +32,10 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import __version__, uso
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..analises import FASES
+from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
+from ..consolidacao import comparavel
+from ..pessoas import POLOS
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
 from .declaracao import (
@@ -100,6 +104,14 @@ def falha(texto: str, acao: str) -> CallToolResult:
     )
 
 
+SEM_POLO = (
+    "polo só filtra documento ou oab, e ficou de fora: o lado de cada parte está entre "
+    "parênteses.\n"
+)
+PEDIDO_FEITO = (
+    "Terminou aqui: conte a quem pediu em que pé ficou. O que está a caminho leva de minutos a "
+    "horas, e consultar agora não muda nada."
+)
 SEM_PESSOA = falha(
     "documento_ou_oab veio vazio.",
     "Informe um CPF, um CNPJ ou uma OAB com UF (RN12345). Só com o nome, use nome.",
@@ -149,7 +161,10 @@ def _acao(r: httpx.Response) -> str:
         return "Não repita agora: o limite é por período. Tente mais tarde ou reduza o pedido."
     if r.status_code == 507:
         return "Guarde o que ia enviar e repita em alguns minutos; avise quem opera o serviço."
-    return "Confira os argumentos e as restrições da ferramenta."
+    return (
+        "Repetir igual dá o mesmo erro: corrija o que está dito acima. Se faltar um dado que você "
+        "não tem, pergunte a quem pediu."
+    )
 
 
 def erro(r: httpx.Response) -> CallToolResult:
@@ -227,6 +242,30 @@ def _enxuto(esquema: dict[str, Any]) -> dict[str, Any]:
     return e
 
 
+# Filtros de quem cuida da base. O cliente os recebia, e modelo pequeno os ligava à toa. Continuam
+# valendo se vierem; só não aparecem na lista de quem não tem ``o_que_falta``.
+_DA_EQUIPE = {
+    "buscar_processos": (
+        "conflitos",
+        "minima",
+        "apenas_parciais",
+        "falta",
+        "sem_atualizacao_dias",
+    )
+}
+
+
+def _para_quem_le(f: Tool, nomes: frozenset[str] | None) -> dict[str, Any]:
+    """Descrição e campos da ferramenta, sem os filtros que este token não tem como usar."""
+    esquema, texto = _enxuto(_com_parte(f)), f.description or ""
+    if nomes is not None and "o_que_falta" not in nomes and f.name in _DA_EQUIPE:
+        fora = _DA_EQUIPE[f.name]
+        campos = {k: v for k, v in esquema["properties"].items() if k not in fora}
+        esquema = {**esquema, "properties": campos}
+        texto = re.sub(rf"\s*``(?:{'|'.join(fora)})``:[^.]*\.", "", texto)
+    return {"input_schema": esquema, "description": texto}
+
+
 def _com_parte(f: Tool) -> dict[str, Any]:
     if not FERRAMENTAS[f.name].longa:
         return f.input_schema
@@ -257,7 +296,7 @@ class _Servidor(MCPServer[Any]):
         return [
             f.model_copy(
                 update={
-                    "input_schema": _enxuto(_com_parte(f)),
+                    **_para_quem_le(f, nomes),
                     "output_schema": FERRAMENTAS[f.name].saida,
                 }
             )
@@ -326,6 +365,19 @@ class _Servidor(MCPServer[Any]):
             f"Argumentos inválidos em {nome}: {'; '.join(trechos)}. Nada foi executado.",
             f"Use só estes: {', '.join(aceitos) or 'nenhum argumento'}.",
         )
+
+
+def _fase(texto: str) -> str | None:
+    """A fase escrita como a pessoa fala: “recurso”, “em execução”, “arquivados”."""
+    inicio = {"recurs": 1, "conhec": 0, "cumpri": 2, "execu": 2, "acord": 3, "arquiv": 4}
+    limpo = comparavel(texto)
+    return next((FASES[n] for raiz, n in inicio.items() if raiz in limpo), None)
+
+
+def lista_de_numeros(valor: list[str] | str) -> list[str]:
+    """Os números, venham em lista, num texto só ou com as aspas que o modelo escreveu junto."""
+    textos = [valor] if isinstance(valor, str) else valor
+    return [n for t in textos for n in re.split(r"[\s,;\[\]\"']+", t) if n]
 
 
 def _dia_em_texto(dia: dict[str, Any]) -> str:
@@ -402,10 +454,10 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         conflitos: bool = False,
         tribunal: str | None = None,
         classe: str | None = None,
-        fase: str | None = None,
+        fase: Annotated[str | None, Field(json_schema_extra={"enum": list(FASES)})] = None,
         documento: str | None = None,
         oab: str | None = None,
-        polo: str | None = None,
+        polo: Annotated[str | None, Field(json_schema_extra={"enum": list(POLOS)})] = None,
         distribuido_desde: str | None = None,
         distribuido_ate: str | None = None,
         valor_min: float | None = None,
@@ -424,15 +476,25 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         das publicações, andamentos e petições e traz o trecho; aceita junto só ``etiqueta`` e
         ``novidades_desde``. ``etiqueta``: "a;b" = as duas; "!c" exclui. ``novidades_desde``:
         AAAA-MM-DD, andamento ou publicação novos. ``conflitos``: só com fontes que divergem.
-        ``fase``: Conhecimento, Recursal, Cumprimento de Sentença, Acordo, Arquivado.
-        ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo`` (ativo, passivo,
-        outros). ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem andamento nem
-        publicação. ``sem_atualizacao_dias``: ficha velha, peça captura. ``minima``: nada capturado
-        ainda. ``apenas_parciais``: a captura avisou que faltam páginas. ``falta``: sem este dado
-        (códigos em o_que_falta). Pagine com ``depois_de`` = o último CNJ recebido."""
+        ``documento`` (CPF/CNPJ de parte) ou ``oab`` (RN12345), com ``polo``. ``fase``: em grau de
+        recurso é Recursal. ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem
+        andamento nem publicação. ``sem_atualizacao_dias``: ficha velha, peça captura.
+        ``minima``: nada capturado ainda. ``apenas_parciais``: a captura avisou que faltam páginas.
+        ``falta``: sem este dado (códigos em o_que_falta).
+        Pagine com ``depois_de`` = o último CNJ recebido."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
             return await _nos_textos(ctx, q, etiqueta, novidades_desde, limite, depois_de, formato)
+        if q and not documento and documento_forte(q):
+            documento, q = q, None
+        aviso = ""
+        if polo and q and not (documento or oab):
+            # O erro com a chamada certa não bastava: modelo pequeno repetia o pedido (D-248).
+            polo, aviso = None, SEM_POLO
+        if fase and (certa := _fase(fase)) is None:
+            return falha(f"fase não aceita {fase[:40]!r}.", f"Use uma destas: {', '.join(FASES)}.")
+        elif fase:
+            fase = certa
         for nome, valor in (
             ("q", q),
             ("etiqueta", etiqueta),
@@ -462,14 +524,45 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             params["apenas_parciais"] = "true"
         if formato == "json":
             status, r = await api.pagina(ctx, "/v1/entidades", params)
-            return com_dados(r.text, r.json()) if status == 200 else erro(r)
+            if status != 200:
+                return erro(r)
+            d = {**r.json(), **({"aviso": aviso.strip()} if aviso else {})}
+            return com_dados(json.dumps(d, ensure_ascii=False), d)
         status, r = await api.chamar(ctx, "GET", "/v1/entidades", params=params)
         if status != 200:
             return erro(r)
         achados = r.json()
-        itens = achados.get("itens", [])
+        if not achados["itens"] and not depois_de:
+            filtros = {k: v for k, v in params.items() if k != "limite"}
+            aviso += f"Nenhum processo com {', '.join(f'{k}={v}' for k, v in filtros.items())}.\n"
+            quem = {k: v for k, v in filtros.items() if k in ("q", "documento", "oab")}
+            outros = [k for k in filtros if k not in quem]
+            if filtros == {"q": q} and (certa := _fase(q or "")):
+                quem, outros = {"fase": certa}, ["q"]
+            if quem and outros:
+                outra = {**quem, "limite": params["limite"]}
+                status, r = await api.chamar(ctx, "GET", "/v1/entidades", params=outra)
+                if status == 200 and (n := len(r.json()["itens"])):
+                    assim = ", ".join(
+                        f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in quem.items()
+                    )
+                    # Filtro de quem cuida da base não muda o assunto da pergunta: já vai sem ele.
+                    if "fase" in quem or set(outros) <= set(_DA_EQUIPE["buscar_processos"]):
+                        achados = r.json()
+                        aviso += f"Com {assim}, há estes:\n"
+                    else:
+                        return f"{aviso}Sem {', '.join(outros)} há {n}: buscar_processos({assim})."
+            elif filtros == {"q": q}:
+                achado = await _nos_textos(ctx, q, None, None, 10, None, "texto")
+                if isinstance(achado, str) and achado.startswith("- "):
+                    return (
+                        f"{aviso}Mas a palavra está nos andamentos, publicações ou petições destes "
+                        f"(nos_textos=true):\n{achado}"
+                    )
+        itens = achados["itens"]
         if not itens:
-            return "Nenhum processo encontrado."
+            aviso = aviso or "Nenhum processo a mais. "
+            return aviso + "Repetir não muda: tente outra palavra ou menos filtros."
         linhas = []
         for i in itens:
             extra = [str(v) for v in (i.get("resumo") or {}).values() if v not in (None, "")]
@@ -497,7 +590,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         rodape = ""
         if achados.get("proximo"):
             rodape = f"\n\nHá mais: chame de novo com depois_de={achados['proximo']!r}."
-        return com_link(f"{len(itens)} processo(s):\n" + "\n".join(linhas) + rodape)
+        return com_link(f"{aviso}{len(itens)} processo(s):\n" + "\n".join(linhas) + rodape)
 
     @declarar(
         servidor,
@@ -525,7 +618,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         quem = (documento_ou_oab or "").strip()
         if quem and not nome and not any(c.isdigit() for c in quem):
             quem, nome = "", quem
-        if nome and (quem or polo or depois_de or formato != "texto" or finalidade):
+        if nome and not quem and sum(c.isdigit() for c in nome) >= 11:
+            quem, nome = nome.strip(), None  # o CPF ou CNPJ veio no campo do nome
+        if nome and quem:
             return falha("nome vai sozinho.", "Ache a pessoa pelo nome e repita com o documento.")
         if nome:
             return await _pelo_nome(ctx, nome)
@@ -588,14 +683,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return erro(r)
         itens = r.json()["itens"]
         if not itens:
-            return "Ninguém com este nome."
+            dito = json.dumps(nome_completo, ensure_ascii=False)
+            return f"Ninguém com este nome completo. Só parte dele: buscar_processos(q={dito})."
         linhas = [
             f"- {i['chave'] or 'sem documento'} ({i['papel']}) — {i['nome']}: "
             f"{i['processos']} processo(s)"
             + (f" · OABs: {', '.join(i['oabs'])}" if i.get("oabs") else "")
             for i in itens
         ]
-        fim = "Nome igual não é a mesma pessoa. Para os processos, repita com o documento."
+        fim = "Nome igual não é a mesma pessoa. Processos, polo e perfil: repita com o documento."
         return "\n".join([f"{len(itens)} registro(s):", *linhas, fim])
 
     async def _perfil(ctx: Context, chave: str, finalidade: str | None) -> str | CallToolResult:
@@ -685,12 +781,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         AAAA-MM-DD. Para continuar, ``depois_de`` = o número que vier no fim.
         ``resumo=true``: o dia numa resposta, uma linha por processo, do mais importante para o
         menos. Padrão: últimas 24 h; aceita ``desde_data`` e ``etiqueta``."""
-        if resumo:
-            if numero or pessoa or tipo or depois_de:
-                return falha(
-                    "O resumo só aceita desde_data e etiqueta.",
-                    "Tire os outros filtros ou use resumo=false.",
-                )
+        # O resumo é de todos os processos: quem filtra um quer ler o que mudou nele.
+        if resumo and not (numero or pessoa or tipo or depois_de):
             filtros = {"desde_data": desde_data, "etiqueta": etiqueta, "limite": min(limite, 200)}
             usados = {k: v for k, v in filtros.items() if v}
             status, r = await api.pagina(ctx, "/v1/eventos/resumo", usados)
@@ -1060,6 +1152,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         achados = r.json()
         status, r = await api.chamar(ctx, "GET", f"{caminho}/arquivos")
         achados["arquivos"] = r.json()["arquivos"] if status == 200 else []
+        if not achados["encontrados"] and achados["total"]:
+            achados["aviso"] = (
+                f"Nenhum dos {achados['total']} documentos combina com o filtro, que procura no "
+                "nome e no tipo, não no texto. Repita sem filtro para ver todos."
+            )
         if not achados["arquivos"]:
             achados["dica"] = (
                 "Nenhum PDF na base: ele vem com a captura da peça peticao_inicial ou "
@@ -1123,7 +1220,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``categoria``; ``situacao_incomum``: nada quebrou, mas alguém precisa olhar. A equipe
         revisa: diga o que esperava, o que veio e onde. (equipe) Com ``sinal_id``, o ``texto`` é o
         diagnóstico de um que já existe, ligado ou não a um ``grupo_id`` de pendências."""
-        if sinal_id is not None:
+        if sinal_id:  # modelo pequeno preenche com zero o que não usa
             if categoria or numero:
                 return falha("categoria e numero são de aviso novo.", "Mande sinal_id e texto.")
             return await postar(
@@ -1200,7 +1297,11 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     async def registrar(ctx: Context, url: str, **corpo: Any) -> CallToolResult:
         status, r = await api.chamar(ctx, "POST", url, json=corpo)
-        return com_dados(r.text, r.json()) if 200 <= status < 300 else erro(r)
+        if not 200 <= status < 300:
+            return erro(r)
+        # Sem dizer que acabou, modelo pequeno consultava o pedido até desistir.
+        d = {**r.json(), "proximo_passo": PEDIDO_FEITO}
+        return com_dados(json.dumps(d, ensure_ascii=False), d)
 
     async def postar(ctx: Context, url: str, **dados: Any) -> str | CallToolResult:
         status, r = await api.chamar(ctx, "POST", url, json=dados)
@@ -1490,7 +1591,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         pedido = {"pecas": pecas or [], "etiqueta": etiqueta, "atualizar": atualizar}
         if numeros and (numero or publicacao):
             return falha("Use numeros sozinho.", "Junte tudo em numeros.")
-        lista = [numeros] if isinstance(numeros, str) else numeros
+        lista = lista_de_numeros(numeros) if numeros else None
         if lista:
             return await registrar(ctx, "/v1/solicitacoes:lote", numeros=lista, **pedido)
         return await registrar(
@@ -1651,7 +1752,17 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         )
         usados = {k: v for k, v in filtros.items() if v is not None}
         status, r = await api.pagina(ctx, "/v1/solicitacoes", usados)
-        return com_dados(r.text, r.json()) if status == 200 else erro(r)
+        if status != 200:
+            return erro(r)
+        d = r.json()
+        if not d["itens"] and estado and not depois_de:
+            # “Já chegou?” com estado=disponivel: vazio não é “não há pedido”.
+            status, r = await api.pagina(
+                ctx, "/v1/solicitacoes", {k: v for k, v in usados.items() if k != "estado"}
+            )
+            if status == 200 and r.json()["itens"]:
+                d = {**r.json(), "aviso": f"Nenhum pedido {estado}; estes são os que há."}
+        return com_dados(json.dumps(d, ensure_ascii=False), d)
 
     @declarar(
         servidor,

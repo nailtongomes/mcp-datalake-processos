@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import date
 from typing import Any, Literal
 
 import httpx
@@ -15,14 +16,22 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, linhas_do_caso, suspeito
 from .classificador import Leitura
 from .declaracao import VISIVEIS, com_dados, declarar, objeto, onde_esta
 from .entradas import RelacaoDita
 from .respostas import TETO, com_link, link_da_ficha
-from .servidor_mcp import Api, Limite, cnj_no_caminho, como_pedir, erro, falha
+from .servidor_mcp import (
+    Api,
+    Limite,
+    cnj_no_caminho,
+    como_pedir,
+    erro,
+    falha,
+    lista_de_numeros,
+)
 
 MAX_NUMEROS = 500
 SITUACOES = {
@@ -157,13 +166,21 @@ def _entrega(i: dict[str, Any]) -> str:
     return "\n".join(linhas)
 
 
+def _dia_falado(iso: str) -> str:
+    """O dia como se fala. Em 2026-12-31 modelo pequeno troca o dia pelo de hoje."""
+    d = date.fromisoformat(iso[:10])
+    nomes = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+    return f"{nomes[d.weekday()]}, {d:%d/%m/%Y}"
+
+
 def _audiencias(d: dict[str, Any]) -> list[str]:
     if not d["itens"]:
         return [f"Nenhuma audiência de {d['de']} a {d['ate']} no que a base tem."]
-    linhas = [f"{d['marcadas']} audiência(s) marcada(s) de {d['de']} a {d['ate']}:"]
+    linhas = [f"{d['marcadas']} audiência(s) marcada(s) até {d['ate']}:"]
     for a in d["itens"]:
         partes = _texto(" x ".join(filter(None, a["partes"][:2])), 120)
-        linhas.append(f"{linha_da_audiencia(a)}. Processo {a['numero']}, {partes}")
+        quando = linha_da_audiencia({**a, "data": _dia_falado(a["data"])})[2:]
+        linhas.append(f"- Processo {a['numero']}, {partes}\n  {quando}")
     return [*linhas, "Saiu dos andamentos e das publicações; confirme nos autos."]
 
 
@@ -172,11 +189,10 @@ def _prazos(d: dict[str, Any]) -> list[str]:
         return [f"Nenhuma publicação com prazo escrito desde {d['desde']}."]
     linhas = [f"{d['processos']} processo(s) com prazo escrito em publicação desde {d['desde']}:"]
     for i in d["itens"]:
+        linhas.append(f"- Processo {i['numero']}, publicação de {i['data']}:")
         for p in i["prazos"]:
             para = f", para {p['para']}" if p["para"] else ""
-            linhas.append(
-                f"- {i['data']} {i['numero']}: {p['prazo']}{para}: “{_texto(p['trecho'], 260)}”"
-            )
+            linhas.append(f"  {p['prazo']}{para}: “{_texto(p['trecho'], 260)}”")
         if i["intimados"]:
             linhas.append(
                 f"  Intimados na publicação: {_texto('; '.join(i['intimados'][:3]), 160)}"
@@ -214,7 +230,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         direto em cada campo, para programa ler. ``caso``: de um processo, os recursos, a origem e
         os incidentes ligados a ele, em até 3 níveis. ``pecas``: também confere peticao_inicial ou
         copia_integral. ``max_dias``: aceita captura de até N dias (padrão 7)."""
-        lista = [numeros] if isinstance(numeros, str) else numeros
+        lista = lista_de_numeros(numeros)
+        if pessoa := next((n for n in lista if documento_forte(n)), None):
+            return falha(
+                f"{pessoa} é CPF ou CNPJ, não número de processo.",
+                f'Use processos_da_pessoa(documento_ou_oab="{pessoa}").',
+            )
         if formato == "caso":
             if len(lista) != 1:
                 return falha("caso é de um processo por vez.", "Mande um número só.")
@@ -249,6 +270,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             dados = {**r.json(), "painel": link_da_ficha()}
             return com_dados(json.dumps(dados, ensure_ascii=False), dados)
         d = r.json()
+        for i in d["itens"]:
+            # O PDF já pedido não aparece entre capa e andamentos: sem isto o agente pede de novo.
+            if i["situacao"] == "nao_pedido" and i.get("outros_pedidos"):
+                i["situacao"] = "capturando"
+                i["aviso"] = f"já pedido: {', '.join(i['outros_pedidos'])}"
         # Muitos sem nada: uma linha para todos, porque os números já vêm na dica do fim.
         vazios = [
             i["numero"] for i in d["itens"] if i["situacao"] == "nao_pedido" and "ficha" not in i
@@ -420,6 +446,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 return erro(r)
             itens = r.json()["itens"]
             return com_dados("\n".join(map(_vigia, itens)) or "Ninguém vigiado ainda.", r.json())
+        if CNJ_FORMATADO.match(numero := normalizar_entidade(alvo)):
+            como = f'manter_atualizado(numero="{numero}", dias={dias})'
+            return falha(
+                "vigiar procura processos novos de uma pessoa; este alvo é um processo.",
+                f"Repita com {como}."
+                if "manter_atualizado" in (VISIVEIS.get() or ())
+                else "Processo da carteira já é acompanhado: veja em o_que_mudou.",
+            )
         corpo = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
         _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
         if r.status_code != 200:
@@ -879,8 +913,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
         if numeros and (etiqueta or parciais or falta or incompletas):
             return falha(
-                "Use numeros ou um recorte (etiqueta, parciais, falta, incompletas), não os dois.",
-                "Faça duas chamadas.",
+                "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
+                "escolhem processos, e etiqueta aqui não marca nenhum.",
+                "Repita só com numeros e aplicar. Para cadastrar processo novo já com etiqueta: "
+                "enviar_relacao(dados=[números], etiquetas=[...], aplicar=true).",
             )
         if not (numeros or etiqueta or parciais or falta or incompletas):
             return falha(

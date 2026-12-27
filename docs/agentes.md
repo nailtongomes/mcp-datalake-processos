@@ -19,6 +19,9 @@ escolhe o que ele pode fazer, em que fontes e quanto por dia. O endereço do MCP
 | `/mcp?perfil=consulta` | só ler |
 | `/mcp?perfil=completo` | todas as ferramentas do token |
 
+**Modelo pequeno** (2B a 4B) não deve receber o acesso inteiro da equipe: são 38 ferramentas, uns 11 mil tokens, e ele tenta escrever
+onde só devia ler. Crie um agente com uma permissão só, ou use `/mcp?perfil=consulta`.
+
 Na dúvida, `minhas_capacidades()` diz o que o token pode. Toda chamada é conferida de novo no servidor.
 
 ## Trabalhar sozinho

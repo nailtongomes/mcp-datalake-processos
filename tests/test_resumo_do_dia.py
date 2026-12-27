@@ -89,6 +89,8 @@ def test_pelo_mcp(cliente: Cliente) -> None:
     gravar(cliente, [("pje", numero(9), "capa", {"numero": numero(9), "classe": "Execução"})])
     texto = _ferramenta(cliente, "ia", "o_que_mudou", resumo=True)
     assert "## Entraram na base (1)" in texto and f"{numero(9)}: entrou na base: Execução" in texto
-    assert "só aceita" in _ferramenta(cliente, "ia", "o_que_mudou", resumo=True, numero=numero(9))
+    # Com número, a pergunta é o que mudou nele: vem a lista, e não um erro (D-248).
+    um = _ferramenta(cliente, "ia", "o_que_mudou", resumo=True, numero=numero(9))
+    assert "processo_novo" in um and "Entraram na base" not in um
     envelhecer(cliente, 48)
     assert _ferramenta(cliente, "ia", "o_que_mudou", resumo=True).startswith("Nada mudou")
