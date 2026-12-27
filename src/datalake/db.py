@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import ExceptionContext, make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
@@ -32,6 +32,11 @@ def _sync_url(url: str) -> str:
 ESPERA_SEGUNDOS = 5  # quanto uma escrita espera a outra soltar o banco
 # FULL: o 202 vale mesmo com queda de energia (mesma escolha do mensageiro, D-64 de lá).
 SINCRONIA = "FULL"
+# O comando inteiro, na pasta deploy da instalação: quem lê isto está com o serviço parado.
+COMO_VOLTAR = (
+    "Rode `docker compose -f compose.producao.yaml run --rm datalake restaurar`: ele escolhe a "
+    "última cópia boa e pergunta antes."
+)
 
 
 def _preparar_sqlite(settings: Settings, url: str) -> None:
@@ -68,6 +73,12 @@ def make_sync_engine(settings: Settings) -> Engine:
 def disco_cheio(exc: BaseException) -> bool:
     """O banco recusou a gravação por falta de espaço (D-194)."""
     return isinstance(exc, DBAPIError) and "disk is full" in str(exc.orig)
+
+
+def com_defeito(exc: BaseException | None) -> bool:
+    """O arquivo do banco está estragado: só restaurar resolve (D-258)."""
+    texto = str(getattr(exc, "orig", exc))
+    return "disk image is malformed" in texto or "file is not a database" in texto
 
 
 class FilaDeEscrita:
@@ -198,11 +209,18 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(settings.database_url)
         if settings.is_sqlite:
             event.listen(self.engine.sync_engine, "connect", _pragmas(settings))
+        self.estragada = False  # uma leitura ou gravação achou defeito no arquivo do banco
+        event.listen(self.engine.sync_engine, "handle_error", self._anotar)
         self._fila = FilaDeEscrita()
         self._direto: Engine | None = None
         self._leituras = FilaDeLeitura()
         self._escritor = ThreadPoolExecutor(1, thread_name_prefix="escrita")
         self._fundo = ThreadPoolExecutor(1, thread_name_prefix="fundo")
+
+    def _anotar(self, contexto: ExceptionContext) -> None:
+        if com_defeito(contexto.original_exception) and not self.estragada:
+            self.estragada = True
+            log.critical("a base está com defeito. Pare o serviço (`stop`). %s", COMO_VOLTAR)
 
     @asynccontextmanager
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
@@ -269,6 +287,7 @@ class Database:
     def _motor(self) -> Engine:
         if self._direto is None:
             self._direto = make_sync_engine(self.settings)
+            event.listen(self._direto, "handle_error", self._anotar)
         return self._direto
 
     async def close(self) -> None:

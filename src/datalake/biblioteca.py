@@ -106,12 +106,13 @@ acontece só nos processos do executor (``executor.py``).
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import functools
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -134,6 +135,9 @@ checker = FormatChecker()
 @checker.checks("cnj")
 def _formato_cnj(valor: object) -> bool:
     return not isinstance(valor, str) or bool(CNJ_FORMATADO.match(valor))
+
+
+DEFEITO = "defeito"  # script local que não abre: fica de fora, e Hoje avisa (D-258)
 
 
 class BibliotecaInvalida(ValueError):
@@ -1012,6 +1016,45 @@ def ler_caminho(dados: Any, caminho: str) -> Any:
     return atual
 
 
+def _tem_schema(bib: Biblioteca, s: Script) -> None:
+    if s.tipo not in bib.schemas:
+        raise BibliotecaInvalida(f"script {s.nome}: tipo {s.tipo!r} não tem schema")
+
+
+def _guardar(bib: Biblioteca, script: Script, local: bool) -> None:
+    existente = bib.scripts.get(script.nome)
+    if existente is not None and not local:
+        raise BibliotecaInvalida(f"script {script.nome} aparece em dois pacotes")
+    if existente is not None:
+        vale = script.versao > existente.versao
+        bib.locais.append(
+            {
+                "script": script.nome,
+                "versao": script.versao,
+                "situacao": "substitui" if vale else "ignorado",
+                "com": f"{existente.nome}@{existente.versao}",
+            }
+        )
+        if not vale:
+            return
+    bib.scripts[script.nome] = script
+
+
+@contextlib.contextmanager
+def _guardado(bib: Biblioteca, caminho: Path, local: bool) -> Iterator[None]:
+    """Arquivo local com defeito fica de fora, anotado: ele não derruba o serviço (D-258). Defeito
+    no pacote da imagem continua impedindo a subida, e a atualização volta sozinha."""
+    try:
+        yield
+    except (BibliotecaInvalida, UnicodeDecodeError) as exc:
+        if not local:
+            raise
+        nome = caminho.stem if caminho.suffix == ".py" else caminho.name
+        bib.locais.append(
+            {"script": nome, "versao": None, "situacao": DEFEITO, "com": str(exc)[:300]}
+        )
+
+
 def carregar(pastas: Iterable[Path], local: Path | None = None) -> Biblioteca:
     """``local``: o pacote local de correções aprovadas pela API (D-48), por último. Nele um
     script pode substituir o de mesmo nome do pacote da imagem, se a ``VERSAO`` for maior; se a
@@ -1029,34 +1072,21 @@ def carregar(pastas: Iterable[Path], local: Path | None = None) -> Biblioteca:
         if config.exists():
             _ler_pacote(bib, config)
         for caminho in sorted((pasta / "schemas").glob("*.json")):
-            schema = _ler_schema(caminho)
-            atual = bib.schemas.get(schema.tipo)
-            if atual is None or schema.versao > atual.versao:
-                bib.schemas[schema.tipo] = schema
+            with _guardado(bib, caminho, pasta == local):
+                schema = _ler_schema(caminho)
+                atual = bib.schemas.get(schema.tipo)
+                if atual is None or schema.versao > atual.versao:
+                    bib.schemas[schema.tipo] = schema
         for caminho in sorted((pasta / "scripts").glob("*.py")):
             if caminho.name.startswith("_"):
                 continue
-            script = _ler_script(caminho, pasta.name)
-            existente = bib.scripts.get(script.nome)
-            if existente is not None and pasta == local:
-                vale = script.versao > existente.versao
-                bib.locais.append(
-                    {
-                        "script": script.nome,
-                        "versao": script.versao,
-                        "situacao": "substitui" if vale else "ignorado",
-                        "com": f"{existente.nome}@{existente.versao}",
-                    }
-                )
-                if vale:
-                    bib.scripts[script.nome] = script
-                continue
-            if existente is not None:
-                raise BibliotecaInvalida(f"script {script.nome} aparece em dois pacotes")
-            bib.scripts[script.nome] = script
+            with _guardado(bib, caminho, pasta == local):
+                script = _ler_script(caminho, pasta.name)
+                if pasta == local:
+                    _tem_schema(bib, script)
+                _guardar(bib, script, pasta == local)
     for s in bib.scripts.values():
-        if s.tipo not in bib.schemas:
-            raise BibliotecaInvalida(f"script {s.nome}: tipo {s.tipo!r} não tem schema")
+        _tem_schema(bib, s)
     for nome, peca in bib.pecas.items():
         if faltam := [t for t in peca.tipos if t not in bib.schemas]:
             raise BibliotecaInvalida(f"pedidos.pecas.{nome}: tipo sem schema: {', '.join(faltam)}")

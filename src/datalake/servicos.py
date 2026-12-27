@@ -11,14 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import insert, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import atualizacao, propostas, regras, releitura, sobreposicao
-from .biblioteca import LIXO, Biblioteca, BibliotecaInvalida, carregar
+from .backup import BackupInvalido
+from .biblioteca import DEFEITO, LIXO, Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
 from .consulta_sql import ConsultaSql
-from .db import Database, migrate
+from .db import COMO_VOLTAR, Database, com_defeito, migrate
 from .executor import Executor
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
@@ -74,6 +76,10 @@ async def registrar_scripts(conn: AsyncConnection, bib: Biblioteca) -> list[str]
     return novos
 
 
+def _com_defeito(bib: Biblioteca) -> list[dict[str, Any]]:
+    return [x for x in bib.locais if x["situacao"] == DEFEITO]
+
+
 def _de_lixo(bib: Biblioteca, novos: list[str]) -> list[str]:
     """Os parsers de lixo, quando um deles é novo: o que eles descartaram é julgado de novo."""
     nomes = [s.nome for s in bib.scripts.values() if s.tipo == LIXO]
@@ -101,6 +107,14 @@ class Servicos:
         )
 
     async def iniciar(self) -> dict[str, Any]:
+        try:
+            return await self._iniciar()
+        except DBAPIError as exc:
+            if com_defeito(exc):
+                raise BackupInvalido(f"a base está com defeito. {COMO_VOLTAR}") from exc
+            raise
+
+    async def _iniciar(self) -> dict[str, Any]:
         await asyncio.to_thread(migrate, self.settings)
         await self.recuperar_publicacao()
         await self.travas.carregar()
@@ -138,6 +152,11 @@ class Servicos:
         async with self.db.leitura() as conn:
             self.trocas = await regras.ativas(conn)
         bib = await asyncio.to_thread(self._carregar)
+        if self.biblioteca.schemas:  # já no ar: o defeito que acabou de entrar é recusado
+            conhecidos = {x["script"] for x in _com_defeito(self.biblioteca)}
+            for x in _com_defeito(bib):
+                if x["script"] not in conhecidos:
+                    raise BibliotecaInvalida(x["com"])
         async with self.db.escrita() as conn:
             novos = await registrar_scripts(conn, bib)
         await self._parar_de_refazer()
@@ -213,9 +232,10 @@ class Servicos:
             raise Conflito("reinicie para recuperar a publicação interrompida")
         pasta = local / "arquivados"
         pasta.mkdir(parents=True, exist_ok=True)
-        destino = pasta / f"{nome}@{versao}.py"
+        marca = f"{nome}@{versao or DEFEITO}"
+        destino = pasta / f"{marca}.py"
         if destino.exists():
-            destino = pasta / f"{nome}@{versao}-{int(time.time())}.py"
+            destino = pasta / f"{marca}-{int(time.time())}.py"
         caminho.rename(destino)
         try:
             await self.recarregar_biblioteca()

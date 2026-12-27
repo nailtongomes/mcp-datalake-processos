@@ -61,6 +61,9 @@ curl -fsS "$URL/consumir.py" -o consumir.py
 uv run consumir.py "$URL" sincronizar ./processos
 ```
 
+O programa espera e tenta de novo se o serviço estiver em atualização. No seu, faça o mesmo com 429, 502, 503 e conexão recusada: ler
+de novo é seguro, e o pedido repetido devolve o mesmo protocolo.
+
 ## Ser avisado quando algo muda
 
 Cadastre um endereço `https://` do seu sistema, e o serviço o chama quando um processo da carteira muda ou um pedido termina.

@@ -2,6 +2,43 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.45.0 • O serviço se levanta sozinho
+
+Decisões: D-258 a D-261.
+
+Quebrei o serviço de propósito, de cada jeito que ele costuma quebrar, e corrigi o que não voltava sozinho ou não dizia o motivo.
+
+### No servidor
+
+- **Base que sumiu não vira base vazia.** O serviço não sobe, e diz qual é a última cópia boa. Cópia vazia nunca apaga as outras.
+- **`restaurar` sem nome de arquivo** escolhe a última cópia boa, mostra o que se perde e pergunta.
+- **Parser guardado com defeito não derruba mais o serviço.** Fica de fora, e **Hoje** avisa.
+- **Travou por 2 minutos, reinicia sozinho**, e o log mostra onde estava.
+- **Base com defeito aparece na saúde**, com o que fazer. Antes `/health` dizia “ok”.
+- **Backup que falhou tenta de novo em 1 hora.**
+- **Aviso para você quando algo para:** leitura, backup, disco ou base. Um por problema por dia, pelo seu mensageiro. Desligado até preencher
+  `DATALAKE_AVISO_URL`.
+
+### Para quem usa
+
+- **O painel volta sozinho** depois de uma queda, e recarregar a página não pede o código de novo.
+- **Atualizar não dá erro para quem está usando:** o Caddy segura a chamada até o serviço voltar.
+- **`consumir.py` espera** o serviço voltar, em vez de parar com erro. Baixe-o de novo.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
+Para o Caddy segurar as chamadas, ele precisa reler a configuração. Com o Caddy deste repositório, na pasta `deploy`, depois do `git pull`:
+
+```bash
+docker compose -f compose.producao.yaml up -d --force-recreate caddy
+```
+
+Com um `Caddyfile` seu, acrescente `lb_try_duration 30s` dentro de `reverse_proxy` e recarregue o Caddy.
+
 ## 0.44.1 • A leitura se religa sozinha
 
 Decisão: D-257.

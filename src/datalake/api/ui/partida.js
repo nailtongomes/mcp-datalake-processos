@@ -126,4 +126,4 @@ addEventListener("visibilitychange", () => {
 });
 $("topo").onclick = () => scrollTo({top: 0, behavior: "smooth"});
 addEventListener("scroll", () => $("topo").classList.toggle("visivel", scrollY > 500), {passive: true});
-if (token) $("token").value = token;
+if (token) { $("token").value = token; $("entrar").click(); }  // recarregou a página: continua

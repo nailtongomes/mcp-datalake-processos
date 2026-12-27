@@ -124,6 +124,26 @@ def test_espera_quando_o_servico_pede(monkeypatch: pytest.MonkeyPatch) -> None:
     assert d.mudancas() == ([], 5) and pausas == [7, 4] and d.dias_do_token == 2
 
 
+def test_servico_em_atualizacao_nao_derruba_o_programa(monkeypatch: pytest.MonkeyPatch) -> None:
+    pausas: list[float] = []
+    monkeypatch.setattr(consumir.time, "sleep", pausas.append)
+    fora = [httpx.ConnectError("recusada"), httpx.ReadError("caiu no meio"), httpx.Response(502)]
+    volta = [*fora, httpx.Response(200, json={"itens": [], "proximo": 5})]
+
+    def responder(_: httpx.Request) -> httpx.Response:
+        r = volta.pop(0) if volta else fora[0]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    http = httpx.Client(base_url=URL, transport=httpx.MockTransport(responder))
+    d = consumir.Datalake(URL, "x" * 20, http=http)
+    assert d.mudancas() == ([], 5) and pausas == [2, 4, 8]
+    with pytest.raises(httpx.ConnectError):  # não voltou: desiste e diz
+        d.mudancas()
+    assert len(pausas) == 3 + consumir.TENTATIVAS - 1
+
+
 @pytest.mark.parametrize(
     "origem", ["http://exemplo.test", "https://nome:senha@host", "https://host/?token=x"]
 )

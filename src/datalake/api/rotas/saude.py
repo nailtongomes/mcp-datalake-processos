@@ -22,10 +22,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     todos = c.todos
 
     @app.get("/health", tags=["saúde"])
-    async def health() -> dict[str, str]:
-        """Vivo, com a versão e o commit da imagem (D-77): diz o que estava no ar."""
+    async def health() -> JSONResponse:
+        """Vivo, com a versão e o commit da imagem (D-77): diz o que estava no ar. 503 se uma
+        leitura ou gravação achou defeito no arquivo da base (D-259)."""
+        if servicos.db.estragada:
+            return JSONResponse({"status": "base_com_defeito", **versao()}, status_code=503)
         aviso = sobreposicao.resumo(servicos.biblioteca)
-        return {"status": "ok", **versao(), **({"aviso": aviso} if aviso else {})}
+        return JSONResponse({"status": "ok", **versao(), **({"aviso": aviso} if aviso else {})})
 
     @app.get("/ready", tags=["saúde"])
     async def ready() -> JSONResponse:

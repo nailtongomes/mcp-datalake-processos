@@ -16,7 +16,7 @@ import asyncio
 import logging
 from typing import Any
 
-from .biblioteca import Biblioteca, Candidato, fixtures
+from .biblioteca import DEFEITO, Biblioteca, Candidato, fixtures
 from .executor import Executor
 
 log = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ ROTULOS = {
     "concorre": "disputa o mesmo layout",
     "substitui": "substitui o da imagem",
     "ignorado": "parado: a imagem já tem versão igual ou maior",
+    DEFEITO: "com defeito, fora de uso",
 }
 
 

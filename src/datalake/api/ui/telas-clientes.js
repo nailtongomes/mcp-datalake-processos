@@ -331,7 +331,7 @@ Object.assign(OPERACAO, {
     const ler = async () => {
       erro(); $("fRemover").hidden = true; visto = {exemplo: null, dePara: {}}; corrigidas = {};
       if (admin && !$("fCliente").value.trim()) { det('<p class="apagado">Informe o cliente.</p>'); return; }
-      const r = await fetch(url(), {headers: {"Authorization": "Bearer " + token}});
+      const r = await naRede(url(), {headers: {"Authorization": "Bearer " + token}});
       if (!$("fExemploTexto")) return;
       if (r.status === 404) { $("fExemploTexto").value = ""; $("fDePara").value = ""; det('<p class="apagado">Nenhum formato cadastrado. Cole um processo como o seu sistema usa.</p>'); return; }
       const m = await r.json();

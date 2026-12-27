@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import faulthandler
 import logging
+import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -23,6 +25,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from .. import (
     __version__,
+    alerta,
     backup,
     pedidos,
     profundidade,
@@ -35,7 +38,7 @@ from .. import (
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
 from ..config import DIA, Settings
-from ..db import disco_cheio
+from ..db import com_defeito, disco_cheio
 from ..manutencao import descartar_corpos
 from ..pipeline import Conflito, NaoEncontrado
 from ..schema import auditoria
@@ -66,6 +69,9 @@ from .rotas.apoio import Contexto, auditar, rota_de
 from .servidor_mcp import RotaMcp, criar_servidor_mcp
 
 log = logging.getLogger(__name__)
+UMA_HORA = 3_600
+TRAVADO = 120  # segundos sem o laço principal andar
+RECOMECO = 60
 
 _CABECALHOS_SEGURANCA = {
     "X-Content-Type-Options": "nosniff",
@@ -93,12 +99,38 @@ async def _anotar_lenta(servicos: Servicos, lenta: dict[str, Any]) -> None:
         log.exception("falha ao anotar a consulta lenta")
 
 
+async def _bater(parar: asyncio.Event) -> None:
+    """Se o serviço travar, ele sai, e o Docker o sobe de novo (D-259). O relógio é do sistema, e
+    não uma thread do Python: conta mesmo com uma expressão regular presa segurando o resto. Antes
+    de sair, escreve no log onde cada thread estava."""
+    try:
+        while not parar.is_set():
+            faulthandler.dump_traceback_later(TRAVADO, exit=True, file=sys.__stderr__ or sys.stderr)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(parar.wait(), TRAVADO / 12)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+async def _manter(laco: Callable[[], Awaitable[None]], parar: asyncio.Event) -> None:
+    """Laço de fundo que cai volta em um minuto: sem isto, ele parava até o próximo reinício."""
+    while not parar.is_set():
+        try:
+            return await laco()
+        except Exception:
+            log.exception("um laço de fundo caiu e recomeça em %d s", RECOMECO)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(parar.wait(), RECOMECO)
+
+
 async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
     while not parar.is_set():
+        espera = DIA
         try:
             resultado = await descartar_corpos(servicos.db)
             log.info("retenção: %s", resultado)
         except Exception:
+            espera = UMA_HORA
             log.exception("falha na manutenção")
         recente = backup.ultimo(servicos.settings)
         if (
@@ -111,15 +143,16 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
                 feito = await asyncio.to_thread(backup.fazer, servicos.settings)
                 log.info("backup: %s", feito)
                 await _auditar_sistema(servicos, "backup", {"arquivo": feito["arquivo"]})
-            except Exception:
-                log.exception("falha no backup")
-        espera = DIA
+            except Exception as exc:
+                espera = UMA_HORA
+                servicos.db.estragada |= com_defeito(exc)
+                log.exception("falha no backup: nova tentativa em uma hora")
         try:
             if fora := await asyncio.to_thread(remoto.rotina, servicos.settings):
                 log.info("backup remoto: %s", fora)
                 await _auditar_sistema(servicos, "backup_remoto", fora)
         except Exception as exc:
-            espera = 3600  # rede ou chave: tenta de novo em uma hora
+            espera = UMA_HORA  # rede ou chave: tenta de novo em uma hora
             log.error("falha no backup remoto: %s", exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(parar.wait(), espera)
@@ -140,13 +173,19 @@ def create_app(
         parar = asyncio.Event()
         rodando: list[asyncio.Task[None]] = []
         if tarefas:
-            rodando.append(asyncio.create_task(servicos.pipeline.rodar(parar)))
-            rodando.append(asyncio.create_task(_laco_manutencao(servicos, parar)))
-            rodando.append(asyncio.create_task(obter.laco(servicos, parar)))
-            rodando.append(asyncio.create_task(trocas.laco(servicos, parar)))
-            rodando.append(asyncio.create_task(contador.laco(servicos.db, parar)))
+            lacos: list[Callable[[], Awaitable[None]]] = [
+                lambda: _bater(parar),
+                lambda: servicos.pipeline.rodar(parar),
+                lambda: _laco_manutencao(servicos, parar),
+                lambda: obter.laco(servicos, parar),
+                lambda: trocas.laco(servicos, parar),
+                lambda: contador.laco(servicos.db, parar),
+            ]
             if servicos.webhooks.ligado:
-                rodando.append(asyncio.create_task(servicos.webhooks.laco(parar)))
+                lacos.append(lambda: servicos.webhooks.laco(parar))
+                if settings.aviso_url:
+                    lacos.append(lambda: alerta.laco(servicos, c.retrato, parar))
+            rodando += [asyncio.create_task(_manter(laco, parar)) for laco in lacos]
         try:
             yield
         finally:
@@ -313,6 +352,14 @@ def create_app(
 
     @app.exception_handler(DBAPIError)
     async def _banco(request: Request, exc: DBAPIError) -> JSONResponse:
+        if com_defeito(exc):
+            return JSONResponse(
+                {
+                    "detail": "a base do serviço está com defeito e precisa ser restaurada. Guarde "
+                    "o que ia enviar e avise quem cuida do Datalake"
+                },
+                status_code=503,
+            )
         if not disco_cheio(exc):
             raise exc
         medidor.recusa(rota_de(request), "sem espaço em disco (507)")

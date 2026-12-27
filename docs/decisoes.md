@@ -2957,3 +2957,42 @@ Completa D-08 e D-195.
 - Agora o item que caiu tenta de novo num processo só dele. Passou: o culpado era outro. Caiu de novo: vira pendência, com “o parser derrubou o
   processo”. Assim não existe mais o estado “interrompido”, que cada chamador tratava do seu jeito.
 - Ao subir, volta para a fila o que tinha virado pendência só por isso.
+
+**D-258. O que está guardado e se perde ou estraga não vira serviço vazio nem serviço parado.**
+Completa D-43, D-109 e D-255.
+
+- **Base que sumiu:** o arquivo não existe ou tem zero bytes, e há cópia de backup. O serviço subia vazio, sem dizer nada, e em 7 dias as cópias
+  vazias apagavam as boas. Agora não sobe, e diz a cópia mais nova e o comando. Servidor novo, sem cópia nenhuma, sobe como antes.
+- **Cópia de base sem captura nunca apaga outra**, qualquer que seja o motivo de a base estar vazia.
+- **`restaurar` sem nome** usa a cópia mais nova que abre e tem captura. Procurar o arquivo certo com o serviço parado era onde se errava.
+- **Parser ou schema do pacote local com defeito fica de fora na subida**, e **Hoje** avisa. Um arquivo ruim derrubava o serviço inteiro. Com o
+  serviço no ar, o recarregar continua recusando defeito novo: ali há quem leia o erro.
+- **O pacote da imagem com defeito ainda impede a subida.** É assim que a atualização percebe e volta para a versão anterior.
+
+**D-259. O serviço que trava sai, e a base estragada é dita com todas as letras.**
+Completa D-77 e D-194.
+
+- **Travado por 2 minutos, ele sai**, e o Docker o sobe de novo. O relógio é do sistema, e não do Python: conta mesmo com uma expressão regular
+  presa segurando o processo. Antes de sair, o log mostra onde ele estava. Fila lenta não é travamento, e não reinicia nada.
+- **Base com defeito** responde 503 em `/health` e nas rotas que a leem, com o que fazer. `/health` dizia “ok”, e a conexão caía sem resposta.
+- **Não reiniciamos nem restauramos sozinhos por causa dela.** Reiniciar não conserta, e restaurar perde o que chegou depois da cópia: é decisão de gente.
+- **Backup ou limpeza que falha tenta de novo em 1 hora**, e não no dia seguinte. Laço de fundo que cai recomeça em 1 minuto.
+
+**D-260. O dono é avisado do que parou.**
+Completa D-212: usa o mesmo mensageiro, e não outro caminho de saída.
+
+- `DATALAKE_AVISO_URL` recebe um POST quando a leitura para, o backup atrasa, o disco enche ou a base estraga. Desligado até alguém preencher.
+- **Só o que para o serviço.** O resto espera em **Hoje**: aviso demais ensina a ignorar.
+- **Um por problema por dia.** A chave leva o dia, e quem não repete é o mensageiro. Assim não há tabela nova, e reiniciar não manda de novo.
+- Uma vez por versão chega “no ar”. É a prova de que o caminho funciona antes de precisar dele.
+- Não cobre a queda do servidor inteiro. O monitor de fora continua necessário.
+
+**D-261. Queda curta não chega a quem usa.**
+Completa D-77 e D-224.
+
+- **O Caddy segura a chamada por até 30 segundos** enquanto o serviço volta. Num reinício de 4 segundos com um cliente lendo sem parar, eram 71
+  respostas 502; passou a zero, com espera máxima de 3,8 segundos.
+- **O painel diz “sem conexão” e continua sozinho**, por cerca de 3 minutos. Vale só para leitura. Gravação que ficou sem resposta não se repete: pode ter
+  chegado, e o aviso manda conferir.
+- **Recarregar a página não pede o código de novo.** Ele continua só na aba, e fechar apaga. Falha de rede não o apaga mais; só recusa do serviço.
+- `consumir.py` tenta de novo com conexão recusada e 502, como já fazia com 429 e 503.

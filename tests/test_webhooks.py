@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
 
-from datalake import webhooks
+from datalake import alerta, webhooks
 from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.copia import _ambiente
@@ -504,3 +505,96 @@ def test_o_ensaio_sobre_a_copia_nao_avisa_ninguem(
     monkeypatch.setenv("DATALAKE_MENSAGEIRO_TOKEN", TOKEN)
     env = _ambiente(settings, tmp_path, 8099, "curador-do-ensaio-0123456789")
     assert not [k for k in env if "MENSAGEIRO" in k]
+
+
+# --- O aviso ao dono (D-260) --------------------------------------------------------------------
+
+AVISO = "https://dono.exemplo.com/avisos"
+
+
+def avisar(c: Cliente, melhorias: list[str], voltas: int = 1) -> None:
+    """``voltas`` olhadas do laço, com a telemetria achando ``melhorias``."""
+    feitas = 0
+
+    async def retrato() -> dict[str, Any]:
+        return {"melhorias": [{"codigo": m, "titulo": m, "acao": "x"} for m in melhorias]}
+
+    async def main() -> None:
+        parar = asyncio.Event()
+
+        async def esperar(coisa: Any, _: float) -> None:
+            nonlocal feitas
+            coisa.close()
+            feitas += 1
+            if feitas > voltas:
+                parar.set()
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(alerta.asyncio, "wait_for", esperar)
+            await alerta.laco(c.servicos, retrato, parar)
+
+    c.http.portal.call(main)  # type: ignore[union-attr]
+
+
+def test_avisa_o_dono_uma_vez_por_problema_por_dia(
+    c: Cliente,
+    mens: Mensageiro,
+) -> None:
+    c.servicos.settings.aviso_url = AVISO
+    avisar(c, ["worker_atrasado", "conflitos", "disco"], voltas=3)
+    avisos = mens.avisos("datalake")
+    assert [a["codigo"].partition("_0")[0] for a in avisos] == [
+        "ligado",
+        "worker_atrasado",
+        "disco",
+    ]
+    assert len(mens.chamadas) == 3, "o que já saiu hoje não volta"
+    assert {i["url"] for i in mens.chaves.values()} == {AVISO}
+    avisar(c, ["worker_atrasado", "disco"])  # reiniciou: a chave do dia é a mesma
+    assert len(mens.chaves) == 3
+
+
+def test_base_com_defeito_avisa_mesmo_sem_telemetria(
+    c: Cliente,
+    mens: Mensageiro,
+) -> None:
+    c.servicos.settings.aviso_url = AVISO
+    c.servicos.db.estragada = True
+
+    async def quebra() -> dict[str, Any]:
+        raise RuntimeError("a telemetria também lê a base")
+
+    achados = c.http.portal.call(alerta.problemas, c.servicos, quebra)  # type: ignore[union-attr]
+    assert [p["codigo"] for p in achados] == ["base_com_defeito"]
+    c.servicos.db.estragada = False
+    with pytest.raises(RuntimeError):
+        c.http.portal.call(alerta.problemas, c.servicos, quebra)  # type: ignore[union-attr]
+
+
+def test_mensageiro_que_recusa_o_token_nao_e_insistido(
+    c: Cliente,
+    mens: Mensageiro,
+) -> None:
+    c.servicos.settings.aviso_url = AVISO
+    mens.responde = 401
+    avisar(c, ["disco"], voltas=4)
+    assert len(mens.chamadas) == 1
+
+
+@pytest.mark.parametrize(
+    ("url", "mensageiro", "motivo"),
+    [
+        (AVISO, "", "falta o mensageiro"),
+        ("http://aberto.exemplo.com", "http://mensageiro:8080", "https://"),
+        (AVISO, "http://mensageiro:8080", None),
+    ],
+)
+def test_configuracao_do_aviso(
+    settings: Settings, url: str, mensageiro: str, motivo: str | None
+) -> None:
+    novo: dict[str, Any] = {"aviso_url": url, "mensageiro_url": mensageiro}
+    if mensageiro:
+        novo["mensageiro_token"] = SecretStr("t" * 24)
+    achados = verificar_config(settings.model_copy(update=novo))
+    ditos = [a.mensagem for a in achados if a.codigo == "aviso_ao_dono"]
+    assert (motivo is None and not ditos) or (motivo and motivo in ditos[0])

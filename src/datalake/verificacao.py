@@ -134,6 +134,17 @@ def verificar_config(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
             f"nenhum webhook vai sair: {motivo}",
             "complete ou apague as DATALAKE_MENSAGEIRO_*",
         )
+    if s.aviso_url:
+        motivo = webhooks.problema_da_url(s.aviso_url)
+        if not motivo and not webhooks.ligado(s):
+            motivo = "falta o mensageiro (DATALAKE_MENSAGEIRO_URL e DATALAKE_MENSAGEIRO_TOKEN)"
+        if motivo:
+            add(
+                ERRO,
+                "aviso_ao_dono",
+                f"o aviso de que o serviço parou não vai sair: {motivo}",
+                "corrija ou apague DATALAKE_AVISO_URL",
+            )
     if s.arquivo_frio is None:
         add(
             INFO,

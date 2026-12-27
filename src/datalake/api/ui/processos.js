@@ -187,7 +187,7 @@ async function enviarRelacao() {
 }
 
 async function baixar(caminho, nome) {
-  const r = await fetch(caminho, {headers: {"Authorization": "Bearer " + token}});
+  const r = await naRede(caminho, {headers: {"Authorization": "Bearer " + token}});
   if (!r.ok) { const corpo = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${corpo.detail ? JSON.stringify(corpo.detail) : r.statusText}`); }
   const url = URL.createObjectURL(await r.blob());
   const a = document.createElement("a"); a.href = url; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);

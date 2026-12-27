@@ -22,12 +22,12 @@ Object.assign(OPERACAO, {
   async parsers() {
     const [{scripts}, saude, locais, notas, mudancas] = await Promise.all([api("/v1/biblioteca"), api("/v1/operacao/saude-parsers"), api("/v1/biblioteca/locais"), api("/v1/qualidade/fontes"), api("/v1/trocas")]);
     const sozinhos = Object.fromEntries(mudancas.automaticas.map((a) => [a.script, a]));
-    const SITUACAO = {ignorado: (s) => `parado: a imagem já usa ${s.passa_a_valer}`, substitui: (s) => `em uso no lugar de ${s.passa_a_valer}`, so_local: () => "só existe aqui"};
+    const SITUACAO = {ignorado: (s) => `parado: a imagem já usa ${s.passa_a_valer}`, substitui: (s) => `em uso no lugar de ${s.passa_a_valer}`, so_local: () => "só existe aqui", defeito: (s) => `com defeito, fora de uso: ${s.passa_a_valer}`};
     const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
     const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
     op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste.</p>
       ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
-      ${locais.scripts.length ? `<details ${locais.scripts.some((s) => s.situacao === "ignorado") ? "open" : ""}><summary>Scripts locais (${locais.scripts.length})</summary>${locais.scripts.map((s) => `<div class="campo"><span><b>${esc(s.script)}</b> v${s.versao}</span><span>${esc(SITUACAO[s.situacao](s))}${s.disputa.length ? `; disputa o layout com ${esc(s.disputa.join(", "))}` : ""} ${eu.papel === "curador" ? `<button class="mini" data-arquivar="${esc(s.script)}">Arquivar</button>` : ""}</span></div>`).join("")}</details>` : ""}
+      ${locais.scripts.length ? `<details ${locais.scripts.some((s) => ["ignorado", "defeito"].includes(s.situacao)) ? "open" : ""}><summary>Scripts locais (${locais.scripts.length})</summary>${locais.scripts.map((s) => `<div class="campo"><span><b>${esc(s.script)}</b>${s.versao ? ` v${s.versao}` : ""}</span><span>${esc(SITUACAO[s.situacao](s))}${s.disputa.length ? `; disputa o layout com ${esc(s.disputa.join(", "))}` : ""} ${eu.papel === "curador" ? `<button class="mini" data-arquivar="${esc(s.script)}">Arquivar</button>` : ""}</span></div>`).join("")}</details>` : ""}
       ${trocasHtml(mudancas.trocas)}${notasHtml(notas)}
       <table><thead><tr><th>Parser</th><th>Lê</th><th>24 h</th></tr></thead><tbody>${[...scripts].sort((a, b) => a.nome.localeCompare(b.nome)).map((s) => { const u = uso[s.nome]; return `<tr class="linha" data-parser="${esc(s.nome)}"><td><b>${esc(s.nome)}</b> v${s.versao}${soAqui.includes(s.nome) ? ' <span class="chip conflito">só na produção</span>' : ""}${sozinhos[s.nome] ? (sozinhos[s.nome].parada_em ? ' <span class="chip conflito">parou de aprovar sozinho</span>' : ' <span class="chip">aprova sozinho</span>') : ""}</td>
         <td>${esc(s.tipo)} <span class="apagado">${esc((s.formatos || []).join(", "))}${s.motores.length ? " · " + esc(s.motores.join(", ")) : ""}</span></td><td>${u ? `${u.total} · <span class="chip ${u.falhas ? "conflito" : "confirmado"}">${u.sucesso_pct}%</span>` : '<span class="apagado">–</span>'}</td></tr>`; }).join("")}</tbody></table>`);
@@ -35,7 +35,7 @@ Object.assign(OPERACAO, {
       const arq = ev.target.closest("[data-arquivar]");
       if (arq) {
         const s = locais.scripts.find((x) => x.script === arq.dataset.arquivar);
-        if (!confirm(`Tirar ${s.script} v${s.versao} de uso?\n${s.passa_a_valer ? `Passa a valer ${s.passa_a_valer}.` : "Capturas que só ele lê viram pendência."}\nO arquivo fica guardado em arquivados.`)) return;
+        if (!confirm(`Tirar ${s.script}${s.versao ? ` v${s.versao}` : ""} de uso?\n${s.situacao === "defeito" ? "Ele já não é usado: tem defeito." : s.passa_a_valer ? `Passa a valer ${s.passa_a_valer}.` : "Capturas que só ele lê viram pendência."}\nO arquivo fica guardado em arquivados.`)) return;
         erro(); try { await enviar(`/v1/biblioteca/locais/${encodeURIComponent(s.script)}/arquivar`, {aplicar: true}); await OPERACAO.parsers(); contadores(); } catch (e) { erro(e); }
         return;
       }
