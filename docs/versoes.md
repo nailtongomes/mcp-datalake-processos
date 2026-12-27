@@ -2,6 +2,50 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.43.0 • O óbvio funciona
+
+Decisões: D-249, D-250 e D-251.
+
+O que uma pessoa ou um agente tenta primeiro passa a dar certo, na API e no MCP.
+
+### Busca e filtros
+
+- “Helena x Ponte Alta”, “Helena contra Ponte Alta”, “processo” antes do número, número sem os zeros da frente, “Banco Aurora Ltda” e OAB na busca.
+- Data como `01/10/2026` e valor como `R$ 40.000,00` ou “40 mil”.
+- Tribunal pelo nome ou pelo estado: `RJ` vira TJRJ, e o MCP avisa.
+- Filtro que nunca acharia nada, como mínimo maior que o máximo, vira erro com o motivo. Antes vinha uma lista vazia.
+- Pedido de captura aceita “inicial”, “petição inicial” e “pdf completo”.
+
+### Página de lixo
+
+- Tela de login, captcha, erro do site, “nada encontrado” e página vazia são aceitas e depois descartadas por um parser próprio, com o motivo.
+- Não viram mais pendência. Na dúvida, a página continua esperando alguém olhar.
+- O parser se corrige como os outros, por proposta, e o que ele descartou é relido quando ele muda.
+
+### Mensagens
+
+- Erros da API em português, com o campo e o que ele aceita. Endereço errado responde com o certo.
+- Valores em reais, no formato brasileiro, em todo texto do MCP e da ficha.
+
+### Se você usa a API
+
+- O erro 422 não traz mais `input` nem `url` em cada item de `detail`. `loc`, `type` e `msg` continuam.
+- `desde_data` no futuro responde 422, e não uma lista vazia.
+- A variável `DATALAKE_DESCARTAR_RUIDO_HTML` não existe mais. Se estiver no seu `.env`, pode apagar.
+
+### Desenvolvimento
+
+- O CI do PR abre o painel num navegador e confere a cobertura dos testes.
+- As consultas óbvias estão numa tabela só, em `tests/test_consultas_obvias.py`.
+
+### Atualização
+
+Não há migração.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.42.0 • MCP para modelo pequeno
 
 Decisão: D-248.

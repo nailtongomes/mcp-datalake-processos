@@ -28,7 +28,7 @@ from sqlalchemy import ColumnElement, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados
-from .biblioteca import Biblioteca, BibliotecaInvalida, Script, fixtures, script_de_codigo
+from .biblioteca import LIXO, Biblioteca, BibliotecaInvalida, Script, fixtures, script_de_codigo
 from .config import Settings
 from .db import Database
 from .executor import Executor
@@ -225,7 +225,9 @@ async def avaliar(
     )
 
     # Pendências do tipo (ou do grupo): quantas ele resolve.
-    condicoes = [brutos.c.estado.in_(estados.PENDENTES), brutos.c.tipo == script.tipo]
+    condicoes: list[ColumnElement[bool]] = [brutos.c.estado.in_(estados.PENDENTES)]
+    if script.tipo != LIXO:  # o de lixo vale para qualquer captura
+        condicoes.append(brutos.c.tipo == script.tipo)
     if grupo_id is not None:
         condicoes.append(brutos.c.grupo_id == grupo_id)
     if script.formatos:

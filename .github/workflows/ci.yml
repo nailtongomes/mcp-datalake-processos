@@ -46,6 +46,45 @@ jobs:
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pyc-vazio
           PROCESSOS: "4"
+          COBERTURA: "1"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-${{ matrix.parte }}
+          path: .coverage.*
+          include-hidden-files: true
+          retention-days: 1
+
+  # Teste novo que não cobre o código novo derruba o piso (D-251).
+  cobertura:
+    name: cobertura dos testes
+    needs: testes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cobertura-*
+          merge-multiple: true
+      - run: ./verificar.sh cobertura --format=markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # O painel aberto num navegador, tela por tela: um erro de JavaScript não aparece na suíte.
+  painel:
+    name: painel no navegador
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --with playwright playwright install --with-deps chromium
+      - run: uv run --with playwright python docs/telas/gerar.py "$RUNNER_TEMP/telas"
 
   # O serviço de verdade com SQLite em disco, sob carga, queda e disputa (D-113). A suíte já roda
   # estes cenários em tamanho pequeno; aqui eles crescem e os tempos vão para o resumo do job.

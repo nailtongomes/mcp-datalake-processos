@@ -505,10 +505,9 @@ def test_leitura_interrompida_por_outro_fica_para_a_esteira(
 
 
 def test_pagina_de_sessao_vencida_e_recusada_com_o_motivo(cliente: Cliente) -> None:
-    cliente.servicos.settings.descartar_ruido_html = [f"{PJE}:capa"]
     r = mandar(cliente, software(cliente), item("<body>Sessão expirada</body>", tipo="capa"))
     [i] = r["itens"]
-    assert i["situacao"] == "recusada" and "capture de novo" in i["dica"]
+    assert i["situacao"] == "recusada" and "login ou sessão expirada: capture de novo" in i["dica"]
     assert r["processos"][0]["ficha"] is None and contar(cliente, grupos) == 0
 
 

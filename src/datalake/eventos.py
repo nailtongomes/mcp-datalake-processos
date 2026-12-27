@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import and_, desc, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import entender
 from .conhecimento import entidades_da_visao, entidades_do_cliente, ve_tudo
 from .schema import etiquetas, eventos, vinculos
 
@@ -201,9 +202,10 @@ async def gravar(
 
 def _desde_data(texto: str) -> float:
     try:
-        data = datetime.fromisoformat(texto)
+        data = datetime.fromisoformat(entender.dia(texto))
     except ValueError as exc:
-        raise ValueError("desde_data: use AAAA-MM-DD ou AAAA-MM-DDTHH:MM") from exc
+        raise ValueError("desde_data: use AAAA-MM-DD, DD/MM/AAAA ou AAAA-MM-DDTHH:MM") from exc
+    entender.ja_chegou("desde_data", data.isoformat())
     if data.tzinfo is None:
         data = data.replace(tzinfo=UTC)
     return data.timestamp()

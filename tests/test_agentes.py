@@ -83,7 +83,7 @@ def test_andamentos_em_paginas_sem_perder_nem_repetir(cliente: Cliente) -> None:
     r = cliente.get(url, params={"desde": "2024-01-02", "ate": "2024-01-04"}).json()
     assert [i["data_hora"][:10] for i in r["itens"]] == ["2024-01-04", "2024-01-03", "2024-01-02"]
     assert cliente.get(url, params={"ate": "2024-01"}).json()["encontrados"] == 25
-    assert cliente.get(url, params={"desde": "04/01/2024"}).status_code == 422
+    assert cliente.get(url, params={"desde": "janeiro"}).status_code == 422
     assert cliente.get(url, params={"limite": 501}).status_code == 422
 
 

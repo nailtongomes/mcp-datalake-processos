@@ -27,6 +27,7 @@ from .. import (
     relacoes,
 )
 from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
+from ..entender import Dia, em_ordem
 from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
 from ..pipeline import NaoEncontrado
@@ -223,8 +224,8 @@ def registrar(
         entidade: str,
         lista: Literal["andamentos", "publicacoes"] = "andamentos",
         q: str | None = Query(None, max_length=200, description="todas as palavras, sem acento"),
-        desde: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
-        ate: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
+        desde: Dia | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
+        ate: Dia | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         limite: int = Query(50, ge=1, le=500),
         depois_de: Continuar = 0,
         antes_de: int = Query(0, ge=0, include_in_schema=False),  # o nome antigo (D-239)
@@ -244,6 +245,7 @@ def registrar(
         c = await db.num_passo(ler)
         if c is None:
             raise NaoEncontrado("nada publicado para esta entidade")
+        em_ordem("desde", desde, "ate", ate)
         return leitura.andamentos(
             nome,
             c,

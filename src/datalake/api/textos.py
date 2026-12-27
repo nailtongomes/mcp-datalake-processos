@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import consultas, textos
 from ..chaves import normalizar_oab
+from ..entender import Dia
 from ..servicos import Servicos
 from .agentes import DATA
 from .auth import Identidade, exigir
@@ -34,7 +35,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         ),
         onde: Literal["publicacoes", "andamentos", "arquivos"] | None = None,
         etiqueta: str | None = Query(None, max_length=800),
-        desde: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
+        desde: Dia | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         limite: int = Query(20, ge=1, le=50),
         depois_de: Continuar = 0,
         ident: Identidade = consumidor,
@@ -90,7 +91,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     @app.get("/v1/audiencias", tags=["consumo"])
     async def audiencias(
         dias: int = Query(30, ge=1, le=730, description="de hoje até daqui a N dias"),
-        de: str | None = Query(None, pattern=DATA, description="AAAA-MM-DD, no lugar de hoje"),
+        de: Dia | None = Query(None, pattern=DATA, description="AAAA-MM-DD, no lugar de hoje"),
         etiqueta: str | None = Query(None, max_length=800),
         limite: int = Query(100, ge=1, le=500),
         depois_de: Continuar = 0,

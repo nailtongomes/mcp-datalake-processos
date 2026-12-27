@@ -27,7 +27,7 @@ from sqlalchemy import Select, and_, case, delete, func, insert, literal, or_, s
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
-from . import faltas
+from . import entender, faltas
 from .biblioteca import Biblioteca
 from .chaves import (
     CNJ_FORMATADO,
@@ -81,6 +81,9 @@ FASES = ("Conhecimento", "Recursal", "Cumprimento de Sentença", "Acordo", "Arqu
 _FASES = {comparavel(f): f for f in FASES}
 
 
+_DATAS = ("novidades_desde", "alterado_desde", "distribuido_desde", "distribuido_ate")
+
+
 @dataclass
 class Filtro:
     """Recorte da base. Vazio: tudo."""
@@ -110,6 +113,16 @@ class Filtro:
     parado_ha_dias: int | None = None  # último andamento/publicação há pelo menos N dias
     sem_atualizacao_dias: int | None = None  # ficha sem consolidar há pelo menos N dias
     falta: str | None = None  # processos sem este dado (códigos em faltas.FALTAS, D-116)
+
+    def __post_init__(self) -> None:
+        """O que veio como a pessoa escreve vira o que a base guarda (D-250)."""
+        if self.q and not (self.documento or self.oab) and (achada := entender.pessoa(self.q)):
+            setattr(self, *achada)
+            self.q = None
+        if self.tribunal:
+            self.tribunal = entender.tribunal(self.tribunal)
+        for nome in _DATAS:
+            setattr(self, nome, entender.dia(getattr(self, nome)))
 
     def chaves_pessoa(self) -> list[str]:
         chaves = []
@@ -141,17 +154,16 @@ class Filtro:
         for nome in self.tem:
             if not _INDICADOR.match(nome):
                 raise ValueError(f"indicador inválido: {nome!r}")
-        for rotulo, valor in (
-            ("novidades_desde", self.novidades_desde),
-            ("alterado_desde", self.alterado_desde),
-            ("distribuido_desde", self.distribuido_desde),
-            ("distribuido_ate", self.distribuido_ate),
-        ):
-            if valor:
+        for rotulo in _DATAS:
+            if valor := getattr(self, rotulo):
                 try:
                     datetime.fromisoformat(valor)
                 except ValueError as exc:
-                    raise ValueError(f"{rotulo}: use AAAA-MM-DD") from exc
+                    raise ValueError(f"{rotulo}: use AAAA-MM-DD ou DD/MM/AAAA") from exc
+                if rotulo != "distribuido_ate":
+                    entender.ja_chegou(rotulo, valor)
+        for de, ate in (("distribuido_desde", "distribuido_ate"), ("valor_min", "valor_max")):
+            entender.em_ordem(de, getattr(self, de), ate, getattr(self, ate))
 
     def aplicar(
         self, consulta: Select[Any], cliente: str | None = None, inteiras: bool = False
@@ -226,7 +238,7 @@ class Filtro:
             return func.json_extract(entidades.c.resumo, f"$.campos.{nome}")
 
         if self.tribunal:
-            consulta = consulta.where(indexado(TRIBUNAL) == self.tribunal.upper())
+            consulta = consulta.where(indexado(TRIBUNAL) == self.tribunal)
         if self.classe:
             consulta = consulta.where(
                 func.instr(func.lower(campo("classe")), self.classe.lower()) > 0
@@ -288,13 +300,13 @@ def _busca(q: str) -> ColumnElement[bool]:
 
     Cada palavra é prefixo e todas precisam estar: ``maria sil`` acha "Maria da Silva".
     Sem palavra aproveitável (só pontuação), cai no LIKE de antes."""
-    texto = q.strip()
+    texto = entender.numero(q)
     prefixo = _prefixo_cnj(texto)
     if prefixo is not None:
         if len(prefixo) == len(_MASCARA_CNJ):
             return entidades.c.entidade == prefixo
         return and_(entidades.c.entidade >= prefixo, entidades.c.entidade < prefixo + "~")
-    palavras = re.findall(r"\w+", normalizar(texto))
+    palavras = entender.palavras(texto)
     if not palavras:
         return or_(
             entidades.c.entidade.like(f"%{texto}%"),

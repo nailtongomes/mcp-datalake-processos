@@ -17,6 +17,7 @@ from .. import agentes_ia, conexoes, conhecimento, curadoria, entrega, eventos, 
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
+from ..entender import Numeros, Pecas
 from ..schema import auditoria, compartilhamentos, solicitacoes, visoes
 from ..schema import conexoes as conexoes_t
 from ..schema import pedidos as fila
@@ -135,7 +136,7 @@ class Pedida(BaseModel):
     """O que o cliente quer, para um processo ou para uma lista deles."""
 
     model_config = ConfigDict(extra="forbid")
-    pecas: list[str] = Field(
+    pecas: Pecas = Field(
         default_factory=list,
         max_length=6,
         description="dados, peticao_inicial, copia_integral ou outra peça do catálogo",
@@ -168,7 +169,7 @@ class Pedida(BaseModel):
 
 
 class Lote(Pedida):
-    numeros: list[str] = Field(min_length=1, max_length=MAX_LOTE, description="CNJs")
+    numeros: Numeros = Field(min_length=1, max_length=MAX_LOTE, description="CNJs")
 
 
 class Captura(Pedida):

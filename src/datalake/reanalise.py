@@ -24,11 +24,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import delete, exists, func, insert, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import conhecimento, estados
-from .biblioteca import Biblioteca, Candidato, Schema, Script
+from .biblioteca import LIXO, Biblioteca, Candidato, Schema, Script
 from .chaves import normalizar_entidade, parse_chave
 from .conhecimento import EXTERNO, atualizar_entidade
 from .consolidacao import Registro, comparavel, consolidar, identidade
@@ -37,6 +37,7 @@ from .executor import Executor
 from .hashing import hash_limpo, json_canonico, sem_volateis
 from .isolamento import Isolado
 from .pipeline import (
+    E_LIXO,
     NaoEncontrado,
     Resultado,
     _herdar_acessos,
@@ -608,8 +609,9 @@ def _candidato(s: Script | dict[str, Any]) -> Candidato:
 
 
 def _situacao(base: Resultado, cand: Resultado) -> str:
-    if base.motivo == "sem_script" and cand.motivo == "sem_script":
-        return "ignorado"  # não é entrada deste script
+    if base.motivo in ("sem_script", E_LIXO) and cand.motivo in ("sem_script", E_LIXO):
+        # Não é entrada deste script, a não ser que passe a ser descartada como lixo.
+        return "novo" if cand.motivo == E_LIXO != base.motivo else "ignorado"
     if base.motivo is None and cand.motivo is None:
         return "igual" if base.dados == cand.dados else "mudou"
     if base.motivo is None:
@@ -690,11 +692,12 @@ async def backtest(
     base_c = _candidato(base) if base else None
     if base_c is None and candidato.nome in bib.scripts:
         base_c = _candidato(bib.scripts[candidato.nome])
-    condicoes = [
-        brutos.c.tipo == candidato.tipo,
+    condicoes: list[ColumnElement[bool]] = [
         brutos.c.estado.in_((*estados.TRATADOS, *estados.PENDENTES)),
         brutos.c.corpo_descartado_em.is_(None),
     ]
+    if candidato.tipo != LIXO:  # o de lixo vale para qualquer captura
+        condicoes.append(brutos.c.tipo == candidato.tipo)
     if candidato.formatos and proposta is None:
         condicoes.append(brutos.c.formato.in_(candidato.formatos))
     if desde is not None:
@@ -706,6 +709,7 @@ async def backtest(
                     brutos.c.id,
                     brutos.c.entidade,
                     brutos.c.hash_bruto,
+                    brutos.c.tipo,
                     brutos.c.formato,
                     brutos.c.motor,
                 )
@@ -727,14 +731,14 @@ async def backtest(
         anteriores = [base_c] if base_c else []
         novos = [cand]
         if proposta is not None:
-            anteriores = bib.candidatos(candidato.tipo, b.formato, b.motor)
-            novos = proposta.candidatos(candidato.tipo, b.formato, b.motor)
+            anteriores = bib.candidatos(b.tipo, b.formato, b.motor)
+            novos = proposta.candidatos(b.tipo, b.formato, b.motor)
         if anteriores:
             execucao = await (referencia or executor).executar(texto, anteriores)
-            r_base = validar(bib.schemas, candidato.tipo, execucao, b.entidade, entrada=texto)
+            r_base = validar(bib.schemas, b.tipo, execucao, b.entidade, entrada=texto)
         r_cand = validar(
             bib.schemas,
-            candidato.tipo,
+            b.tipo,
             await executor.executar(texto, novos),
             b.entidade,
             entrada=texto,
@@ -747,7 +751,7 @@ async def backtest(
                 trocas += 1
                 situacao = "mudou"
             diferencas = comparar_campos(r_base.dados, r_cand.dados)
-            saem = perdas_da_saida(r_base.dados, r_cand.dados, bib.schemas, candidato.tipo)
+            saem = perdas_da_saida(r_base.dados, r_cand.dados, bib.schemas, b.tipo)
             if saem:
                 com_perda += 1
                 saindo.update({p.split("[")[0] for p in saem})

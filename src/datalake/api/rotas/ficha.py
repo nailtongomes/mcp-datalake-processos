@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, ligacoes, modelos
 from ...chaves import normalizar_entidade, numero_errado
+from ...entender import Dia
 from ...ficha import ficha_markdown
 from ...pipeline import NaoEncontrado
 from ...simples import ficha_simples
@@ -49,8 +50,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         tipo: str | None = Query(None, max_length=100, description="parte do tipo: sentença"),
         q: str | None = Query(None, max_length=200, description="parte do nome ou do tipo"),
         id: str | None = Query(None, max_length=200, description="id em qualquer sistema"),
-        desde: str | None = Query(None, max_length=25, description="juntada a partir de"),
-        ate: str | None = Query(None, max_length=25, description="juntada até (inclusive)"),
+        desde: Dia | None = Query(None, max_length=25, description="juntada a partir de"),
+        ate: Dia | None = Query(None, max_length=25, description="juntada até (inclusive)"),
         limite: int = Query(200, ge=1, le=5000),
         depois_de: Continuar = 0,
         ident: Identidade = Depends(exigir("robo", "ia", "leitor")),
@@ -159,6 +160,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Acompanhar sem baixar de novo: guarde o ``ETag`` e mande em ``If-None-Match``; sem
         mudança, volta 304 sem corpo. ``X-Datalake-Ultima-Captura`` vem nos dois casos."""
         nome = normalizar_entidade(entidade)
+        if not nome:
+            raise ValueError("falta o número; a lista é GET /v1/entidades, sem barra no fim")
 
         async def ler(conn: AsyncConnection) -> tuple[Any, dict[str, Any], Any]:
             pedido = None

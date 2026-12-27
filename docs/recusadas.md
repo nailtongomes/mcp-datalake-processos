@@ -25,6 +25,7 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Criar ficha para todo processo ligado que não temos | Enche a base de fichas vazias que ninguém acompanha. A ligação já aparece nos dois sentidos, com ou sem ficha do outro lado, e um botão pede a captura | A maioria dos ligados que faltam estiver sendo pedida à mão | D-159, D-224, D-228 |
 | Capturar sozinho o processo achado por vigia ou planilha | Uma planilha de 5 mil linhas ocuparia os robôs por descuido. A captura é pedida pela etiqueta | O dono do serviço pedir, para uma etiqueta | D-114, D-136 |
 | Juntar pessoas pelo nome | Homônimo juntaria processos de gente diferente. Só CPF, CNPJ ou OAB junta | A fila de homônimos crescer mais do que dá para conferir | D-57 |
+| Achar nome com erro de digitação (“Elena” por “Helena”) | Exige outro índice, e ninguém mediu o tamanho e o tempo dele numa base grande. Nome parecido também mistura pessoas | Uma busca real voltar vazia por letra trocada, e a medida com 100 mil processos estar feita | D-250 |
 | IA dentro do serviço | O motor é sempre externo: custo, chave e escolha do modelo ficam com quem usa. Aqui se decide, por regra, o que fazer com a resposta | O dono do serviço mudar essa escolha | D-152 |
 | OCR no servidor | Pesado para a VPS. O texto do PDF é lido na máquina de quem captura | A maioria das iniciais chegar só como imagem | D-160 |
 | Filtro “qualquer uma destas etiquetas” | Uma etiqueta que junta as outras resolve | Aparecer um caso que ela não resolva | D-45 |

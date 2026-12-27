@@ -15,6 +15,8 @@ Contrato de um script::
     MOTORES = ("tjrn-pje-1g",)    # opcional: motores sugeridos pelos robôs que o preferem
     PRIORIDADE = 0                # opcional: desempate entre scripts que reconhecem o mesmo item
 
+``TIPO = "pagina-lixo"`` vale para qualquer captura e roda por último (D-249).
+
     def reconhece(item: str) -> bool: ...
     def extrai(item: str) -> dict: ...   # validado pelo schema do tipo
 
@@ -104,6 +106,7 @@ acontece só nos processos do executor (``executor.py``).
 from __future__ import annotations
 
 import ast
+import dataclasses
 import functools
 import hashlib
 import json
@@ -367,6 +370,10 @@ class Candidato:
     rank: tuple[int, int]  # (casa com o motor, prioridade): maior vem primeiro
 
 
+# Scripts deste tipo não leem processo: reconhecem a página que não traz nenhum (login, captcha,
+# erro). Entram no fim da fila de qualquer captura, e o que só eles reconhecem é descartado (D-249).
+LIXO = "pagina-lixo"
+
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
 PROJECAO = 6
@@ -444,14 +451,20 @@ class Biblioteca:
         return hashlib.sha256(json.dumps(regras, sort_keys=True).encode()).hexdigest()[:16]
 
     def candidatos(self, tipo: str, formato: str, motor: str | None) -> list[Candidato]:
-        saida = []
+        saida: list[Candidato] = []
+        lixo: list[Candidato] = []
         for s in self.scripts.values():
-            if s.tipo != tipo or (s.formatos and formato not in s.formatos):
+            if s.tipo not in (tipo, LIXO) or (s.formatos and formato not in s.formatos):
                 continue
             casa_motor = 1 if motor and motor in s.motores else 0
-            saida.append(Candidato(s.nome, s.versao, s.sha, s.codigo, (casa_motor, s.prioridade)))
-        saida.sort(key=lambda c: (-c.rank[0], -c.rank[1], c.nome))
-        return saida
+            c = Candidato(s.nome, s.versao, s.sha, s.codigo, (casa_motor, s.prioridade))
+            (lixo if s.tipo == LIXO else saida).append(c)
+        for lista in (saida, lixo):
+            lista.sort(key=lambda c: (-c.rank[0], -c.rank[1], c.nome))
+        # Depois de todos, e um por vez: dois que reconhecem o mesmo lixo não são um empate.
+        return saida + [
+            dataclasses.replace(c, rank=(-1 - i, c.rank[1])) for i, c in enumerate(lixo)
+        ]
 
 
 def _constantes(arvore: ast.Module, caminho: Path) -> dict[str, Any]:

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
+from sqlalchemy import Engine, event
 
 from .carteira_sintetica import carteira, ficha, gravar, numero
 from .conftest import Cliente
@@ -98,15 +97,23 @@ def test_redistribuicao_explica_a_vara_antiga_na_outra_fonte(cliente: Cliente) -
     assert c["marcos"][0]["marco"] == "redistribuição"
 
 
-def test_carteira_de_duzentos_responde_rapido(cliente: Cliente) -> None:
-    """Sem número mágico: resumo, fila da IA e lista não podem depender de abrir cada ficha."""
-    processos = carteira(200)
+def test_carteira_responde_sem_abrir_cada_ficha(cliente: Cliente) -> None:
+    """Resumo, fila da IA e lista leem em bloco: contar as consultas diz isso melhor que o relógio,
+    e com menos processos. O tempo com muitos fica no estresse e em provas.py."""
+    processos = carteira(60)
     gravar(cliente, [i for itens in processos.values() for i in itens])
-    inicio = time.monotonic()
-    dia = cliente.get("/v1/eventos/resumo").json()
-    fila = cliente.get("/v1/classificacoes/pendentes?limite=50", "ia").json()
-    assert time.monotonic() - inicio < 5
-    assert dia["total"] == 200 and dia["grupos"][0]["grupo"] == "processos_novos"
+    consultas: list[str] = []
+    ouvinte = ("before_cursor_execute", lambda *a: consultas.append(a[2]))
+    event.listen(Engine, *ouvinte)
+    try:
+        dia = cliente.get("/v1/eventos/resumo").json()
+        fila = cliente.get("/v1/classificacoes/pendentes?limite=50", "ia").json()
+        lista = cliente.get("/v1/entidades?limite=60").json()
+    finally:
+        event.remove(Engine, *ouvinte)
+    assert consultas and len(consultas) < 20, len(consultas)
+    assert len(lista["itens"]) == 60
+    assert dia["total"] == 60 and dia["grupos"][0]["grupo"] == "processos_novos"
     assert len(dia["grupos"][0]["itens"]) == 20
     assert len(fila["itens"]) == 50 and fila["proximo"]
     conflitos = cliente.get("/v1/conflitos").json()

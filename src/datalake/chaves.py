@@ -23,6 +23,9 @@ CNJ_FORMATADO = re.compile(r"^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$")
 _CNJ_MASCARA = re.compile(r"^(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})$")
 
 
+_CNJ_CURTO = re.compile(r"^(\d{1,6})(-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4})$")
+
+
 class ChaveInvalida(ValueError):
     pass
 
@@ -41,6 +44,9 @@ class Chave:
 def normalizar_entidade(entidade: str) -> str:
     """CNJ com ou sem máscara vira ``NNNNNNN-DD.AAAA.J.TR.OOOO``; o resto fica como veio."""
     bruto = entidade.strip()
+    if m := _CNJ_CURTO.match(bruto):  # planilha come os zeros da frente; o dígito diz se é ele
+        inteiro = f"{m[1]:0>7}{m[2]}"
+        bruto = inteiro if problema_cnj(inteiro) is None else bruto
     m = _CNJ_MASCARA.match(bruto)
     if m:
         return "{}-{}.{}.{}.{}.{}".format(*m.groups())
@@ -159,4 +165,6 @@ def parse_chave(texto: str) -> Chave:
         raise ChaveInvalida("entidade inválida: use [A-Za-z0-9._/@-], até 200 caracteres")
     if not _TIPO.match(tipo):
         raise ChaveInvalida("tipo inválido: use [a-z0-9_-] começando por letra")
+    if tipo == "pagina-lixo":
+        raise ChaveInvalida("tipo reservado: quem diz que a página é lixo é o parser (D-249)")
     return Chave(fonte, entidade, tipo)

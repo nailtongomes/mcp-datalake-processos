@@ -17,6 +17,7 @@ from typing import Any
 from . import conferencia
 from .chaves import FONTE_DESCOBERTA
 from .consolidacao import normalizar
+from .entender import reais
 from .higiene import SUSPEITOS
 
 ROTULOS = {
@@ -76,8 +77,7 @@ def _celula(valor: Any) -> str:
 
 def _valor(campo: str, valor: Any) -> str:
     if campo == "valor_causa" and isinstance(valor, int | float):
-        inteiro, centavos = f"{float(valor):,.2f}".split(".")
-        return f"R$ {inteiro.replace(',', '.')},{centavos}"
+        return reais(valor)
     if campo == "assuntos" and isinstance(valor, list):
         return _celula(", ".join(valor))
     return _celula(valor)

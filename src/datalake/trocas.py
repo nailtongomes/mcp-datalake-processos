@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import propostas
-from .biblioteca import Script
+from .biblioteca import LIXO, Script
 from .db import inserir
 from .isolamento import AvaliacaoInterrompida, Isolado
 from .pipeline import Conflito, NaoEncontrado
@@ -50,6 +50,8 @@ def por_que_nao(avaliacao: dict[str, Any], corrige: bool) -> str | None:
     contagem = teste.get("contagem") or {}
     if not avaliacao.get("aprovavel"):
         return "; ".join(avaliacao.get("bloqueios") or []) or "a avaliação tem bloqueios"
+    if avaliacao.get("tipo") == LIXO:
+        return "ele decide o que é descartado: quem aprova é uma pessoa"
     if not corrige:
         return "é um parser novo, não uma correção"
     comparadas = teste.get("capturas", 0) - contagem.get("ignorado", 0)
@@ -170,7 +172,9 @@ async def _conferir(
     a = p["avaliacao"]
     antes = a.get("vigia") or {}
     b = brutos.c
-    chegaram = [b.tipo == atual.tipo, b.recebido_em >= p["decidido_em"]]
+    chegaram = [b.recebido_em >= p["decidido_em"]]
+    if atual.tipo != LIXO:  # o de lixo vale para qualquer captura
+        chegaram.append(b.tipo == atual.tipo)
     if atual.formatos:
         chegaram.append(b.formato.in_(atual.formatos))
     async with servicos.db.leitura() as conn:

@@ -147,6 +147,9 @@ def classificar(item: str, candidatos: list[dict[str, Any]]) -> dict[str, Any]:
     item = limpar_html(item)
     reconheceram: list[dict[str, Any]] = []
     for c in candidatos:
+        # Vêm do preferido para o último: quem está abaixo de quem já reconheceu não é tentado.
+        if reconheceram and tuple(c["rank"]) != tuple(reconheceram[0]["rank"]):
+            break
         try:
             mod = _modulo(c["nome"], c["sha"], c["codigo"])
             if mod.reconhece(item):
@@ -161,9 +164,9 @@ def classificar(item: str, candidatos: list[dict[str, Any]]) -> dict[str, Any]:
     if not reconheceram:
         return {"status": "sem_script"}
     escolhido = reconheceram[0]
-    empatados = [c["nome"] for c in reconheceram if tuple(c["rank"]) == tuple(escolhido["rank"])]
-    if len(empatados) > 1:
-        return {"status": "ambiguo", "erro": "mais de um script reconhece: " + ", ".join(empatados)}
+    if len(reconheceram) > 1:
+        nomes = ", ".join(c["nome"] for c in reconheceram)
+        return {"status": "ambiguo", "erro": "mais de um script reconhece: " + nomes}
     base = {"script": escolhido["nome"], "versao": escolhido["versao"], "sha": escolhido["sha"]}
     try:
         dados = _modulo(escolhido["nome"], escolhido["sha"], escolhido["codigo"]).extrai(item)

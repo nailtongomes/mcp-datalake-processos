@@ -58,7 +58,8 @@ Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até 
 motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
 entregou e acertou em 30 dias. O que eles acharem de errado fica em **Operação › Saúde › Problemas**, com um botão que leva a lista à IA de desenvolvimento. Consulta que ficou lenta entra ali sozinha.
 
-Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você.
+Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você. Tela de login, captcha ou página de erro que chegue
+mesmo assim é descartada sozinha, com o motivo; o que foi descartado aparece na auditoria como `descartar_lixo` (D-249).
 
 ## Colocar dados
 

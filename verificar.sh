@@ -5,6 +5,7 @@
 #   ./verificar.sh qualidade    formatação, lint, tipos e biblioteca
 #   ./verificar.sh testes 2/4   uma das quatro partes da suíte (é o que cada máquina do CI roda)
 #   ./verificar.sh estresse 1/3 parte dos cenários de carga, no tamanho de DATALAKE_ESTRESSE_ESCALA
+#   ./verificar.sh cobertura    junta as partes rodadas com COBERTURA=1 e confere o piso (D-251)
 #   ./verificar.sh provas       tenta quebrar o serviço e o compara com a última versão publicada
 #
 # PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164). Os cenários de
@@ -26,7 +27,16 @@ parte_da_suite() {
   arquivos=$(find tests -name 'test_*.py' ! -name test_estresse.py -printf '%s %p\n' | sort -k1,1nr -k2 |
     awk -v p="$parte" -v t="$total" '(NR - 1) % t == p - 1 {print $2}')
   # shellcheck disable=SC2086
-  uv run --no-sync pytest -q -p no:cacheprovider $arquivos
+  if [ -n "${COBERTURA:-}" ]; then
+    COVERAGE_CORE=sysmon uv run --no-sync coverage run -m pytest -q -p no:cacheprovider $arquivos
+  else
+    uv run --no-sync pytest -q -p no:cacheprovider $arquivos
+  fi
+}
+
+# Junta o que as partes da suíte mediram (COBERTURA=1) e acusa se caiu do piso do pyproject.
+cobertura() {
+  uv run --no-sync coverage combine -q && uv run --no-sync coverage report "$@"
 }
 
 testes() {
@@ -72,6 +82,7 @@ case "${1:-tudo}" in
   testes) testes "${2:-1/1}" ;;
   estresse) estresse "${2:-1/1}" ;;
   provas) provas "${@:2}" ;;
+  cobertura) cobertura "${@:2}" ;;
   tudo)
     saida=$(mktemp -d)
     trap 'rm -rf "$saida"' EXIT
@@ -110,7 +121,7 @@ case "${1:-tudo}" in
     exit $erro
     ;;
   *)
-    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL | estresse PARTE/TOTAL | provas]" >&2
+    echo "uso: ./verificar.sh [qualidade | testes PARTE/TOTAL | cobertura | estresse PARTE/TOTAL | provas]" >&2
     exit 2
     ;;
 esac

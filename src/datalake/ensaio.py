@@ -21,7 +21,7 @@ from .config import Settings
 from .consolidacao import Registro, consolidar
 from .executor import Executor
 from .ingestao import Entrada, Preparado, preparar
-from .pipeline import INTERROMPIDO, Resultado, _mesclar, fonte_do_fragmento, validar
+from .pipeline import E_LIXO, INTERROMPIDO, Resultado, _mesclar, fonte_do_fragmento, validar
 from .simples import ficha_simples
 
 MAX_AMOSTRAS = 20
@@ -36,6 +36,7 @@ _DICAS = {
     "invalido": "a captura seria recusada na entrada",
     "sem_script": "nenhum parser reconhece este formato: envie a captura, que vira pendência, e "
     "proponha um com preparar_reparo e propor_script",
+    E_LIXO: "a captura seria descartada: não traz processo. Capture de novo",
     "ambiguo": "mais de um parser disputa este formato",
     "schema_invalido": "o parser leu, mas o resultado não passa no schema",
     "entidade_divergente": "o número dentro do conteúdo não é o da captura",
@@ -249,7 +250,7 @@ async def ler_pagina(
         if not bib.candidatos(t, p.formato, entrada.motor):
             continue
         r = await _ler(p, t, numero, None, bib, executor)
-        if r.motivo != "sem_script":
+        if r.motivo not in ("sem_script", E_LIXO):  # lixo num tipo pode ser página de outro
             entrada.chave = f"{fonte}:{numero}:{t}"
             p.chave = parse_chave(entrada.chave)
             break

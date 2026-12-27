@@ -100,7 +100,7 @@ def test_trilha_conta_o_que_mudou_sem_baixar_a_ficha(cliente: Cliente) -> None:
     }
     assert [e["entidade"] for e in _eventos(cliente, pessoa="oab:RN777")] == [A]
     assert _eventos(cliente, etiqueta="cliente_a") and not _eventos(cliente, etiqueta="outra")
-    assert _eventos(cliente, desde_data="2099-01-01") == []
+    assert cliente.get("/v1/eventos?desde_data=2099-01-01").status_code == 422
     assert cliente.get("/v1/eventos", "ia", params={"tipo": "xyz"}).status_code == 422
 
     # Leitor: só o que está na carteira dele.

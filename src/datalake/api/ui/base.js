@@ -16,7 +16,7 @@ async function api(caminho, opcoes = {}, texto = false) {
   const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
   if (!r.ok) {
     const corpo = await r.json().catch(() => ({}));
-    const motivo = !corpo.detail ? `${r.status}: ${r.statusText}` : typeof corpo.detail === "string" ? corpo.detail : JSON.stringify(corpo.detail);
+    const motivo = !corpo.detail ? `${r.status}: ${r.statusText}` : typeof corpo.detail === "string" ? corpo.detail : Array.isArray(corpo.detail) ? corpo.detail.map((e) => `${(e.loc || []).slice(1).join(".") || "pedido"}: ${e.msg}`).join("; ") : JSON.stringify(corpo.detail);
     throw Object.assign(new Error(motivo), {status: r.status, corpo});
   }
   return texto ? r.text() : r.json();

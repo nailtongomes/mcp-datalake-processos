@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import classificacao
 from .consolidacao import _sem_acento, sem_acento
+from .entender import dinheiro
 
 if TYPE_CHECKING:
     from .biblioteca import Biblioteca
@@ -82,7 +83,7 @@ def _formas(valor: Any) -> list[str]:
     if isinstance(valor, bool) or valor in (None, ""):
         return []
     if isinstance(valor, int | float):
-        return [f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))]
+        return [dinheiro(valor)]
     texto = str(valor)
     if m := re.match(r"(\d{4})-(\d{2})-(\d{2})", texto):
         return ["/".join(reversed(m.groups()))]
