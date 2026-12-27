@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Página sem processo",
+  "description": "Não é dado de processo: diz por que a captura não traz nada, e ela é descartada. Só parsers da biblioteca usam este tipo; ninguém envia captura com ele.",
+  "type": "object",
+  "required": ["lixo"],
+  "additionalProperties": false,
+  "properties": {
+    "lixo": {"enum": ["vazia", "login", "captcha", "erro_do_site", "nao_encontrado"]}
+  }
+}

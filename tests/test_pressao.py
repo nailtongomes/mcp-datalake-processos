@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from datalake import profundidade, reparo
-from datalake.config import Settings
 
 from .conftest import TOKENS, Cliente
 from .test_esteira import CAPA, CNJ, HTML
@@ -70,45 +69,6 @@ def test_mcp_lote_excessivo(cliente: Cliente, tamanho, caplog):
     assert not any(r.exc_info for r in caplog.records)
 
 
-def test_ruido_auditado(cliente: Cliente):
-    cliente.enviar(CAPA, HTML, clientes=["a"])
-    cliente.processar()
-    antes = cliente.get(f"/v1/entidades/{CNJ}", "leitor_a").json()["consolidado"]
-    cliente.servicos.settings.descartar_ruido_html = ["tjrn-pje-1g:capa"]
-    pagina = "<html><body><h1>Sessão expirada!</h1>" + (" " * 700) + "</body></html>"
-    bid = cliente.enviar(CAPA, pagina)["id"]
-    cliente.processar()
-    lote = json.loads(_ferramenta(cliente, "ia", "acompanhar_lote", ids=[bid]))
-    assert lote["contagem"]["descartados"] == 1
-    assert not cliente.get("/v1/grupos").json()["grupos"]
-    assert cliente.get(f"/v1/entidades/{CNJ}", "leitor_a").json()["consolidado"] == antes
-    [evento] = cliente.get("/v1/auditoria?acao=descartar_ruido_html").json()["itens"]
-    assert evento["alvo"] == f"bruto:{bid}" and pagina not in str(evento)
-
-
-@pytest.mark.parametrize(
-    "regra,extra",
-    [
-        ([], ""),
-        (["outra:capa"], ""),
-        (["tjrn-pje-1g:capa"], "outras informações"),
-        (["tjrn-pje-1g:capa"], " " * 2048),
-    ],
-)
-def test_nao_descarta_por_tamanho_ou_trecho(cliente: Cliente, regra, extra):
-    cliente.servicos.settings.descartar_ruido_html = regra
-    cliente.enviar(CAPA, f"<html><body>Sessão expirada{extra}</body></html>")
-    cliente.processar()
-    assert cliente.get("/v1/grupos").json()["grupos"]
-
-
-def test_config_ruido(monkeypatch):
-    monkeypatch.setenv("DATALAKE_DESCARTAR_RUIDO_HTML", "pje:capa,outra:capa")
-    assert Settings().descartar_ruido_html == ["pje:capa", "outra:capa"]
-    with pytest.raises(ValueError):
-        Settings(descartar_ruido_html=["*:capa"])
-
-
 def test_ensaio_ocupado(cliente: Cliente, monkeypatch):
     iniciou = threading.Event()
     liberar = threading.Event()
@@ -131,16 +91,6 @@ def test_ensaio_ocupado(cliente: Cliente, monkeypatch):
         finally:
             liberar.set()
         assert primeiro.result().status_code == 200
-
-
-def test_ruido_nao_descarta_acervo(cliente: Cliente) -> None:
-    cliente.servicos.settings.descartar_ruido_html = ["tjrn-pje-1g:capa"]
-    pagina = "<html><head><title>Bad Gateway</title></head></html>"
-    atual = cliente.enviar(CAPA, pagina)["id"]
-    antigo = cliente.enviar(CAPA, pagina, historico=True, capturado_em="2024-01-01T00:00:00Z")["id"]
-    cliente.processar()
-    lote = json.loads(_ferramenta(cliente, "ia", "acompanhar_lote", ids=[atual, antigo]))
-    assert [i["estado"] for i in lote["itens"]] == ["descartado", "sem_script"]
 
 
 def test_mcp_lote_no_limite(cliente: Cliente) -> None:

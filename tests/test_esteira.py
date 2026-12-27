@@ -223,7 +223,9 @@ def test_classificacao_externa(cliente: Cliente) -> None:
 
 
 def test_descartar_pendencia(cliente: Cliente) -> None:
-    r = cliente.enviar(CAPA, "<html><body><div class='erro'>Captcha</div></body></html>")
+    r = cliente.enviar(
+        CAPA, "<html><body><div class='erro'>Página que ninguém lê</div></body></html>"
+    )
     cliente.processar()
     assert (
         cliente.post(

@@ -159,4 +159,6 @@ def parse_chave(texto: str) -> Chave:
         raise ChaveInvalida("entidade inválida: use [A-Za-z0-9._/@-], até 200 caracteres")
     if not _TIPO.match(tipo):
         raise ChaveInvalida("tipo inválido: use [a-z0-9_-] começando por letra")
+    if tipo == "pagina-lixo":
+        raise ChaveInvalida("tipo reservado: quem diz que a página é lixo é o parser (D-249)")
     return Chave(fonte, entidade, tipo)

@@ -14,7 +14,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import atualizacao, propostas, regras, releitura, sobreposicao
-from .biblioteca import Biblioteca, BibliotecaInvalida, carregar
+from .biblioteca import LIXO, Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
 from .consulta_sql import ConsultaSql
@@ -72,6 +72,12 @@ async def registrar_scripts(conn: AsyncConnection, bib: Biblioteca) -> list[str]
             )
         )
     return novos
+
+
+def _de_lixo(bib: Biblioteca, novos: list[str]) -> list[str]:
+    """Os parsers de lixo, quando um deles é novo: o que eles descartaram é julgado de novo."""
+    nomes = [s.nome for s in bib.scripts.values() if s.tipo == LIXO]
+    return nomes if any(n.split("@")[0] in nomes for n in novos) else []
 
 
 class Servicos:
@@ -139,7 +145,9 @@ class Servicos:
         self.pipeline.biblioteca = bib
         recuperados = await self.pipeline.recuperar()
         # Script novo: os pendentes voltam para a fila sozinhos (passo 7 da esteira, D-14).
-        reprocessados = await self.pipeline.reprocessar_pendentes() if novos else 0
+        reprocessados = (
+            await self.pipeline.reprocessar_pendentes(lixo=_de_lixo(bib, novos)) if novos else 0
+        )
         if novos:
             log.info("scripts novos: %s; %d pendentes de volta à fila", novos, reprocessados)
         # Regras da visão consolidada mudaram (x-entidade, prioridade): recalcula (D-20).
@@ -342,7 +350,7 @@ class Servicos:
                         .values(avaliacao=avaliacao)
                     )
                 if reprocessar:  # também ao voltar: o que só o anterior lia sai da pendência
-                    n = await self.pipeline.enfileirar_pendentes(conn)
+                    n = await self.pipeline.enfileirar_pendentes(conn, lixo=_de_lixo(bib, [nome]))
                 await conn.execute(
                     insert(auditoria).values(
                         quando=time.time(),

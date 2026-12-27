@@ -8,19 +8,19 @@ import logging
 import re
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import arquivo_frio, controles, estados, higiene, pedidos, plausibilidade
-from .biblioteca import Biblioteca, Colecao, Schema, ler_caminho
+from .biblioteca import LIXO, Biblioteca, Colecao, Schema, ler_caminho
 from .chaves import (
     FONTE_USUARIO,
     ChaveInvalida,
@@ -57,6 +57,16 @@ class Fragmento:
 
 # Outro item derrubou o processo que lia: a captura não tem culpa, e a esteira tenta de novo.
 INTERROMPIDO = "interrompido"
+
+
+E_LIXO = "lixo"  # motivo de quem não vira pendência: a captura é descartada (D-249)
+ROTULO_DO_LIXO = {
+    "vazia": "página vazia",
+    "login": "página de login ou sessão expirada",
+    "captcha": "página de captcha",
+    "erro_do_site": "página de erro do site",
+    "nao_encontrado": "a fonte não encontrou o processo",
+}
 
 
 @dataclass
@@ -110,6 +120,10 @@ def validar(
             script_versao=saida.get("versao"),
         )
     base = {"script": saida["script"], "script_versao": saida["versao"], "script_sha": saida["sha"]}
+    dados = saida["dados"]
+    if saida["sha"] and tipo != LIXO and isinstance(dados, dict) and set(dados) == {"lixo"}:
+        rotulo = ROTULO_DO_LIXO.get(str(dados["lixo"]), "página sem processo")
+        return Resultado(motivo=E_LIXO, erro=rotulo, **base)
     problema = problema_cnj(entidade) if entidade else None
     if problema:
         return Resultado(motivo="cnj_invalido", erro=problema, **base)
@@ -674,13 +688,15 @@ _COLUNAS_BRUTO = (
 )
 
 
-async def _descartar_ruido(conn: AsyncConnection, bruto: Any, r: Resultado, agora: float) -> None:
+async def _descartar_lixo(conn: AsyncConnection, bruto: Any, r: Resultado, agora: float) -> None:
     await conn.execute(
         update(brutos)
         .where(brutos.c.id == bruto.id)
         .values(
             estado=estados.DESCARTADO,
-            erro="descartado: ruído HTML",
+            erro=f"descartado: {r.erro}",
+            script=r.script,
+            script_versao=r.script_versao,
             processado_em=agora,
             primeira_passagem=0,
         )
@@ -691,9 +707,9 @@ async def _descartar_ruido(conn: AsyncConnection, bruto: Any, r: Resultado, agor
         insert(auditoria).values(
             quando=agora,
             quem="sistema",
-            acao="descartar_ruido_html",
+            acao="descartar_lixo",
             alvo=f"bruto:{bruto.id}",
-            detalhes={"fonte": bruto.fonte, "tipo": bruto.tipo, "motivo": r.motivo},
+            detalhes={"fonte": bruto.fonte, "tipo": bruto.tipo, "motivo": r.erro},
         )
     )
 
@@ -792,34 +808,8 @@ class Pipeline:
                 )
         return linhas
 
-    def _ruido(self, bruto: Any, texto: str | None, motivo: str | None) -> bool:
-        if (
-            motivo not in ("sem_script", "implausivel")
-            or bruto.historico
-            or bruto.formato != "html"
-            or not texto
-            or len(texto) > 2048
-            or f"{bruto.fonte}:{bruto.tipo}" not in self.db.settings.descartar_ruido_html
-            or len(texto.encode()) > 2048
-        ):
-            return False
-        schema = self.biblioteca.schemas.get(bruto.tipo)
-        mensagens = schema.documento.get("x-ruido-html", []) if schema else []
-        if not mensagens:
-            return False
-        pagina = HTMLParser(texto)
-        pagina.strip_tags(["script", "style", "noscript"])
-        if not pagina.body:
-            return False
-        texto_pagina = pagina.body.text(separator=" ").strip()
-        if not texto_pagina and pagina.head:
-            titulo = pagina.head.css_first("title")
-            texto_pagina = titulo.text() if titulo else ""
-        visivel = " ".join(texto_pagina.casefold().split()).strip(" .!:")
-        return bool(visivel) and visivel in mensagens
-
-    async def _classificar(self, bruto: Any) -> tuple[Resultado, bool] | None:
-        """O que a captura diz e se é ruído. ``None``: interrompida sem culpa, volta para a fila."""
+    async def _classificar(self, bruto: Any) -> Resultado | None:
+        """O que a captura diz. ``None``: interrompida sem culpa, volta para a fila."""
         texto = await self.db.num_passo(
             lambda conn: _corpo_no_banco(conn, bruto.hash_bruto), fundo=True
         )
@@ -827,35 +817,35 @@ class Pipeline:
             async with self.db.leitura() as conn:
                 texto = await carregar_corpo(conn, bruto.hash_bruto)
         if texto is None:  # não deveria acontecer: só se descarta o corpo de incorporados
-            r = Resultado(motivo="excecao", erro="corpo do bruto não está mais disponível")
-        else:
-            candidatos = self.biblioteca.candidatos(bruto.tipo, bruto.formato, bruto.motor)
-            saida = await self.executor.executar(texto, candidatos)
-            if saida["status"] == "interrompido":
-                return None
-            r = await asyncio.to_thread(
-                validar, self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto
-            )
-        return r, self._ruido(bruto, texto, r.motivo)
+            return Resultado(motivo="excecao", erro="corpo do bruto não está mais disponível")
+        candidatos = self.biblioteca.candidatos(bruto.tipo, bruto.formato, bruto.motor)
+        saida = await self.executor.executar(texto, candidatos)
+        if saida["status"] == "interrompido":
+            return None
+        r = await asyncio.to_thread(
+            validar, self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto
+        )
+        if r.motivo == E_LIXO and bruto.historico:  # acervo antigo não se captura de novo
+            return Resultado(motivo="sem_script", erro=r.erro)
+        return r
 
-    async def _gravar(self, lidos: list[tuple[Any, tuple[Resultado, bool] | None]]) -> None:
+    async def _gravar(self, lidos: list[tuple[Any, Resultado | None]]) -> None:
         """O destino de capturas do mesmo processo, tudo ou nada."""
         agora = time.time()
 
         async def gravar(conn: AsyncConnection) -> None:
             prontos = []
-            for bruto, lido in lidos:
-                if lido is None:
+            for bruto, r in lidos:
+                if r is None:
                     await conn.execute(
                         update(brutos)
                         .where(brutos.c.id == bruto.id)
                         .values(estado=estados.RECEBIDO, tentativas=brutos.c.tentativas - 1)
                     )
                     continue
-                r, ruido = lido
                 atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": bruto.tentativas + 1})
-                if ruido:
-                    await _descartar_ruido(conn, atual, r, agora)
+                if r.motivo == E_LIXO:
+                    await _descartar_lixo(conn, atual, r, agora)
                 elif r.motivo is None:
                     prontos.append((atual, r))
                 else:
@@ -964,18 +954,25 @@ class Pipeline:
     # --- Reprocesso e ações sobre pendências ------------------------------------------------
 
     async def reprocessar_pendentes(
-        self, grupo_id: int | None = None, limite: int | None = None
+        self,
+        grupo_id: int | None = None,
+        limite: int | None = None,
+        lixo: Sequence[str] = (),
     ) -> int:
-        """Pendentes voltam para a fila (D-14). Itens reservados por um agente ficam de fora."""
+        """Pendentes voltam para a fila (D-14). Itens reservados por um agente ficam de fora.
+        ``lixo``: os parsers que descartam; o que eles descartaram volta, para o novo julgar."""
         async with self.db.escrita() as conn:
-            n = await self.enfileirar_pendentes(conn, grupo_id, limite)
+            n = await self.enfileirar_pendentes(conn, grupo_id, limite, lixo)
         if n:
             self.acordar.set()
         return n
 
     @staticmethod
     async def enfileirar_pendentes(
-        conn: AsyncConnection, grupo_id: int | None = None, limite: int | None = None
+        conn: AsyncConnection,
+        grupo_id: int | None = None,
+        limite: int | None = None,
+        lixo: Sequence[str] = (),
     ) -> int:
         agora = time.time()
         condicoes = [
@@ -990,7 +987,20 @@ class Pipeline:
         res = await conn.execute(
             update(brutos).where(and_(*condicoes)).values(estado=estados.RECEBIDO)
         )
-        return res.rowcount or 0
+        n = res.rowcount or 0
+        if lixo:
+            b = brutos.c
+            res = await conn.execute(
+                update(brutos)
+                .where(
+                    b.estado == estados.DESCARTADO,
+                    b.script.in_(lixo),
+                    b.corpo_descartado_em.is_(None),
+                )
+                .values(estado=estados.RECEBIDO)
+            )
+            n += res.rowcount or 0
+        return n
 
     async def reservar_externo(self, grupo_id: int, n: int, quem: str) -> list[dict[str, Any]]:
         """Entrega um bloco do grupo para tratamento fora da API (IA, n8n): D-12."""
@@ -1121,8 +1131,8 @@ class Pipeline:
                     self.acordar.set()
                 elif r.motivo is None:
                     prontos.append((bruto, r))
-                elif self._ruido(bruto, p.corpo.decode("utf-8"), r.motivo):
-                    await _descartar_ruido(conn, bruto, r, agora)
+                elif r.motivo == E_LIXO:
+                    await _descartar_lixo(conn, bruto, r, agora)
                 else:
                     await _pendenciar(conn, bruto, r, agora)
             if prontos:

@@ -297,8 +297,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             ids |= dict(zip((n for n, _, _ in grupo), feitos, strict=True))
         b = brutos.c
         async with db.escrita() as conn:
-            q = await conn.execute(select(b.id, b.estado).where(b.id.in_(set(ids.values()))))
-            destino = {r.id: r.estado for r in q}
+            q = await conn.execute(
+                select(b.id, b.estado, b.erro).where(b.id.in_(set(ids.values())))
+            )
+            linhas = q.all()
+            destino = {r.id: r.estado for r in linhas}
+            motivos = {r.id: r.erro for r in linhas}
             usada = await conn.scalar(select(exists().where(b.envio == envio)))
             if not usada:  # tudo já estava aqui, ou nada serviu: não há o que desfazer
                 await conn.execute(delete(tabela_envios).where(tabela_envios.c.codigo == envio))
@@ -314,7 +318,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 else GUARDADA
             )
             if estado == estados.DESCARTADO:
-                itens[n]["dica"] = "a fonte devolveu login, erro ou captcha: capture de novo"
+                itens[n]["dica"] = f"{motivos[codigo]}: capture de novo"
         processos, gasto = [], 0
         for nome, grupo in por_processo.items():
             pronto = await ficha(nome, [(p, r) for _, p, r in grupo], ident)

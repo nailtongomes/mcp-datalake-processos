@@ -111,8 +111,6 @@ class Settings(BaseSettings):
     max_requisicao_bytes: int = 64 * 1024 * 1024
 
     # --- Classificação ---------------------------------------------------
-    # Pares fonte:tipo habilitados para descarte auditado de páginas curtas de erro.
-    descartar_ruido_html: Annotated[list[str], NoDecode] = Field(default_factory=list)
     executor_processos: int = 2
     script_timeout_seconds: float = 10.0
     # Reserva de um bloco de pendências para tratamento externo (IA, n8n): D-12.
@@ -205,7 +203,6 @@ class Settings(BaseSettings):
         "tokens",
         "pacotes",
         "consulta_sql",
-        "descartar_ruido_html",
         "avisos_aceitos",
         mode="before",
     )
@@ -220,9 +217,6 @@ class Settings(BaseSettings):
         pasta = self.arquivos_dir
         if pasta and banco and banco.resolve().is_relative_to(pasta.resolve()):
             raise ValueError("arquivos_dir é só dos PDFs: não pode conter o banco de dados")
-        for regra in self.descartar_ruido_html:
-            if not re.fullmatch(r"[^:,\s*]+:[^:,\s*]+", regra):
-                raise ValueError("descartar_ruido_html exige pares fonte:tipo")
         return self
 
     @property
