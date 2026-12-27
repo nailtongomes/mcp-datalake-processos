@@ -319,4 +319,5 @@ def test_a_limpeza_grava_em_lotes(cliente: Cliente, monkeypatch: pytest.MonkeyPa
     )
     assert max(gravacoes) <= 10 and sum(gravacoes) == 135
     # O que ainda é novo fica: a captura de hoje, com o corpo dela.
-    assert cliente.http.portal.call(manutencao.contar_corpos, cliente.servicos.db) == 1
+    with closing(sqlite3.connect(str(cliente.servicos.settings.arquivo_banco))) as conn:
+        assert conn.execute("SELECT count(*) FROM conteudos").fetchone() == (1,)

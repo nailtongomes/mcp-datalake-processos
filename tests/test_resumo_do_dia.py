@@ -80,7 +80,7 @@ def test_periodo_limite_e_corte(cliente: Cliente, monkeypatch: Any) -> None:
     gravar(cliente, [i for itens in carteira(4).values() for i in itens])
     dia = resumo(cliente, limite=1)
     assert dia["grupos"][0]["total"] == 4 and len(dia["grupos"][0]["itens"]) == 1
-    assert resumo(cliente, desde_data="2099-01-01")["total"] == 0
+    assert cliente.get("/v1/eventos/resumo?desde_data=2099-01-01").status_code == 422
     monkeypatch.setattr(eventos, "LIDOS_NO_RESUMO", 3)
     assert resumo(cliente)["cortado"] is True
 

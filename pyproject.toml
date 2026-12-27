@@ -1,6 +1,6 @@
 [project]
 name = "datalake"
-version = "0.42.0"
+version = "0.43.0"
 description = "Esteira de limpeza que aprende: recebe dados brutos (HTML, JSON, texto), classifica por scripts versionados e publica a versão limpa e validada"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -33,6 +33,7 @@ dev = [
     "pypdf>=6",
     "openpyxl>=3.1",
     "types-openpyxl>=3.1.5.20261223",
+    "coverage>=7.10",
 ]
 
 [build-system]
@@ -65,6 +66,17 @@ mypy_path = "src"
 [[tool.mypy.overrides]]
 module = ["alembic.*", "selectolax.*"]
 ignore_missing_imports = true
+
+# A suíte com COBERTURA=1 junta as partes em ./verificar.sh cobertura (D-252). Só linhas: por
+# sys.monitoring não pesa no tempo. O que roda em outro processo (executor, provas) não conta.
+[tool.coverage.run]
+source = ["datalake"]
+parallel = true
+
+[tool.coverage.report]
+fail_under = 93
+skip_covered = true
+sort = "miss"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

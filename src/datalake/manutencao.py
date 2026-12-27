@@ -245,8 +245,3 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
             # Estatísticas do planejador em dia: o SELECT livre (D-75) depende delas (D-77).
             await conn.exec_driver_sql("PRAGMA optimize")
     return resultado
-
-
-async def contar_corpos(db: Database) -> int:
-    async with db.leitura() as conn:
-        return int((await conn.execute(select(func.count()).select_from(conteudos))).scalar_one())
