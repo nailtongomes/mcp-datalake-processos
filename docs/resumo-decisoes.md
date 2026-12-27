@@ -90,7 +90,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Parsers e biblioteca
 
 - A biblioteca é uma pasta no git, e cada caso aprovado é um teste (D-06, D-07).
-- A API nunca executa código de script: lê por AST e roda em processo à parte, com limites (D-08, D-195).
+- A API nunca executa código de script: lê por AST e roda em processo à parte, com limites (D-08, D-195). Processo que morre é trocado, e só o
+  parser que derruba de novo, sozinho, leva a culpa (D-257).
 - Falha vira pendência agrupada por formato. Parser novo devolve os pendentes à fila (D-09, D-14, D-85, D-93).
 - Correção pode chegar pela API: testada isolada, comparada com o que há, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).

@@ -55,10 +55,6 @@ class Fragmento:
     sugerida: str | None = None  # pelo formato; vale se o bruto veio por um transporte (D-50)
 
 
-# Outro item derrubou o processo que lia: a captura não tem culpa, e a esteira tenta de novo.
-INTERROMPIDO = "interrompido"
-
-
 E_LIXO = "lixo"  # motivo de quem não vira pendência: a captura é descartada (D-249)
 ROTULO_DO_LIXO = {
     "vazia": "página vazia",
@@ -112,9 +108,8 @@ def validar(
     """
     status = saida["status"]
     if status != "ok":
-        motivo = "excecao" if status == "interrompido" else status
         return Resultado(
-            motivo=motivo,
+            motivo=status,
             erro=saida.get("erro"),
             script=saida.get("script"),
             script_versao=saida.get("versao"),
@@ -773,11 +768,20 @@ class Pipeline:
         self._tropecos: Counter[int] = Counter()
 
     async def recuperar(self) -> int:
-        """Itens que ficaram em ``classificando`` numa queda voltam para a fila."""
+        """Itens que ficaram em ``classificando`` numa queda voltam para a fila, e os que viraram
+        pendência só porque o pool de processos estava morto (até a 0.44.0, D-257)."""
         async with self.db.escrita() as conn:
             res = await conn.execute(
                 update(brutos)
-                .where(brutos.c.estado == estados.CLASSIFICANDO)
+                .where(
+                    or_(
+                        brutos.c.estado == estados.CLASSIFICANDO,
+                        and_(
+                            brutos.c.estado.in_(estados.PENDENTES),
+                            brutos.c.erro.contains("BrokenProcessPool"),
+                        ),
+                    )
+                )
                 .values(estado=estados.RECEBIDO)
             )
             return res.rowcount or 0
@@ -808,8 +812,8 @@ class Pipeline:
                 )
         return linhas
 
-    async def _classificar(self, bruto: Any) -> Resultado | None:
-        """O que a captura diz. ``None``: interrompida sem culpa, volta para a fila."""
+    async def _classificar(self, bruto: Any) -> Resultado:
+        """O que a captura diz."""
         texto = await self.db.num_passo(
             lambda conn: _corpo_no_banco(conn, bruto.hash_bruto), fundo=True
         )
@@ -820,8 +824,6 @@ class Pipeline:
             return Resultado(motivo="excecao", erro="corpo do bruto não está mais disponível")
         candidatos = self.biblioteca.candidatos(bruto.tipo, bruto.formato, bruto.motor)
         saida = await self.executor.executar(texto, candidatos)
-        if saida["status"] == "interrompido":
-            return None
         r = await asyncio.to_thread(
             validar, self.biblioteca.schemas, bruto.tipo, saida, bruto.entidade, entrada=texto
         )
@@ -829,20 +831,13 @@ class Pipeline:
             return Resultado(motivo="sem_script", erro=r.erro)
         return r
 
-    async def _gravar(self, lidos: list[tuple[Any, Resultado | None]]) -> None:
+    async def _gravar(self, lidos: list[tuple[Any, Resultado]]) -> None:
         """O destino de capturas do mesmo processo, tudo ou nada."""
         agora = time.time()
 
         async def gravar(conn: AsyncConnection) -> None:
             prontos = []
             for bruto, r in lidos:
-                if r is None:
-                    await conn.execute(
-                        update(brutos)
-                        .where(brutos.c.id == bruto.id)
-                        .values(estado=estados.RECEBIDO, tentativas=brutos.c.tentativas - 1)
-                    )
-                    continue
                 atual = SimpleNamespace(**{**bruto._asdict(), "tentativas": bruto.tentativas + 1})
                 if r.motivo == E_LIXO:
                     await _descartar_lixo(conn, atual, r, agora)
@@ -1107,14 +1102,12 @@ class Pipeline:
                         await pedidos.atender_repetido(conn, self.biblioteca, igual, agora)
                     ids.append(igual.id)
                     continue
-                volta = r.motivo == INTERROMPIDO
-                entra = estados.RECEBIDO if volta else estados.CLASSIFICANDO
                 # A que falhou ou esperava na fila, e agora foi lida, é publicada e não deixa
                 # pendência para trás.
                 codigo = (
                     igual.id
                     if igual is not None
-                    else (await gravar(conn, p, quem, agora, entra))["id"]
+                    else (await gravar(conn, p, quem, agora, estados.CLASSIFICANDO))["id"]
                 )
                 alvo = brutos.c.id == codigo
                 # A que já estava aqui pode ser de outro, com as etiquetas dele: a nossa vai no fim.
@@ -1127,9 +1120,7 @@ class Pipeline:
                 linha = (await conn.execute(select(*_COLUNAS_BRUTO).where(alvo))).one()
                 bruto = SimpleNamespace(**{**linha._asdict(), "tentativas": 1})
                 ids.append(bruto.id)
-                if volta:
-                    self.acordar.set()
-                elif r.motivo is None:
+                if r.motivo is None:
                     prontos.append((bruto, r))
                 elif r.motivo == E_LIXO:
                     await _descartar_lixo(conn, bruto, r, agora)

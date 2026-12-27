@@ -21,7 +21,7 @@ from .config import Settings
 from .consolidacao import Registro, consolidar
 from .executor import Executor
 from .ingestao import Entrada, Preparado, preparar
-from .pipeline import E_LIXO, INTERROMPIDO, Resultado, _mesclar, fonte_do_fragmento, validar
+from .pipeline import E_LIXO, Resultado, _mesclar, fonte_do_fragmento, validar
 from .simples import ficha_simples
 
 MAX_AMOSTRAS = 20
@@ -32,7 +32,6 @@ MAX_FICHAS = 5
 # na ficha quando nenhuma capa trouxe as partes (medido em capturas reais: evita parte repetida).
 PAGINAS = ("publicacao", "captura", "capa")
 _DICAS = {
-    INTERROMPIDO: "outro item derrubou a leitura: mande este de novo",
     "invalido": "a captura seria recusada na entrada",
     "sem_script": "nenhum parser reconhece este formato: envie a captura, que vira pendência, e "
     "proponha um com preparar_reparo e propor_script",
@@ -44,7 +43,6 @@ _DICAS = {
 }
 DICAS_DO_SOFTWARE = {
     **_DICAS,
-    INTERROMPIDO: "ficou guardada e será lida em instantes: repita a chamada para ver a ficha",
     "sem_script": "nenhum parser lê este formato ainda: ficou guardado, e a equipe recebeu a "
     "pendência. Confira se veio a página do processo, e não a de login. Petição inicial precisa "
     "de tipo peticao-inicial",
@@ -85,10 +83,6 @@ async def _ler(
     else:
         candidatos = bib.candidatos(tipo, p.formato, p.entrada.motor)
         lido = await executor.executar(texto, candidatos)
-        if lido["status"] == "interrompido":  # outro item derrubou o processo: não é culpa deste
-            lido = await executor.executar(texto, candidatos)
-        if lido["status"] == "interrompido":
-            return Resultado(motivo=INTERROMPIDO)
     return await asyncio.to_thread(
         validar,
         bib.schemas,

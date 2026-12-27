@@ -2948,3 +2948,12 @@ Completa D-192: é um leitor novo, e não um guia de versão.
   PR que muda a tela mudar o texto, e no site.
 - `tests/test_sucessor.py` tem um teste para cada engano simulado. Rota nova que grava precisa dizer ali se tem volta; sem volta, pergunta antes e
   aparece em **Hoje**.
+
+**D-257. Processo de parser que morre é trocado, e a culpa se prova sozinha.**
+Completa D-08 e D-195.
+
+- O Python condena o grupo inteiro quando um processo morre, por falta de memória ou por um `kill`. O serviço só trocava o grupo se ele morresse com
+  um item dentro. Morto parado, toda captura seguinte falhava até o reinício, e **Hoje** culpava o formato.
+- Agora o item que caiu tenta de novo num processo só dele. Passou: o culpado era outro. Caiu de novo: vira pendência, com “o parser derrubou o
+  processo”. Assim não existe mais o estado “interrompido”, que cada chamador tratava do seu jeito.
+- Ao subir, volta para a fila o que tinha virado pendência só por isso.

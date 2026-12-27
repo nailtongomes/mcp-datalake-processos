@@ -2,6 +2,23 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.44.1 • A leitura se religa sozinha
+
+Decisão: D-257.
+
+**Corrige um defeito antigo.** Se um dos processos que leem as capturas morria, por falta de memória, por exemplo, nada mais era lido até
+reiniciar o serviço. A saúde continuava “ok”, e **Hoje** culpava o formato da página.
+
+- O processo morto é trocado na hora, e a leitura continua.
+- Só vira pendência a captura cujo parser derruba o processo também quando roda sozinho.
+- O que falhou por esse defeito volta para a fila ao subir esta versão. Não precisa reprocessar nada à mão.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.44.0 • Contra engano e sabotagem
 
 Decisões: D-252 a D-256.
