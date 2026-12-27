@@ -173,8 +173,10 @@ def test_pessoa_pelo_nome_pelo_documento_e_o_retrato(cliente: Cliente) -> None:
     assert "registro(s)" in achadas and "não é a mesma pessoa" in achadas
     assert pessoa(documento_ou_oab="maria de teste") == achadas  # nome no lugar do documento
     assert pessoa(nome="ninguém com este nome").startswith("Ninguém")
-    for sobra in ({"formato": "perfil"}, {"polo": "ativo"}, {"documento_ou_oab": "RN1"}):
-        assert "nome vai sozinho" in pessoa(nome="maria", **sobra)
+    for sobra in ({"formato": "perfil"}, {"polo": "ativo"}):  # primeiro, quem é (D-248)
+        assert pessoa(nome="maria de teste", **sobra) == achadas
+    assert "polo e perfil: repita com o documento" in achadas
+    assert "nome vai sozinho" in pessoa(nome="maria", documento_ou_oab="RN1")
     assert "só do perfil" in pessoa(documento_ou_oab="RN12345", finalidade="acordo")
     assert "não usa polo" in pessoa(documento_ou_oab="RN12345", formato="perfil", polo="ativo")
 

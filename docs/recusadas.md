@@ -35,6 +35,7 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 |---|---|---|---|
 | Uma ferramenta por rota | Cada ferramenta ocupa a conversa do agente. Há uma por pergunta, e um teto conferido por teste | Um agente errar por falta de ferramenta, com exemplo | D-161, D-205 |
 | Avisar o agente quando a lista de ferramentas mudar | O serviço não guarda sessão. Ele informa por quanto tempo a lista vale | Um agente em uso só funcionar com o aviso | D-219 |
+| Lista de ferramentas só para modelo pequeno | A lista do cliente já cabe, com 3,5 mil tokens. O que travava era a resposta sem saída, e isso foi corrigido para todos | Um modelo de 4B errar a escolha da ferramenta na lista do cliente | D-248 |
 | Aceitar aplicativo identificado por endereço (CIMD) | O servidor teria de buscar uma página escolhida por outra pessoa | Um agente em uso só conseguir entrar assim | D-140 |
 | O servidor fazer a captura | O tribunal pode barrar o endereço da VPS, e credencial não entra no serviço. A captura roda na máquina de quem tem acesso | O dono do serviço mudar essa escolha | D-121, D-134 |
 | Código Python por cliente para mudar o formato | Ninguém usava, e era código para manter. O formato nasce de um exemplo preenchido | Um cliente real precisar de conta que o exemplo não expresse | D-165 |

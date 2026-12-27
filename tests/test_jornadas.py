@@ -350,6 +350,14 @@ def test_numero_e_cpf_escritos_de_outro_jeito(escritorio: Agente) -> None:
         assert NOVO in escritorio.usar("obter_processos", numeros=jeito, formato="resumo")
         assert "inválido" not in escritorio.usar("obter_processos", numeros=jeito, formato="resumo")
     assert NOVO in escritorio.usar("processos_da_pessoa", nome="000.000.001-91")
+    assert NOVO in escritorio.usar("buscar_processos", q="000.000.001-91")
+    texto = escritorio.usar("obter_processos", erro=True, numeros=["000.000.001-91"])
+    assert 'processos_da_pessoa(documento_ou_oab="000.000.001-91")' in texto
+    assert "cpf:" in escritorio.usar(
+        "processos_da_pessoa", nome="clara mendes silva", formato="perfil"
+    )
+    parte = escritorio.usar("processos_da_pessoa", nome="clara mendes")
+    assert 'buscar_processos(q="clara mendes")' in parte
 
 
 def test_ja_pedi_e_ja_chegou(escritorio: Agente) -> None:

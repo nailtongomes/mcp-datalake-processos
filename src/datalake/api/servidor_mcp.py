@@ -33,7 +33,7 @@ from starlette.routing import Route
 
 from .. import __version__, uso
 from ..analises import FASES
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
 from ..pessoas import POLOS
 from . import comandos
@@ -485,6 +485,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
             return await _nos_textos(ctx, q, etiqueta, novidades_desde, limite, depois_de, formato)
+        if q and not documento and documento_forte(q):
+            documento, q = q, None
         aviso = ""
         if polo and q and not (documento or oab):
             # O erro com a chamada certa não bastava: modelo pequeno repetia o pedido (D-248).
@@ -618,7 +620,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             quem, nome = "", quem
         if nome and not quem and sum(c.isdigit() for c in nome) >= 11:
             quem, nome = nome.strip(), None  # o CPF ou CNPJ veio no campo do nome
-        if nome and (quem or polo or depois_de or formato != "texto" or finalidade):
+        if nome and quem:
             return falha("nome vai sozinho.", "Ache a pessoa pelo nome e repita com o documento.")
         if nome:
             return await _pelo_nome(ctx, nome)
@@ -681,14 +683,15 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             return erro(r)
         itens = r.json()["itens"]
         if not itens:
-            return "Ninguém com este nome."
+            dito = json.dumps(nome_completo, ensure_ascii=False)
+            return f"Ninguém com este nome completo. Só parte dele: buscar_processos(q={dito})."
         linhas = [
             f"- {i['chave'] or 'sem documento'} ({i['papel']}) — {i['nome']}: "
             f"{i['processos']} processo(s)"
             + (f" · OABs: {', '.join(i['oabs'])}" if i.get("oabs") else "")
             for i in itens
         ]
-        fim = "Nome igual não é a mesma pessoa. Para os processos, repita com o documento."
+        fim = "Nome igual não é a mesma pessoa. Processos, polo e perfil: repita com o documento."
         return "\n".join([f"{len(itens)} registro(s):", *linhas, fim])
 
     async def _perfil(ctx: Context, chave: str, finalidade: str | None) -> str | CallToolResult:

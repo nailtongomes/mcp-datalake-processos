@@ -2836,3 +2836,23 @@ Completa D-246: um limite por minuto generoso deixaria copiar tudo devagar.
 - A conta é da memória e recomeça quando o serviço reinicia. A trava fica no banco. `DATALAKE_PROCESSOS_POR_DIA` muda o número; 0 desliga
   para todos, com aviso.
 - Limite conhecido: quem tem a consulta SQL liberada pode disfarçar os números. Ela continua desligada por padrão para clientes.
+
+## Modelo pequeno (0.42.0)
+
+**D-248. Na leitura, a ferramenta faz o óbvio e diz o que fez; na escrita, continua sendo erro.**
+Completa D-107, D-142 e D-242. Medido em 26/12/2026 com o Qwen 3.5 de 2B e de 4B rodando em CPU, sem raciocínio, temperatura 0 e base sintética.
+
+- **O que travava o modelo pequeno** não era o tamanho da lista, e sim o beco sem saída: diante do erro ou do vazio, ele repetia a mesma
+  chamada, mesmo com a chamada certa escrita na mensagem. Por isso a leitura passou a entregar, em vez de só ensinar.
+- **Ler resolve o óbvio e avisa na primeira linha:** fase como a pessoa fala (“recurso”), CPF ou CNPJ no campo do nome ou da busca, número entre
+  aspas, `polo` com nome, palavra que só está nos textos, resumo do dia com um número. Nada disso muda o assunto da pergunta.
+- **O que muda o assunto não é trocado sozinho.** Sem achado com `classe`, `tribunal` ou valor, vem só a contagem sem aquele filtro e a chamada
+  pronta. Argumento que não existe continua sendo erro.
+- **Escrever continua pedindo certeza:** erro, com o conserto escrito. O pedido de captura feito diz que terminou ali, porque o agente ficava
+  consultando até chegar; e `obter_processos` mostra o que já foi pedido.
+- **Filtros de quem cuida da base** (`conflitos`, `minima`, `apenas_parciais`, `falta`, `sem_atualizacao_dias`) saem da lista do cliente: ligados à toa,
+  zeravam a busca. Quem os manda continua atendido.
+- **Medida, antes e depois:** no 2B, 24 perguntas de cliente foram de 15 para 21 certas, com 14 erros de ferramenta virando 1; em 14 perguntas
+  que não serviram de ajuste, de 6 para 8; em 14 da equipe, de 8 para 11. Uma rodada de cada: serve de direção, não de percentual.
+- **Limite conhecido:** o 2B ainda escreve frase errada com o dado certo na mão, e se perde com as 38 ferramentas da equipe. Os guias dizem o
+  contexto mínimo e recomendam uma permissão só.

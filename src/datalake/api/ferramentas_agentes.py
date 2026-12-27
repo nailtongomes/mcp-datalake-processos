@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, linhas_do_caso, suspeito
 from .classificador import Leitura
@@ -231,6 +231,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         os incidentes ligados a ele, em até 3 níveis. ``pecas``: também confere peticao_inicial ou
         copia_integral. ``max_dias``: aceita captura de até N dias (padrão 7)."""
         lista = lista_de_numeros(numeros)
+        if pessoa := next((n for n in lista if documento_forte(n)), None):
+            return falha(
+                f"{pessoa} é CPF ou CNPJ, não número de processo.",
+                f'Use processos_da_pessoa(documento_ou_oab="{pessoa}").',
+            )
         if formato == "caso":
             if len(lista) != 1:
                 return falha("caso é de um processo por vez.", "Mande um número só.")

@@ -116,7 +116,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
 - Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
 - Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre (D-219).
-- Argumento errado é erro, com o próximo passo (D-107, D-142).
+- Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).
 - Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99).
 - O link da ficha não dá acesso a ninguém (D-220).
