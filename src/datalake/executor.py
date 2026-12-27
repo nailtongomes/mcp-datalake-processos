@@ -185,23 +185,20 @@ class Executor:
         self.timeout = timeout
         self._pool: ProcessPoolExecutor | None = None
         self._vagas = asyncio.Semaphore(self.processos)
-        self._geracao = 0  # muda a cada pool descartado
 
-    def _novo_pool(self) -> ProcessPoolExecutor:
+    def _novo_pool(self, processos: int) -> ProcessPoolExecutor:
         # spawn: o filho não herda threads, conexões nem o estado do loop da API.
         ctx = multiprocessing.get_context("spawn" if sys.platform != "win32" else None)
-        return ProcessPoolExecutor(self.processos, mp_context=ctx, initializer=_iniciar_filho)
+        return ProcessPoolExecutor(processos, mp_context=ctx, initializer=_iniciar_filho)
 
-    def _encerrar_pool(self) -> None:
-        pool, self._pool = self._pool, None
-        self._geracao += 1
-        if pool is None:
-            return
+    def _descartar(self, pool: ProcessPoolExecutor) -> None:
+        if pool is self._pool:
+            self._pool = None
         # Um filho preso num laço não termina sozinho: mata os processos antes de descartar o
         # pool. ``_processes`` é interno, mas é a única forma de interromper um ProcessPool.
-        for proc in list(getattr(pool, "_processes", {}).values()):
+        for proc in list((getattr(pool, "_processes", None) or {}).values()):
             proc.kill()
-        pool.shutdown(wait=False, cancel_futures=True)
+        pool.shutdown(wait=False)
 
     async def executar(self, item: str, candidatos: list[Candidato]) -> dict[str, Any]:
         if not candidatos:
@@ -211,22 +208,29 @@ class Executor:
     async def rodar(self, funcao: Callable[..., dict[str, Any]], *args: Any) -> dict[str, Any]:
         """Uma função de topo de módulo no processo filho, com os mesmos limites dos scripts."""
         async with self._vagas:
-            if self._pool is None:
-                self._pool = self._novo_pool()
-            geracao = self._geracao
-            loop = asyncio.get_running_loop()
-            futuro = loop.run_in_executor(self._pool, funcao, *args)
-            try:
-                return await asyncio.wait_for(futuro, self.timeout)
-            except TimeoutError:
-                self._encerrar_pool()
-                return {"status": "timeout", "erro": f"passou de {self.timeout:g} s"}
-            except (BrokenProcessPool, MemoryError) as exc:
-                if geracao != self._geracao:
-                    # Outro item estourou o tempo e o pool foi descartado: este não tem culpa.
-                    return {"status": "interrompido"}
-                self._encerrar_pool()
-                return {"status": "excecao", "erro": f"processo do script caiu: {exc!r}"[:500]}
+            erro = ""
+            # Morreu um processo do pool, o Python condena o pool inteiro, e quem estava nele cai
+            # junto. Cada um tenta de novo sozinho, num processo só dele: aí a culpa fica clara.
+            for sozinho in (False, True):
+                if sozinho:
+                    pool = self._novo_pool(1)
+                else:
+                    pool = self._pool = self._pool or self._novo_pool(self.processos)
+                try:
+                    # O envio também falha quando o processo morreu parado, entre dois itens.
+                    futuro = asyncio.get_running_loop().run_in_executor(pool, funcao, *args)
+                    return await asyncio.wait_for(futuro, self.timeout)
+                except TimeoutError:
+                    self._descartar(pool)
+                    return {"status": "timeout", "erro": f"passou de {self.timeout:g} s"}
+                except (BrokenProcessPool, MemoryError) as exc:
+                    self._descartar(pool)
+                    erro = "faltou memória" if isinstance(exc, MemoryError) else "ele morreu"
+                finally:
+                    if sozinho:
+                        self._descartar(pool)
+            return {"status": "excecao", "erro": f"o parser derrubou o processo: {erro}"}
 
     def fechar(self) -> None:
-        self._encerrar_pool()
+        if self._pool is not None:
+            self._descartar(self._pool)

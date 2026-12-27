@@ -488,22 +488,6 @@ def test_erro_ao_publicar_nao_perde_o_que_chegou(
     assert ver["dados"]["valor_causa"] == 15000.0 and ver["totais"]["publicacoes"] == 1
 
 
-def test_leitura_interrompida_por_outro_fica_para_a_esteira(
-    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def cai(*_: Any, **__: Any) -> dict[str, Any]:
-        return {"status": "interrompido"}
-
-    a = software(cliente)
-    with monkeypatch.context() as m:
-        m.setattr(cliente.servicos.executor, "executar", cai)
-        r = mandar(cliente, a, item(tipo="capa"))
-    assert r["itens"][0]["situacao"] == "lendo" and "repita" in r["itens"][0]["dica"]
-    assert contar(cliente, grupos) == 0
-    cliente.processar()
-    assert mandar(cliente, a, item(tipo="capa"))["processos"][0]["ficha"]
-
-
 def test_pagina_de_sessao_vencida_e_recusada_com_o_motivo(cliente: Cliente) -> None:
     r = mandar(cliente, software(cliente), item("<body>Sessão expirada</body>", tipo="capa"))
     [i] = r["itens"]

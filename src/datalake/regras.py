@@ -260,8 +260,6 @@ async def _rodar(
 ) -> dict[str, Any]:
     args = (bib.indicadores_pacote, bib.trocas, definicao, indicador, fichas)
     r = await executor.rodar(medicao.comparar, *args)
-    if r["status"] == "interrompido":
-        r = await executor.rodar(medicao.comparar, *args)
     if r["status"] == "timeout":
         raise RegraInvalida(
             f"a regra não terminou {len(fichas)} ficha(s) a tempo ({r['erro']}): limite as "
