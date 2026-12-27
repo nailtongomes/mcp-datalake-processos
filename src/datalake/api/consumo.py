@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
-from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -115,22 +113,9 @@ def _arquivos(consolidado: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [i for i in itens if isinstance(i, dict) and i.get("id")]
 
 
-def _na_pasta(local: str, pasta: Path | None) -> Path | None:
-    """O arquivo de um ``file://``, só se estiver dentro da pasta liberada (sem ``..`` nem
-    link simbólico para fora)."""
-    if pasta is None:
-        return None
-    try:
-        alvo = Path(unquote(urlsplit(local).path)).resolve(strict=True)
-    except (OSError, ValueError):
-        return None
-    return alvo if alvo.is_file() and alvo.is_relative_to(pasta.resolve()) else None
-
-
 def registrar(app: FastAPI, servicos: Servicos) -> None:
     db = servicos.db
     leitor = Depends(exigir("leitor", "ia"))
-    pasta = servicos.settings.arquivos_dir
 
     async def auditar(ident: Identidade, acao: str, alvo: str, detalhes: Any = None) -> None:
         async with db.escrita() as conn:
@@ -349,8 +334,8 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
     async def baixar_arquivo(entidade: str, arquivo: str, ident: Identidade = leitor) -> Response:
         """O arquivo pelo ``id`` ou pela peça (``copia_integral``, ``peticao_inicial``).
 
-        Link http(s): redireciona. ``file://`` dentro da pasta liberada
-        (``DATALAKE_ARQUIVOS_DIR``): entrega o conteúdo. Outro armazenamento: 409, com o local."""
+        O serviço não guarda PDF (D-266): link http(s) redireciona; outro armazenamento responde
+        409, com o local. Sem link, vem o texto."""
         nome, itens = await ficha(entidade, ident)
         achado = procurar(itens, arquivo)
         if not (local := str(achado.get("local") or "")):
@@ -361,17 +346,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             return PlainTextResponse(guardado["texto"])
         if urlsplit(local).scheme in ("http", "https"):
             return RedirectResponse(local, status_code=302)
-        caminho = (
-            await asyncio.to_thread(_na_pasta, local, pasta)
-            if local.startswith("file://")
-            else None
-        )
-        if caminho is None:
-            raise HTTPException(409, f"guardado fora do alcance da API, em {local}")
-        rotulo = (
-            re.sub(r"[^A-Za-z0-9._-]+", "_", f"{nome}-{peca_do_arquivo(achado)}") + caminho.suffix
-        )
-        return FileResponse(caminho, filename=rotulo, media_type=achado.get("mime"))
+        raise HTTPException(409, f"guardado fora do alcance da API, em {local}")
 
     @app.post("/v1/entidades/{entidade:path}/arquivos", status_code=202, tags=["robôs"])
     async def anexar_arquivo(

@@ -77,8 +77,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/contribuicoes?limite=` · `GET .../{codigo}` · `POST .../{codigo}/desfazer` | leitor com `contribuir` (as próprias) · curador | O que cada chamada trouxe, o destino de cada item e como tirar: `{aplicar}` (D-232) |
 | `PUT /v1/modelo` · `GET` · `DELETE` | leitor (o próprio) · ia, curador (`?cliente=`) | O formato do cliente, a partir de um `exemplo` preenchido ou de uma tabela `de_para` (ou de um JSON Schema); ensaia, e grava com `aplicar`. Consumo: `?formato=modelo` na ficha e em `/v1/analises/fichas`, que também aceita `modelo_csv` (D-105, D-165) |
 | `PUT /v1/webhook` · `GET` · `DELETE` · `POST /v1/webhook:testar` | leitor (o próprio) · ia, curador (`?cliente=`) | Onde o sistema do cliente recebe o aviso de mudança: `{"url", "por_aviso"?, "pausado"?, "trocar_segredo"?}` (D-212) |
-| `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | PDFs da ficha e o download (D-106); `.../texto`: o texto, em pedaços (D-151) |
-| `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: anexa um PDF baixado, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
+| `GET /v1/entidades/{entidade}/arquivos` · `.../arquivos/{id ou peça}` | leitor, ia | Links dos PDFs da ficha; o segundo redireciona (D-266); `.../texto`: o texto, em pedaços (D-151) |
+| `POST /v1/entidades/{entidade}/arquivos` | robo, ia | `{"peca", "link"?, "texto"?}`: liga à ficha o endereço de um PDF, o texto dele ou os dois, e atende o pedido (D-106, D-151) |
 | `POST /v1/entidades/{entidade}/resolucoes` | curador | `{"campo": "valor_causa", "valor": 6000, "motivo": "..."}` decide um conflito |
 | `DELETE /v1/entidades/{entidade}/resolucoes/{campo}` | curador | Volta para a prioridade das fontes |
 | `GET /v1/chaves/{chave}/versoes` | leitor, ia | Histórico de versões limpas |

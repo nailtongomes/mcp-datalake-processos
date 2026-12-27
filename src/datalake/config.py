@@ -144,9 +144,6 @@ class Settings(BaseSettings):
     # assim. O que passar espera o curador (D-144).
     vigias_por_cliente: int = Field(default=5, ge=0)
     vigia_processos_sem_aprovacao: int = Field(default=300, ge=0)
-    # Pasta (volume montado) de onde a API pode servir os PDFs citados como file://. Sem ela,
-    # só link http(s) é entregue pela rota de download.
-    arquivos_dir: Path | None = None
 
     # --- Retenção --------------------------------------------------------
     # Depois deste prazo o corpo de um bruto incorporado é descartado; ficam hash e trecho (D-05).
@@ -229,10 +226,6 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validar_configuracao(self) -> Settings:
         validar_tokens(self.tokens)
-        banco = self.arquivo_banco
-        pasta = self.arquivos_dir
-        if pasta and banco and banco.resolve().is_relative_to(pasta.resolve()):
-            raise ValueError("arquivos_dir é só dos PDFs: não pode conter o banco de dados")
         # Prazo curto por engano (dias no lugar de segundos) apagaria a base na primeira limpeza.
         for campo, minimo, unidade in _PRAZOS_MINIMOS:
             if (valor := getattr(self, campo)) < minimo:

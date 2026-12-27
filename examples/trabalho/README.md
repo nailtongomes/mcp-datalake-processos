@@ -102,6 +102,36 @@ uv run trabalho.py planilha revisao_acme --entregar
 O Excel traz as respostas, o trecho que comprova cada uma e, da segunda vez em diante, o que mudou. A cópia fica no serviço:
 `--entrega 1` devolve a primeira, igual ao que o cliente recebeu.
 
+## Cópia integral
+
+O PDF fica no seu armazenamento, e a ficha guarda o link. Ponha o número do processo no nome: `0801234-56.2024.8.20.0001.pdf` é a cópia
+integral, e `0801234-56.2024.8.20.0001_inicial.pdf`, a petição inicial. A capa em HTML pode ficar na mesma pasta.
+
+Copie a pasta com a ferramenta que você já usa. Com o rclone:
+
+```bash
+rclone copy minha-pasta meu-storage:autos
+```
+
+Veja o que será registrado; nada é enviado ainda:
+
+```bash
+uv run captura.py importar minha-pasta --endereco https://arquivos.exemplo.com/autos
+```
+
+Ele mostra um dos links. Se abrir, repita com `--enviar`:
+
+```bash
+uv run captura.py importar minha-pasta --endereco https://arquivos.exemplo.com/autos --enviar
+```
+
+O texto do PDF é lido na sua máquina e vai junto, para a IA responder sobre ele e para o próximo trabalho. Para mandar só o link, acrescente
+`--so-link`. A planilha ganha **Cópia integral** e **Petição inicial**, que abrem com um clique.
+
+- **Use link que não vence.** Assinatura temporária é retirada do endereço, porque é credencial.
+- **Quem abre é o armazenamento que decide.** Se ele for público, use uma pasta de nome longo e sorteado: com o número do processo no nome,
+  o endereço de um arquivo entrega o dos outros.
+
 ## Quando o cliente pede de novo
 
 Abra com o mesmo nome. Só volta para a fila o que mudou: processo com captura nova, pergunta com outro texto, ou resposta que dependia de uma

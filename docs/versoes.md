@@ -2,6 +2,28 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.48.0 • Do PDF, só o link
+
+Decisão: D-266.
+
+O arquivo fica no seu armazenamento, e a ficha guarda o endereço. O serviço não guarda nem entrega PDF.
+
+- **Links na planilha:** o Excel do trabalho ganha **Cópia integral** e **Petição inicial**, que abrem com um clique. A coluna só aparece quando há link.
+- **Cópia integral, passo a passo:** copie a pasta para o seu armazenamento e registre os links com um comando. Veja
+  [o guia](../examples/trabalho/README.md#cópia-integral).
+- **`--so-link`** em `captura.py importar`: manda só o endereço do PDF, sem o texto. Sem ele, o texto continua indo junto, para a IA ler e para aproveitar depois.
+
+### O que muda para quem já usava
+
+- Sai `DATALAKE_ARQUIVOS_DIR`, que entregava PDF de uma pasta do servidor. Vinha desligada. Se ela estiver no seu `.env`, é ignorada, e o arquivo citado
+  como `file://` passa a responder 409 com o local.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.47.0 • O próximo pedido do cliente começa do que já existe
 
 Decisões: D-264 e D-265.

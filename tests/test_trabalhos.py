@@ -279,6 +279,29 @@ def test_a_resposta_de_um_cliente_nao_aparece_a_outro(base: Cliente) -> None:
             assert r.status_code == 403, (papel, caminho)
 
 
+def test_o_link_da_copia_vai_na_planilha(base: Cliente) -> None:
+    abrir(base, "copias", processos=[A, B, C])
+    sem = planilha(base, "copias")
+    assert sem["links"] == [] and "copia_integral" not in sem["colunas"]
+    for cnj, peca, link in (
+        (A, "copia_integral", "https://arquivos.exemplo/a.pdf"),
+        (A, "peticao_inicial", "s3://autos/a-inicial.pdf"),  # não abre no navegador do cliente
+        (B, "copia_integral", "file:///home/eu/b.pdf"),
+    ):
+        corpo = {"peca": peca, "link": link}
+        base.post(f"/v1/entidades/{cnj}/arquivos", "robo", json=corpo).raise_for_status()
+    base.processar()
+    d = planilha(base, "copias")
+    assert d["links"] == ["copia_integral"] and "peticao_inicial" not in d["colunas"]
+    assert {x["numero"]: x["copia_integral"] for x in d["linhas"]} == {
+        A: "https://arquivos.exemplo/a.pdf",
+        B: None,
+        C: None,
+    }
+    abrir(base, "copias", colunas=["classe"])  # o cliente não quer o link
+    assert planilha(base, "copias")["colunas"] == ["numero", "classe"]
+
+
 def test_planilha_em_csv_abre_no_excel_sem_virar_formula(base: Cliente) -> None:
     abrir(base, "csv", processos=[A], colunas=["classe"], perguntas=[{**PEDIDO, "le": ["ficha"]}])
     responder(base, "csv", {"pedido_principal": '=HYPERLINK("http://x")'})

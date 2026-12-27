@@ -11,7 +11,8 @@
     uv run captura.py importar PASTA --enviar
 
 PDF também entra: o texto é lido aqui e vai junto. O número do processo sai do nome do arquivo ou
-da pasta; ``--endereco https://meu-storage/autos`` guarda também onde cada arquivo está.
+da pasta; ``--endereco https://meu-storage/autos`` guarda também onde cada arquivo está, e
+``--so-link`` guarda só isso, sem o texto.
 
 No Jupyter, com este arquivo ao lado do notebook:
 
@@ -334,7 +335,12 @@ def _endereco(base: str, rel: str) -> str:
 
 
 def _ler_anexo(
-    caminho: Path, rel: str, numero: str | None, endereco: str | None, **dito: str | None
+    caminho: Path,
+    rel: str,
+    numero: str | None,
+    endereco: str | None,
+    so_link: bool = False,
+    **dito: str | None,
 ) -> Item | str:
     """Um PDF do disco. ``dito``: a peça, o nome, o link e o id que o script informou."""
     try:
@@ -351,7 +357,9 @@ def _ler_anexo(
     link = dito.get("link")
     if endereco and not link:
         link = _endereco(endereco, Path(rel).as_posix())
-    if not lido.get("texto") and not link:
+    if so_link:
+        lido = {k: v for k, v in lido.items() if k not in ("texto", "origem")}
+    elif not lido.get("texto") and not link:
         return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou diga --endereco"
     return anexo(
         numeros[0],
@@ -786,7 +794,11 @@ def _ler_pagina(caminho: Path, fonte: str | None, tipo: str | None) -> Item | st
 
 
 def reconhecer(
-    pasta: Path, fonte: str | None = None, tipo: str | None = None, endereco: str | None = None
+    pasta: Path,
+    fonte: str | None = None,
+    tipo: str | None = None,
+    endereco: str | None = None,
+    so_link: bool = False,
 ) -> tuple[list[Item], list[tuple[str, str]]]:
     """O que dá para importar de uma pasta e o que ficou de fora, com o motivo."""
     itens: list[Item] = []
@@ -803,7 +815,7 @@ def reconhecer(
             continue
         quando = datetime.fromtimestamp(caminho.stat().st_mtime, UTC).isoformat(timespec="seconds")
         if caminho.suffix.lower() == ".pdf":
-            pdf = _ler_anexo(caminho, rel, None, endereco)
+            pdf = _ler_anexo(caminho, rel, None, endereco, so_link)
             if isinstance(pdf, str):
                 fora.append((rel, pdf))
             else:
@@ -875,12 +887,15 @@ def importar(
     etiquetas: Iterable[str] = (),
     enviar: bool = False,
     endereco: str | None = None,
+    so_link: bool = False,
 ) -> int:
     """Mostra o que reconheceu e testa uma amostra no serviço. Só grava com ``enviar``."""
     origem, pasta = Path(origem), Path(pasta)
     if not origem.exists():
         raise Parar(f"não achei {origem}")
-    itens, fora = reconhecer(origem, fonte, tipo, endereco)
+    if so_link and not endereco:
+        raise Parar("--so-link precisa de --endereco: onde os PDFs estão")
+    itens, fora = reconhecer(origem, fonte, tipo, endereco, so_link)
     por_rotulo: dict[str, list[Item]] = defaultdict(list)
     for item in itens:
         if etiquetas:
@@ -912,6 +927,9 @@ def importar(
                 print(f"  {item['_arquivo']}: {x.get('dica') or x['motivo']}")
                 if x.get("erro"):
                     print(f"    {str(x['erro'])[:300]}")
+    pdfs = [i["conteudo"] for i in itens if i.get("fonte") == "anexo"]
+    if endereco and pdfs:
+        print(f"Confira se este link abre: {(pdfs[0].get('arquivos') or pdfs)[0].get('local')}")
     if fora:
         print(f"Ficam de fora ({len(fora)}):")
         for arquivo, motivo in fora[:20]:
@@ -1065,6 +1083,7 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
         parser.add_argument("--tipo", help="captura (padrão), capa, movimentacao, publicacao...")
         parser.add_argument("--etiqueta", action="append", default=[], help="pode repetir")
         parser.add_argument("--endereco", metavar="URL", help="onde os PDFs desta pasta estão")
+        parser.add_argument("--so-link", action="store_true", help="do PDF, sem o texto")
         parser.add_argument("--enviar", action="store_true", help="grava; sem isto, só mostra")
         return
     parser.add_argument("--conferir", action="store_true", help="só mostra o que faria")
@@ -1081,7 +1100,8 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     fazer: Callable[[], int]
     servico = Servico(args.url, http=http)
     if "origem" in args:
-        extra = {k: getattr(args, k) for k in ("pasta", "fonte", "tipo", "enviar", "endereco")}
+        ditos = ("pasta", "fonte", "tipo", "enviar", "endereco", "so_link")
+        extra = {k: getattr(args, k) for k in ditos}
         return importar(servico, args.origem, etiquetas=args.etiqueta, **extra)
     if EXECUTOR[0] == "uv" and not args.conferir and not shutil.which("uv"):
         raise Parar("não achei o uv: https://docs.astral.sh/uv/getting-started/installation/")

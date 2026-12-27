@@ -227,6 +227,16 @@ def test_texto_de_fora_nao_vira_formula_nem_quebra_o_excel(tmp_path: Path) -> No
     assert folha["B2"].data_type == "s" and folha["C2"].value == "ab" and folha["D2"].is_date
 
 
+def test_o_link_abre_com_um_clique(tmp_path: Path) -> None:
+    url = "https://arquivos.exemplo/a.pdf?x=1&y=2"
+    linhas = [{"numero": A, "copia_integral": url}, {"numero": B, "copia_integral": None}]
+    d = {"colunas": ["numero", "copia_integral"], "titulos": {}, "links": ["copia_integral"]}
+    trabalho._escrever_excel({**d, "linhas": linhas, "comprovacao": []}, tmp_path / "p.xlsx")
+    folha = load_workbook(tmp_path / "p.xlsx")["Respostas"]
+    assert folha["B1"].value == "Cópia integral" and folha["B2"].value == "abrir"
+    assert folha["B2"].hyperlink.target == url and folha["B3"].hyperlink is None
+
+
 def test_processo_enorme_vai_com_comeco_e_fim(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(trabalho, "CABE", 100)
 

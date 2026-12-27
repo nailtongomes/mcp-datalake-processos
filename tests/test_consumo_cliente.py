@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text, update
 
-from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.db import make_sync_engine, migrate
 from datalake.schema import compartilhamentos, solicitacoes
-from datalake.servicos import Servicos
 
 from .conftest import Cliente, cabecalho
 from .test_compartilhamentos import FILA, URL, headers, rpc
@@ -343,27 +339,15 @@ def test_formato_recusado(cliente: Cliente, esquema: dict[str, Any]) -> None:
 # --- PDFs (D-106) -----------------------------------------------------------------------------
 
 
-@pytest.fixture
-def com_pasta(settings: Settings, tmp_path: Path) -> Iterator[tuple[Cliente, Path]]:
-    pasta = tmp_path / "pdfs"
-    pasta.mkdir()
-    ajustado = settings.model_copy(update={"arquivos_dir": pasta})
-    servicos = Servicos(ajustado)
-    with TestClient(create_app(ajustado, servicos, tarefas=False)) as http:
-        yield Cliente(http, servicos), pasta
-
-
 def anexar(c: Cliente, numero: str, papel: str = "robo", **corpo: Any) -> Any:
     return c.post(f"/v1/entidades/{numero}/arquivos", papel, json=corpo)
 
 
-def test_pdf_atende_o_pedido_e_e_baixado(com_pasta: tuple[Cliente, Path]) -> None:
-    cliente, pasta = com_pasta
+def test_pdf_atende_o_pedido_e_e_baixado(cliente: Cliente) -> None:
     _base(cliente)
     h = headers(emitir(cliente, "a", pedidos="direto"))
     pedir(cliente, h, CNJ, "peticao_inicial", "copia_integral")
-    (pasta / "integral.pdf").write_bytes(b"%PDF-1.4 integral")
-    link = f"file://{pasta}/integral.pdf"
+    link = "s3://autos/integral.pdf"
     url = "https://arquivos.exemplo.com/inicial.pdf"
     # Dois anexos seguidos, antes de a esteira rodar: os dois ficam na ficha.
     assert anexar(cliente, CNJ, link=link, peca="copia_integral", paginas=3).status_code == 202
@@ -380,7 +364,7 @@ def test_pdf_atende_o_pedido_e_e_baixado(com_pasta: tuple[Cliente, Path]) -> Non
     assert {i["situacao"] for i in protocolos} == {"pronto"}
     por_peca = {i["peca"]: i["baixar"] for i in protocolos}
     r = cliente.http.get(por_peca["copia_integral"], headers=h)
-    assert r.content == b"%PDF-1.4 integral" and "attachment" in r.headers["content-disposition"]
+    assert r.status_code == 409 and link in r.text
     r = cliente.http.get(por_peca["peticao_inicial"], headers=h, follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == url
     # Quem não tem o processo na carteira não vê nem baixa.
@@ -390,20 +374,11 @@ def test_pdf_atende_o_pedido_e_e_baixado(com_pasta: tuple[Cliente, Path]) -> Non
         assert cliente.http.get(caminho).status_code == 401
 
 
-def test_pdf_so_sai_da_pasta_liberada(com_pasta: tuple[Cliente, Path]) -> None:
-    cliente, pasta = com_pasta
+def test_o_servico_nunca_entrega_arquivo_do_disco(cliente: Cliente, tmp_path: Path) -> None:
     _base(cliente)
-    segredo = pasta.parent / "segredo.pdf"
+    segredo = tmp_path / "segredo.pdf"
     segredo.write_bytes(b"segredo")
-    (pasta / "atalho.pdf").symlink_to(segredo)
-    fora = [
-        f"file://{segredo}",
-        f"file://{pasta}/../segredo.pdf",
-        f"file://{pasta}/%2e%2e/segredo.pdf",
-        f"file://{pasta}/atalho.pdf",
-        f"file://{pasta}/nao_existe.pdf",
-        "s3://balde/x.pdf",
-    ]
+    fora = [f"file://{segredo}", "file:///etc/passwd", "s3://balde/x.pdf"]
     for i, link in enumerate(fora):
         r = anexar(cliente, CNJ, link=link, nome=f"doc {i}", documento=str(i))
         assert r.status_code == 202, r.text
@@ -423,12 +398,6 @@ def test_anexo_recusado(cliente: Cliente) -> None:
     assert anexar(cliente, CNJ, link="javascript:alert(1)").status_code == 422
     assert anexar(cliente, CNJ, link="https://exemplo.com/a.pdf").status_code == 422  # sem nome
     assert anexar(cliente, "0000000-00.2024.8.20.0001", **ok).status_code == 422
-
-
-def test_pasta_nao_pode_conter_o_banco(settings: Settings, tmp_path: Path) -> None:
-    dados = settings.model_dump()
-    with pytest.raises(ValueError, match="arquivos_dir"):
-        Settings(**{**dados, "arquivos_dir": tmp_path})
 
 
 # --- Banco em produção ------------------------------------------------------------------------

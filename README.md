@@ -31,7 +31,7 @@ Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descre
 
 ## O que ele faz
 
-- **Recebe** página crua, JSON, planilha ou PDF, de qualquer robô ou da sua máquina. O que não tem parser fica guardado e
+- **Recebe** página crua, JSON, planilha, e o link e o texto de PDFs, de qualquer robô ou da sua máquina. O que não tem parser fica guardado e
   agrupado; a IA escreve o parser, o serviço testa, e o curador aprova.
 - **Consolida** capa, partes, andamentos, publicações e documentos de várias fontes, sem duplicar. Quando discordam, mostra.
 - **Lê os textos**: indicadores, valores, prazos e audiências, sempre com o trecho de onde saíram.
