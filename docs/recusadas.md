@@ -29,6 +29,8 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | IA dentro do serviço | O motor é sempre externo: custo, chave e escolha do modelo ficam com quem usa. Aqui se decide, por regra, o que fazer com a resposta | O dono do serviço mudar essa escolha | D-152 |
 | OCR no servidor | Pesado para a VPS. O texto do PDF é lido na máquina de quem captura | A maioria das iniciais chegar só como imagem | D-160 |
 | Filtro “qualquer uma destas etiquetas” | Uma etiqueta que junta as outras resolve | Aparecer um caso que ela não resolva | D-45 |
+| Guardar ou entregar PDF pelo serviço | O banco, o backup e a VPS cresceriam com arquivo que o armazenamento já guarda. A ficha fica com o link | O dono do serviço mudar essa escolha | D-36, D-266 |
+| Página de entrega ao cliente, com prazo | O armazenamento já controla quem abre e até quando. Seria mais uma porta pública para cuidar | Um cliente não puder receber a planilha nem abrir o armazenamento | D-266 |
 
 ## Acesso e MCP
 

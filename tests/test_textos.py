@@ -413,6 +413,26 @@ def test_importar_pdfs(
     }
 
 
+def test_importar_so_o_link(
+    mundo: Any,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    acervo = mundo.pasta / "acervo"
+    acervo.mkdir()
+    (acervo / f"{CNJ}.pdf").write_bytes(pdf(INICIAL, CONTESTACAO))
+    (acervo / f"{CNJ}_inicial.pdf").write_bytes(pdf(INICIAL))
+    with pytest.raises(captura.Parar, match="--endereco"):
+        captura.importar(None, acervo, so_link=True)  # type: ignore[arg-type]
+    onde = ("--endereco", "https://arquivos.exemplo/autos", "--so-link")
+    assert mundo.rodar("importar", str(acervo), "--enviar", *onde) == 0
+    arquivos = mundo.cliente.get(f"/v1/entidades/{CNJ}/arquivos", "ia").json()["arquivos"]
+    assert {a["peca"]: (a["link"], a["tem_texto"]) for a in arquivos} == {
+        "copia_integral": (f"https://arquivos.exemplo/autos/{CNJ}.pdf", False),
+        "peticao_inicial": (f"https://arquivos.exemplo/autos/{CNJ}_inicial.pdf", False),
+    }
+    assert "link abre: https://arquivos.exemplo/autos/" in capsys.readouterr().out
+
+
 def test_o_script_baixa_o_pdf_e_o_programa_le(tmp_path: Path) -> None:
     (tmp_path / "x.pdf").write_bytes(pdf(CONTESTACAO))
     script = tmp_path / "s.py"

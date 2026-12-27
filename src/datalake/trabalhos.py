@@ -32,7 +32,8 @@ from .textos import COM_TEXTO
 NOME = r"^[a-z][a-z0-9_]{0,59}$"
 LE = ("ficha", "andamentos", "inicial", "documentos")
 TIPOS = ("texto", "sim_nao", "numero", "data", "opcao")
-COLUNAS = ("classe", "tribunal", "orgao_julgador", "polo_ativo", "polo_passivo")
+LINKS = ("copia_integral", "peticao_inicial")  # a coluna leva ao arquivo no storage (D-266)
+COLUNAS = ("classe", "tribunal", "orgao_julgador", "polo_ativo", "polo_passivo", *LINKS)
 NAO_CONSTA = "não consta"
 # O que espera uma pergunta: ``rever`` já teve resposta, mas o que ela lia mudou.
 A_RESPONDER = ("falta", "rever")
@@ -399,17 +400,41 @@ def _visivel(resposta: Any) -> Any:
 
 
 def da_ficha(trabalho: dict[str, Any]) -> list[str]:
-    return [c for c in trabalho["colunas"] if c not in trabalho["perguntas"]]
+    fora = {*trabalho["perguntas"], *LINKS}
+    return [c for c in trabalho["colunas"] if c not in fora]
+
+
+async def _links(conn: AsyncConnection, nomes: list[str]) -> dict[str, dict[str, str]]:
+    """O endereço de cada peça que abre no navegador. ``s3://`` e pasta de rede não vão ao
+    cliente."""
+    achados: dict[str, dict[str, str]] = {}
+    lista = func.json_extract(em_texto(entidades.c.consolidado), "$.listas.arquivos")
+    for parte in analises._pedacos(nomes):
+        com_arquivo = select(limpos.c.entidade).where(
+            limpos.c.entidade.in_(parte), limpos.c.tipo.in_(COM_TEXTO)
+        )
+        for nome, arquivos in await conn.execute(
+            select(entidades.c.entidade, lista).where(entidades.c.entidade.in_(com_arquivo))
+        ):
+            for a in json.loads(arquivos or "[]"):
+                local = a.get("local") or ""
+                if local.startswith(("https://", "http://")):
+                    achados.setdefault(nome, {}).setdefault(peca_do_arquivo(a), local)
+    return achados
 
 
 async def planilha(
     conn: AsyncConnection, bib: Biblioteca, trabalho: dict[str, Any]
 ) -> dict[str, Any]:
-    """Uma linha por processo: os dados da ficha e as respostas; à parte, o que comprova cada uma.
+    """Uma linha por processo: os dados da ficha, os links e as respostas; à parte, o que comprova
+    cada uma. Coluna de link sem nenhum link não aparece.
     Resposta a rever vai com o valor antigo e é dita em ``rever``."""
     linhas = await estado(conn, trabalho)
     fixas = da_ficha(trabalho)
-    colunas = ["numero", *trabalho["colunas"]]
+    pedidas = [c for c in LINKS if c in trabalho["colunas"] and c not in trabalho["perguntas"]]
+    links = await _links(conn, [x["numero"] for x in linhas]) if pedidas else {}
+    com_link = [c for c in pedidas if any(c in x for x in links.values())]
+    colunas = ["numero", *(c for c in trabalho["colunas"] if c not in pedidas or c in com_link)]
     colunas += [p for p in trabalho["perguntas"] if p not in colunas]
     cols = analises.Colunas(bib, ["entidade", *fixas], None)
     fichas: dict[str, Any] = {}
@@ -422,6 +447,7 @@ async def planilha(
     for x in linhas:
         ficha = fichas.get(x["numero"], {})
         linha = {"numero": x["numero"], **{c: ficha.get(c) for c in fixas}}
+        linha |= {c: links.get(x["numero"], {}).get(c) for c in com_link}
         for pergunta, i in x["perguntas"].items():
             r = i["resposta"]
             linha[pergunta] = None if r is None else _visivel(r)
@@ -446,6 +472,7 @@ async def planilha(
         "cliente": trabalho["cliente"],
         "colunas": colunas,
         "titulos": trabalho["titulos"],
+        "links": com_link,
         "linhas": saida,
         "comprovacao": comprovacao,
         "rever": rever,

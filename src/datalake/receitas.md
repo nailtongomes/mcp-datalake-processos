@@ -356,8 +356,10 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
 - Ver: a ficha mostra a seção "Arquivos"; `GET /v1/entidades/{cnj}/documentos` mostra os
   documentos com ids e links em cada sistema.
 - Baixar: `GET /v1/entidades/{cnj}/arquivos` lista e `.../arquivos/copia_integral` entrega: link
-  http(s) redireciona; `file://` só de dentro de `DATALAKE_ARQUIVOS_DIR`; `s3://` e `smb://`
-  respondem 409 com o local.
+  http(s) redireciona; os outros respondem 409 com o local. O serviço não guarda PDF (D-266).
+- Uma pasta inteira: copie para o seu armazenamento e rode
+  `uv run captura.py importar PASTA --endereco https://arquivos.exemplo/autos --enviar`. Com
+  `--so-link`, vai só o endereço, sem o texto.
 
 ## `pedidos` — Pedir aos robôs que capturem (e manter atualizado)
 

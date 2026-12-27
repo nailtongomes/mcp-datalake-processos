@@ -416,7 +416,8 @@ class TrabalhoIn(BaseModel):
     colunas: list[Annotated[str, Field(max_length=80)]] | None = Field(
         default=None,
         max_length=60,
-        description="dados da ficha: ver /v1/analises/colunas. A "
+        description="dados da ficha: ver /v1/analises/colunas. copia_integral e peticao_inicial "
+        "são os links. A "
         "pergunta também pode vir aqui, para escolher o lugar dela",
     )
     titulos: dict[str, Annotated[str, Field(min_length=1, max_length=120)]] | None = Field(

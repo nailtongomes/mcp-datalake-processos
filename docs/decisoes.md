@@ -3040,3 +3040,12 @@ Completa D-08, D-152 e D-262.
 - Texto de processo vai ao prompt marcado como dado, nunca instrução.
 - No MCP é uma ferramenta só, `trabalho`. Para caber na curadoria, `definir_formato` e `meu_formato`, que se usam uma vez por cliente, ficam em
   `/mcp?perfil=completo`.
+
+**D-266. Da peça em PDF, o serviço guarda só o link.**
+Substitui D-106 na entrega por `file://`, e completa D-36, D-160 e D-264. O dono quer o serviço leve.
+
+- **O PDF nunca passa por aqui**, nem para guardar nem para entregar. Sai `DATALAKE_ARQUIVOS_DIR`, que lia de uma pasta do servidor. Quem a tinha no
+  `.env` não precisa mexer: ela é ignorada, e o arquivo citado como `file://` responde 409 com o local.
+- **O texto extraído continua aceito**, e é escolha de quem envia: é ele que a IA lê e que se aproveita no trabalho seguinte. `--so-link` manda só o endereço.
+- **A planilha do trabalho leva o link** da cópia integral e da petição inicial, quando há. Só `http(s)`: endereço de rede interna não vai ao cliente.
+- **Quem controla acesso e prazo é o armazenamento.** Não há página de entrega aqui.

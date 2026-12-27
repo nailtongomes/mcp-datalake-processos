@@ -118,7 +118,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Filtros iguais em toda parte. Processo com duas etiquetas conta em cada uma (D-70, D-126).
 - Retrato da pessoa: números da base por polo, tribunal e desfecho (D-59).
 - Busca de palavras nos textos, no próprio SQLite (D-158).
-- PDF fica fora do banco; o serviço guarda o link e entrega o que alcança. O texto é lido fora (D-36, D-61, D-106, D-151, D-160).
+- Do PDF, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
+- A planilha do trabalho leva o link da cópia integral e da inicial. Acesso e prazo são do armazenamento (D-266).
 - A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista continua com
   `depois_de` = o `proximo` recebido, e `desde` é sempre data (D-221, D-239).
 - Webhook: um endereço por cliente, aviso leve, entregue pelo mensageiro. Carga e releitura não avisam (D-212, D-213, D-214).

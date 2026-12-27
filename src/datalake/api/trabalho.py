@@ -61,6 +61,7 @@ POR_ENVIO = 20
 DESISTE = 5  # falhas seguidas sem nenhuma resposta: o defeito é um só
 CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 TITULOS = {"numero": "Número", "orgao_julgador": "Órgão julgador", "confianca": "Confiança"}
+TITULOS |= {"copia_integral": "Cópia integral", "peticao_inicial": "Petição inicial"}
 PECAS = {"inicial": "peticao_inicial", "documentos": "copia_integral"}
 VALOR = {
     "texto": "um texto curto",
@@ -546,10 +547,14 @@ def _escrever_excel(d: Item, caminho: Path) -> None:
                 celula.value = valor
                 if isinstance(valor, str):
                     celula.data_type = "s"  # texto de fora nunca vira fórmula
+                if valor and nome == "Respostas" and coluna in d.get("links", ()):
+                    celula.value, celula.hyperlink, celula.style = "abrir", valor, "Hyperlink"
                 celula.alignment = Alignment(vertical="top", wrap_text=True)
         for k, coluna in enumerate(colunas, 1):
             folha.cell(1, k).font = Font(bold=True)
             maior = max((len(str(x.get(coluna) or "")) for x in linhas[:200]), default=0)
+            if nome == "Respostas" and coluna in d.get("links", ()):
+                maior = 0  # só se lê "abrir"
             folha.column_dimensions[get_column_letter(k)].width = min(max(maior + 2, 14), 60)
         folha.freeze_panes = "B2"
         folha.auto_filter.ref = folha.dimensions
