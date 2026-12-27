@@ -2,6 +2,37 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.46.0 • Os parsers no seu Jupyter
+
+Decisões: D-262 e D-263.
+
+Os parsers continuam guardados aqui, e agora você os usa no seu computador, sem ocupar o serviço nem gravar nada.
+
+### Para você e para a sua IA
+
+- **“Me dê o script do eproc”** no MCP: `consultar_script(sistema="eproc")` diz o parser em uso, quanto acerta e como rodar. Vale para PJe, eproc,
+  Jus.br (PDPJ), DJEN e DataJud. Sem dizer o sistema, vem a lista toda, com o que ainda não tem parser, como o e-SAJ e o Projudi.
+- **`/parsers.py`, no terminal ou no Jupyter:** lê um arquivo, uma pasta ou a página que você acabou de capturar. Baixa só o que mudou e funciona sem rede.
+- **Comparar antes de propor:** roda o parser em uso e o seu nos mesmos arquivos e diz o que ganhou, perdeu ou mudou.
+- **Devolver sem subir versão:** `propor` manda o código, o motivo e a contagem. Você aprova no painel, e vale na hora. Os arquivos ficam com você.
+- **Exemplos no repositório:** [caderno do Jupyter e passo a passo](../examples/parsers/README.md). O MCP leva o link.
+
+### No painel
+
+- **Scripts › Parsers** diz o sistema de cada um e quais ainda não têm parser.
+- A proposta mostra o motivo e o que quem propôs viu nos arquivos dele.
+
+### O que muda para quem já usava
+
+- `/reparo.py` virou parte do `/parsers.py`, com os mesmos comandos. O endereço antigo continua valendo.
+- No MCP, `fichas_em_espera` aparece em `/mcp?perfil=parsers`, e não mais na curadoria.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.45.0 • O serviço se levanta sozinho
 
 Decisões: D-258 a D-261.

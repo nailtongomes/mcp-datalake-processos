@@ -13,7 +13,7 @@ import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult
 
-from .declaracao import declarar, scripts_locais
+from .declaracao import declarar, parsers_por_sistema, scripts_locais
 from .servidor_mcp import Api, Limite, cnj_no_caminho, erro, falha
 
 # visão -> rota e os argumentos que ela aceita, com o nome de cada um na rota.
@@ -171,21 +171,25 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "script_atual",
         "historico_script",
         "scripts_locais",
-        perfis="parsers",
+        "parsers_por_sistema",
+        perfis="curadoria parsers",
         longa=True,
     )
     async def consultar_script(
         ctx: Context,
         nome: str | None = None,
+        sistema: str | None = None,
         versoes: bool = False,
         versao: int | None = None,
         comparar_com: int | None = None,
         locais: bool = False,
     ) -> str | CallToolResult:
-        """Os parsers. Sem ``nome``, a biblioteca; com ``nome``, o código em uso, a versão e o
-        schema. ``versoes=true`` lista as versões guardadas; ``versao`` traz o código de uma, e
-        ``comparar_com`` mostra o que mudou entre as duas. ``locais=true``: os que só existem nesta
-        instalação e os que a imagem já superou."""
+        """O script que lê cada sistema, para rodar fora do serviço. ``sistema`` (pje, eproc, pdpj,
+        djen, datajud): qual serve, quanto acerta e como usar; vazio: todos e o que falta.
+        ``nome``: o código em uso; ``versoes=true``, as guardadas; ``versao``, uma delas;
+        ``comparar_com``, o que mudou. ``locais=true``: os que só existem aqui."""
+        if sistema and (nome or locais):
+            return falha("sistema vai sozinho.", "Com o nome do parser, mande só nome.")
         if locais:
             if nome or versoes or versao is not None or comparar_com is not None:
                 return falha("locais vai sozinho.", "Mande só locais=true.")
@@ -194,7 +198,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if not nome:
             if versoes or versao is not None or comparar_com is not None:
                 return falha("Falta o nome do script.", "Sem nome, consultar_script lista todos.")
-            return await texto(ctx, "/v1/biblioteca")
+            r = await ler(ctx, "/v1/operacao/parsers", sistema=sistema)
+            return parsers_por_sistema(r.json()) if r.status_code == 200 else erro(r)
         if not nome.replace("_", "").isalnum():
             return falha("Nome de script inválido.", "Consulte a biblioteca sem informar nome.")
         if versoes or versao is not None or comparar_com is not None:

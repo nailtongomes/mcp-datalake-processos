@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import update
 
-from datalake.api import reparo, robo
+from datalake.api import parsers, robo
 from datalake.radar import Sanitizador
 from datalake.schema import limpos
 
@@ -29,7 +29,7 @@ def test_reparo_e_robo_esperam_o_minuto(monkeypatch: pytest.MonkeyPatch) -> None
             transport=httpx.MockTransport(lambda _: next(fila, httpx.Response(200, json={"a": 1}))),
         )
 
-    assert reparo.Servico(http()).chamar("GET", "/v1/x") == {"a": 1}
+    assert parsers.Servico(http()).chamar("GET", "/v1/x") == {"a": 1}
     modelo = robo.Robo("", "r", "tjrn-1g-pje", lambda *_: [], http=http())
     assert modelo.chamar("GET", "/v1/x") == {"a": 1}
     assert pausas == [25] * 4

@@ -476,7 +476,25 @@ curl -s -X POST "$URL/v1/tarefas:devolver" -H "$AUTH" -H 'Content-Type: applicat
 
 4. Repita até `tarefa` vir nula e pare. Volte depois: insistir não cria trabalho.
 
-Parser na sua máquina: baixe `$URL/reparo.py` e rode `baixar`, `testar` e `enviar` (D-179).
+Parser na sua máquina: baixe `$URL/parsers.py` e rode `baixar`, `testar` e `enviar` (D-179).
+
+## `ler-fora` — Ler PJe, eproc, Jus.br ou DJEN no seu computador, sem gravar aqui
+
+1. `consultar_script(sistema="eproc")` diz o parser em uso, quanto acerta e o que ainda não tem parser (D-262). Pela API:
+   `GET /v1/operacao/parsers?sistema=eproc`.
+2. Baixe o programa, com `DATALAKE_URL` e `DATALAKE_TOKEN` no `.env` da pasta. Ele busca só o que mudou e funciona sem rede depois:
+
+```bash
+curl -s "$URL/parsers.py" -o parsers.py
+uv run parsers.py ler capturas/
+```
+
+3. No Jupyter: `from parsers import Parsers`, `p = Parsers()`, `p.ler("pagina.html")`, `p.ler_pasta("capturas/")`.
+4. Melhorou? `copiar`, mude o arquivo, aumente `VERSAO`, `comparar` e `propor` com o motivo. Vão o código e a contagem do que
+   mudou, nunca os seus arquivos. Aprovado, vale na hora, sem versão nova do serviço (D-263).
+
+Sistema novo: ponha o sistema no nome do parser (`esaj_capa_html`) e mande um `exemplo` anonimizado.
+Caderno e passo a passo: <https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers>
 
 ## `pasta` — Mandar os arquivos de uma pasta e ajustar
 

@@ -119,7 +119,17 @@ def semear(api: Api) -> None:
         "POST",
         "/v1/propostas",
         "ia",
-        {"nome": "capa_2g_rascunho", "codigo": rascunho, "exemplos": exemplo},
+        {
+            "nome": "capa_2g_rascunho",
+            "codigo": rascunho,
+            "exemplos": exemplo,
+            "motivo": "lê a comarca no layout novo",
+            "comparacao": {
+                "arquivos": 12,
+                "situacoes": {"mudou": 9, "igual": 3},
+                "ganhou": {"comarca": 9},
+            },
+        },
     )
     cnj = _cnj("0800001", "2024.8.20.0001")
     api(

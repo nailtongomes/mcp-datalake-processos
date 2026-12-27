@@ -32,6 +32,13 @@ $("tem").onchange = () => buscar(true);
 $("fase").onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
 
+// O que quem propôs viu nos arquivos dele (D-263). É a palavra dele: quem prova é a comparação daqui.
+function deFora(c) {
+  if (!c) return "";
+  const campos = (titulo, x) => Object.keys(x).length ? `<div class="campo"><span>${titulo}</span><span>${Object.entries(x).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${esc(k)} <span class="apagado">em ${n}</span>`).join("; ")}</span></div>` : "";
+  return `<div class="cartao"><h3>Na máquina de quem propôs: ${c.arquivos} arquivo(s)</h3>${campos("situação", c.situacoes)}${campos("ganhou", c.ganhou)}${campos("perdeu", c.perdeu)}${campos("mudou", c.mudou)}</div>`;
+}
+
 async function verProposta(id) {
   const [p, codigo] = await Promise.all([api(`/v1/propostas/${id}`), api(`/v1/propostas/${id}/codigo`, {}, true)]);
   const a = p.avaliacao || {};
@@ -42,6 +49,7 @@ async function verProposta(id) {
   const desfaz = p.estado === "aprovada" && !a.reversao && eu.papel === "curador";
   det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
+      ${a.motivo ? `<div class="campo"><span>o que melhora</span><span>${esc(a.motivo)}</span></div>` : ""}
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos?.total != null ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">
         <button class="primario" id="pAprovar" ${!podeAprovar ? "disabled" : ""} ${a.so_perda ? "hidden" : ""}>Aprovar</button>
@@ -54,6 +62,7 @@ async function verProposta(id) {
     ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
     ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
       ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
+    ${deFora(a.comparacao)}
     ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
       ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
     ${lista("Campos alterados", (teste.exemplos?.mudou || []).map((x) => x.entidade && x.campos ? `${x.entidade}: ${x.campos.join(", ")}` : x))}

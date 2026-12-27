@@ -110,7 +110,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |
 | `POST /v1/tarefas:proxima` | robo, ia, agente | `{tipo?, sistema?, n?, exceto?}`: a tarefa mais útil de agora, reservada, com `por_que` e `como`; `tarefa: null` quando não há (D-178) |
 | `POST /v1/tarefas:devolver` | robo, ia, agente | `{ids, resultado}` para pedidos, `{chave, motivo}` para o resto; `{reabrir: [...]}` retoma uma fonte ou uma tarefa |
-| `GET /v1/operacao/kit?grupo_id=\|script=\|tipo=` | ia, agente | O que o `/reparo.py` baixa: parser, schema e casos (D-179) |
+| `GET /v1/operacao/kit?grupo_id=\|script=\|tipo=` | ia, agente | O que o `/parsers.py baixar` traz: parser, schema e casos (D-179) |
+| `GET /v1/operacao/parsers?sistema=` | ia, supervisor, agente | Que parser lê cada sistema, quanto acerta e o que falta. O `/parsers.py` usa para baixar só o que mudou (D-262) |
 | `POST /v1/compartilhamentos` com `agente` | curador | Acesso de um agente: `{agente, permissoes, fontes?, por_dia?, dias?}` (D-176) |
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |

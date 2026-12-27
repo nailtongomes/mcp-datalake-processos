@@ -123,6 +123,8 @@ salvar_roteiro. O curador aprova ou volta atrás com decidir_versao.
 _CAPTURAR_CURTO = """\
 Capturar na máquina de quem pede: capturas_pendentes diz o que falta, com o coletor e o comando;
 coletores entrega o script, com o que já se aprendeu sobre a fonte.
+Ler página ou JSON que a pessoa não quer gravar: consultar_script(sistema="eproc") traz o parser do
+sistema e o passo a passo para rodar no computador ou no Jupyter dela.
 Aqui aparece o dia a dia. Para corrigir parser, coletor ou regra, a pessoa conecta em
 /mcp?perfil=parsers; em /mcp?perfil=completo aparece tudo.
 """
@@ -130,7 +132,8 @@ Aqui aparece o dia a dia. Para corrigir parser, coletor ou regra, a pessoa conec
 _PARSERS = """\
 Indicador errado ou faltando nas fichas: regras_de_indicador mostra a regra (da_ia=true: o que a
 IA repete e já dá para virar regra), propor_regra_de_indicador mede a mudança antes de propor.
-consultar_script(locais=true) lista parsers locais que a imagem já superou.
+consultar_script(sistema="eproc") diz que parser lê o sistema e como usá-lo na máquina da pessoa,
+sem gravar nada aqui; locais=true lista os que a imagem já superou.
 Acervo: use ingerir_bruto com historico=true e capturado_em com fuso para capturas
 antigas. Confira pendencias após o processamento. Antes de propor mudanças, veja
 consultar_script(nome, versoes=true) e listar_referencias, rode testar_script com referencia_id
@@ -184,7 +187,8 @@ mostra a prévia, envia e desfaz. Sem terminal: testar_captura mostra como ficar
 ingerir_bruto; planilha é enviar_relacao. Mostre a prévia e só envie com o sim da pessoa.
 """,
     "propor": """\
-Parser: com terminal, baixe /reparo.py deste serviço e rode baixar, testar e enviar. Sem terminal,
+Parser: consultar_script(sistema="eproc") diz qual lê cada sistema e como rodar fora do serviço.
+Para consertar com terminal, baixe /parsers.py e rode baixar, testar e enviar. Sem terminal,
 testar_script e propor_script com um exemplo. Corrija sem perder campo que o atual já tira.
 """,
     "ler": """\

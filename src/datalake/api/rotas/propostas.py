@@ -189,8 +189,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         amostra: int,
         exemplos: list[dict[str, Any]] | None = None,
         sinal_id: int | None = None,
+        de_fora: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         avaliacao = await _avaliar(script, grupo_id, devolvidos, amostra, exemplos)
+        avaliacao |= de_fora or {}
         registro = avaliacao.copy()
         # Decidível: sem bloqueio, ou só com a perda que o curador pode aceitar (D-150).
         decidivel = avaliacao["aprovavel"] or avaliacao["so_perda"]
@@ -294,6 +296,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             corpo.amostra,
             [e.model_dump() for e in corpo.exemplos],
             sinal_id=corpo.sinal_id,
+            de_fora=corpo.model_dump(include={"motivo", "comparacao"}, exclude_none=True),
         )
         return r | await _talvez_aprovar(r["id"], script.nome, r)
 

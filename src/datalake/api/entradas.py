@@ -211,7 +211,23 @@ class ExemploIn(BaseModel):
     entidade: str | None = Field(default=None, max_length=200)
 
 
+Contagem = dict[Annotated[str, Field(max_length=200)], Annotated[int, Field(ge=0)]]
+
+
+class ComparacaoIn(BaseModel):
+    """O que quem propõe viu nos arquivos dele (D-263): contagens e nomes de campo, sem dado."""
+
+    model_config = ConfigDict(extra="forbid")
+    arquivos: int = Field(ge=0)
+    situacoes: Contagem = Field(default_factory=dict, max_length=10)
+    ganhou: Contagem = Field(default_factory=dict, max_length=300)
+    perdeu: Contagem = Field(default_factory=dict, max_length=300)
+    mudou: Contagem = Field(default_factory=dict, max_length=300)
+
+
 class PropostaIn(ScriptIn):
+    motivo: str | None = Field(None, max_length=500, description="o que melhora, em uma frase")
+    comparacao: ComparacaoIn | None = None
     sinal_id: int | None = Field(None, gt=0)
     grupo_id: int | None = None
     autor: str | None = Field(default=None, pattern=TEXTO_CURTO)

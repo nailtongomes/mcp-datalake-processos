@@ -36,7 +36,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
 | `coletores` | lê | curadoria, parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |
 | `compartilhar` | decide | curadoria | Curador. |
-| `consultar_script` | lê | parsers | Os parsers. |
+| `consultar_script` | lê | curadoria, parsers | O script que lê cada sistema, para rodar fora do serviço. |
 | `consultar_sql` | lê | consulta, curadoria | Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens, já limitadas ao que o token enxerga. |
 | `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco". |
 | `decidir_pendencia` | decide | parsers | Curador. |
@@ -48,7 +48,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `enviar_relacao` | grava | curadoria | (robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier: planilha colada, CSV, lista de objetos ou de linhas. |
 | `etiquetar_processos` | grava | curadoria | (ia ou curador) Põe ou tira etiquetas de até 500 processos. |
 | `ficha_processo` | lê | consulta, curadoria, parsers | A ficha de um processo em Markdown: capa, partes, indicadores, andamentos, publicações, documentos, conflitos entre fontes e de onde veio cada dado. |
-| `fichas_em_espera` | decide | curadoria, parsers | Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada sozinho. |
+| `fichas_em_espera` | decide | parsers | Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada sozinho. |
 | `ingerir_bruto` | grava | curadoria, parsers | Robô, IA ou curador. |
 | `inspecionar_captura` | lê | parsers | Diagnóstico, erros e próximos passos. |
 | `listar_compartilhamentos` | lê | curadoria | Curador. |

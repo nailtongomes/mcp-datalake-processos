@@ -49,16 +49,16 @@ from urllib.parse import urlsplit
 import httpx
 
 try:
-    from . import captura, reparo
+    from . import captura, parsers
 except ImportError:  # na pasta de quem usa, os três ficam lado a lado
     with contextlib.suppress(ImportError):
         import captura  # type: ignore[import-not-found,no-redef]
-        import reparo  # type: ignore[import-not-found,no-redef]
+        import parsers  # type: ignore[import-not-found,no-redef]
 
 SERVICO = ""  # o serviço de onde este arquivo foi baixado
 CASA = Path(".datalake")
 ENVIADOS = CASA / "enviados.jsonl"
-PROGRAMAS = ("datalake.py", "captura.py", "reparo.py")
+PROGRAMAS = ("datalake.py", "captura.py", "parsers.py")
 USO = "uv run .datalake/datalake.py"
 
 PAGINAS = {".html", ".htm"}
@@ -467,7 +467,7 @@ class Pasta:
     def servico(self) -> Any:
         if self._servico is None:
             acesso = _acesso()
-            os.environ.update(acesso)  # captura.py e reparo.py leem daqui
+            os.environ.update(acesso)  # captura.py e parsers.py leem daqui
             self._servico = captura.Servico(
                 acesso["DATALAKE_URL"], acesso["DATALAKE_TOKEN"], http=self._http
             )
@@ -1420,13 +1420,13 @@ def consertar(
     """Um parser para um formato que volta sempre, testado com os arquivos daqui."""
     pasta = CASA / "conserto" / (nome or "tarefa")
     assert p.servico  # põe o acesso no ambiente
-    servico = reparo.Servico(p._http)
+    servico = parsers.Servico(p._http)
     if testar:
-        r = reparo.testar(pasta)
-        reparo.mostrar(r)
+        r = parsers.testar(pasta)
+        parsers.mostrar(r)
         return 0 if r["pronto"] else 1
     if propor:
-        r = reparo.enviar(servico, pasta, propor, False)
+        r = parsers.enviar(servico, pasta, propor, False)
         print(f"Proposta {r['id']}: {r['script']}")
         for motivo in r["bloqueios"]:
             print(f"bloqueio: {motivo}")
@@ -1436,11 +1436,11 @@ def consertar(
         print(f"Já começado: edite {pasta}/parser.py e use --testar ou --propor nome")
         return 0
     if nome is None:
-        reparo.baixar(servico, pasta, None, partir_de)
+        parsers.baixar(servico, pasta, None, partir_de)
     else:
         p.escolher([nome])
         tipo = p.grupos[nome].get("tipo") or "captura"
-        reparo.baixar(servico, pasta, None, partir_de, tipo)
+        parsers.baixar(servico, pasta, None, partir_de, tipo)
         n = 0
         for grupo, f in p.folhas([nome]):
             if grupo != nome or n == 20:
@@ -1449,7 +1449,7 @@ def consertar(
                 c = i["conteudo"]
                 n += 1
                 texto = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
-                caso = pasta / "casos" / f"pendente-{n:02d}{reparo._extensao(texto)}"
+                caso = pasta / "casos" / f"pendente-{n:02d}{parsers._extensao(texto)}"
                 caso.write_text(texto, encoding="utf-8")
                 if n == 20:
                     break
@@ -1638,7 +1638,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
         return 2
     paradas: tuple[type[Exception], ...] = (Parar,)
     if "captura" in globals():
-        paradas = (Parar, captura.Parar, captura.ForaDoAr, reparo.Parar)
+        paradas = (Parar, captura.Parar, captura.ForaDoAr, parsers.Parar)
     try:
         return executar(a, http)
     except paradas as exc:

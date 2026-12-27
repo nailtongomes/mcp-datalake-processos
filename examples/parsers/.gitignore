@@ -1,0 +1,4 @@
+.env
+.parsers/
+parsers.py
+meu_*.py

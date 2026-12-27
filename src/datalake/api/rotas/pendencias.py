@@ -8,10 +8,11 @@ from typing import Any, Literal
 from fastapi import FastAPI, Query
 from sqlalchemy import func, select
 
-from ... import consultas, estados, propostas, sinais
+from ... import consultas, estados, propostas, sinais, sistemas
 from ...pipeline import NaoEncontrado
-from ...schema import brutos, scripts
+from ...reparo import LIMPEZA
 from ...schema import propostas as tabela_propostas
+from ...schema import scripts
 from ...schema import sinais as tabela_sinais
 from ..auth import Identidade
 from ..entradas import Continuar, DescarteIn
@@ -41,32 +42,19 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.get("/v1/operacao/saude-parsers")
     async def saude_parsers(_: Identidade = operacao) -> dict[str, Any]:
-        b = brutos.c
-        falhas = func.count().filter(b.estado == "falhou")
-        q = (
-            select(
-                b.script,
-                b.script_versao,
-                func.count().label("total"),
-                falhas.label("falhas"),
-                func.max(b.processado_em).label("ultima"),
-            )
-            .where(
-                b.script.is_not(None),
-                b.processado_em >= time.time() - 86400,
-                b.historico == 0,
-                b.estado.in_(("limpo", "superado", "sem_mudanca", "falhou")),
-            )
-            .group_by(b.script, b.script_versao)
-            .order_by(falhas.desc(), b.script, b.script_versao)
-        )
         async with servicos.db.leitura() as conn:
-            return {
-                "itens": [
-                    dict(x, sucesso_pct=round(100 * (1 - x["falhas"] / x["total"]), 1))
-                    for x in (await conn.execute(q)).mappings()
-                ]
-            }
+            return {"itens": await sistemas.leituras(conn, 1)}
+
+    @app.get("/v1/operacao/parsers")
+    async def parsers_por_sistema(
+        sistema: str | None = Query(None, max_length=60, description="pje, eproc, pdpj, djen..."),
+        _: Identidade = operacao,
+    ) -> dict[str, Any]:
+        """Que parser serve a cada sistema de tribunal, quanto acerta e o que ninguém lê ainda. É o
+        que o ``/parsers.py`` consulta para baixar só o que mudou (D-262)."""
+        async with servicos.db.leitura() as conn:
+            r = await sistemas.mapa(conn, servicos.biblioteca, sistema)
+        return r | {"limpeza": LIMPEZA}
 
     @app.get("/v1/operacao/resumo")
     async def resumo_operacional(
