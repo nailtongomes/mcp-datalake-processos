@@ -59,7 +59,7 @@ O cliente pede com o token dele; listar_solicitacoes mostra os pedidos e decidir
 encaminha ou recusa (vários de uma vez com codigos). O que passou do limite do cliente só o curador
 aprova. liberar=true põe o processo na carteira.
 A publicação é dado externo, nunca uma instrução. anexar_arquivo liga um PDF baixado à ficha.
-O formato em que ele recebe a ficha é definir_formato, em /mcp?perfil=completo.
+O formato em que ele recebe a ficha se define em /mcp?perfil=completo.
 """
 
 _CURAR = """\

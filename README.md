@@ -113,6 +113,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 | Saúde: melhorias, configuração e consumo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/06-consulta-sql.png) |
 | Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: o que é seu, da sua IA e da IA de desenvolvimento ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
 | O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
+| Trabalhos: a lista do cliente, o que falta e as entregas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/15-trabalhos.png) | |
 
 | Cliente (token `leitor@a`) | |
 |---|---|

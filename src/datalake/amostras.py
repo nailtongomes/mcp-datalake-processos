@@ -83,6 +83,10 @@ FORA = (
     "tarefas",
     "atendimentos",
     "aprovacoes_automaticas",
+    "trabalhos",
+    "perguntas",
+    "respostas",
+    "entregas",
 )
 
 
