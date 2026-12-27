@@ -3049,3 +3049,33 @@ Substitui D-106 na entrega por `file://`, e completa D-36, D-160 e D-264. O dono
 - **O texto extraído continua aceito**, e é escolha de quem envia: é ele que a IA lê e que se aproveita no trabalho seguinte. `--so-link` manda só o endereço.
 - **A planilha do trabalho leva o link** da cópia integral e da petição inicial, quando há. Só `http(s)`: endereço de rede interna não vai ao cliente.
 - **Quem controla acesso e prazo é o armazenamento.** Não há página de entrega aqui.
+
+**D-267. Na máquina da equipe há um programa só, e um jeito de cada coisa.**
+Substitui, em D-117, o robô modelo; em D-134, o `importar`; em D-121 e D-130, a entrega feita pelo próprio coletor. Completa D-186, D-262 e D-265.
+
+- **`datalake.py` faz tudo:** a pasta, `capturar`, `coletar`, `parsers` e `trabalho`. Um `ligar` baixa os arquivos e guarda o acesso, que vale também no
+  Jupyter. `/captura.py`, `/parsers.py` e `/trabalho.py` continuam no ar, porque é deles que o `ligar` se serve.
+- **Uma pasta se manda de um jeito só:** `olhar`, `previa`, `enviar`. Havia dois leitores de pasta para manter, e só este tem prévia e desfazer. Dele
+  passam a sair os links (`--endereco`, `--so-link`).
+- **O coletor só captura:** escreve uma linha em JSON por captura. Ler o `.env`, dar o ritmo, dividir em lotes, entregar e responder à vigia é do
+  programa. Antes, cada coletor trazia uma cópia disso tudo. Coletor antigo com `--enviar` no comando continua servindo: o programa retira a opção.
+- **Sai o `robo.py`.** Robô novo é um coletor salvo, com `capturar --repetir 60` ligado. Worker que precisa segurar o pedido usa
+  `POST /v1/pedidos:reservar`, como antes.
+
+**D-268. Perguntas que leem o mesmo podem ir numa chamada, e o texto lido se aproveita.**
+Completa D-265. O caro é o texto do processo, que ia inteiro a cada pergunta: oito perguntas
+sobre uma petição de 40 mil caracteres mandavam 330 mil. Juntas, mandam 42 mil.
+
+- **`juntar=True` é escolha, e não o padrão.** Muitas perguntas de uma vez podem piorar a resposta, e isso depende do modelo. `comparar` pergunta dos
+  dois jeitos em poucos processos, sem gravar, e mostra o que mudou e quanto texto cada jeito mandou.
+- Só se juntam perguntas com o mesmo `le` e o mesmo `usa`, até 10 por vez. A sequência de prompts continua separada.
+- **Cada resposta é conferida sozinha**, com o trecho dela. A que não veio, ou veio quebrada, é perguntada à parte.
+- **O texto baixado serve às etapas seguintes** enquanto a versão do processo for a mesma. A versão vem com a lista do que falta; se chega captura, o
+  texto é lido de novo. Assim a resposta nunca leva a marca de um texto que não é o que foi lido.
+
+**D-269. A ficha parada há 14 dias já fica compactada.**
+Substitui o prazo de 90 dias de D-210; o resto dela vale.
+
+- Medido numa base inventada de 6 mil processos, com todas as fichas em texto e depois todas compactadas: a tabela foi de 153 para 28 MB, e nenhuma
+  das 12 leituras medidas ficou mais lenta (**Hoje**, de 54 para 34 ms; uma ficha grande, de 14 para 12 ms; baixar 300 fichas, de 4,6 para 3,8 s).
+- A ficha que recebe novidade volta ao normal sozinha, e compactar é barato. Prazo menor só faria recompactar o que muda toda semana.

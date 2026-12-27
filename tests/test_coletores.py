@@ -254,7 +254,7 @@ def test_datajud_le_a_chave_vigente(
 def test_datajud_sem_resultado_e_tribunal_desconhecido(
     sem_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    Path(".env").write_text('export DATAJUD_API_KEY="do-env"\n', encoding="utf-8")
+    sem_env.setenv("DATAJUD_API_KEY", "do-env")
     pedidos: list[httpx.Request] = []
     m = _modulo("datajud")
     assert m.main([CNJ, "0000001-00.2024.1.00.0000"], _cnj_falso(pedidos, achou=False)) == 1
@@ -321,49 +321,36 @@ def test_djen_de_fora_do_brasil(sem_env: pytest.MonkeyPatch) -> None:
         _modulo("djen").main(["--processo", CNJ], http)
 
 
-def test_modelo_privado_usa_o_env_e_entrega(
+def test_modelo_privado_so_captura(
     sem_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    Path(".env").write_text(
-        "# comentário\nMINHA_API_TOKEN=abc\nDATALAKE_URL=https://dl.exemplo/\nDATALAKE_TOKEN='r'\n",
-        encoding="utf-8",
-    )
+    sem_env.setenv("MINHA_API_TOKEN", "abc")
     pedidos: list[httpx.Request] = []
+    outro = CNJ.replace("2024", "2023")
 
     def responder(r: httpx.Request) -> httpx.Response:
         pedidos.append(r)
-        if r.method == "GET":
-            return httpx.Response(200, json={"ok": 1})
-        return httpx.Response(202, json={"resultados": [{"chave": "k", "status": "novo"}]})
+        return httpx.Response(404 if outro in r.url.path else 200, json={"ok": 1})
 
     http = httpx.Client(transport=httpx.MockTransport(responder))
-    assert _modulo("modelo_privado").main([CNJ, "--enviar"], http) == 0
+    assert _modulo("modelo_privado").main([CNJ, outro], http) == 1  # um falhou, o outro saiu
     assert pedidos[0].headers["authorization"] == "Bearer abc"
-    assert str(pedidos[1].url) == "https://dl.exemplo/v1/brutos:lote"
-    assert pedidos[1].headers["authorization"] == "Bearer r"
-    assert json.loads(pedidos[1].content)["itens"][0]["conteudo"] == {"ok": 1}
-    assert capsys.readouterr().out == ""
+    [linha] = capsys.readouterr().out.splitlines()
+    item = json.loads(linha)
+    assert (item["entidade"], item["conteudo"]) == (CNJ, {"ok": 1})
 
 
 @pytest.mark.parametrize("nome", sorted(coletores.PADRAO))
-def test_padrao_espera_o_minuto_e_manda_lotes_grandes(
-    nome: str,
-    sem_env: pytest.MonkeyPatch,
-) -> None:
-    sem_env.setenv("DATALAKE_URL", "https://dl.exemplo")
-    sem_env.setenv("DATALAKE_TOKEN", "r")
+def test_padrao_espera_o_minuto(nome: str, sem_env: pytest.MonkeyPatch) -> None:
     modulo = _modulo(nome)
     pausas: list[float] = []
     sem_env.setattr(modulo.time, "sleep", pausas.append)
-    lotes: list[int] = []
 
-    def responder(r: httpx.Request) -> httpx.Response:
-        if not pausas:
-            return httpx.Response(429, headers={"Retry-After": "33"})
-        lotes.append(len(json.loads(r.content)["itens"]))
-        return httpx.Response(202, json={"resultados": []})
+    def responder(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200 if pausas else 429, headers={"Retry-After": "33"})
 
     with httpx.Client(transport=httpx.MockTransport(responder)) as http:
-        modulo.enviar(http, [{"conteudo": "x"}] * 600)
-    assert pausas == [33] and lotes == [250, 250, 100]
-    assert [len(x) for x in modulo.lotes([{"c": "x" * 4_000_000}] * 11)] == [4, 4, 3]
+        assert modulo.chamar(http, "GET", "https://fonte.exemplo").status_code == 200
+    assert pausas == [33]
+    codigo = (coletores._PASTA / f"{nome}.py").read_text(encoding="utf-8")
+    assert "DATALAKE_TOKEN" not in codigo  # o coletor só captura; quem entrega é o programa

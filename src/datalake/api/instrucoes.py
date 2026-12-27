@@ -116,8 +116,9 @@ o_que_mudou acompanha sem reler fichas.
 
 _CAPTURAR = """\
 Capturar na máquina de quem pede: capturas_pendentes diz o que falta, com o coletor e o comando.
-coletores entrega o script da versão em uso e os roteiros da fonte; rode localmente, com o .env
-dela, e entregue com --enviar. Melhorou o script? testar_captura diz se algum parser entende a
+coletores entrega o script da versão em uso e os roteiros da fonte. Na pasta ligada por
+/datalake.py ligar, uv run .datalake/datalake.py capturar roda tudo, com o .env dela, e entrega.
+Melhorou o script? testar_captura diz se algum parser entende a
 saída e salvar_coletor o devolve (com versao_base). O que aprendeu sobre a fonte vai em
 salvar_roteiro. O curador aprova ou volta atrás com decidir_versao.
 """
@@ -190,7 +191,8 @@ ingerir_bruto; planilha é enviar_relacao. Mostre a prévia e só envie com o si
 """,
     "propor": """\
 Parser: consultar_script(sistema="eproc") diz qual lê cada sistema e como rodar fora do serviço.
-Para consertar com terminal, baixe /parsers.py e rode baixar, testar e enviar. Sem terminal,
+Para consertar com terminal, na pasta ligada por /datalake.py ligar: datalake.py parsers baixar,
+testar e enviar. Sem terminal,
 testar_script e propor_script com um exemplo. Corrija sem perder campo que o atual já tira.
 """,
     "ler": """\

@@ -31,7 +31,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `acompanhar_lote` | grava | completo | O destino do que foi enviado: na ficha (e o que falta nela), pendente e por quê. |
 | `anexar_arquivo` | grava | curadoria | Robô, IA ou curador. |
 | `anotar_processos` | grava | curadoria | (ia ou curador) Devolve à ficha o que você concluiu lendo o processo (risco, próximo ato), separado do dado do tribunal, com a `fonte` (ex.: ia-triagem) e a evidência. |
-| `capturas_pendentes` | lê | curadoria, parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando para rodar na sua máquina. |
+| `capturas_pendentes` | lê | curadoria, parsers | (robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia que venceram, já com o coletor e o comando. |
 | `casos_para_ia` | lê | curadoria | (ia ou curador) Processos em que ler o texto ajuda, onde as regras não chegam: fontes em `conflito`, campo em `falta`, processo que nenhuma IA leu. |
 | `classificar_processos` | grava | curadoria | (ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar um conflito ou corrigir um indicador. |
 | `coletores` | lê | curadoria, parsers | (robô, ia ou curador) Scripts que buscam dados em APIs públicas do CNJ (DataJud, DJEN) e nas privadas do dono, para você rodar na sua máquina: o serviço não os executa. |

@@ -124,7 +124,7 @@ Object.assign(OPERACAO, {
         <td><b>${esc(t.nome)}</b>${t.encerrado ? ' <span class="chip">encerrado</span>' : ""}<div class="apagado">desde ${data(t.criado_em).slice(0, 10)}</div></td><td>${esc(t.cliente || "")}</td><td>${t.processos}</td>
         <td>${t.entregas ? `${t.entregas}<div class="apagado">última em ${data(t.ultima_entrega).slice(0, 10)}</div>` : '<span class="apagado">nenhuma</span>'}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="cartao"><h3>Nenhum trabalho ainda</h3><p>Um cliente mandou uma lista de processos com perguntas? Abra um trabalho e as respostas ficam guardadas para o próximo.</p>
-        <p>Peça à sua IA, com o MCP ligado, ou rode na sua máquina o <a href="/trabalho.py">trabalho.py</a>. O <a href="https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho" target="_blank" rel="noopener">passo a passo</a> tem um exemplo pronto.</p></div>`}
+        <p>Peça à sua IA, com o MCP ligado, ou use na sua máquina <code>datalake.py trabalho</code>. O <a href="https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho" target="_blank" rel="noopener">passo a passo</a> tem um exemplo pronto.</p></div>`}
       ${r.perguntas.length ? `<div class="cartao" style="margin-top:16px"><h3>Perguntas guardadas</h3>${r.perguntas.map((p) => `<details><summary><b>${esc(p.nome)}</b> <span class="apagado">${plural(p.respostas, "resposta", "respostas")}</span></summary><p style="white-space:pre-wrap">${esc(p.texto)}</p></details>`).join("")}</div>` : ""}`);
     det("");
     const ver = async (nome) => {

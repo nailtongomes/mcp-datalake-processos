@@ -17,10 +17,18 @@
 
 O plano é ``.datalake/plano.json``: um grupo por formato, para corrigir à mão. Nada sai do
 computador antes de ``enviar --confirmado``, a não ser as amostras que o serviço lê e esquece.
-Todos os comandos: ``--help``. Também capturam daqui: ``capturar`` e ``importar``.
+Todos os comandos: ``--help``. O resto do que se faz na sua máquina também sai daqui:
+
+    uv run .datalake/datalake.py capturar            # o que falta capturar, com o seu IP
+    uv run .datalake/datalake.py coletar djen --oab RN1234
+    uv run .datalake/datalake.py trabalho listar     # as perguntas de um cliente, até a planilha
+    uv run .datalake/datalake.py parsers ler pasta/  # ler sem gravar, comparar e propor
+
+Mudou a versão do serviço? ``ligar`` de novo atualiza tudo, sem pedir o código outra vez.
 """
 
 import argparse
+import ast
 import contextlib
 import csv
 import getpass
@@ -44,16 +52,17 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 try:
-    from . import captura, parsers
-except ImportError:  # na pasta de quem usa, os três ficam lado a lado
+    from . import captura, parsers, trabalho
+except ImportError:  # na pasta de quem usa, ficam lado a lado
     with contextlib.suppress(ImportError):
         import captura  # type: ignore[import-not-found,no-redef]
         import parsers  # type: ignore[import-not-found,no-redef]
+        import trabalho  # type: ignore[import-not-found,no-redef]
 
 SERVICO = ""  # o serviço de onde este arquivo foi baixado
 CASA = Path(".datalake")
@@ -64,7 +73,7 @@ USO = "uv run .datalake/datalake.py"
 PAGINAS = {".html", ".htm"}
 TEXTOS = {".txt", ".md"}
 DADOS = {".json", ".jsonl", ".ndjson"}
-PULAR = {"node_modules", "__pycache__", "venv", "capturas", "reparo"}
+PULAR = {"node_modules", "__pycache__", "venv", "capturas", "reparo", "trabalhos"}
 ARQUIVO_MAX = 200_000_000
 ZIP_MAX = 1_000_000_000  # aberto; mais que isso, a pessoa extrai
 PARECIDO = 0.6  # quanto do formato precisa bater para ser o mesmo grupo
@@ -72,6 +81,8 @@ AMOSTRA = 10
 POR_LOTE = 200
 LINHAS = 5_000  # processos por relação
 RESTO_VAI = " (o resto vai)"
+UFS = "ac al ap am ba ce df es go ma mt ms mg pa pb pr pe pi rj rn rs ro rr sc se sp to".split()  # noqa: SIM905
+SISTEMAS = ("eproc", "esaj", "projudi", "pje")
 
 COMO = {
     "captura": "vai como veio e um parser do serviço lê (precisa de fonte e tipo)",
@@ -124,7 +135,10 @@ confirma.
 5. `{uso} situacao`: o destino de cada arquivo, também em `.datalake/relatorio.csv`.
    Ficou errado? `{uso} desfazer` diz o que sai; `--confirmado` tira.
 
-A pessoa trouxe uma lista de processos e perguntas de um cliente? É `uv run .datalake/trabalho.py`:
+Documentos guardados num endereço (nuvem, storage)? `{uso} olhar --endereco https://...`, com o
+endereço desta pasta lá: a ficha ganha o link de cada um. `--so-link` manda o link sem o texto.
+
+A pessoa trouxe uma lista de processos e perguntas de um cliente? É `{uso} trabalho`:
 `abrir`, `ver`, `baixar` (os textos vêm para `trabalhos/`), `enviar` e `planilha`. Antes de abrir,
 rode `listar`: a pergunta que já existe vai só pelo nome, e o que já foi respondido se aproveita.
 
@@ -197,6 +211,97 @@ def _gravar(caminho: Path, dados: Any) -> None:
 # --- Ler a pasta ----------------------------------------------------------------------------
 
 
+_CAMPO_DO_NUMERO = re.compile(r"(n|nr|num|numero|cnj|processo|autos|unico|judicial|entidade)+")
+
+
+def _coluna_do_numero(nome: Any) -> bool:
+    """``Processo``, ``Nº do Processo``, ``num_proc``: como quem exporta chama o número."""
+    solto = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode()
+    junto = re.sub(r"\bd[aeo]s?\b", "", solto.lower().replace("_", " "))
+    junto = re.sub(r"proc$", "processo", re.sub(r"[^a-z]", "", junto))
+    return bool(_CAMPO_DO_NUMERO.fullmatch(junto))
+
+
+def _numero_de(r: dict[str, Any]) -> str | None:
+    fonte: dict[str, Any] = r["_source"] if isinstance(r.get("_source"), dict) else r
+    processo: dict[str, Any] = fonte["processo"] if isinstance(fonte.get("processo"), dict) else {}
+    for campo in (
+        *("numeroprocessocommascara", "numeroProcesso", "numero_processo", "numero_cnj"),
+        *("numero", "cnj", "processo", "entidade", "nr_processo", "num_processo"),
+    ):
+        for onde in (fonte, processo):
+            if isinstance(v := onde.get(campo), str | int) and (
+                achados := captura._numeros(str(v))
+            ):
+                return achados[0]
+    for campo, v in fonte.items():
+        if isinstance(v, str) and _coluna_do_numero(campo) and (achados := captura._numeros(v)):
+            return achados[0]
+    return None
+
+
+def _tribunal(numero: str) -> str | None:
+    ramo, tr = numero[16], int(numero[18:20])
+    if ramo == "8" and 1 <= tr <= len(UFS):
+        return "tjdft" if UFS[tr - 1] == "df" else f"tj{UFS[tr - 1]}"
+    return {"4": f"trf{tr}", "5": f"trt{tr}"}.get(ramo) if tr else None
+
+
+def _formato(r: dict[str, Any]) -> tuple[str, str] | None:
+    """De que fonte é este registro, pela forma que ele tem: (fonte, tipo)."""
+    if "siglaTribunal" in r and "texto" in r:
+        return "djen", "publicacao" if "numeroprocessocommascara" in r else "captura"
+    if "tramitacoes" in r or "tramitacaoAtual" in r:
+        return "jusbr", "captura"
+    fonte = r.get("_source")
+    if isinstance(fonte, dict) or ("numeroProcesso" in r and {"grau", "movimentos"} & set(r)):
+        return "datajud", "captura"
+    if isinstance(p := r.get("processo"), dict) and p.get("numero_cnj"):
+        return "jusbr", "captura"
+    if "numero_processo" in r and ("dados_processo" in r or {"partes", "movimentos"} <= set(r)):
+        return "jusbr", "captura"
+    return None
+
+
+def _registros(dados: Any) -> Iterator[tuple[dict[str, Any], str | None]]:
+    """Abre os embrulhos comuns (resposta de API, lista, dicionário por número)."""
+    if isinstance(dados, list):
+        for x in dados:
+            yield from _registros(x)
+    elif isinstance(dados, dict):
+        if isinstance(dados.get("hits"), dict | list):
+            yield from _registros(dados["hits"])
+            return
+        for embrulho in ("itens", "items"):
+            if isinstance(dados.get(embrulho), list) and _formato(dados) is None:
+                yield from _registros(dados[embrulho])
+                return
+        if dados and all(isinstance(k, str) and captura.CNJ.fullmatch(k.strip()) for k in dados):
+            for k, v in dados.items():
+                for registro, numero in _registros(v):
+                    yield registro, numero or next(iter(captura._numeros(k)), None)
+            return
+        yield dados, None
+
+
+def _aberta(v: str) -> Any:
+    """Célula de CSV: lista e dicionário voltam a ser o que eram antes do ``to_csv``."""
+    if v[:1] in "[{" and v[-1:] in "]}":
+        for ler in (json.loads, ast.literal_eval):
+            with contextlib.suppress(ValueError, SyntaxError, MemoryError, RecursionError):
+                return ler(v)
+    return v
+
+
+def _embrulhar(fonte: str, tipo: str, registros: list[dict[str, Any]]) -> Any:
+    """Junta os registros de um processo do jeito que a fonte os entrega."""
+    if fonte == "djen":
+        return {"status": "success", "count": len(registros), "items": registros}
+    if fonte == "datajud":
+        return {"total": {"value": len(registros), "relation": "eq"}, "hits": registros}
+    return registros if len(registros) > 1 else registros[0]
+
+
 @dataclass
 class Folha:
     """Registros do mesmo formato vindos de um arquivo (ou de uma aba, ou de um item do ZIP)."""
@@ -253,11 +358,11 @@ def _achar(r: Any, caminho: str) -> Any:
 
 def _folhas_json(arquivo: str, dados: Any, quando: str) -> Iterator[Folha]:
     familias: dict[Any, tuple[list[Any], list[str | None]]] = {}
-    for r, dica in captura._registros(dados):
+    for r, dica in _registros(dados):
         if "conteudo" in r and ("chave" in r or {"fonte", "entidade", "tipo"} <= set(r)):
             de: Any = "pronto"
         else:
-            de = captura._formato(r)
+            de = _formato(r)
         registros, dicas = familias.setdefault(de, ([], []))
         registros.append(r)
         dicas.append(dica)
@@ -276,7 +381,7 @@ def _celula(v: Any) -> Any:
         return v.isoformat()[:10] if not getattr(v, "hour", 0) else v.isoformat()
     if isinstance(v, float) and v.is_integer() and abs(v) < 2**53:
         return int(v)
-    return captura._celula(v.strip()) if isinstance(v, str) else v
+    return _aberta(v.strip()) if isinstance(v, str) else v
 
 
 def _folha_tabela(arquivo: str, linhas: list[list[Any]], quando: str) -> Folha | None:
@@ -301,7 +406,7 @@ def _folha_tabela(arquivo: str, linhas: list[list[Any]], quando: str) -> Folha |
     for linha in corpo:
         r = {k: _celula(v) for k, v in zip(cabecalho, linha, strict=False) if v not in (None, "")}
         for k, v in r.items():
-            if not isinstance(v, int | float) or v < 1e9 or not captura._coluna_do_numero(k):
+            if not isinstance(v, int | float) or v < 1e9 or not _coluna_do_numero(k):
                 continue
             # Número guardado como conta: só vale se nenhum dígito se perdeu.
             if inteiro := captura._numeros(str(int(v)).zfill(20)):
@@ -378,7 +483,7 @@ def _abrir(arquivo: str, corpo: bytes, quando: str) -> Iterator[Folha | Fora]:
         folha = _folha_tabela(
             arquivo, [list(x) for x in csv.reader(io.StringIO(texto), delimiter=separador)], quando
         )
-        if folha and any(captura._formato(r) for r in folha.registros[:5]):
+        if folha and any(_formato(r) for r in folha.registros[:5]):
             yield from _folhas_json(arquivo, folha.registros, quando)  # exportação de uma API
         else:
             yield folha or Fora(arquivo, "está vazio")
@@ -587,7 +692,7 @@ class Pasta:
             v = _achar(r, coluna)
             return next(iter(captura._numeros(str(v))), None) if v is not None else None
         if isinstance(r, dict) and f.forma != "documento":
-            achado = captura._numero_de(r) or (f.dicas[i] if f.dicas else None)
+            achado = _numero_de(r) or (f.dicas[i] if f.dicas else None)
             if not achado:
                 numeros = {n for v in r.values() if isinstance(v, str) for n in captura._numeros(v)}
                 achado = numeros.pop() if len(numeros) == 1 else None
@@ -614,12 +719,12 @@ def _sugerir_campos(colunas: list[str]) -> dict[str, str]:
 
 
 def _fonte(modelo: str, numero: str) -> str:
-    return modelo.replace("{tribunal}", captura._tribunal(numero) or "outro")
+    return modelo.replace("{tribunal}", _tribunal(numero) or "outro")
 
 
 def _sistema(textos: Iterable[str]) -> str | None:
     for t in textos:
-        for s in captura.SISTEMAS:
+        for s in SISTEMAS:
             if re.search(rf"(?<![a-z]){s}(?![a-z])", t, re.I):
                 return str(s)
     return None
@@ -712,8 +817,12 @@ def _precisa(nome: str, g: dict[str, Any], v: dict[str, Any]) -> list[str]:
     return saida
 
 
-def olhar(p: Pasta) -> dict[str, Any]:
-    """Agrupa, testa e escreve o plano. O que já foi corrigido à mão fica como está."""
+def olhar(p: Pasta, **dito: Any) -> dict[str, Any]:
+    """Agrupa, testa e escreve o plano. O que já foi corrigido à mão fica como está.
+    ``dito``: o que veio no comando e vale para a pasta toda (endereco, so_link, etiquetas)."""
+    p.plano |= {k: v for k, v in dito.items() if v}
+    if p.plano.get("so_link") and not p.plano.get("endereco"):
+        raise Parar("--so-link precisa de --endereco: onde os arquivos desta pasta estão")
     vistos: dict[str, _Visto] = {}
     fora: list[Fora] = []
     sorteio = random.Random(0)  # noqa: S311
@@ -770,6 +879,7 @@ def olhar(p: Pasta) -> dict[str, Any]:
     p.plano = {
         "etiquetas": p.plano.get("etiquetas", []),
         "endereco": p.plano.get("endereco", ""),
+        "so_link": p.plano.get("so_link", False),
         "numeros": p.plano.get("numeros", {}),
         "grupos": grupos,
         "fora": [{"arquivo": x.arquivo, "motivo": x.motivo} for x in fora],
@@ -797,7 +907,7 @@ def _mostrar_plano(plano: dict[str, Any]) -> None:
             resto = [
                 c
                 for c in v.get("colunas", [])
-                if c not in vai and not captura._coluna_do_numero(c.rpartition(".")[2])
+                if c not in vai and not _coluna_do_numero(c.rpartition(".")[2])
             ]
             if resto and g["como"] == "campos":
                 print(f"    não entram: {', '.join(resto[:15])}")
@@ -948,9 +1058,13 @@ def montar(
         if como == "documento":
             # O caminho pode ter mais: 0801234-…/contestacao.pdf ou 0801234-…_inicial.pdf.
             puro = PurePosixPath(f.arquivo)
-            titulo = re.sub(r"[\s_-]+", " ", captura.CNJ.sub(" ", puro.stem)).strip()
-            link = p.plano.get("endereco") and captura._endereco(p.plano["endereco"], f.arquivo)
+            titulo = captura.titulo(puro.stem)
+            onde, link = p.plano.get("endereco"), None
+            if onde and "!/" not in f.arquivo:  # o que está dentro do ZIP não tem endereço
+                link = f"{onde.rstrip('/')}/{quote(f.arquivo)}"
             for lido in registros:
+                if link and p.plano.get("so_link"):
+                    lido = {k: v for k, v in lido.items() if k not in ("texto", "origem")}
                 if not lido.get("texto") and not link:
                     fora.append("é imagem, sem texto: passe por um OCR (ocrmypdf)")
                     continue
@@ -975,9 +1089,7 @@ def montar(
         else:
             tipo = g.get("tipo") or "captura"
             conteudo = (
-                registros[0]
-                if f.forma == "pagina"
-                else captura._embrulhar(item["fonte"], tipo, registros)
+                registros[0] if f.forma == "pagina" else _embrulhar(item["fonte"], tipo, registros)
             )
             itens.append({**item, "tipo": tipo, "conteudo": conteudo})
     return itens, fora
@@ -1091,6 +1203,7 @@ class _Conta:
     fora: list[tuple[str, str, str]] = field(default_factory=list)  # arquivo, grupo e motivo
     avisos: list[str] = field(default_factory=list)
     sem_grupo: int = 0
+    link: str = ""  # o primeiro, para a pessoa conferir
 
 
 def _a_enviar(
@@ -1137,6 +1250,10 @@ def _a_enviar(
                 conta.iguais += 1
                 continue
             conta.novos[nome] += 1
+            if not conta.link and item.get("fonte") == "anexo":
+                conta.link = (
+                    item["conteudo"].get("arquivos", [item["conteudo"]])[0].get("local", "")
+                )
             yield (
                 "/v1/classificados:lote" if "dados" in item else "/v1/brutos:lote",
                 chave,
@@ -1174,6 +1291,8 @@ def enviar(p: Pasta, nomes: list[str], confirmado: bool, titulo: str | None) -> 
         if parados:
             print(f"Sem decisão no plano, não vão: {', '.join(parados)}")
         _mostrar_fora(conta)
+        if conta.link:
+            print(f"Confira se este link abre: {conta.link}")
         if conta.novos:
             print("Nada foi enviado. Com o sim da pessoa: enviar --confirmado")
         else:
@@ -1509,12 +1628,10 @@ def ligar(endereco: str | None, http: httpx.Client | None = None) -> int:
         if quem is None:
             raise Parar("o serviço não aceitou este código: confira no painel e tente de novo")
     pode = quem.get("permissoes")
-    if (
-        quem["papel"] == "agente"
-        and "enviar" not in (pode or [])
-        and "capturar" not in (pode or [])
+    if quem["papel"] == "agente" and not {"enviar", "capturar", "operar", "propor"} & set(
+        pode or []
     ):
-        raise Parar("este acesso não pode enviar: marque a permissão Enviar meus dados no painel")
+        raise Parar("este acesso só consulta: marque a permissão Enviar meus dados no painel")
     if quem["papel"] not in ("agente", "ia", "curador", "robo"):
         raise Parar(f"este acesso é de {quem['papel']}: crie um acesso de agente no painel")
     CASA.mkdir(exist_ok=True)
@@ -1555,6 +1672,23 @@ def _quem_sou(http: httpx.Client, base: str, token: str) -> dict[str, Any] | Non
 # --- Linha de comando -----------------------------------------------------------------------
 
 
+OUTROS = {  # dos programas ao lado; ``--help`` depois do nome mostra o resto
+    "capturar": "roda aqui o que falta capturar e entrega",
+    "coletar": "uma consulta: coletar djen --oab RN1234",
+    "trabalho": "a lista e as perguntas de um cliente, até a planilha",
+    "parsers": "ler, comparar e melhorar parser sem gravar nada",
+}
+
+
+def _outro(acao: str, argv: list[str], http: httpx.Client | None) -> int:
+    os.environ.update(_acesso())
+    modulo: ModuleType = {"trabalho": trabalho, "parsers": parsers}.get(acao, captura)
+    if modulo is captura:
+        argv = [acao, *argv]
+    sys.argv[0] = "datalake.py" if modulo is captura else f"datalake.py {acao}"  # o do --help
+    return int(modulo.main(argv, http))
+
+
 def _opcoes() -> argparse.ArgumentParser:
     cru = argparse.RawDescriptionHelpFormatter
     a = argparse.ArgumentParser(description=__doc__, formatter_class=cru)
@@ -1563,6 +1697,9 @@ def _opcoes() -> argparse.ArgumentParser:
     x.add_argument("--endereco", help="o endereço do serviço")
     x = s.add_parser("olhar", help="agrupa os arquivos, testa e escreve o plano")
     x.add_argument("--json", action="store_true", help="o plano inteiro na tela")
+    x.add_argument("--endereco", metavar="URL", help="onde os arquivos desta pasta estão guardados")
+    x.add_argument("--so-link", action="store_true", help="dos documentos, só o link, sem o texto")
+    x.add_argument("--etiqueta", action="append", help="em tudo o que for; pode repetir")
     x = s.add_parser("previa", help="como ficaria a ficha; nada é gravado")
     x.add_argument("grupos", nargs="*")
     x.add_argument("--arquivo", help="só os arquivos com este trecho no nome")
@@ -1586,8 +1723,8 @@ def _opcoes() -> argparse.ArgumentParser:
     x.add_argument("--a-partir-de", metavar="PARSER", help="muda um parser que já existe")
     x.add_argument("--testar", action="store_true")
     x.add_argument("--propor", metavar="NOME", help="manda ao curador")
-    for nome in ("capturar", "importar"):
-        s.add_parser(nome, help="o mesmo do captura.py", add_help=False)
+    for nome, ajuda in OUTROS.items():
+        s.add_parser(nome, help=ajuda, add_help=False)
     return a
 
 
@@ -1596,7 +1733,7 @@ def executar(a: argparse.Namespace, http: httpx.Client | None = None) -> int:
         return ligar(a.endereco, http)
     p = Pasta(Path(), http)
     if a.acao == "olhar":
-        plano = olhar(p)
+        plano = olhar(p, endereco=a.endereco, so_link=a.so_link, etiquetas=a.etiqueta)
         if a.json:
             print(json.dumps(plano, ensure_ascii=False, indent=1))
         else:
@@ -1629,15 +1766,17 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     for saida in (sys.stdout, sys.stderr):  # nome de arquivo com emoji no terminal do Windows
         with contextlib.suppress(AttributeError, ValueError):
             saida.reconfigure(errors="replace")  # type: ignore[union-attr]
-    if argv[:1] in (["capturar"], ["importar"]):
+    if argv[:1] == ["importar"]:
+        print(f"importar agora é {USO} olhar, previa e enviar", file=sys.stderr)
+        return 2
+    if argv and argv[0] in OUTROS and "trabalho" in globals():
         try:
-            os.environ.update(_acesso())
+            return _outro(argv[0], argv[1:], http)
         except Parar as exc:
             print(exc, file=sys.stderr)
             return 2
-        return int(captura.main(argv, http))
     a = _opcoes().parse_args(argv)
-    if a.acao != "ligar" and "captura" not in globals():
+    if a.acao != "ligar" and "trabalho" not in globals():
         print(f"Primeiro ligue a pasta: uv run {SERVICO}/datalake.py ligar", file=sys.stderr)
         return 2
     paradas: tuple[type[Exception], ...] = (Parar,)

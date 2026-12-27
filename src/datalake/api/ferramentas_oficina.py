@@ -388,9 +388,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
     ) -> str | CallToolResult:
         """(robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia
-        que venceram, já com o coletor e o comando para rodar na sua máquina. Baixe o script em
-        coletores; ao entregar com --enviar, o pedido fecha sozinho. Para fazer tudo de uma vez:
-        ``uv run <endereço do serviço>/captura.py``."""
+        que venceram, já com o coletor e o comando. Para rodar tudo e entregar, na sua máquina, na
+        pasta ligada por ``uv run <endereço do serviço>/datalake.py ligar``:
+        ``uv run .datalake/datalake.py capturar``. O pedido fecha quando a captura chega."""
         r = await ler(ctx, "/v1/pedidos/a-capturar", sistema=sistema, peca=peca, limite=limite)
         if r.status_code != 200:
             return erro(r)

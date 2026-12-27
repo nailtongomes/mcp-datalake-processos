@@ -1,4 +1,4 @@
-"""O programa que roda na máquina de quem captura (D-134): capturar, importar e Jupyter.
+"""O programa que roda na máquina de quem captura (D-134): capturar, coletar e Jupyter.
 
 O serviço é o de verdade, dentro do teste; os scripts rodam em processos de verdade; só a fonte
 pública é falsa.
@@ -7,7 +7,6 @@ pública é falsa.
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 import time
 from collections.abc import Iterator
@@ -17,10 +16,9 @@ from typing import Any
 import httpx
 import pytest
 
-from datalake import cli
-from datalake.api import captura
+from datalake.api import captura, datalake
 
-from .conftest import FIXTURES, TOKENS, Cliente, fixture_texto
+from .conftest import TOKENS, Cliente
 from .test_coletores import CNJ, _salvar, sem_env  # noqa: F401
 from .test_oficina import OUTRO, _pedir
 from .test_vigias import A, _vigiar
@@ -259,105 +257,6 @@ def test_o_ritmo_e_por_fonte(sem_env: pytest.MonkeyPatch) -> None:  # noqa: F811
     assert esperas == [0, 20, 0, 22]
 
 
-# --- Importar -------------------------------------------------------------------------------
-
-
-def _acervo(pasta: Path) -> Path:
-    """O que sobra numa pasta depois de meses de notebook."""
-    acervo = pasta / "acervo"
-    (acervo / "sub").mkdir(parents=True)
-    pub = {
-        "id": 7,
-        "siglaTribunal": "TJRN",
-        "numeroprocessocommascara": CNJ,
-        "data_disponibilizacao": "2026-11-03",
-        "texto": "Intime-se.",
-        "tipoComunicacao": "Intimação",
-        "destinatarios": [{"nome": "FULANA", "polo": "A"}],
-    }
-    outra = {**pub, "id": 8, "numeroprocessocommascara": OUTRO}
-    (acervo / "djen.json").write_text(json.dumps({"items": [pub, outra]}))
-    linhas = [
-        pub | {"id": 9, "texto": "Arquive-se."},
-        outra | {"id": 10, "texto": "Cite-se a parte."},
-    ]
-    with (acervo / "sub" / "djen_df.csv").open("w", encoding="utf-8") as f:
-        f.write(",".join(["", *linhas[0]]) + "\n")
-        for i, linha in enumerate(linhas):  # como o to_csv do pandas grava
-            celulas = [str(i), *(f'"{v}"' for v in linha.values())]
-            f.write(",".join(celulas) + "\n")
-    shutil.copy(FIXTURES / "datajud_json/caso_dois_graus.json", acervo / "datajud.json")
-    pdpj = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.json"))
-    (acervo / "jusbr.jsonl").write_text(json.dumps(pdpj[0]) + "\n")
-    numero = "0801111-14.2024.8.20.0001"
-    capa = fixture_texto("pje_capa_html/caso_basico.html")
-    (acervo / f"{captura._numeros(capa)[0]}.html").write_text(
-        capa.replace("<body", "<!-- https://pje1g.exemplo/pje1grau --><body", 1)
-    )
-    (acervo / f"{numero}.json").write_text(json.dumps({"resultado": "de outra API"}))
-    (acervo / "foto.png").write_bytes(b"x")
-    (acervo / "quebrado.json").write_text("{")
-    return acervo
-
-
-def test_importar_reconhece_mostra_e_so_envia_quando_mandam(
-    mundo: Mundo, capsys: pytest.CaptureFixture[str]
-) -> None:
-    acervo = _acervo(mundo.pasta)
-    assert mundo.rodar("importar", str(acervo)) == 0
-    texto = capsys.readouterr().out
-    assert "djen (publicacao): 4 captura(s) de 2 processo(s); o serviço entende 4 de 4" in texto
-    assert "datajud (captura): 1 captura(s)" in texto and "jusbr (captura): 1 captura(s)" in texto
-    assert "tjrn-pje (capa): 1 captura(s)" in texto
-    for parte in ("foto.png", "quebrado.json: não consegui ler", "diga qual é com --fonte"):
-        assert parte in texto
-    assert "Nada foi enviado" in texto and "entende 0" not in texto
-    assert mundo.ficha() == {} and not (mundo.pasta / "capturas").exists()
-
-    assert mundo.rodar("importar", str(acervo), "--enviar", "--etiqueta", "acervo") == 0
-    ficha = mundo.ficha()
-    assert ficha["etiquetas"] == ["acervo"]
-    assert {p["texto"] for p in ficha["consolidado"]["listas"]["publicacoes"]} == {
-        "Intime-se.",
-        "Arquive-se.",
-    }
-    assert mundo.rodar("importar", str(acervo), "--enviar") == 0  # de novo: nada duplica
-    assert "repetido" in capsys.readouterr().out
-
-
-def test_importar_com_a_fonte_dita(mundo: Mundo, capsys: pytest.CaptureFixture[str]) -> None:
-    arquivo = mundo.pasta / f"{CNJ}.json"
-    arquivo.write_text(json.dumps({"resultado": "de outra API"}))
-    assert mundo.rodar("importar", str(arquivo)) == 1
-    assert mundo.rodar("importar", str(arquivo), "--fonte", "minha-api") == 0
-    texto = capsys.readouterr().out
-    assert "minha-api (captura): 1 captura(s)" in texto and "entende 0 de 1" in texto
-    assert "vira pendência" in texto
-
-
-def test_importar_pasta_que_nao_existe(mundo: Mundo) -> None:
-    assert mundo.rodar("importar", "nada-aqui") == 2
-
-
-def test_a_saida_de_um_coletor_volta_como_saiu(tmp_path: Path) -> None:
-    item = {"fonte": "x", "entidade": CNJ, "tipo": "captura", "conteudo": {"a": 1}}
-    (tmp_path / "saida.jsonl").write_text(json.dumps(item) + "\n")
-    (tmp_path / "por_numero.json").write_text(json.dumps({CNJ: {"b": 2}, OUTRO: [{"b": 3}]}))
-    itens, fora = captura.reconhecer(tmp_path, fonte="y")
-    assert not fora
-    assert [(i["fonte"], i["entidade"], i["conteudo"]) for i in itens] == [
-        ("y", CNJ, {"b": 2}),
-        ("y", OUTRO, {"b": 3}),
-        ("x", CNJ, {"a": 1}),
-    ]
-
-
-def test_numero_com_digito_errado_fica_de_fora(tmp_path: Path) -> None:
-    (tmp_path / "a.json").write_text(json.dumps({"numero": "0801234-13.2024.8.20.0001"}))
-    itens, [(_, motivo)] = captura.reconhecer(tmp_path, fonte="y")
-    assert not itens and "sem número" in motivo
-
-
 # --- Jupyter --------------------------------------------------------------------------------
 
 
@@ -390,25 +289,28 @@ def test_coletar_por_busca(mundo: Mundo) -> None:
             captura.coletar("empresa_x", servico=mundo.servico, **ruim)  # type: ignore[arg-type]
 
 
+def test_uma_consulta_pelo_terminal(mundo: Mundo, capsys: pytest.CaptureFixture[str]) -> None:
+    assert mundo.rodar("coletar", "empresa_x", CNJ, OUTRO) == 0
+    saida = capsys.readouterr()
+    itens = [json.loads(x) for x in saida.out.splitlines()]
+    assert [i["entidade"] for i in itens] == [CNJ, OUTRO] and "--enviar" in saida.err
+    assert mundo.ficha() == {}
+    assert mundo.rodar("coletar", "empresa_x", "--oab", "RN1234", "--enviar") == 0
+    assert capsys.readouterr().out == "" and mundo.ficha(A)
+    assert mundo.rodar("coletar", "empresa_x") == 2  # nem número, nem busca
+    assert mundo.rodar("coletar", "nao_existe", CNJ) == 2
+
+
 # --- De onde se chega nele ------------------------------------------------------------------
 
 
-def test_e_servido_e_esta_no_datalake(
-    mundo: Mundo,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_e_servido_e_esta_no_programa(mundo: Mundo, capsys: pytest.CaptureFixture[str]) -> None:
     http = mundo.cliente.http
     assert http.get("/captura.py").text.startswith("# /// script")
     assert http.get("/integracoes.json").json()["captura_local"] == "/captura.py"
-    assert "/captura.py" in http.get("/llms.txt").text
-    original = captura.Servico.__init__
-    monkeypatch.setattr(
-        captura.Servico,
-        "__init__",
-        lambda self, url=None, token=None, http=None: original(self, url, token, mundo.http),
-    )
+    assert "capturar" in http.get("/llms.txt").text
     _pedir(mundo.cliente, (CNJ, "publicacoes"))
-    assert cli.main(["capturar", "--conferir"]) == 0
+    assert datalake.main(["capturar", "--conferir"], mundo.http) == 0
     assert "1 comando(s) para 1 pedido(s)" in capsys.readouterr().out
-    assert cli.main(["importar", str(_acervo(mundo.pasta))]) == 0
+    assert datalake.main(["importar", "acervo"], mundo.http) == 2
+    assert "olhar" in capsys.readouterr().err

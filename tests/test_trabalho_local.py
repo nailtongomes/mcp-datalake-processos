@@ -113,6 +113,83 @@ def test_prompts_em_sequencia_ate_o_excel(maquina: Cliente, tmp_path: Path) -> N
     assert abas(t.planilha("velha.xlsx", entrega=1))["Respostas"][1][-2] in ("Juros", None)
 
 
+LIVRE = {"nome": "tese", "texto": "Em que tese se encaixa?", "le": ["inicial"]}
+MESMA_PECA = [PEDIDO, LIVRE]
+DEPOIS = {**LIVRE, "usa": ["pedido_principal"]}
+
+
+def leituras(maquina: Cliente, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """As rotas de processo que o programa chamou."""
+    rotas: list[str] = []
+    antes = captura.Servico.chamar
+
+    def chamar(self: Any, metodo: str, rota: str, **kw: Any) -> Any:
+        if "/entidades/" in rota:
+            rotas.append(rota)
+        return antes(self, metodo, rota, **kw)
+
+    monkeypatch.setattr(captura.Servico, "chamar", chamar)
+    return rotas
+
+
+def test_perguntas_juntas_pagam_o_texto_uma_vez(maquina: Cliente) -> None:
+    com_inicial(maquina, A)
+    t = novo(maquina)
+    t.abrir([A], [*MESMA_PECA, ACORDO])
+    boa = {"valor": "rever", "trecho": FRASE, "confianca": "alta"}
+    ia = Ia(
+        perguntas={"pedido_principal": boa, "tese": {**boa, "trecho": "inventado"}},
+        Houve={"valor": False, "trecho": None, "confianca": "media"},
+    )
+    diferentes = t.comparar(Ia(perguntas={"pedido_principal": boa}, Em_que=boa, pedido=boa))
+    assert [(x["pergunta"], x["junta"]["confianca"]) for x in diferentes] == [("tese", "não veio")]
+    assert t.ver()["respostas"]["prontas"] == 0  # comparar não grava
+    assert t.responder(ia, juntar=True) == feito(3, 1)
+    assert [p.count(FRASE) for p in ia.prompts] == [1, 0]  # a que lê outra coisa vai à parte
+    confianca = {x[1]: x[4] for x in abas(t.planilha())["Comprovação"][1:]}
+    assert confianca["pedido_principal"] == "alta" and confianca["tese"] == "baixa"
+    assert t.comparar(ia) == []
+
+
+@pytest.mark.parametrize("juntas", ["cortada {", {"tese": {"valor": "x"}}, {"tese": "solta"}])
+def test_a_que_nao_veio_junto_vai_sozinha(maquina: Cliente, juntas: Any) -> None:
+    com_inicial(maquina, A)
+    t = novo(maquina)
+    t.abrir([A], MESMA_PECA)
+    prompts: list[str] = []
+
+    def ia(prompt: str) -> Any:
+        prompts.append(prompt)
+        return juntas if "São 2 perguntas" in prompt else {"valor": "sozinha"}
+
+    assert t.responder(ia, juntar=True) == feito(2, 1)
+    assert len(prompts) == (2 if isinstance(juntas, dict) and "valor" in juntas["tese"] else 3)
+
+
+def test_o_texto_e_baixado_uma_vez_enquanto_nao_mudar(
+    maquina: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    com_inicial(maquina, A)
+    t = novo(maquina)
+    t.abrir([A], [PEDIDO, DEPOIS])
+    rotas = leituras(maquina, monkeypatch)
+    ia = lambda _: {"valor": "x"}  # noqa: E731
+    assert t.responder(ia) == feito(2, 1) and len(rotas) == 1  # duas etapas, uma leitura
+    # Outra pergunta, no mesmo caderno: nada é baixado de novo.
+    t.abrir(perguntas=[PEDIDO, DEPOIS, {**PEDIDO, "nome": "outra", "texto": "E o que mais?"}])
+    assert t.responder(ia) == feito(1, 1) and len(rotas) == 1
+    # Chegou captura: o texto de antes não serve mais.
+    com_inicial(maquina, A, "Outra inicial, com outro pedido. " * 9)
+    vistos: list[str] = []
+    assert t.responder(lambda p: vistos.append(p) or {"valor": "y"})["respondidas"] == 3
+    assert len(rotas) == 2 and all("Outra inicial" in p for p in vistos)
+    # O que não cabe na memória é lido outra vez, e nada se perde.
+    monkeypatch.setattr(trabalho, "GUARDA", 10)
+    outro = novo(maquina, "outro")
+    outro.abrir([A], [{**PEDIDO, "nome": "a1"}, {**DEPOIS, "nome": "a2", "usa": ["a1"]}])
+    assert outro.responder(ia) == feito(2, 1) and len(rotas) == 4
+
+
 def test_script_responde_e_o_que_falha_nao_derruba(maquina: Cliente) -> None:
     Path("meu.py").write_text(
         "import re\n\n\n"
@@ -252,7 +329,7 @@ def test_processo_enorme_vai_com_comeco_e_fim(monkeypatch: pytest.MonkeyPatch) -
 def test_o_servico_entrega_o_programa(cliente: Cliente) -> None:
     corpo = cliente.http.get("/trabalho.py")
     assert corpo.status_code == 200 and "class Trabalho" in corpo.text
-    assert "/trabalho.py" in cliente.http.get("/llms.txt").text
+    assert "`trabalho`: a lista" in cliente.http.get("/llms.txt").text
     assert set(re.findall(r"import (captura)", corpo.text)) == {"captura"} and captura
     assert INICIAL
 

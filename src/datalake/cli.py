@@ -1,6 +1,6 @@
 """Linha de comando: ``serve``, ``migrate``, ``manutencao``, ``biblioteca``, ``classificar``,
 ``catalogo``, ``reanalisar``, ``backtest``, ``backup``, ``backup-remoto``, ``restaurar``,
-``openapi``, ``verificar-config``, ``smoke``, ``amostras``, ``capturar``, ``importar`` e
+``openapi``, ``verificar-config``, ``smoke``, ``amostras`` e
 ``compactar``."""
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .api import captura
 from .biblioteca import BibliotecaInvalida, carregar
 from .config import get_settings
 from .executor import Executor
@@ -673,13 +672,6 @@ def main(argv: list[str] | None = None) -> int:
     for x in (acao, prob, comp, sobe, prom):
         x.add_argument("--pasta", type=Path, default=Path("amostras"))
         x.set_defaults(func=_amostras)
-    for nome, ajuda in (
-        ("capturar", "roda nesta máquina tudo o que falta capturar e entrega (D-134)"),
-        ("importar", "reconhece e envia uma pasta de capturas que você já tem (D-134)"),
-    ):
-        local = sub.add_parser(nome, help=ajuda)
-        captura.opcoes(local, nome)
-        local.set_defaults(func=captura.rodar)
     args = parser.parse_args(argv)
     try:
         get_settings()

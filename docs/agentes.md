@@ -60,21 +60,21 @@ melhoria, veja [usar os parsers no seu computador](../examples/parsers/README.md
 
 ### Na sua máquina
 
-O programa baixa o parser, o contrato e os casos, testa tudo e envia a proposta. Ponha `DATALAKE_URL` e `DATALAKE_TOKEN` no
-`.env` da pasta e baixe `/parsers.py` do serviço.
+O programa baixa o parser, o contrato e os casos, testa tudo e envia a proposta. Ligue antes a pasta:
+`uv run https://seu-dominio/datalake.py ligar`.
 
 ```bash
-uv run parsers.py baixar
+uv run .datalake/datalake.py parsers baixar
 ```
 
 Edite `reparo/parser.py`, aumentando `VERSAO`, e teste quantas vezes precisar:
 
 ```bash
-uv run parsers.py testar
+uv run .datalake/datalake.py parsers testar
 ```
 
 ```bash
-uv run parsers.py enviar
+uv run .datalake/datalake.py parsers enviar
 ```
 
 Os casos são dados reais: a pasta recusa o Git sozinha.
@@ -145,8 +145,8 @@ não decide. Quem desenvolve recebe o **link do dia**, sem token novo.
 ## Integrar por programa
 
 A instância se descreve sem token em `/llms.txt`, `/integracoes.json` e `/openapi.json`. Com o token, `GET /v1/capacidades` diz o
-que o acesso alcança. Os programas prontos (`/consumir.py`, `/datalake.py`, `/captura.py`, `/robo.py`) são um arquivo só cada:
-baixe, leia e rode com `uv run`.
+que o acesso alcança. São dois programas prontos: `/consumir.py`, para quem só lê, e
+`/datalake.py`, para a equipe (D-267). Leia antes e rode com `uv run`.
 
 O 202 de um envio diz que chegou; a leitura vem depois, e `acompanhar_lote` mostra o destino. Em falha de rede ou 5xx, confira se
 chegou antes de reenviar.

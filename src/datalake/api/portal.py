@@ -32,17 +32,16 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 ## Guia executável
 
 - [Cliente de consumo](/consumir.py): buscar, ler fichas e andamentos, sincronizar uma pasta
-- [Pasta do computador](/datalake.py): ligar uma pasta, ver como ficaria a ficha, enviar, consertar
-  e desfazer
-- [Captura local](/captura.py): rodar na sua máquina tudo o que falta, importar uma pasta, Jupyter
-- [Parsers na sua máquina](/parsers.py): ler PJe, eproc, Jus.br, DJEN e DataJud no terminal ou no
-  Jupyter sem gravar nada aqui, comparar com o seu e propor a melhoria.
-  [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers)
-- [Trabalho para um cliente](/trabalho.py): a lista e as perguntas do cliente, respondidas na sua
-  máquina por script ou IA, com o trecho que comprova, até o Excel. Precisa do
-  `/captura.py` ao lado.
-  [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho)
-- [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
+- [Programa da equipe](/datalake.py): um só, para tudo o que se faz na sua máquina. `ligar` guarda
+  o acesso na pasta; depois, `uv run .datalake/datalake.py` e o que fazer:
+  - `olhar`, `previa`, `enviar`, `desfazer`: os arquivos de uma pasta
+  - `capturar`, `coletar`: o que falta capturar, ou uma consulta avulsa, com o seu IP
+  - `parsers`: ler PJe, eproc, Jus.br, DJEN e DataJud sem gravar nada aqui, comparar com o seu e
+    propor a melhoria.
+    [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers)
+  - `trabalho`: a lista e as perguntas de um cliente, respondidas por script ou IA, com o trecho
+    que comprova, até o Excel.
+    [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho)
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
 Baixe e revise o arquivo antes de executar. O token vai em DATALAKE_TOKEN, no
@@ -106,7 +105,6 @@ def integracoes() -> dict[str, Any]:
         "cliente_consumo": "/consumir.py",
         "pasta_local": "/datalake.py",
         "captura_local": "/captura.py",
-        "robo_modelo": "/robo.py",
         "parsers_locais": "/parsers.py",
         "trabalho_local": "/trabalho.py",
         "exemplos": f"{REPOSITORIO}/tree/main/examples",
@@ -121,12 +119,6 @@ def integracoes() -> dict[str, Any]:
 def cliente_consumo() -> PlainTextResponse:
     """Cliente de leitura para quem consome: buscar, fichas, andamentos e sincronizar."""
     return _baixar("consumir.py")
-
-
-@router.get("/robo.py", response_class=PlainTextResponse, tags=["descoberta"])
-def robo_modelo() -> PlainTextResponse:
-    """Robô pronto para adaptar: falta só a captura de cada tribunal."""
-    return _baixar("robo.py")
 
 
 @router.get("/captura.py", response_class=PlainTextResponse, tags=["descoberta"])

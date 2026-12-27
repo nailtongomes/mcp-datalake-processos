@@ -10,17 +10,10 @@ Nada do que você lê é enviado nem gravado no serviço.
 
 ## Preparar
 
-Precisa de um token de papel `ia`, ou de um agente com a permissão **propor**. Crie um `.env` na sua pasta de trabalho:
+Precisa de um token de papel `ia`, ou de um agente com a permissão **propor**. Ligue a sua pasta de trabalho, uma vez; ele pede o token e o guarda ali:
 
 ```bash
-DATALAKE_URL=https://datalake.exemplo.com
-DATALAKE_TOKEN=cole-aqui
-```
-
-Baixe o programa do próprio serviço:
-
-```bash
-curl -fsS https://datalake.exemplo.com/parsers.py -o parsers.py
+uv run https://datalake.exemplo.com/datalake.py ligar
 ```
 
 No Jupyter, instale antes `httpx`, `selectolax` e `jsonschema`. No terminal, o [uv](https://docs.astral.sh/uv/) instala sozinho.
@@ -30,18 +23,21 @@ No Jupyter, instale antes `httpx`, `selectolax` e `jsonschema`. No terminal, o [
 O que há para cada sistema, e quanto cada parser acerta:
 
 ```bash
-uv run parsers.py lista
+uv run .datalake/datalake.py parsers lista
 ```
 
 Um arquivo, ou uma pasta inteira (um JSON por linha):
 
 ```bash
-uv run parsers.py ler capturas/
+uv run .datalake/datalake.py parsers ler capturas/
 ```
 
 No Python:
 
 ```python
+import sys
+
+sys.path.insert(0, ".datalake")
 from parsers import Parsers
 
 p = Parsers()  # baixa só o que mudou; sem rede, usa a cópia que tem
@@ -55,17 +51,17 @@ Quem lê é escolhido pelo conteúdo, como no serviço. Se mais de um serve e vo
 ## Melhorar e devolver
 
 ```bash
-uv run parsers.py copiar eproc_captura_html
+uv run .datalake/datalake.py parsers copiar eproc_captura_html
 ```
 
 Mude o arquivo e aumente `VERSAO`. Compare nos seus arquivos, quantas vezes precisar:
 
 ```bash
-uv run parsers.py comparar eproc_captura_html eproc_captura_html.py capturas/
+uv run .datalake/datalake.py parsers comparar eproc_captura_html eproc_captura_html.py capturas/
 ```
 
 ```bash
-uv run parsers.py propor eproc_captura_html eproc_captura_html.py capturas/ --motivo "lê a comarca no layout novo"
+uv run .datalake/datalake.py parsers propor eproc_captura_html eproc_captura_html.py capturas/ --motivo "lê a comarca no layout novo"
 ```
 
 - **O que vai:** o código, o motivo e a contagem dos campos que ganhou, perdeu ou mudou. Nunca os arquivos.
@@ -79,7 +75,7 @@ uv run parsers.py propor eproc_captura_html eproc_captura_html.py capturas/ --mo
 que é o único arquivo que vai junto. Troque antes nomes, CPF, CNPJ e OAB:
 
 ```bash
-uv run parsers.py propor esaj_capa_html esaj_capa_html.py capturas/ --motivo "primeira capa do e-SAJ" --exemplo exemplo_anonimo.html
+uv run .datalake/datalake.py parsers propor esaj_capa_html esaj_capa_html.py capturas/ --motivo "primeira capa do e-SAJ" --exemplo exemplo_anonimo.html
 ```
 
 ## Pela sua IA

@@ -43,43 +43,42 @@ LINGUAGENS = {
 }
 
 _PASTA = Path(__file__).parent / "api" / "coletores"
-_DATALAKE = ["DATALAKE_URL", "DATALAKE_TOKEN"]
 PADRAO: dict[str, dict[str, Any]] = {
     "datajud": {
-        "versao": 3,
+        "versao": 4,
         "descricao": "API pública DataJud (CNJ): classe, assuntos, órgão e andamentos por número. "
         "Lê sozinho a chave pública vigente. Não traz partes nem valor, então não encerra um "
         "pedido de capa.",
         "fonte": "datajud",
         "acesso": "publica",
-        "uso": "uv run datajud.py 0801234-12.2024.8.20.0001 --enviar",
-        "variaveis": ["DATAJUD_API_KEY", *_DATALAKE],
+        "uso": "uv run datajud.py 0801234-12.2024.8.20.0001",
+        "variaveis": ["DATAJUD_API_KEY"],
         "pecas": ["movimentos"],
-        "comando": "uv run datajud.py {numeros} --enviar",
+        "comando": "uv run datajud.py {numeros}",
     },
     "djen": {
-        "versao": 4,
+        "versao": 5,
         "descricao": "API pública do DJEN (CNJ): publicações por processo, OAB, advogado ou "
         "parte. Só responde a acesso a partir do Brasil.",
         "fonte": "djen",
         "acesso": "publica",
-        "uso": "uv run djen.py --oab RN1234 --desde 2026-01-01 --enviar",
-        "variaveis": _DATALAKE,
+        "uso": "uv run djen.py --oab RN1234 --desde 2026-01-01",
+        "variaveis": [],
         "pecas": ["publicacoes"],
-        "comando": "uv run djen.py --processo {numero} --enviar",
+        "comando": "uv run djen.py --processo {numero}",
         "buscas": {
-            "oab": "uv run djen.py --oab {valor} --desde {desde} --vigia {vigia} --enviar",
-            "nome": "uv run djen.py --parte {valor} --desde {desde} --vigia {vigia} --enviar",
+            "oab": "uv run djen.py --oab {valor} --desde {desde}",
+            "nome": "uv run djen.py --parte {valor} --desde {desde}",
         },
     },
     "modelo_privado": {
-        "versao": 3,
+        "versao": 4,
         "descricao": "Modelo para começar o coletor de uma API privada: credencial no .env, "
-        "repetição em queda de rede e entrega ao Datalake prontas.",
+        "repetição em queda de rede e saída no formato do Datalake.",
         "fonte": None,
         "acesso": "privada",
-        "uso": "uv run modelo_privado.py 0801234-12.2024.8.20.0001 --enviar",
-        "variaveis": ["MINHA_API_TOKEN", *_DATALAKE],
+        "uso": "uv run --env-file .env modelo_privado.py 0801234-12.2024.8.20.0001",
+        "variaveis": ["MINHA_API_TOKEN"],
     },
 }
 
@@ -308,7 +307,7 @@ def _conferir(dados: dict[str, Any], codigo: str) -> None:
                 "{desde} (AAAA-MM-DD), {vigia} e {etiqueta}"
             )
     if dados["pecas"] and not comando:
-        raise ColetorInvalido("com pecas, diga o comando: uv run x.py {numero} --enviar")
+        raise ColetorInvalido("com pecas, diga o comando: uv run x.py {numero}")
     exemplos = (dados["uso"] or "", comando or "", *(dados["buscas"] or {}).values())
     for texto in (codigo, *exemplos, dados["descricao"]):
         if linhas := segredos(texto):

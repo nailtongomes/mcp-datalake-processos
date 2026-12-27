@@ -62,7 +62,7 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
   movimentacao, publicacao, captura para um envelope com vários pedaços).
 - Corpo cru também vale: `POST /v1/brutos/{fonte}/{cnj}/{tipo}` com o HTML/JSON no corpo.
 - Até 500 de uma vez: `POST /v1/brutos:lote` com `{"itens": [...]}`.
-- Robô pronto para adaptar: `/robo.py`. Para capturar da sua máquina e reenviar se a rede cair: `/captura.py`.
+- Para capturar da sua máquina e reenviar se a rede cair, use o programa: receita `capturar`.
 - **Acompanhar**: a etiqueta põe o processo na carteira; depois leia as novidades com
   `GET /v1/entidades?etiqueta=acompanhamento&novidades_desde=2026-12-01` ou a trilha
   `GET /v1/eventos` (receita `eventos`). Para refazer a captura de tempos em
@@ -358,7 +358,7 @@ curl -X POST $URL/v1/brutos -H "$AUTH" -H 'Content-Type: application/json' -d '{
 - Baixar: `GET /v1/entidades/{cnj}/arquivos` lista e `.../arquivos/copia_integral` entrega: link
   http(s) redireciona; os outros respondem 409 com o local. O serviço não guarda PDF (D-266).
 - Uma pasta inteira: copie para o seu armazenamento e rode
-  `uv run captura.py importar PASTA --endereco https://arquivos.exemplo/autos --enviar`. Com
+  `uv run .datalake/datalake.py olhar --endereco https://arquivos.exemplo/autos` (receita `pasta`). Com
   `--so-link`, vai só o endereço, sem o texto.
 
 ## `pedidos` — Pedir aos robôs que capturem (e manter atualizado)
@@ -383,7 +383,7 @@ curl -s $URL/v1/acompanhamentos -H "$AUTH"               # as regras; DELETE /{i
 ```
 
 - MCP: `manter_atualizado`. Só pede o que está velho; o que alguém pediu passa na frente.
-- Robô novo: baixe `$URL/robo.py`. O laço está pronto; falta escrever a captura do tribunal.
+- Robô novo: salve um coletor (receita `coletores`) e deixe `datalake.py capturar --repetir 60` ligado.
 - Worker logado num sistema: `POST /v1/pedidos:reservar` com `{"sistema", "worker", "n"}`;
   atender é só enviar a captura (receita `enviar`); não achou:
   `POST /v1/pedidos/{id}/responder` com `nao_encontrado`; site fora do ar, `fora_do_ar`; login recusado,
@@ -478,20 +478,19 @@ curl -s -X POST "$URL/v1/tarefas:devolver" -H "$AUTH" -H 'Content-Type: applicat
 
 4. Repita até `tarefa` vir nula e pare. Volte depois: insistir não cria trabalho.
 
-Parser na sua máquina: baixe `$URL/parsers.py` e rode `baixar`, `testar` e `enviar` (D-179).
+Parser na sua máquina: na pasta ligada (receita `pasta`), `uv run .datalake/datalake.py parsers baixar`, `testar` e `enviar` (D-179).
 
 ## `ler-fora` — Ler PJe, eproc, Jus.br ou DJEN no seu computador, sem gravar aqui
 
 1. `consultar_script(sistema="eproc")` diz o parser em uso, quanto acerta e o que ainda não tem parser (D-262). Pela API:
    `GET /v1/operacao/parsers?sistema=eproc`.
-2. Baixe o programa, com `DATALAKE_URL` e `DATALAKE_TOKEN` no `.env` da pasta. Ele busca só o que mudou e funciona sem rede depois:
+2. Ligue a pasta (receita `pasta`). O programa busca só o que mudou e funciona sem rede depois:
 
 ```bash
-curl -s "$URL/parsers.py" -o parsers.py
-uv run parsers.py ler capturas/
+uv run .datalake/datalake.py parsers ler paginas/
 ```
 
-3. No Jupyter: `from parsers import Parsers`, `p = Parsers()`, `p.ler("pagina.html")`, `p.ler_pasta("capturas/")`.
+3. No Jupyter: `import sys; sys.path.insert(0, ".datalake")`, `from parsers import Parsers`, `p = Parsers()`, `p.ler("pagina.html")`, `p.ler_pasta("paginas/")`.
 4. Melhorou? `copiar`, mude o arquivo, aumente `VERSAO`, `comparar` e `propor` com o motivo. Vão o código e a contagem do que
    mudou, nunca os seus arquivos. Aprovado, vale na hora, sem versão nova do serviço (D-263).
 
@@ -516,22 +515,21 @@ curl -s -X POST "$URL/v1/trabalhos" -H "$AUTH" -H 'Content-Type: application/jso
      "opcoes": ["Juros", "Dano moral"], "le": ["inicial"], "usa": ["pedido"]}]}'
 ```
 
-3. Na máquina da pessoa, com `DATALAKE_URL` e `DATALAKE_TOKEN` no `.env`:
+3. Na máquina da pessoa, na pasta ligada (receita `pasta`):
 
 ```bash
-curl -s "$URL/captura.py" -o captura.py
-curl -s "$URL/trabalho.py" -o trabalho.py
-uv run trabalho.py ver revisao_acme
-uv run trabalho.py pedir revisao_acme
-uv run trabalho.py baixar revisao_acme
+uv run .datalake/datalake.py trabalho ver revisao_acme
+uv run .datalake/datalake.py trabalho pedir revisao_acme
+uv run .datalake/datalake.py trabalho baixar revisao_acme
 ```
 
 4. `baixar` põe em `trabalhos/revisao_acme/` os textos e o `a-responder.jsonl`. Leia cada processo e escreva em `respostas.jsonl`, na mesma
    pasta, uma linha por pergunta: `{"numero": "...", "pergunta": "...", "valor": ..., "trecho": "a frase copiada", "confianca": "alta"}`.
-   Não consta? `"valor": null`. Depois, `uv run trabalho.py enviar revisao_acme`, e de novo desde `baixar` até não sobrar nada.
-5. Regra que um script resolve: um `.py` com uma função por pergunta, `def houve_acordo(caso)`, e `uv run trabalho.py rodar revisao_acme meu.py`.
-   No Jupyter: `t = Trabalho("revisao_acme")` e `t.responder(minha_llm)`.
-6. `uv run trabalho.py planilha revisao_acme --entregar` faz o Excel e guarda a cópia do que foi entregue.
+   Não consta? `"valor": null`. Depois, `trabalho enviar revisao_acme`, e de novo desde `baixar` até não sobrar nada.
+5. Regra que um script resolve: um `.py` com uma função por pergunta, `def houve_acordo(caso)`, e `trabalho rodar revisao_acme meu.py`.
+   No Jupyter: `t = Trabalho("revisao_acme")` e `t.responder(minha_llm)`. Com `juntar=True`, as perguntas que leem o mesmo vão numa
+   chamada só; `t.comparar(minha_llm)` mostra antes se a resposta muda (D-268).
+6. `trabalho planilha revisao_acme --entregar` faz o Excel e guarda a cópia do que foi entregue.
 
 Sem terminal, pelo MCP: `trabalho(nome=..., ver="respostas")` dá as perguntas da vez; leia com `ler_documento`, `andamentos_processo` ou
 `ficha_processo` e devolva em `respostas`, com a `marca` que veio.
@@ -548,7 +546,10 @@ uv run "$URL/datalake.py" ligar
 
 Depois, na pasta: `uv run .datalake/datalake.py olhar`, corrija `.datalake/plano.json`, `previa`, `enviar` e, com o sim da
 pessoa, `enviar --confirmado`. `situacao` diz o destino de cada arquivo e `desfazer` tira o que foi. As instruções
-completas ficam em `.datalake/LEIA.md`.
+completas ficam em `.datalake/LEIA.md`. Os documentos estão num storage? `olhar --endereco https://...` põe o link de cada um na ficha.
+
+A pasta ligada serve a tudo o que se faz na máquina: `capturar`, `coletar`, `parsers` e `trabalho` são comandos do mesmo programa, com o
+mesmo acesso (D-267).
 
 Pasta grande demora: o programa respeita o limite por minuto e pode ser interrompido. Rode `enviar --confirmado` de novo, e ele
 segue de onde parou. O serviço mudou de versão? `ligar` outra vez baixa os programas novos.
@@ -565,7 +566,7 @@ O serviço guarda e entrega o script; quem roda é você, na sua máquina, com o
 
 ```bash
 curl -s "$URL/v1/coletores/datajud/codigo" -H "$AUTH" -o datajud.py
-uv run datajud.py 0801234-12.2024.8.20.0001 --enviar
+uv run datajud.py 0801234-12.2024.8.20.0001
 ```
 
 2. Falta uma variável? Quem usa a põe no `.env` da máquina. Não peça nem cole o valor na conversa.
@@ -575,26 +576,28 @@ uv run datajud.py 0801234-12.2024.8.20.0001 --enviar
    Para ele atender pedidos, diga `pecas` e `comando`. Código com segredo escrito é recusado.
 5. Salvo por `ia`, fica em rascunho até o curador aprovar. `decidir_versao` aprova, recusa ou volta a uma
    das cinco últimas versões.
-6. `--enviar` entrega à esteira. Se a resposta trouxer `aviso`, há outra versão em uso: baixe de novo.
+6. O coletor só captura: escreve uma linha em JSON por captura, com `entidade`, `fonte`, `tipo` e `conteudo` (D-267). Ou, de um
+   PDF que baixou, `{"entidade": "CNJ", "pdf": "caminho.pdf", "peca": "documento", "nome": "Contestação"}`: vai o texto.
+7. Para o serviço receber, rode pelo programa, na pasta ligada (receita `pasta`). Ele lê o `.env` e cuida do ritmo e da entrega:
+
+```bash
+uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
+```
+
    Formato que nenhum parser conhece fica em pendência (receita `formato-novo`).
 
 ## `capturar` — O que falta capturar, com o comando pronto
 
-O caminho curto: `captura.py` busca a lista, baixa os scripts em uso, roda, guarda cada captura no disco e
-entrega. Se cair no meio, rode de novo: continua de onde parou (D-134).
+Na pasta ligada (receita `pasta`), o programa busca a lista, baixa os coletores em uso, roda, guarda cada captura no
+disco e entrega. Se cair no meio, rode de novo: continua de onde parou (D-134).
 
 ```bash
-curl -sO "$URL/captura.py"
-uv run captura.py --conferir     # só mostra o que faria
-uv run captura.py
+uv run .datalake/datalake.py capturar --conferir     # só mostra o que faria
+uv run .datalake/datalake.py capturar
 ```
 
-Já tem capturas numa pasta (HTML, JSON, JSONL, CSV, PDF)? `uv run captura.py importar PASTA` mostra o
-que reconheceu; com `--enviar`, entrega. Do PDF vai o texto, lido na sua máquina: o número do processo
-vem do nome do arquivo ou da pasta, e `--endereco URL` guarda onde o PDF está. O coletor que baixa um
-PDF imprime `{"entidade": "CNJ", "pdf": "caminho.pdf", "peca": "documento", "nome": "Contestação"}`.
-
-No Jupyter: `from captura import coletar, entregar`.
+Já tem as capturas numa pasta (HTML, JSON, CSV, PDF)? É a receita `pasta`. No Jupyter, com `.datalake` no `sys.path`:
+`from captura import coletar, entregar`.
 
 Passo a passo, sem o programa:
 
@@ -604,8 +607,8 @@ Passo a passo, sem o programa:
 curl -s "$URL/v1/pedidos/a-capturar?peca=movimentos" -H "$AUTH"
 ```
 
-2. Baixe cada coletor citado e rode os comandos na sua máquina. Com `--enviar`, o pedido fecha quando a
-   captura chega.
+2. Baixe cada coletor citado, rode os comandos e entregue a saída em `POST /v1/brutos:lote`. O pedido fecha quando a
+   captura chega; a busca de uma vigia, com `POST /v1/vigias/{id}/achados`.
 3. Para muitos processos, divida a lista entre poucas tarefas ao mesmo tempo e respeite o limite da fonte
    (está no roteiro dela). Capturar de novo o mesmo conteúdo não duplica.
 4. O que aparece em "sem coletor" espera um script que declare trazer aquela peça.
@@ -619,7 +622,7 @@ curl -X PUT "$URL/v1/vigias" -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"alvo": "RN1234", "etiqueta": "adv_rn1234"}'
 ```
 
-2. Quando vence, a busca aparece em `capturas_pendentes` com o comando pronto. `captura.py` já a roda.
+2. Quando vence, a busca aparece em `capturas_pendentes` com o comando pronto. `datalake.py capturar` já a roda.
 3. Cada processo achado ganha a etiqueta. O que não existia entra só com o número e a origem (D-136).
 4. Busca sem coletor aparece em `buscas_sem_coletor`: salve um que declare `buscas` para aquele tipo.
 
@@ -650,7 +653,7 @@ Comandos, células de Jupyter, filtros que funcionam, limites e campos instávei
 curl -s "$URL/v1/roteiros?coletor=djen" -H "$AUTH"
 curl -X PUT "$URL/v1/roteiros/djen_por_oab" -H "$AUTH" -H 'Content-Type: application/json' -d '{
   "titulo": "Publicações de uma OAB", "coletores": ["djen"], "fonte": "djen",
-  "texto": "## Terminal\n\n    uv run djen.py --oab RN1234 --enviar\n\nSó responde no Brasil."}'
+  "texto": "## Terminal\n\n    uv run .datalake/datalake.py coletar djen --oab RN1234 --enviar\n\nSó responde no Brasil."}'
 ```
 
 No MCP, `coletores(roteiro="todos")` lista, `coletores(roteiro="djen_por_oab")` traz o texto e

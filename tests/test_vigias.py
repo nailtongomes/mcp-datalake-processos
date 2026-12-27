@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -12,7 +13,7 @@ from sqlalchemy import update
 from datalake import vigias
 from datalake.schema import vigias as tabela
 
-from .conftest import TOKENS, Cliente, cabecalho
+from .conftest import Cliente, cabecalho
 from .test_coletores import CODIGO, _modulo, _salvar, sem_env  # noqa: F401
 from .test_mcp import _ferramenta
 
@@ -73,7 +74,7 @@ def test_a_busca_entra_no_que_falta_capturar(cliente: Cliente) -> None:
     assert v["por"] == "oab" and v["etiqueta"] == "carteira_teste" and v["coletores"] == ["djen"]
     d = _pendentes(cliente)
     assert d["total"] == 0 and [b["comando"] for b in d["buscas"]] == [
-        f"uv run djen.py --oab RN1234 --desde 2026-01-10 --vigia {v['id']} --enviar"
+        "uv run djen.py --oab RN1234 --desde 2026-01-10"
     ]
     assert _pendentes(cliente, "?peca=movimentos")["buscas"] == []
     texto = _ferramenta(cliente, "robo", "capturas_pendentes")
@@ -204,11 +205,9 @@ def test_pelo_mcp(cliente: Cliente) -> None:
 
 
 def test_o_djen_conta_a_vigia_o_que_achou(
-    cliente: Cliente,
-    monkeypatch: pytest.MonkeyPatch,
-    sem_env: None,  # noqa: F811
+    cliente: Cliente, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """O script de verdade contra o serviço de verdade; só o diário é falso."""
+    """O script de verdade e o que o programa faz com a saída dele; só o diário é falso."""
     codigo = _vigiar(cliente).json()["id"]
     publicacao = {
         "id": 1,
@@ -220,19 +219,16 @@ def test_o_djen_conta_a_vigia_o_que_achou(
     }
 
     def rede(r: httpx.Request) -> httpx.Response:
-        if r.url.host == "comunicaapi.pje.jus.br":
-            assert r.url.params["numeroOab"] == "1234"
-            return httpx.Response(200, json={"items": [publicacao]})
-        s = cliente.http.request(
-            r.method, r.url.path, content=r.read(), headers=dict(r.headers.items())
-        )
-        return httpx.Response(s.status_code, content=s.content)
+        assert r.url.params["numeroOab"] == "1234"
+        return httpx.Response(200, json={"items": [publicacao]})
 
-    monkeypatch.setenv("DATALAKE_URL", "https://datalake.exemplo")
-    monkeypatch.setenv("DATALAKE_TOKEN", TOKENS["robo"])
-    argumentos = ["--oab", "RN1234", "--vigia", str(codigo), "--enviar"]
     http = httpx.Client(transport=httpx.MockTransport(rede))
-    assert _modulo("djen").main(argumentos, http) == 0
+    assert _modulo("djen").main(["--oab", "RN1234"], http) == 0
+    itens = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert cliente.post("/v1/brutos:lote", "robo", json={"itens": itens}).is_success
+    corpo = {"coletor": "djen@5", "numeros": [i["entidade"] for i in itens]}
+    r = cliente.post(f"/v1/vigias/{codigo}/achados", "robo", json=corpo)
+    assert r.status_code == 200, r.text
     cliente.processar()
     nota = cliente.get(f"/v1/entidades/{A}", "ia").json()
     assert nota["etiquetas"] == ["carteira_teste"] and "djen" in nota["fontes"]

@@ -1,5 +1,5 @@
 """Pedir e receber numa chamada (D-115), o que falta e a ficha simples (D-116), manter atualizado
-(D-117) e o robô modelo."""
+(D-117)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,16 +21,6 @@ from datalake.api.auth import (
     LEITURAS_COMPARTILHADAS,
 )
 from datalake.api.consumir import Datalake
-from datalake.api.robo import (
-    Inexistente,
-    NaoEncontrado,
-    Pagina,
-    Pdf,
-    Robo,
-    SemAcesso,
-    capturar,
-)
-from datalake.api.robo import main as robo_main
 from datalake.atendimento import Presenca
 from datalake.config import Settings
 from datalake.db import migrate
@@ -41,7 +29,7 @@ from datalake.schema import pedidos as fila
 from datalake.servicos import Servicos
 from datalake.simples import ficha_simples
 
-from .conftest import TOKENS, Cliente, cabecalho, desfazer_ate_0027
+from .conftest import Cliente, cabecalho, desfazer_ate_0027
 from .test_agentes import _conflito
 from .test_autonomia import _cnj, chamar, responder
 from .test_compartilhamentos import FILA, headers
@@ -686,7 +674,7 @@ def test_contrato_so_tem_o_que_o_cliente_pode(cliente: Cliente) -> None:
     )
     assert "/openapi-cliente.json" in cliente.http.get("/docs/cliente").text
     assert "/docs/cliente" in cliente.http.get("/llms.txt").text
-    assert cliente.http.get("/robo.py").text.startswith("# /// script")
+    assert cliente.http.get("/robo.py").status_code == 404
 
 
 def test_consumir_obtem(cliente: Cliente) -> None:
@@ -694,97 +682,6 @@ def test_consumir_obtem(cliente: Cliente) -> None:
     with Datalake("", emitir(cliente, pedidos="direto")["token"], http=cliente.http) as d:
         r = d.obter([CNJ, FORA], ["capa"], max_dias=30)
     assert r["contagem"] == {"pronto": 1, "capturando": 1}
-
-
-# --- Robô modelo ------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def robo(cliente: Cliente) -> Callable[..., Robo]:
-    _base(cliente)
-
-    def criar(captura: Any) -> Robo:
-        return Robo("", TOKENS["robo"], "tjrn-1g-pje", captura, http=cliente.http)
-
-    return criar
-
-
-def test_robo_modelo_do_pedido_a_ficha(cliente: Cliente, robo: Callable[..., Robo]) -> None:
-    h = headers(emitir(cliente, pedidos="direto"))
-    obter_(cliente, h, FORA, pecas=["dados", "copia_integral"])
-    chamadas = []
-
-    def captura(numero: str, pecas: list[str], acessos: list[Any]) -> list[Pagina | Pdf]:
-        chamadas.append((numero, sorted(pecas)))
-        return [
-            Pagina("capa", HTML.replace(CNJ, numero), origem="https://exemplo.test/p"),
-            Pdf("copia_integral", "https://exemplo.test/copia.pdf", paginas=12),
-        ]
-
-    r = robo(captura)
-    assert r.uma_volta()
-    # Uma visita por processo, com todas as peças dele.
-    assert chamadas == [(FORA, ["capa", "copia_integral", "movimentos"])]
-    cliente.processar()
-    item = um(cliente, h, FORA, pecas=["capa", "copia_integral"])
-    assert item["situacao"] == "pronto" and item["ficha"]["arquivos"][0]["paginas"] == 12
-
-
-@pytest.mark.parametrize(
-    ("erro", "dito"),
-    [(SemAcesso("segredo"), "sem acesso"), (Inexistente(), "não existe")],
-)
-def test_robo_modelo_diz_por_que_nao_deu(
-    cliente: Cliente, robo: Callable[..., Robo], erro: Exception, dito: str
-) -> None:
-    h = headers(emitir(cliente, pedidos="direto"))
-    um(cliente, h, FORA, pecas=["peticao_inicial"])
-
-    def captura(*_: Any) -> list[Any]:
-        raise erro
-
-    assert robo(captura).uma_volta()
-    assert dito in um(cliente, h, FORA, pecas=["peticao_inicial"])["pedidos"][0]["motivo"]
-
-
-def test_robo_modelo_erro_devolve_a_fila(cliente: Cliente, robo: Callable[..., Robo]) -> None:
-    h = headers(emitir(cliente, pedidos="direto"))
-    um(cliente, h, FORA, pecas=["capa"])
-
-    def cai(*_: Any) -> list[Any]:
-        raise TimeoutError("o tribunal não respondeu")
-
-    assert not robo(cai).uma_volta()  # False: o laço faz uma pausa antes de insistir
-    assert um(cliente, h, FORA, pecas=["capa"])["situacao"] == "capturando"
-
-    def some(*_: Any) -> list[Any]:
-        raise NaoEncontrado
-
-    assert robo(some).uma_volta()
-
-
-def test_robo_modelo_por_pasta(cliente: Cliente, robo: Callable[..., Robo], tmp_path: Path) -> None:
-    h = headers(emitir(cliente, pedidos="direto"))
-    um(cliente, h, FORA, pecas=["capa"])
-    pasta = tmp_path / "capturas"
-    pasta.mkdir()
-    (pasta / f"{FORA}.capa.html").write_text(HTML.replace(CNJ, FORA), "utf-8")
-    (pasta / "leia-me.txt").write_text("não é captura", "utf-8")
-    r = robo(capturar)
-    assert r.da_pasta(pasta) == 1 and r.da_pasta(pasta) == 0
-    assert (pasta / "leia-me.txt").exists() and (pasta / "enviados").is_dir()
-    cliente.processar()
-    assert um(cliente, h, FORA, pecas=["capa"])["situacao"] == "pronto"
-
-
-def test_robo_modelo_nao_prende_pedidos_sem_captura(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    argumentos = ["https://exemplo.test", "--sistema", "tjrn-1g-pje"]
-    monkeypatch.delenv("DATALAKE_TOKEN", raising=False)
-    assert robo_main(argumentos) == 1 and "DATALAKE_TOKEN" in capsys.readouterr().err
-    monkeypatch.setenv("DATALAKE_TOKEN", TOKENS["robo"])
-    assert robo_main(argumentos) == 1 and "capturar" in capsys.readouterr().err
 
 
 # --- Pedir só o que falta, e o painel ----------------------------------------------------------

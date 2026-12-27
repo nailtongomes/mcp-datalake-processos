@@ -230,9 +230,10 @@ def com_dados(texto: str, conteudo: Any) -> CallToolResult:
 REPOSITORIO = "https://github.com/nailtongomes/mcp-datalake-processos"
 COMO_USAR = f"""\
 Código de um: consultar_script(nome="...").
-Para ler na máquina da pessoa, sem mandar nem gravar nada aqui: baixe /parsers.py deste serviço, com
-DATALAKE_URL e DATALAKE_TOKEN no .env da pasta. uv run parsers.py ler ARQUIVO_OU_PASTA; no Jupyter,
-from parsers import Parsers; Parsers().ler("pagina.html"). Melhorou? parsers.py comparar e propor.
+Para ler na máquina da pessoa, sem mandar nem gravar nada aqui: ela liga a pasta com o /datalake.py
+deste serviço (uv run ENDEREÇO/datalake.py ligar) e roda uv run .datalake/datalake.py parsers ler
+ARQUIVO_OU_PASTA; no Jupyter, com .datalake no sys.path, from parsers import Parsers;
+Parsers().ler("pagina.html"). Melhorou? parsers comparar e parsers propor.
 Passo a passo e caderno pronto: {REPOSITORIO}/tree/main/examples/parsers"""
 
 

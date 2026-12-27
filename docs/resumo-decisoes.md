@@ -76,9 +76,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
 - Manter atualizado é uma regra por processo ou etiqueta (D-117). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
-- O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128).
+- O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
-- O pedido já vem com o comando. Um programa só captura, importa e conserta na máquina da pessoa (D-131, D-134, D-186).
+- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho (D-131, D-134, D-186, D-267).
 - O programa registra o enviado numa linha por captura e espera quando o serviço pede (D-206, D-207).
 - Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
 
@@ -109,6 +109,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A lista, as perguntas, as respostas e as entregas ficam guardadas. A resposta vale em outro trabalho enquanto a pergunta e o que ela leu não mudarem (D-264).
 - Resposta é da equipe; o cliente recebe a planilha. Só a pergunta com `na_ficha` vira anotação (D-264).
 - Script e IA respondem na máquina de quem trabalha, com o trecho conferido. O serviço diz o que falta e guarda (D-265).
+- Perguntas que leem o mesmo podem ir numa chamada, se a pessoa quiser e tiver comparado. O texto se relê só quando muda (D-268).
 
 ## Saídas
 
@@ -147,7 +148,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 - SQLite em WAL, gravações em fila, esquema só por migração inteira (D-02, D-03, D-225).
 - O corpo antigo vai para o arquivo frio, e versões velhas podem ser podadas (D-05, D-26, D-68, D-69).
-- JSON grande fica compactado e no fim da linha; o que se conta tem índice, conferido por teste (D-47, D-189, D-210, D-222).
+- JSON grande fica compactado, a ficha após 14 dias parada, e no fim da linha; o que se conta tem índice, conferido por teste (D-47, D-189, D-210, D-222, D-269).
 - Quem espera resposta passa na frente do trabalho de fundo, que grava em lotes (D-180, D-200, D-208, D-231).
 - Leitura pesada vai uma de cada vez (D-190, D-198).
 - Sugestão de desempenho vem com a medida (D-222, D-237).
