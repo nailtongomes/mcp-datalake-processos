@@ -2,6 +2,41 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.47.0 • O próximo pedido do cliente começa do que já existe
+
+Decisões: D-264 e D-265.
+
+O cliente manda uma lista de processos e perguntas. Agora a lista, as perguntas, as respostas e a planilha ficam guardadas, e o serviço
+diz o que dá para aproveitar antes de você capturar ou perguntar de novo.
+
+### Para você e para a sua IA
+
+- **Trabalho:** `uv run trabalho.py abrir revisao_acme --lista lista.xlsx --perguntas perguntas.json` responde quantos processos estão em dia,
+  quantas respostas já existem e o que falta buscar.
+- **Perguntas guardadas:** o texto, o tipo de resposta e o que precisa ser lido. Em outro cliente, use pelo nome; o que já foi respondido
+  sobre aquele processo vem pronto.
+- **Responder na sua máquina**, com um script, no Jupyter com a IA que você quiser, ou pelo Claude Code lendo a pasta. Vai sempre o trecho que
+  comprova, e trecho que não está no processo derruba a confiança. Parou no meio? Continua de onde parou.
+- **Prompts em sequência:** uma pergunta usa a resposta da outra. Mudou o terceiro prompt, só ele e os seguintes são refeitos.
+- **Excel pronto**, com os nomes de coluna do cliente, a comprovação e, da segunda entrega em diante, o que mudou. A cópia do que foi entregue fica guardada.
+- **Refazer:** abra com o mesmo nome. Só volta para a fila o processo que mudou.
+- **No MCP:** `trabalho`, uma ferramenta só. [Passo a passo e caderno](../examples/trabalho/README.md).
+
+### No painel
+
+- **Hoje › Pedidos › Trabalhos** mostra cada trabalho, o próximo passo, as entregas e as perguntas guardadas, e baixa as planilhas em CSV.
+
+### O que muda para quem já usava
+
+- As respostas são da equipe. O cliente recebe a planilha que você manda; nada aparece no acesso dele.
+- No MCP, `definir_formato` e `meu_formato` aparecem em `/mcp?perfil=completo`, e não mais na curadoria.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.46.0 • Os parsers no seu Jupyter
 
 Decisões: D-262 e D-263.

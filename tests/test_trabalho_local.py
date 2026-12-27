@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -243,3 +245,29 @@ def test_o_servico_entrega_o_programa(cliente: Cliente) -> None:
     assert "/trabalho.py" in cliente.http.get("/llms.txt").text
     assert set(re.findall(r"import (captura)", corpo.text)) == {"captura"} and captura
     assert INICIAL
+
+
+def test_o_caderno_de_exemplo_roda(maquina: Cliente, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Roda as células como estão, menos a que instala, a que baixa e a que chama a IA de fora."""
+    com_inicial(maquina, A)
+    exemplos = Path(__file__).parent.parent / "examples" / "trabalho"
+    shutil.copytree(exemplos, ".", dirs_exist_ok=True)
+    monkeypatch.syspath_prepend(".")
+    monkeypatch.setitem(sys.modules, "trabalho", trabalho)
+    monkeypatch.setattr(captura.httpx, "Client", lambda **_: maquina.http)
+    caderno = json.loads(Path("trabalho.ipynb").read_text(encoding="utf-8"))
+    codigo = [
+        "".join(c["source"])
+        for c in caderno["cells"]
+        if c["cell_type"] == "code" and "preparo" not in c["metadata"].get("tags", [])
+    ]
+    assert not any(c.get("outputs") for c in caderno["cells"])
+    ia = Ia(
+        Qual_o_pedido={"valor": "devolver os descontos", "trecho": FRASE, "confianca": "alta"},
+        Em_qual_destas={"valor": "Desconto indevido", "trecho": FRASE, "confianca": "alta"},
+    )
+    exec("\n".join(codigo).replace("ENTREGAR = False", "ENTREGAR = True"), {"minha_llm": ia})
+    titulos, *linhas = abas(Path("acme.xlsx"))["Respostas"]
+    assert titulos[0] == "Processo" and titulos[-1] == "Tese do autor"
+    assert {x[0]: x[-1] for x in linhas} == {A: "Desconto indevido", B: None}
+    assert {x[0]: x[-3] for x in linhas} == {A: "não", B: "não"} and len(ia.prompts) == 2

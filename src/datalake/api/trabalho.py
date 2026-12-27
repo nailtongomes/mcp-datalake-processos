@@ -202,8 +202,8 @@ def _entender(saida: Any) -> Item:
         return {"valor": saida}
     r = {k: saida.get(k) for k in ("valor", "trecho", "confianca")}
     r["trecho"] = str(r["trecho"])[:4_000] if r["trecho"] else None
-    if r["confianca"] not in ("alta", "media", "baixa"):
-        r["confianca"] = {"média": "media"}.get(str(r["confianca"]).lower())
+    nivel = str(r["confianca"]).lower().replace("é", "e")
+    r["confianca"] = nivel if nivel in ("alta", "media", "baixa") else None
     return r
 
 

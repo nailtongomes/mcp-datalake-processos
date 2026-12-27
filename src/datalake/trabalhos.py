@@ -225,7 +225,7 @@ def resumo(trabalho: dict[str, Any], linhas: list[dict[str, Any]]) -> dict[str, 
     elif not trabalho["perguntas"]:
         proximo = "mande as perguntas, ou entregue só com os dados da ficha"
     elif a_capturar or any(sem_texto.values()):
-        proximo = "traga o que falta (faltam, com o_que=capturas); o resto já dá para responder"
+        proximo = "busque o que falta capturar; o resto já dá para responder"
     elif a_responder or por["espera"]:
         proximo = "responda o que falta"
     else:
@@ -566,11 +566,20 @@ async def ver(conn: AsyncConnection, nome: str) -> dict[str, Any]:
         .where(entregas.c.trabalho == nome)
         .order_by(entregas.c.numero.desc())
     )
+    entregues = [dict(x._mapping) for x in feitas]
     todas = await _guardadas(conn, trabalho["perguntas"])
+    r = resumo(trabalho, linhas)
+    ultima = max(
+        (i["resposta"].criado_em for x in linhas for i in x["perguntas"].values() if i["resposta"]),
+        default=0,
+    )
+    entregue = bool(entregues) and entregues[0]["criado_em"] >= ultima
+    if entregue and r["proximo"].startswith("tudo respondido"):
+        r["proximo"] = "tudo respondido e entregue"
     return {
         **{k: trabalho[k] for k in ("nome", "cliente", "colunas", "titulos", "dias", "encerrado")},
         "etiqueta": etiqueta(nome),
         "perguntas": [{"nome": n, **p} for n, p in todas.items()],
-        **resumo(trabalho, linhas),
-        "entregas": [dict(x._mapping) for x in feitas],
+        **r,
+        "entregas": entregues,
     }

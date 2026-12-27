@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import date
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from .carteira_sintetica import andamentos, ficha, gravar, juizado_em_recurso, numero
 from .conftest import FIXTURES, Cliente, cabecalho
+from .test_mcp import _ferramenta
 
 A, B, C, NUNCA = (numero(i) for i in (610, 611, 612, 613))
 INICIAL = (FIXTURES / "autos_peticao_inicial/caso_ocr_rodape.txt").read_text(encoding="utf-8")
@@ -177,6 +179,7 @@ def test_dado_novo_pede_so_as_respostas_que_o_leem(base: Cliente) -> None:
     assert next(x for x in antiga["linhas"] if x["numero"] == A)["houve_acordo"] == "não"
     repetida = base.post(f"{URL}/refazer/entregas", "ia").json()
     assert (repetida["entrega"], repetida["repetida"]) == (2, True)
+    assert base.get(f"{URL}/refazer", "ia").json()["proximo"] == "tudo respondido e entregue"
     assert [e["numero"] for e in base.get(f"{URL}/refazer", "ia").json()["entregas"]] == [2, 1]
 
 
@@ -296,3 +299,24 @@ def test_planilha_em_csv_abre_no_excel_sem_virar_formula(base: Cliente) -> None:
     assert base.get(f"{URL}/nenhum", "ia").status_code == 404
     abrir(base, "vazio")
     assert base.post(f"{URL}/vazio/entregas", "ia").status_code == 422
+
+
+def test_o_trabalho_inteiro_pelo_mcp(base: Cliente) -> None:
+    def usar(**args: Any) -> str:
+        return _ferramenta(base, "ia", "trabalho", **args)
+
+    com_inicial(base, A)
+    assert "houve_acordo" not in usar()
+    aberto = json.loads(usar(nome="mcp", processos=[A, NUNCA], perguntas=[ACORDO, PEDIDO]))
+    assert aberto["respostas"]["faltam"] == 2
+    assert NUNCA in usar(nome="mcp", ver="capturas")
+    (item,) = json.loads(usar(nome="mcp", ver="respostas"))["itens"]
+    respostas = [
+        {"numero": A, "pergunta": p, "valor": None, "marca": m}
+        for p, m in item["perguntas"].items()
+    ]
+    assert json.loads(usar(nome="mcp", respostas=respostas))["gravadas"] == 2
+    assert "não consta" in usar(nome="mcp", ver="planilha")
+    assert json.loads(usar(nome="mcp", entregar=True))["entrega"] == 1
+    assert json.loads(usar(nome="mcp"))["entregas"][0]["numero"] == 1
+    assert '"houve_acordo"' in usar() and "não há trabalho" in usar(nome="outro")

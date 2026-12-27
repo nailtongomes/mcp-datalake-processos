@@ -496,6 +496,46 @@ uv run parsers.py ler capturas/
 Sistema novo: ponha o sistema no nome do parser (`esaj_capa_html`) e mande um `exemplo` anonimizado.
 Caderno e passo a passo: <https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers>
 
+## `trabalho` — Responder as perguntas de um cliente sobre uma lista de processos
+
+O que já foi respondido, neste ou em outro trabalho, não se pergunta de novo enquanto o processo e a pergunta não mudarem (D-264).
+Uma pergunta: `nome` (vira a coluna), `texto` (o prompt), `tipo` (`texto`, `sim_nao`, `numero`, `data`, `opcao` com `opcoes`), `le` (`ficha`,
+`andamentos`, `inicial`, `documentos`) e `usa` (as perguntas anteriores cuja resposta entra nesta).
+
+1. Veja as perguntas guardadas, para usar pelo nome: `GET /v1/trabalhos`. MCP: `trabalho()`.
+2. Abra. Repetir muda só o que vier:
+
+```bash
+curl -s -X POST "$URL/v1/trabalhos" -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "nome": "revisao_acme", "cliente": "Acme", "processos": ["0801234-12.2024.8.20.0001"],
+  "perguntas": ["houve_acordo",
+    {"nome": "pedido", "texto": "Qual o pedido principal?", "le": ["inicial"]},
+    {"nome": "tese", "texto": "Em que tese o pedido se encaixa?", "tipo": "opcao",
+     "opcoes": ["Juros", "Dano moral"], "le": ["inicial"], "usa": ["pedido"]}]}'
+```
+
+3. Na máquina da pessoa, com `DATALAKE_URL` e `DATALAKE_TOKEN` no `.env`:
+
+```bash
+curl -s "$URL/captura.py" -o captura.py
+curl -s "$URL/trabalho.py" -o trabalho.py
+uv run trabalho.py ver revisao_acme
+uv run trabalho.py pedir revisao_acme
+uv run trabalho.py baixar revisao_acme
+```
+
+4. `baixar` põe em `trabalhos/revisao_acme/` os textos e o `a-responder.jsonl`. Leia cada processo e escreva em `respostas.jsonl`, na mesma
+   pasta, uma linha por pergunta: `{"numero": "...", "pergunta": "...", "valor": ..., "trecho": "a frase copiada", "confianca": "alta"}`.
+   Não consta? `"valor": null`. Depois, `uv run trabalho.py enviar revisao_acme`, e de novo desde `baixar` até não sobrar nada.
+5. Regra que um script resolve: um `.py` com uma função por pergunta, `def houve_acordo(caso)`, e `uv run trabalho.py rodar revisao_acme meu.py`.
+   No Jupyter: `t = Trabalho("revisao_acme")` e `t.responder(minha_llm)`.
+6. `uv run trabalho.py planilha revisao_acme --entregar` faz o Excel e guarda a cópia do que foi entregue.
+
+Sem terminal, pelo MCP: `trabalho(nome=..., ver="respostas")` dá as perguntas da vez; leia com `ler_documento`, `andamentos_processo` ou
+`ficha_processo` e devolva em `respostas`, com a `marca` que veio.
+A resposta é da equipe: cliente nenhum a vê, salvo a da pergunta com `na_ficha`, que também vira anotação.
+Caderno e passo a passo: <https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho>
+
 ## `pasta` — Mandar os arquivos de uma pasta e ajustar
 
 Com terminal na máquina da pessoa, use o programa (D-186). O código de acesso é digitado por ela, no terminal dela:
