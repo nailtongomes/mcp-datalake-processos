@@ -26,6 +26,7 @@ NOMES = {
     "datajud": "DataJud",
     "esaj": "e-SAJ",
     "projudi": "Projudi",
+    "portal": "portal próprio",
 }
 APELIDOS = {"pdpj": "jusbr", "cnj": "jusbr", "saj": "esaj", "pjetr": "pje", "comunica": "djen"}
 DIAS = 7
