@@ -205,6 +205,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         def entrar(papel: str) -> None:
             pagina.goto(url + "/ui")
             pagina.evaluate("sessionStorage.clear()")
+            # Com o código na aba, a página acima já entrou: espera as chamadas dela acabarem.
+            pagina.goto("about:blank")
             chamadas.clear()
             pagina.goto(url + "/ui")
             pagina.click("#entrar")
