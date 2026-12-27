@@ -5,28 +5,22 @@
 """DJEN (CNJ): publicações do Diário de Justiça Eletrônico Nacional, pela API pública.
 
     uv run djen.py --processo 0801234-12.2024.8.20.0001 > publicacoes.jsonl
-    uv run djen.py --oab RN1234 --desde 2026-01-01 --enviar
+    uv run djen.py --oab RN1234 --desde 2026-01-01 > publicacoes.jsonl
     uv run djen.py --parte "EMPRESA EXEMPLO LTDA" --tribunal TJRN --desde 2026-01-01
 
-Com ``--vigia N --enviar``, diz à vigia N do Datalake quais processos achou: eles ganham a
-etiqueta dela.
+A saída tem uma captura por processo. Para o Datalake receber, rode por ele:
 
-A saída tem uma captura por processo, pronta para o Datalake. ``--enviar`` entrega direto.
+    uv run .datalake/datalake.py coletar djen --oab RN1234 --desde 2026-01-01 --enviar
 
-Variáveis, só para ``--enviar`` (no ambiente ou num ``.env`` da pasta atual): DATALAKE_URL e
-DATALAKE_TOKEN (papel robo). A consulta ao DJEN não pede chave, mas o CNJ recusa (403) acesso
-de fora do Brasil: rode de uma máquina no país.
+A consulta não pede chave, mas o CNJ recusa (403) acesso de fora do Brasil: rode de uma máquina no
+país.
 """
 
 import argparse
-import hashlib
 import json
-import os
 import re
 import sys
 import time
-from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -34,16 +28,6 @@ import httpx
 API = "https://comunicaapi.pje.jus.br/api/v1/comunicacao"
 POR_PAGINA = 100
 TENTATIVAS = 4
-COLETOR = "djen"
-
-
-def ler_env(caminho: Path = Path(".env")) -> None:
-    """Põe no ambiente o que está no ``.env`` local; o que já estiver definido vale mais."""
-    if caminho.is_file():
-        for linha in caminho.read_text(encoding="utf-8").splitlines():
-            nome, igual, valor = linha.strip().removeprefix("export ").partition("=")
-            if igual and nome and not nome.startswith("#"):
-                os.environ.setdefault(nome.strip(), valor.strip().strip("\"'"))
 
 
 def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Response:
@@ -64,58 +48,6 @@ def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Respon
                 continue
         time.sleep(2**tentativa)
     raise AssertionError
-
-
-def identidade() -> str:
-    """Nome e resumo deste arquivo: o Datalake descobre a versão e avisa se houver outra em uso."""
-    try:
-        codigo = Path(__file__).read_text(encoding="utf-8").strip()
-    except (NameError, OSError):  # colado num notebook
-        return COLETOR
-    return f"{COLETOR}#{hashlib.sha256(codigo.encode()).hexdigest()[:12]}"
-
-
-def lotes(itens: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
-    """Até 250 capturas ou 20 MB por vez: pouca chamada, sem passar do teto do Datalake."""
-    lote: list[dict[str, Any]] = []
-    tamanho = 0
-    for item in itens:
-        peso = len(json.dumps(item))
-        if lote and (len(lote) == 250 or tamanho + peso > 20_000_000):
-            yield lote
-            lote, tamanho = [], 0
-        lote.append(item)
-        tamanho += peso
-    if lote:
-        yield lote
-
-
-def enviar(http: httpx.Client, itens: list[dict[str, Any]]) -> None:
-    url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
-    if not url or not token:
-        sys.exit("--enviar precisa de DATALAKE_URL e DATALAKE_TOKEN no ambiente ou no .env")
-    for lote in lotes(itens):
-        r = chamar(
-            http,
-            "POST",
-            url.rstrip("/") + "/v1/brutos:lote",
-            json={"itens": lote},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        for x in r.json()["resultados"]:
-            print(x["chave"], x["status"], x.get("erro") or x.get("aviso") or "", file=sys.stderr)
-
-
-def informar_vigia(http: httpx.Client, vigia: int, numeros: list[str]) -> None:
-    """Conta à vigia o que a busca achou, mesmo que nada: é o que diz que a busca foi feita."""
-    r = chamar(
-        http,
-        "POST",
-        f"{os.environ['DATALAKE_URL'].rstrip('/')}/v1/vigias/{vigia}/achados",
-        json={"coletor": identidade(), "numeros": numeros},
-        headers={"Authorization": f"Bearer {os.environ['DATALAKE_TOKEN']}"},
-    )
-    print(f"vigia {vigia}: {len(r.json()['novos'])} processo(s) novo(s)", file=sys.stderr)
 
 
 def buscar(http: httpx.Client, filtros: dict[str, Any], maximo: int) -> list[dict[str, Any]]:
@@ -146,7 +78,6 @@ def por_processo(itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "entidade": numero,
             "tipo": "publicacao",
             "motor": "djen",
-            "coletor": identidade(),
             "origem": API,
             "conteudo": {"status": "success", "count": len(lista), "items": lista},
         }
@@ -164,8 +95,6 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     parser.add_argument("--desde", help="disponibilizada a partir de AAAA-MM-DD")
     parser.add_argument("--ate", help="disponibilizada até AAAA-MM-DD")
     parser.add_argument("--max", type=int, default=2000, help="teto de publicações")
-    parser.add_argument("--enviar", action="store_true", help="entrega ao Datalake")
-    parser.add_argument("--vigia", type=int, help="com --enviar: a vigia que pediu a busca")
     args = parser.parse_args(argv)
     if not (args.processo or args.oab or args.advogado or args.parte):
         parser.error("informe --processo, --oab, --advogado ou --parte")
@@ -182,7 +111,6 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
         if not oab:
             parser.error("--oab no formato RN1234")
         filtros |= {"ufOab": oab[1].upper(), "numeroOab": oab[2]}
-    ler_env()
     with http or httpx.Client(timeout=60) as cliente:
         try:
             achados = buscar(cliente, {k: v for k, v in filtros.items() if v}, args.max)
@@ -192,13 +120,8 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
             raise
         itens = por_processo(achados)
         print(f"{len(achados)} publicação(ões) de {len(itens)} processo(s)", file=sys.stderr)
-        if args.enviar:
-            enviar(cliente, itens)
-            if args.vigia:
-                informar_vigia(cliente, args.vigia, [i["entidade"] for i in itens])
-        else:
-            for item in itens:
-                print(json.dumps(item, ensure_ascii=False))
+        for item in itens:
+            print(json.dumps(item, ensure_ascii=False))
     return 0
 
 

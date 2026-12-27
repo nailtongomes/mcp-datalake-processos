@@ -80,10 +80,10 @@ def extrai(item: str) -> dict: ...  # validado pelo schema do tipo
 Ao lado, `fixtures/pje_capa_html/<caso>.html` e `<caso>.esperado.json`. Os scripts podem usar a
 biblioteca padrão e o `selectolax` (`from selectolax.lexbor import LexborHTMLParser`).
 
-**O caminho curto** é `/parsers.py`, baixado do serviço: `baixar`, `testar` e `enviar` (D-179); com páginas suas, no terminal ou no
+**O caminho curto** é `datalake.py parsers`, na pasta ligada: `baixar`, `testar` e `enviar` (D-179); com páginas suas, no terminal ou no
 Jupyter, [comparar e propor](../examples/parsers/README.md) (D-262). Os casos são dados reais e não vão para o Git.
 
-Com uma pasta de arquivos, use `/datalake.py`: `consertar g1` monta o mesmo com os arquivos dela (D-186).
+Com uma pasta de arquivos, `datalake.py consertar g1` monta o mesmo com os arquivos dela (D-186).
 
 **Fluxo para um formato novo, no repositório**
 
@@ -149,8 +149,8 @@ Scripts que consultam uma fonte e rodam na sua máquina, com o seu `.env`. O ser
 entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo
 para API privada, em `src/datalake/api/coletores/`.
 
-- `uv run captura.py`, baixado do próprio serviço, roda tudo o que falta e entrega; também importa pastas e
-  funciona no Jupyter (D-134).
+- O coletor só captura e escreve JSON. `datalake.py capturar` roda tudo o que falta, com o `.env`, e entrega; `coletar`
+  faz uma consulta avulsa, também no Jupyter (D-134, D-267).
 - **Vigias** acompanham OAB, CPF, CNPJ ou nome e cadastram processo novo com a etiqueta (D-136).
 - `capturas_pendentes` diz o que falta capturar, com o script e o comando (D-131).
 - Uma versão fica em uso e as cinco últimas aprovadas ficam guardadas, para voltar (D-128).

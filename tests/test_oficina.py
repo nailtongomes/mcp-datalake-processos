@@ -247,7 +247,7 @@ def test_o_que_falta_capturar_ja_vem_com_o_comando(cliente: Cliente) -> None:
     d = cliente.get("/v1/pedidos/a-capturar", "robo").json()
     assert d["total"] == 4
     por_nome = {g["coletor"]["nome"]: g for g in d["grupos"]}
-    assert por_nome["djen"]["comandos"] == [f"uv run djen.py --processo {CNJ} --enviar"]
+    assert por_nome["djen"]["comandos"] == [f"uv run djen.py --processo {CNJ}"]
     [comando] = por_nome["datajud"]["comandos"]  # os dois numa chamada só
     assert comando.startswith("uv run datajud.py ") and CNJ in comando and OUTRO in comando
     assert [(s["peca"], s["total"]) for s in d["sem_coletor"]] == [("copia_integral", 1)]
@@ -376,7 +376,7 @@ def _saude(cliente: Cliente) -> dict[str, list[dict[str, Any]]]:
     return cliente.http.portal.call(ler)
 
 
-def test_padrao_se_identifica_sozinho(
+def test_a_versao_sai_do_resumo_do_codigo(
     cliente: Cliente,
     sem_env: pytest.MonkeyPatch,  # noqa: F811
     capsys: pytest.CaptureFixture[str],
@@ -386,7 +386,8 @@ def test_padrao_se_identifica_sozinho(
     )
     assert _modulo("djen").main(["--processo", CNJ], http) == 0
     item = json.loads(capsys.readouterr().out)
-    assert item["coletor"].startswith("djen#")
+    codigo = (coletores._PASTA / "djen.py").read_text(encoding="utf-8")
+    item["coletor"] = f"djen#{coletores.digital(codigo)}"  # como mandam os coletores antigos
     r = cliente.post("/v1/brutos:lote", "robo", json={"itens": [item]}).json()
     assert "aviso" not in r["resultados"][0]
     assert _saude(cliente)["djen"][0]["versao"] == coletores.PADRAO["djen"]["versao"]
@@ -396,7 +397,7 @@ def test_padrao_se_identifica_sozinho(
 
 ROTEIRO = {
     "titulo": "Monitorar publicações pelo caderno",
-    "texto": "## Jupyter\n\n```python\n%run djen.py --oab RN1234 --enviar\n```\n\nLimite: 100 por "
+    "texto": "## Jupyter\n\n```python\n%run djen.py --oab RN1234\n```\n\nLimite: 100 por "
     "página; fora do Brasil responde 403.",
     "coletores": ["djen", "djen_caderno"],
     "fonte": "djen",

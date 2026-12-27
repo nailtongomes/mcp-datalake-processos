@@ -2,27 +2,25 @@
 # requires-python = ">=3.12"
 # dependencies = ["httpx>=0.27,<1", "pypdf>=6,<8"]
 # ///
-"""Captura na sua máquina, com o seu IP: busca o que falta, roda os scripts e entrega.
+"""Captura na sua máquina, com o seu IP: busca o que falta, roda os coletores e entrega.
 
-    uv run captura.py                      # tudo o que falta capturar, pedidos e vigias
-    uv run captura.py --conferir           # só mostra o que faria
-    uv run captura.py --repetir 60         # de novo a cada 60 minutos
-    uv run captura.py importar PASTA       # reconhece o que você já tem; nada é enviado
-    uv run captura.py importar PASTA --enviar
+    uv run .datalake/datalake.py capturar                 # o que falta: pedidos e vigias
+    uv run .datalake/datalake.py capturar --conferir      # só mostra o que faria
+    uv run .datalake/datalake.py capturar --repetir 60    # de novo a cada 60 minutos
+    uv run .datalake/datalake.py coletar djen --oab RN1234 --desde 2026-01-01   # uma consulta
+    uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
 
-PDF também entra: o texto é lido aqui e vai junto. O número do processo sai do nome do arquivo ou
-da pasta; ``--endereco https://meu-storage/autos`` guarda também onde cada arquivo está, e
-``--so-link`` guarda só isso, sem o texto.
+No Jupyter, na pasta ligada:
 
-No Jupyter, com este arquivo ao lado do notebook:
-
+    import sys; sys.path.insert(0, ".datalake")
     from captura import coletar, entregar
     df = coletar("djen", ["0801234-12.2024.8.20.0001"])      # um DataFrame, nada é enviado
     df = coletar("djen", oab="RN1234", desde="2026-01-01")
     entregar(df)
 
-DATALAKE_URL e DATALAKE_TOKEN (papel robo ou ia) vêm do ambiente ou do ``.env`` da pasta atual,
-junto com as credenciais das APIs privadas. Só roda script que o curador pôs em uso.
+O acesso é o da pasta ligada, ou DATALAKE_URL e DATALAKE_TOKEN (papel robo ou ia) no ambiente ou no
+``.env``, onde ficam também as credenciais das APIs privadas. Só roda script que o curador pôs em
+uso. O que você já tem em arquivos vai por ``olhar`` e ``enviar``, do datalake.py.
 
 Cada captura vai para o disco antes de ser enviada: ``capturas/a-enviar`` e, entregue,
 ``capturas/enviadas``. Se cair no meio, rode de novo: o que está no disco é enviado e só o que
@@ -30,9 +28,7 @@ falta é capturado.
 """
 
 import argparse
-import ast
 import contextlib
-import csv
 import hashlib
 import json
 import os
@@ -43,7 +39,6 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -64,13 +59,9 @@ POR_COMANDO = 5  # processos por vez: o resultado chega ao disco aos poucos
 LIMITE_DO_COMANDO = 1_800  # segundos
 DESCANSO = 86_400  # o que não trouxe resultado só é tentado de novo no dia seguinte
 VALIDADE = 12 * 3_600  # no Jupyter, a mesma consulta reaproveita o que está no disco
-AMOSTRA = 20
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
-UFS = "ac al ap am ba ce df es go ma mt ms mg pa pb pr pe pi rj rn rs ro rr sc se sp to".split()  # noqa: SIM905
-SISTEMAS = ("eproc", "esaj", "projudi", "pje")
-LIDOS = {".json", ".jsonl", ".ndjson", ".html", ".htm", ".txt", ".csv", ".pdf"}
 TEXTO_MAX = 3_000_000  # caracteres por PDF: o corpo que o serviço aceita
-ANEXO_MAX = 1_500_000  # caracteres por captura: abaixo do corpo que o serviço aceita
+BUSCAS = ("oab", "nome", "cpf", "cnpj")
 IMAGEM = 25  # menos letras que isto por página, em média: é digitalizado
 
 Item = dict[str, Any]
@@ -104,11 +95,15 @@ class Servico:
     def __init__(
         self, url: str | None = None, token: str | None = None, http: httpx.Client | None = None
     ) -> None:
+        ler_env(Path(".datalake/acesso"))  # a pasta ligada pelo datalake.py
         ler_env()
         url = url or os.environ.get("DATALAKE_URL")
         token = token or os.environ.get("DATALAKE_TOKEN")
         if not url or not token:
-            raise Parar("falta DATALAKE_URL ou DATALAKE_TOKEN, no ambiente ou no .env desta pasta")
+            raise Parar(
+                "ligue esta pasta (datalake.py ligar), ou ponha DATALAKE_URL e "
+                "DATALAKE_TOKEN no .env"
+            )
         partes = urlsplit(url)
         local = partes.hostname in ("localhost", "127.0.0.1", "::1")
         if partes.scheme != "https" and not (local and partes.scheme == "http"):
@@ -291,6 +286,11 @@ def ler_pdf(caminho: str | Path) -> dict[str, Any]:
     return dados
 
 
+def titulo(nome: str) -> str:
+    """O nome do arquivo sem o número do processo: ``0801234-…_contestacao`` é ``contestacao``."""
+    return re.sub(r"[\s_-]+", " ", CNJ.sub(" ", nome)).strip()
+
+
 def _peca(nome: str) -> str:
     if re.search(r"inicial", nome, re.I):
         return "peticao_inicial"
@@ -330,68 +330,24 @@ def anexo(
     }
 
 
-def _endereco(base: str, rel: str) -> str:
-    return f"{base.rstrip('/')}/{quote(rel)}"
-
-
-def _ler_anexo(
-    caminho: Path,
-    rel: str,
-    numero: str | None,
-    endereco: str | None,
-    so_link: bool = False,
-    **dito: str | None,
-) -> Item | str:
-    """Um PDF do disco. ``dito``: a peça, o nome, o link e o id que o script informou."""
+def _anexo_do_script(item: Item) -> Item | str:
+    """O PDF que o script baixou, com o texto, ou por que não deu."""
     try:
-        lido = ler_pdf(caminho)
+        lido = ler_pdf(item["pdf"])
     except (ValueError, OSError) as exc:
         return str(exc) or type(exc).__name__
-    # O caminho diz de quem é: 0801234-…/contestacao.pdf ou 0801234-…_inicial.pdf.
-    numeros = [numero] if numero else _numeros(caminho.name) or _numeros(rel)
-    if not numeros and lido.get("texto"):
-        numeros = _numeros(lido["texto"][:3_000])
-    if len(numeros) != 1 or not numeros[0]:
-        return "ponha o número do processo no nome do arquivo ou da pasta"
-    nome = re.sub(r"[\s_-]+", " ", CNJ.sub(" ", caminho.stem)).strip()
-    link = dito.get("link")
-    if endereco and not link:
-        link = _endereco(endereco, Path(rel).as_posix())
-    if so_link:
-        lido = {k: v for k, v in lido.items() if k not in ("texto", "origem")}
-    elif not lido.get("texto") and not link:
-        return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou diga --endereco"
+    link, nome = item.get("link"), item.get("nome") or titulo(Path(item["pdf"]).stem)
+    if not lido.get("texto") and not link:
+        return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou informe o link"
+    peca = item.get("peca") or _peca(nome)
     return anexo(
-        numeros[0],
+        item["entidade"],
         lido,
-        peca=dito.get("peca") or _peca(nome),
-        nome=dito.get("nome") or nome or None,
+        peca=peca,
+        nome=nome or None,
         link=link,
-        documento=dito.get("documento"),
+        documento=item.get("documento"),
     )
-
-
-def _juntar_anexos(itens: list[Item]) -> list[Item]:
-    """Os documentos de um processo vão numa captura só, até o tamanho que o serviço aceita."""
-    saida: list[Item] = []
-    abertos: dict[str, tuple[Item, int]] = {}
-    for item in itens:
-        if item.get("tipo") != "arquivo" or item.get("fonte") != "anexo":
-            saida.append(item)
-            continue
-        [arquivo] = item["conteudo"]["arquivos"]
-        arquivo["texto"] = str(arquivo.get("texto") or "")
-        if not arquivo["texto"]:
-            del arquivo["texto"]
-        peso = len(arquivo.get("texto", ""))
-        aberto = abertos.get(item["entidade"])
-        if aberto and aberto[1] + peso <= ANEXO_MAX:
-            aberto[0]["conteudo"]["arquivos"].append(arquivo)
-            abertos[item["entidade"]] = aberto[0], aberto[1] + peso
-        else:
-            saida.append(item)
-            abertos[item["entidade"]] = item, peso
-    return saida
 
 
 # --- Rodar os scripts -----------------------------------------------------------------------
@@ -432,7 +388,7 @@ def _argumentos(comando: str, coletor: dict[str, Any], script: Path) -> list[str
     """O comando do serviço, sem passar por um terminal e sem ``--enviar``: quem entrega é este
     programa. ``None``: não roda o script pelo nome, então fica para você rodar à mão."""
     partes = shlex.split(comando)
-    if coletor["arquivo"] not in partes[:4] or partes[0] not in ("uv", "python", "python3"):
+    if coletor["arquivo"] not in partes[:6] or partes[0] not in ("uv", "python", "python3"):
         return None
     depois = partes[partes.index(coletor["arquivo"]) + 1 :]
     return [*EXECUTOR, str(script.resolve()), *(p for p in depois if p != "--enviar")]
@@ -465,8 +421,7 @@ def _rodar(argumentos: list[str], coletor: dict[str, Any]) -> tuple[list[Item], 
             continue
         if {"entidade", "pdf"} <= set(item) and "conteudo" not in item:
             # O script baixou o PDF: o texto é lido aqui.
-            dito = {k: item.get(k) for k in ("peca", "nome", "link", "documento")}
-            lido = _ler_anexo(Path(item["pdf"]), "", item["entidade"], None, **dito)
+            lido = _anexo_do_script(item)
             if isinstance(lido, str):
                 avisar(f"  {item['pdf']}: {lido}")
                 continue
@@ -579,11 +534,13 @@ def capturar(
     ritmo = Ritmo(por_minuto)
     falhas = fora = vazias = feitas = 0
     scripts: dict[tuple[str, int], Path] = {}
-    vistas: set[str] = set()  # nesta volta, nenhum comando roda duas vezes
-    while tarefas := [t for t in _tarefas(d, tentados, so) if t["comando"] not in vistas]:
+    vistas: set[tuple[str, int | None]] = set()  # nesta volta, nenhum comando roda duas vezes
+    while tarefas := [
+        t for t in _tarefas(d, tentados, so) if (t["comando"], t["vigia"]) not in vistas
+    ]:
         prontas = []
         for t in tarefas:
-            vistas.add(t["comando"])
+            vistas.add((t["comando"], t["vigia"]))
             c = t["coletor"]
             chave = (c["nome"], c["versao"])
             if chave not in scripts:
@@ -649,7 +606,7 @@ def capturar(
     return int(bool(falhas or fora))
 
 
-# --- Importar o que já existe ---------------------------------------------------------------
+# --- Números --------------------------------------------------------------------------------
 
 
 def _valido(m: re.Match[str]) -> str | None:
@@ -661,296 +618,6 @@ def _valido(m: re.Match[str]) -> str | None:
 
 def _numeros(texto: str) -> list[str]:
     return list(dict.fromkeys(n for m in CNJ.finditer(texto) if (n := _valido(m))))
-
-
-_CAMPO_DO_NUMERO = re.compile(r"(n|nr|num|numero|cnj|processo|autos|unico|judicial|entidade)+")
-
-
-def _coluna_do_numero(nome: Any) -> bool:
-    """``Processo``, ``Nº do Processo``, ``num_proc``: como quem exporta chama o número."""
-    solto = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode()
-    junto = re.sub(r"\bd[aeo]s?\b", "", solto.lower().replace("_", " "))
-    junto = re.sub(r"proc$", "processo", re.sub(r"[^a-z]", "", junto))
-    return bool(_CAMPO_DO_NUMERO.fullmatch(junto))
-
-
-def _numero_de(r: dict[str, Any]) -> str | None:
-    fonte: dict[str, Any] = r["_source"] if isinstance(r.get("_source"), dict) else r
-    processo: dict[str, Any] = fonte["processo"] if isinstance(fonte.get("processo"), dict) else {}
-    for campo in (
-        *("numeroprocessocommascara", "numeroProcesso", "numero_processo", "numero_cnj"),
-        *("numero", "cnj", "processo", "entidade", "nr_processo", "num_processo"),
-    ):
-        for onde in (fonte, processo):
-            if isinstance(v := onde.get(campo), str | int) and (achados := _numeros(str(v))):
-                return achados[0]
-    for campo, v in fonte.items():
-        if isinstance(v, str) and _coluna_do_numero(campo) and (achados := _numeros(v)):
-            return achados[0]
-    return None
-
-
-def _tribunal(numero: str) -> str | None:
-    ramo, tr = numero[16], int(numero[18:20])
-    if ramo == "8" and 1 <= tr <= len(UFS):
-        return "tjdft" if UFS[tr - 1] == "df" else f"tj{UFS[tr - 1]}"
-    return {"4": f"trf{tr}", "5": f"trt{tr}"}.get(ramo) if tr else None
-
-
-def _formato(r: dict[str, Any]) -> tuple[str, str] | None:
-    """De que fonte é este registro, pela forma que ele tem: (fonte, tipo)."""
-    if "siglaTribunal" in r and "texto" in r:
-        return "djen", "publicacao" if "numeroprocessocommascara" in r else "captura"
-    if "tramitacoes" in r or "tramitacaoAtual" in r:
-        return "jusbr", "captura"
-    fonte = r.get("_source")
-    if isinstance(fonte, dict) or ("numeroProcesso" in r and {"grau", "movimentos"} & set(r)):
-        return "datajud", "captura"
-    if isinstance(p := r.get("processo"), dict) and p.get("numero_cnj"):
-        return "jusbr", "captura"
-    if "numero_processo" in r and ("dados_processo" in r or {"partes", "movimentos"} <= set(r)):
-        return "jusbr", "captura"
-    return None
-
-
-def _registros(dados: Any) -> Iterator[tuple[dict[str, Any], str | None]]:
-    """Abre os embrulhos comuns (resposta de API, lista, dicionário por número)."""
-    if isinstance(dados, list):
-        for x in dados:
-            yield from _registros(x)
-    elif isinstance(dados, dict):
-        if isinstance(dados.get("hits"), dict | list):
-            yield from _registros(dados["hits"])
-            return
-        for embrulho in ("itens", "items"):
-            if isinstance(dados.get(embrulho), list) and _formato(dados) is None:
-                yield from _registros(dados[embrulho])
-                return
-        if dados and all(isinstance(k, str) and CNJ.fullmatch(k.strip()) for k in dados):
-            for k, v in dados.items():
-                for registro, numero in _registros(v):
-                    yield registro, numero or next(iter(_numeros(k)), None)
-            return
-        yield dados, None
-
-
-def _celula(v: str) -> Any:
-    """Célula de CSV: lista e dicionário voltam a ser o que eram antes do ``to_csv``."""
-    if v[:1] in "[{" and v[-1:] in "]}":
-        for ler in (json.loads, ast.literal_eval):
-            with contextlib.suppress(ValueError, SyntaxError, MemoryError, RecursionError):
-                return ler(v)
-    return v
-
-
-def _ler_csv(caminho: Path) -> list[dict[str, Any]]:
-    corpo = caminho.read_bytes()
-    try:
-        texto = corpo.decode("utf-8-sig")
-    except UnicodeDecodeError:  # o Excel em português salva CSV assim
-        texto = corpo.decode("cp1252", "replace")
-    csv.field_size_limit(50_000_000)
-    separador = max(",;\t|", key=texto.partition("\n")[0].count)
-    linhas = csv.DictReader(texto.splitlines(keepends=True), delimiter=separador)
-    return [{k: _celula(v) for k, v in linha.items() if k and v} for linha in linhas]
-
-
-def _ler_dados(caminho: Path) -> Any:
-    if caminho.suffix == ".csv":
-        return _ler_csv(caminho)
-    texto = caminho.read_text(encoding="utf-8-sig", errors="replace")
-    if caminho.suffix in (".jsonl", ".ndjson"):
-        return [json.loads(linha) for linha in texto.splitlines() if linha.strip()]
-    return json.loads(texto)
-
-
-def _embrulhar(fonte: str, tipo: str, registros: list[dict[str, Any]]) -> Any:
-    """Junta os registros de um processo do jeito que a fonte os entrega."""
-    if fonte == "djen":
-        return {"status": "success", "count": len(registros), "items": registros}
-    if fonte == "datajud":
-        return {"total": {"value": len(registros), "relation": "eq"}, "hits": registros}
-    return registros if len(registros) > 1 else registros[0]
-
-
-def _ler_pagina(caminho: Path, fonte: str | None, tipo: str | None) -> Item | str:
-    """Página salva. O número vem do nome do arquivo ou, se for o único, do texto."""
-    texto = caminho.read_text(encoding="utf-8", errors="replace")
-    numeros = _numeros(caminho.name) or _numeros(texto)
-    if len(numeros) != 1:
-        return "ponha o número do processo no nome do arquivo"
-    if fonte is None:
-        sistema = next(
-            (s for s in SISTEMAS if re.search(rf"(?<![a-z]){s}(?![a-z])", texto[:200_000], re.I)),
-            None,
-        )
-        tribunal = _tribunal(numeros[0])
-        if not sistema or not tribunal:
-            return "não reconheci a fonte: diga qual é com --fonte"
-        fonte = f"{tribunal}-{sistema}"
-    no_nome = re.search(r"\d{4}\.([a-z]+)\.(?:html?|txt)$", caminho.name)
-    tipo = tipo or (no_nome[1] if no_nome else "captura")
-    return {"fonte": fonte, "entidade": numeros[0], "tipo": tipo, "conteudo": texto}
-
-
-def reconhecer(
-    pasta: Path,
-    fonte: str | None = None,
-    tipo: str | None = None,
-    endereco: str | None = None,
-    so_link: bool = False,
-) -> tuple[list[Item], list[tuple[str, str]]]:
-    """O que dá para importar de uma pasta e o que ficou de fora, com o motivo."""
-    itens: list[Item] = []
-    fora: list[tuple[str, str]] = []
-    arquivos = [pasta] if pasta.is_file() else sorted(p for p in pasta.rglob("*") if p.is_file())
-    for caminho in arquivos:
-        rel = caminho.name if pasta.is_file() else str(caminho.relative_to(pasta))
-        if any(p.startswith(".") for p in Path(rel).parts):
-            continue
-        if caminho.suffix.lower() not in LIDOS:
-            fora.append(
-                (rel, f"{caminho.suffix or 'sem extensão'}: leio JSON, JSONL, HTML, CSV e PDF")
-            )
-            continue
-        quando = datetime.fromtimestamp(caminho.stat().st_mtime, UTC).isoformat(timespec="seconds")
-        if caminho.suffix.lower() == ".pdf":
-            pdf = _ler_anexo(caminho, rel, None, endereco, so_link)
-            if isinstance(pdf, str):
-                fora.append((rel, pdf))
-            else:
-                itens.append({**pdf, "capturado_em": quando, "_arquivo": rel})
-            continue
-        if caminho.suffix.lower() in (".html", ".htm", ".txt"):
-            pagina = _ler_pagina(caminho, fonte, tipo)
-            if isinstance(pagina, str):
-                fora.append((rel, pagina))
-            else:
-                itens.append({**pagina, "capturado_em": quando, "_arquivo": rel})
-            continue
-        try:
-            dados = _ler_dados(caminho)
-        except (ValueError, csv.Error) as exc:
-            fora.append((rel, f"não consegui ler: {type(exc).__name__}"))
-            continue
-        do_nome = _numeros(caminho.name)
-        grupos: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
-        motivos: Counter[str] = Counter()
-        for r, dica in _registros(dados):
-            if "conteudo" in r and ("chave" in r or {"fonte", "entidade", "tipo"} <= set(r)):
-                itens.append({"capturado_em": quando, **r, "_arquivo": rel})
-                continue
-            numero = _numero_de(r) or dica or (do_nome[0] if len(do_nome) == 1 else None)
-            forma = _formato(r)
-            if numero is None:
-                motivos["sem número de processo válido"] += 1
-            elif forma is None and fonte is None:
-                motivos["não reconheci a fonte: diga qual é com --fonte"] += 1
-            else:
-                achada = (
-                    (fonte or forma[0], tipo or forma[1]) if forma else (fonte, tipo or "captura")
-                )
-                grupos.setdefault((str(achada[0]), achada[1], numero), []).append(r)
-        fora += [(rel, f"{n} registro(s) {motivo}") for motivo, n in motivos.items()]
-        for (de, qual, numero), registros in grupos.items():
-            itens.append(
-                {
-                    "fonte": de,
-                    "entidade": numero,
-                    "tipo": qual,
-                    "capturado_em": quando,
-                    "conteudo": _embrulhar(de, qual, registros),
-                    "_arquivo": rel,
-                }
-            )
-    return _juntar_anexos(itens), fora
-
-
-def _limpo(item: Item) -> Item:
-    return {k: v for k, v in item.items() if k != "_arquivo"}
-
-
-def _rotulo(item: Item) -> str:
-    if "chave" in item:
-        fonte, _, resto = str(item["chave"]).partition(":")
-        return f"{fonte} ({resto.rpartition(':')[2]})"
-    return f"{item['fonte']} ({item['tipo']})"
-
-
-def importar(
-    servico: Servico,
-    origem: Path,
-    *,
-    pasta: Path = PASTA,
-    fonte: str | None = None,
-    tipo: str | None = None,
-    etiquetas: Iterable[str] = (),
-    enviar: bool = False,
-    endereco: str | None = None,
-    so_link: bool = False,
-) -> int:
-    """Mostra o que reconheceu e testa uma amostra no serviço. Só grava com ``enviar``."""
-    origem, pasta = Path(origem), Path(pasta)
-    if not origem.exists():
-        raise Parar(f"não achei {origem}")
-    if so_link and not endereco:
-        raise Parar("--so-link precisa de --endereco: onde os PDFs estão")
-    itens, fora = reconhecer(origem, fonte, tipo, endereco, so_link)
-    por_rotulo: dict[str, list[Item]] = defaultdict(list)
-    for item in itens:
-        if etiquetas:
-            item["etiquetas"] = sorted({*etiquetas, *(item.get("etiquetas") or [])})
-        por_rotulo[_rotulo(item)].append(item)
-    entendidas = True
-    for rotulo, lista in sorted(por_rotulo.items()):
-        passo = max(1, len(lista) // AMOSTRA)  # espalhada: o fim da pasta pode ser outro formato
-        amostra = lista[::passo][:AMOSTRA]
-        corpo = {"itens": [_limpo(i) for i in amostra]}
-        teste = _corpo(servico.chamar("POST", "/v1/testes/captura", json=corpo))
-        paginas = tipo is None and all("<" in str(i["conteudo"])[:500] for i in amostra)
-        if not teste["entendidas"] and paginas and rotulo.endswith("(captura)"):
-            # Página avulsa costuma ser a capa do processo: o parser dela atende por esse tipo.
-            corpo = {"itens": [{**_limpo(i), "tipo": "capa"} for i in amostra]}
-            capa = _corpo(servico.chamar("POST", "/v1/testes/captura", json=corpo))
-            if capa["entendidas"]:
-                teste, rotulo = capa, rotulo.replace("(captura)", "(capa)")
-                for i in lista:
-                    i["tipo"] = "capa"
-        processos = len({i.get("entidade") or i["chave"] for i in lista})
-        print(
-            f"{rotulo}: {len(lista)} captura(s) de {processos} processo(s); "
-            f"o serviço entende {teste['entendidas']} de {teste['total']} testadas"
-        )
-        for item, x in zip(amostra, teste["itens"], strict=True):
-            if not x["entendida"]:
-                entendidas = False
-                print(f"  {item['_arquivo']}: {x.get('dica') or x['motivo']}")
-                if x.get("erro"):
-                    print(f"    {str(x['erro'])[:300]}")
-    pdfs = [i["conteudo"] for i in itens if i.get("fonte") == "anexo"]
-    if endereco and pdfs:
-        print(f"Confira se este link abre: {(pdfs[0].get('arquivos') or pdfs)[0].get('local')}")
-    if fora:
-        print(f"Ficam de fora ({len(fora)}):")
-        for arquivo, motivo in fora[:20]:
-            print(f"  {arquivo}: {motivo}")
-        if len(fora) > 20:
-            print(f"  e mais {len(fora) - 20}")
-    if not itens:
-        print("Nada para importar.")
-        return 1
-    if not enviar:
-        print("Nada foi enviado. Para enviar, repita com --enviar.")
-        if not entendidas:
-            print("O que o serviço não entende vira pendência, e a captura fica guardada.")
-        return 0
-    _preparar(pasta)
-    limpos = [_limpo(i) for i in itens]
-    for n in range(0, len(limpos), POR_ARQUIVO):
-        _guardar(pasta, limpos[n : n + POR_ARQUIVO], "importado")
-    total = _entregar_pendentes(servico, pasta)
-    print("Entregue: " + ", ".join(f"{n} {s}" for s, n in total.most_common()))
-    return int(bool(total["recusada"]))
 
 
 # --- Jupyter --------------------------------------------------------------------------------
@@ -990,7 +657,7 @@ def _comandos(
     return [_preencher(modelo, {"numero": n}) for n in numeros]
 
 
-def coletar(
+def _coletar(
     nome: str,
     numeros: Iterable[str] | str | None = None,
     *,
@@ -1002,15 +669,7 @@ def coletar(
     pasta: Path = PASTA,
     servico: Servico | None = None,
     **busca: str,
-) -> Any:
-    """Roda um coletor do Datalake aqui e devolve um DataFrame, uma linha por captura.
-
-    ``numeros``, ou uma busca: ``oab="RN1234"``, ``nome="..."``, ``cpf=...``, ``cnpj=...``. Nada é
-    enviado sem ``enviar=True`` (ou ``entregar(df)`` depois). O resultado fica no disco: repetir
-    a mesma consulta nas 12 horas seguintes não consulta a fonte outra vez, a não ser com
-    ``novo=True``. Uma publicação do DJEN por linha:
-    ``pd.json_normalize(df.conteudo.str["items"].explode())``.
-    """
+) -> list[Item]:
     servico = servico or Servico()
     pasta = Path(pasta)
     _preparar(pasta)
@@ -1045,7 +704,19 @@ def coletar(
                 avisar(f"{nome}: {erro}")
     if enviar and todos:
         entregar(todos, pasta=pasta, servico=servico)
-    return _tabela(todos)
+    return todos
+
+
+def coletar(nome: str, numeros: Iterable[str] | str | None = None, **opcoes: Any) -> Any:
+    """Roda um coletor do Datalake aqui e devolve um DataFrame, uma linha por captura.
+
+    ``numeros``, ou uma busca: ``oab="RN1234"``, ``nome="..."``, ``cpf=...``, ``cnpj=...``, com
+    ``desde="2026-01-01"``. Nada é enviado sem ``enviar=True`` (ou ``entregar(df)`` depois). O
+    resultado fica no disco: repetir a mesma consulta nas 12 horas seguintes não consulta a fonte
+    outra vez, a não ser com ``novo=True``. ``paralelo=3`` e ``por_minuto=60`` são o ritmo. Uma
+    publicação do DJEN por linha: ``pd.json_normalize(df.conteudo.str["items"].explode())``.
+    """
+    return _tabela(_coletar(nome, numeros, **opcoes))
 
 
 def _tabela(itens: list[Item]) -> Any:
@@ -1077,13 +748,13 @@ def entregar(dados: Any, *, pasta: Path = PASTA, servico: Servico | None = None)
 def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
     parser.add_argument("--url", help="padrão: DATALAKE_URL")
     parser.add_argument("--pasta", type=Path, default=PASTA, help="onde guardar (capturas)")
-    if acao == "importar":
-        parser.add_argument("origem", type=Path, help="pasta ou arquivo com o que você já tem")
-        parser.add_argument("--fonte", help="de onde veio, quando não der para reconhecer")
-        parser.add_argument("--tipo", help="captura (padrão), capa, movimentacao, publicacao...")
-        parser.add_argument("--etiqueta", action="append", default=[], help="pode repetir")
-        parser.add_argument("--endereco", metavar="URL", help="onde os PDFs desta pasta estão")
-        parser.add_argument("--so-link", action="store_true", help="do PDF, sem o texto")
+    if acao == "coletar":
+        parser.add_argument("coletor", help="o nome no Datalake: datajud, djen...")
+        parser.add_argument("numeros", nargs="*", help="números CNJ, ou uma das buscas")
+        for por in BUSCAS:
+            parser.add_argument(f"--{por}")
+        parser.add_argument("--desde", metavar="AAAA-MM-DD")
+        parser.add_argument("--novo", action="store_true", help="consulta mesmo que já esteja aqui")
         parser.add_argument("--enviar", action="store_true", help="grava; sem isto, só mostra")
         return
     parser.add_argument("--conferir", action="store_true", help="só mostra o que faria")
@@ -1099,12 +770,19 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
 def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     fazer: Callable[[], int]
     servico = Servico(args.url, http=http)
-    if "origem" in args:
-        ditos = ("pasta", "fonte", "tipo", "enviar", "endereco", "so_link")
-        extra = {k: getattr(args, k) for k in ditos}
-        return importar(servico, args.origem, etiquetas=args.etiqueta, **extra)
-    if EXECUTOR[0] == "uv" and not args.conferir and not shutil.which("uv"):
+    if EXECUTOR[0] == "uv" and not getattr(args, "conferir", False) and not shutil.which("uv"):
         raise Parar("não achei o uv: https://docs.astral.sh/uv/getting-started/installation/")
+    if "coletor" in args:
+        ditos = ("pasta", "desde", "novo", "enviar", *(b for b in BUSCAS if getattr(args, b)))
+        extra = {k: getattr(args, k) for k in ditos}
+        try:
+            itens = _coletar(args.coletor, args.numeros or None, servico=servico, **extra)
+        except ValueError as exc:
+            raise Parar(str(exc)) from exc
+        for item in [] if args.enviar else itens:
+            print(json.dumps(item, ensure_ascii=False))
+        avisar(f"{len(itens)} captura(s)" + ("" if args.enviar else "; para gravar, --enviar"))
+        return 0
     nomes = ("pasta", "paralelo", "por_minuto", "sistema", "peca", "so", "conferir", "insistir")
     fazer = lambda: capturar(servico, **{k: getattr(args, k) for k in nomes})  # noqa: E731
     if not args.repetir:
@@ -1136,7 +814,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     parser = argparse.ArgumentParser(description="Captura na sua máquina e entrega ao Datalake.")
     acoes = parser.add_subparsers(dest="acao", required=True)
     opcoes(acoes.add_parser("capturar", help="tudo o que falta (padrão)"), "capturar")
-    opcoes(acoes.add_parser("importar", help="o que você já tem em disco"), "importar")
+    opcoes(acoes.add_parser("coletar", help="uma consulta em uma fonte"), "coletar")
     return rodar(parser.parse_args(argv), http)
 
 

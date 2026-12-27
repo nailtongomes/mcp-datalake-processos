@@ -27,7 +27,7 @@ Object.assign(OPERACAO, {
     const SITUACAO = {ignorado: (s) => `parado: a imagem já usa ${s.passa_a_valer}`, substitui: (s) => `em uso no lugar de ${s.passa_a_valer}`, so_local: () => "só existe aqui", defeito: (s) => `com defeito, fora de uso: ${s.passa_a_valer}`};
     const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
     const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
-    op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste. Para ler no seu computador sem gravar aqui: <a href="/parsers.py" download>parsers.py</a>.</p>
+    op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste. Para ler no seu computador sem gravar aqui: <code>uv run .datalake/datalake.py parsers ler pasta/</code>, na pasta que você ligou (em Agentes de IA).</p>
       ${faltam.length ? `<p class="apagado">Sistemas sem parser, com os tribunais que usam: ${esc(faltam.join(", "))}.</p>` : ""}
       ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
       ${locais.scripts.length ? `<details ${locais.scripts.some((s) => ["ignorado", "defeito"].includes(s.situacao)) ? "open" : ""}><summary>Scripts locais (${locais.scripts.length})</summary>${locais.scripts.map((s) => `<div class="campo"><span><b>${esc(s.script)}</b>${s.versao ? ` v${s.versao}` : ""}</span><span>${esc(SITUACAO[s.situacao](s))}${s.disputa.length ? `; disputa o layout com ${esc(s.disputa.join(", "))}` : ""} ${eu.papel === "curador" ? `<button class="mini" data-arquivar="${esc(s.script)}">Arquivar</button>` : ""}</span></div>`).join("")}</details>` : ""}
@@ -84,7 +84,7 @@ Object.assign(OPERACAO, {
     const curador = eu.papel === "curador";
     const {coletores} = await api("/v1/coletores");
     op(`<p class="apagado">Scripts que buscam dados e rodam na sua máquina, com o seu .env. Seu agente pede pela ferramenta <code>coletores</code>. O serviço não os executa.
-        Para rodar tudo o que falta de uma vez, baixe <a href="/captura.py" download>captura.py</a> e rode <code>uv run captura.py</code>.</p>
+        Para rodar e entregar tudo o que falta: <code>uv run .datalake/datalake.py capturar</code>, na pasta que você ligou (em Agentes de IA).</p>
       <div class="filtros"><button class="primario" id="colNovo">Novo coletor</button></div>
       ${coletores.map((c) => `<div class="grupo" data-coletor="${esc(c.nome)}" style="cursor:pointer"><b>${esc(c.nome)}</b> v${c.versao} <span class="chip">${c.acesso === "publica" ? "API pública" : "API privada"}</span>${c.origem === "padrao" ? ' <span class="chip">padrão</span>' : ""}${c.rascunho ? ` <span class="chip conflito">rascunho v${c.rascunho}</span>` : ""}
         <div class="apagado">${esc(c.descricao)}</div>${c.saude ? `<div>${saudeHtml(c.saude)}</div>` : ""}</div>`).join("")}`);
@@ -97,12 +97,12 @@ Object.assign(OPERACAO, {
         <label style="display:block;margin-top:8px">O que busca e de onde<br><input id="colDescricao" style="width:100%" value="${esc(c?.descricao || "")}"></label>
         <div class="filtros" style="margin-top:8px"><select id="colAcesso"><option value="publica">API pública</option><option value="privada" ${c?.acesso === "privada" ? "selected" : ""}>API privada (credencial no .env)</option></select>
           <input id="colFonte" placeholder="fonte (ex.: datajud)" value="${esc(c?.fonte || "")}"></div>
-        <label>Como rodar<br><input id="colUso" style="width:100%" value="${esc(c?.uso || "")}" placeholder="uv run minha_api.py NUMERO --enviar"></label>
+        <label>Como rodar<br><input id="colUso" style="width:100%" value="${esc(c?.uso || "")}" placeholder="uv run minha_api.py NUMERO"></label>
         <details style="margin-top:8px" ${c?.pecas?.length || c?.buscas ? "open" : ""}><summary>Atender pedidos de captura e vigias</summary>
           <label style="display:block;margin-top:8px">Peças que ele traz<br><input id="colPecas" style="width:100%" value="${esc((c?.pecas || []).join(", "))}" placeholder="capa, movimentos, publicacoes, documentos, peticao_inicial"></label>
-          <label style="display:block;margin-top:8px">Comando para um pedido<br><input id="colComando" style="width:100%" value="${esc(c?.comando || "")}" placeholder="uv run minha_api.py {numero} --enviar"></label>
+          <label style="display:block;margin-top:8px">Comando para um pedido<br><input id="colComando" style="width:100%" value="${esc(c?.comando || "")}" placeholder="uv run minha_api.py {numero}"></label>
           <label style="display:block;margin-top:8px">Só destes sistemas (vazio: qualquer um)<br><input id="colSistemas" style="width:100%" value="${esc((c?.sistemas || []).join(", "))}" placeholder="tjrn-1g-pje"></label>
-          <fieldset style="margin-top:8px"><legend>Comando para uma vigia (vazio: não busca assim)</legend>${BUSCAS.map((b) => `<label style="display:block;margin-top:4px">${b.toUpperCase()}<br><input data-busca="${b}" style="width:100%" value="${esc(c?.buscas?.[b] || "")}" placeholder="uv run minha_api.py --${b} {valor} --desde {desde} --vigia {vigia} --enviar"></label>`).join("")}</fieldset></details>
+          <fieldset style="margin-top:8px"><legend>Comando para uma vigia (vazio: não busca assim)</legend>${BUSCAS.map((b) => `<label style="display:block;margin-top:4px">${b.toUpperCase()}<br><input data-busca="${b}" style="width:100%" value="${esc(c?.buscas?.[b] || "")}" placeholder="uv run minha_api.py --${b} {valor} --desde {desde}"></label>`).join("")}</fieldset></details>
         <label style="display:block;margin-top:8px">Código<br><textarea id="colCodigo" class="sql" spellcheck="false" style="min-height:320px">${esc(c?.codigo || "")}</textarea></label>
         <p class="apagado">Senha, token e chave ficam no .env da sua máquina. Código com segredo escrito é recusado.</p>
         <button class="primario" id="colSalvar">Salvar${curador ? "" : " rascunho"}</button></div>`);

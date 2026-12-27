@@ -1,6 +1,6 @@
 """O que um script resolve não precisa de IA: uma função por pergunta, com o nome dela.
 
-uv run trabalho.py rodar revisao_acme responder.py
+uv run .datalake/datalake.py trabalho rodar revisao_acme responder.py
 """
 
 import re

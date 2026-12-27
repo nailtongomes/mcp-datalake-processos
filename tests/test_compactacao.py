@@ -104,7 +104,7 @@ def test_compactada_se_le_igual(base: Cliente, settings: Settings) -> None:
     assert _formatos(settings) == ({"text"}, {"text"})
     antes = _ler_tudo(base)
 
-    assert _compactar(base, dias=89) == {"dados_compactados": 2, "fichas_compactadas": 0}
+    assert _compactar(base, dias=13) == {"dados_compactados": 2, "fichas_compactadas": 0}
     assert _compactar(base) == {"dados_compactados": 0, "fichas_compactadas": 2}
     assert _formatos(settings) == ({"blob"}, {"blob"})
     assert _ler_tudo(base) == antes

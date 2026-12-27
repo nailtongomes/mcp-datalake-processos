@@ -378,61 +378,6 @@ def test_ler_pdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, programa: str)
         captura.ler_pdf(tmp_path / "c.pdf")
 
 
-def test_importar_pdfs(
-    mundo: Any,  # noqa: F811
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    acervo = mundo.pasta / "acervo"
-    (acervo / CNJ).mkdir(parents=True)
-    (acervo / CNJ / "peticao_inicial.pdf").write_bytes(pdf(INICIAL))
-    (acervo / CNJ / "Contestação do réu.pdf").write_bytes(pdf(CONTESTACAO))
-    (acervo / f"{CNJ}.pdf").write_bytes(pdf(INICIAL, CONTESTACAO))
-    (acervo / f"{CNJ}_digitalizado.pdf").write_bytes(pdf("", ""))
-    (acervo / "solto.pdf").write_bytes(pdf(CONTESTACAO))
-    assert mundo.rodar("importar", str(acervo)) == 0
-    texto = capsys.readouterr().out
-    assert "anexo (peticao-inicial): 1 captura(s)" in texto and "entende 1 de 1" in texto
-    assert "digitalizado.pdf: é imagem" in texto and "solto.pdf: ponha o número" in texto
-    assert mundo.rodar("importar", str(acervo), "--enviar", "--endereco", "s3://autos") == 0
-    arquivos = {
-        a["id"]: a
-        for a in mundo.cliente.get(f"/v1/entidades/{CNJ}/arquivos", "ia").json()["arquivos"]
-    }
-    assert {"integral", "doc:peticao_inicial", "doc:contestacao_do_reu"} <= set(arquivos)
-    assert len(arquivos) == 4  # com o endereço, o digitalizado entra sem texto
-    assert not arquivos["doc:digitalizado"]["tem_texto"]
-    nota = mundo.ficha(CNJ)["consolidado"]["listas"]["arquivos"]
-    locais = {a["id"]: a.get("local") for a in nota}
-    assert locais["integral"] == f"s3://autos/{CNJ}.pdf"
-    assert locais["doc:contestacao_do_reu"].startswith(f"s3://autos/{CNJ}/Contesta")
-    # E o texto já dá para ler e procurar.
-    r = mundo.cliente.get("/v1/textos?q=improcedencia contesta", "ia").json()
-    assert {a["arquivo"] for a in r["itens"][0]["achados"]} == {
-        "integral",
-        "doc:contestacao_do_reu",
-    }
-
-
-def test_importar_so_o_link(
-    mundo: Any,  # noqa: F811
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    acervo = mundo.pasta / "acervo"
-    acervo.mkdir()
-    (acervo / f"{CNJ}.pdf").write_bytes(pdf(INICIAL, CONTESTACAO))
-    (acervo / f"{CNJ}_inicial.pdf").write_bytes(pdf(INICIAL))
-    with pytest.raises(captura.Parar, match="--endereco"):
-        captura.importar(None, acervo, so_link=True)  # type: ignore[arg-type]
-    onde = ("--endereco", "https://arquivos.exemplo/autos", "--so-link")
-    assert mundo.rodar("importar", str(acervo), "--enviar", *onde) == 0
-    arquivos = mundo.cliente.get(f"/v1/entidades/{CNJ}/arquivos", "ia").json()["arquivos"]
-    assert {a["peca"]: (a["link"], a["tem_texto"]) for a in arquivos} == {
-        "copia_integral": (f"https://arquivos.exemplo/autos/{CNJ}.pdf", False),
-        "peticao_inicial": (f"https://arquivos.exemplo/autos/{CNJ}_inicial.pdf", False),
-    }
-    assert "link abre: https://arquivos.exemplo/autos/" in capsys.readouterr().out
-
-
 def test_o_script_baixa_o_pdf_e_o_programa_le(tmp_path: Path) -> None:
     (tmp_path / "x.pdf").write_bytes(pdf(CONTESTACAO))
     script = tmp_path / "s.py"
@@ -448,10 +393,3 @@ def test_o_script_baixa_o_pdf_e_o_programa_le(tmp_path: Path) -> None:
     assert erro is None and item["coletor"] == "x@1" and item["tipo"] == "arquivo"
     [arquivo] = item["conteudo"]["arquivos"]
     assert arquivo["documento"] == "77" and "improcedencia" in arquivo["texto"]
-
-
-def test_muitos_pdfs_cabem_no_que_o_servico_aceita() -> None:
-    lido = {"texto": "a" * 700_000, "paginas": 200, "sha256": "0" * 64}
-    itens = [captura.anexo(CNJ, lido, peca="documento", nome=f"Doc {i}") for i in range(5)]
-    juntos = captura._juntar_anexos(itens)
-    assert [len(i["conteudo"]["arquivos"]) for i in juntos] == [2, 2, 1]

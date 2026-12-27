@@ -4,16 +4,17 @@
 # ///
 """Os parsers do Datalake na sua máquina: ler, comparar, melhorar e devolver.
 
-No terminal:
+No terminal, na pasta ligada, depois de ``uv run .datalake/datalake.py``:
 
-    uv run parsers.py lista                                  # o que há para cada sistema
-    uv run parsers.py ler pagina.html                        # ou uma pasta: uma linha por arquivo
-    uv run parsers.py copiar eproc_captura_html              # o código, para você mudar
-    uv run parsers.py comparar eproc_captura_html eproc_captura_html.py capturas/
-    uv run parsers.py propor eproc_captura_html eproc_captura_html.py capturas/ --motivo "..."
+    parsers lista                              # o que há para cada sistema
+    parsers ler pagina.html                    # ou uma pasta: uma linha por arquivo
+    parsers copiar eproc_captura_html          # o código, para você mudar
+    parsers comparar eproc_captura_html eproc_captura_html.py capturas/
+    parsers propor eproc_captura_html eproc_captura_html.py capturas/ --motivo "..."
 
-No Jupyter (``pip install httpx selectolax jsonschema``):
+No Jupyter, na mesma pasta (``pip install httpx selectolax jsonschema``):
 
+    import sys; sys.path.insert(0, ".datalake")
     from parsers import Parsers
     p = Parsers()                       # baixa só o que mudou; sem rede, usa a cópia que tem
     p.ler("pagina.html")                # ou o HTML que você acabou de capturar
@@ -26,18 +27,19 @@ de novo com os casos dele, e o curador decide.
 
 Para consertar o que o serviço já recebeu e não entendeu, com os casos dele:
 
-    uv run parsers.py baixar                    # pega a próxima tarefa de parser, só para você
-    uv run parsers.py baixar --grupo 12         # ou um grupo de capturas que ninguém entende
-    uv run parsers.py baixar --script pje_capa  # ou um parser que já existe
-    uv run parsers.py testar                    # roda o antigo e o novo em todos os casos
-    uv run parsers.py enviar                    # propõe; o curador decide
+    parsers baixar                             # pega a próxima tarefa de parser, só para você
+    parsers baixar --grupo 12                  # ou um grupo de capturas que ninguém entende
+    parsers baixar --script pje_capa           # ou um parser que já existe
+    parsers testar                             # roda o antigo e o novo em todos os casos
+    parsers enviar                             # propõe; o curador decide
 
 Fica na pasta ``reparo``: edite ``parser.py`` e deixe o resto como veio. ``casos/`` tem três tipos:
 ``pendente`` (o que ninguém entende hoje, e o novo precisa ler), ``em_uso`` (o que o antigo já lê,
 e o novo não pode piorar) e ``exemplo`` (caso aprovado).
 
-DATALAKE_URL e DATALAKE_TOKEN (papel ia, ou agente que pode ``propor``) vêm do ambiente ou do
-``.env`` da pasta atual. Os casos são dados reais: não os ponha em repositório nem em chat.
+O acesso é o da pasta ligada, ou DATALAKE_URL e DATALAKE_TOKEN (papel ia, ou agente que pode
+``propor``) no ambiente ou no ``.env``. Os casos são dados reais: não os ponha em repositório nem
+em chat.
 Os parsers baixados rodam aqui, na sua máquina, sem isolamento: são os que o curador aprovou.
 """
 
@@ -93,10 +95,14 @@ def ler_env(caminho: Path = Path(".env")) -> None:
 
 class Servico:
     def __init__(self, http: httpx.Client | None = None) -> None:
+        ler_env(Path(".datalake/acesso"))  # a pasta ligada pelo datalake.py
         ler_env()
         url, token = os.environ.get("DATALAKE_URL"), os.environ.get("DATALAKE_TOKEN")
         if not url or not token:
-            raise Parar("falta DATALAKE_URL ou DATALAKE_TOKEN, no ambiente ou no .env desta pasta")
+            raise Parar(
+                "ligue esta pasta (datalake.py ligar), ou ponha DATALAKE_URL e "
+                "DATALAKE_TOKEN no .env"
+            )
         p = urlsplit(url)
         local = p.hostname in ("localhost", "127.0.0.1", "::1")
         if p.scheme != "https" and not (local and p.scheme == "http"):
@@ -712,7 +718,9 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
                 print(f["por_que"])
             if f["mascarado"]:
                 print("Os casos vieram mascarados: datas e valores não são os verdadeiros.")
-            print(f"Edite {args.pasta}/parser.py e rode: uv run parsers.py testar")
+            print(
+                f"Edite {args.pasta}/parser.py e rode: uv run .datalake/datalake.py parsers testar"
+            )
         elif args.acao == "testar":
             r = testar(args.pasta)
             if args.json:

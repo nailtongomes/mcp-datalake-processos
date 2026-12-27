@@ -66,7 +66,7 @@ mesmo assim é descartada sozinha, com o motivo; o que foi descartado aparece na
 
 - **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA
   mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
-- **Capturar na sua máquina**, com o seu IP: baixe `/captura.py` e rode `uv run captura.py`. Ele busca o que falta e entrega.
+- **Capturar na sua máquina**, com o seu IP: na pasta ligada, `uv run .datalake/datalake.py capturar` busca o que falta e entrega.
 - **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`.
 - **Robô**: um POST por página. Veja [api.md](api.md).
 - **Manter atualizado**: em **Acompanhar**, recaptura de tempos em tempos um processo ou uma etiqueta inteira.

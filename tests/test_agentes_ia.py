@@ -13,7 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
-from datalake.api import auth, capacidades, parsers, robo
+from datalake.api import auth, capacidades, parsers
 from datalake.api.declaracao import FERRAMENTAS
 from datalake.schema import brutos, compartilhamentos, pausas, pedidos, tarefas
 
@@ -327,24 +327,6 @@ def test_os_outros_motivos(cliente: Cliente, resultado: str, estado: str, gasta:
     assert executar(cliente, select(pedidos.c.tentativas)) == [(gasta,)]
 
 
-def test_robo_modelo_para_na_primeira_queda(cliente: Cliente, capsys: Any) -> None:
-    from .conftest import TOKENS
-
-    pedir(cliente, _cnj(1), _cnj(2), _cnj(3))
-    tentados = []
-
-    def captura(numero: str, *_: Any) -> Any:
-        tentados.append(numero)
-        raise robo.ForaDoAr("503")
-
-    r = robo.Robo("http://x", TOKENS["robo"], PJE, captura, http=cliente.http)
-    assert r.uma_volta() and len(tentados) == 1
-    assert executar(cliente, select(pedidos.c.estado, pedidos.c.tentativas).distinct()) == [
-        ("aberto", 0)
-    ]
-    assert r.uma_volta() and len(tentados) == 1  # parada: nada vem
-
-
 # --- A próxima tarefa (D-178) -----------------------------------------------------------------
 
 
@@ -576,7 +558,7 @@ def test_kit_mascarado_para_quem_nao_le(cliente: Cliente) -> None:
 
 def test_o_programa_e_servido_e_explicado(cliente: Cliente) -> None:
     assert cliente.http.get("/parsers.py").text.startswith("# /// script")
-    assert "/parsers.py" in cliente.http.get("/llms.txt").text
+    assert "`parsers`: ler" in cliente.http.get("/llms.txt").text
     assert cliente.http.get("/integracoes.json").json()["parsers_locais"] == "/parsers.py"
 
 

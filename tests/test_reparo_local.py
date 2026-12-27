@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import update
 
-from datalake.api import parsers, robo
+from datalake.api import parsers
 from datalake.radar import Sanitizador
 from datalake.schema import limpos
 
@@ -16,7 +16,7 @@ from .test_esteira import CAPA, CNJ, HTML, HTML_NOVO, SCRIPT_NOVO
 from .test_mcp import OUTRO, _base, _ferramenta, _rpc
 
 
-def test_reparo_e_robo_esperam_o_minuto(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_o_programa_espera_o_minuto(monkeypatch: pytest.MonkeyPatch) -> None:
     pausas: list[float] = []
     monkeypatch.setattr(time, "sleep", pausas.append)
     monkeypatch.setenv("DATALAKE_URL", "https://dl.exemplo")
@@ -30,9 +30,7 @@ def test_reparo_e_robo_esperam_o_minuto(monkeypatch: pytest.MonkeyPatch) -> None
         )
 
     assert parsers.Servico(http()).chamar("GET", "/v1/x") == {"a": 1}
-    modelo = robo.Robo("", "r", "tjrn-1g-pje", lambda *_: [], http=http())
-    assert modelo.chamar("GET", "/v1/x") == {"a": 1}
-    assert pausas == [25] * 4
+    assert pausas == [25] * 2
 
 
 def test_fluxo_sem_parser(cliente: Cliente) -> None:

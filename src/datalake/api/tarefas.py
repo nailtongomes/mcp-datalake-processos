@@ -28,8 +28,8 @@ COMO = {
         "Não deu? devolver_tarefa com os ids e o resultado, que decide o que acontece depois.",
     ],
     PARSER: [
-        "Na sua máquina: uv run parsers.py baixar --grupo {grupo_id}, edite parser.py, "
-        "uv run parsers.py testar e uv run parsers.py enviar. O programa está em /parsers.py.",
+        "Na sua máquina, na pasta ligada por /datalake.py ligar: uv run .datalake/datalake.py "
+        "parsers baixar --grupo {grupo_id}, edite reparo/parser.py, e parsers testar e enviar.",
         "Sem terminal: escreva o parser, testar_script com um bruto_id de cada vez e "
         "propor_script com grupo_id e exemplos. O curador decide.",
         "Não dá para resolver? devolver_tarefa com a chave e o motivo.",
@@ -37,8 +37,8 @@ COMO = {
     FONTE: [
         "Compare o que as capturas trazem com o que o parser tira: ou o site mudou, ou a fonte "
         "deixou de informar.",
-        "Na sua máquina: uv run parsers.py baixar --script {script}. Sem terminal: testar_script "
-        "e propor_script.",
+        "Na sua máquina: uv run .datalake/datalake.py parsers baixar --script {script}. Sem "
+        "terminal: testar_script e propor_script.",
         "A fonte parou de informar mesmo? devolver_tarefa com a chave e o motivo.",
     ],
     LEITURA: [

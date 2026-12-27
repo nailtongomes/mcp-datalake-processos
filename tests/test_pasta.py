@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import zipfile
 from collections.abc import Callable, Iterator
@@ -22,10 +23,11 @@ import pytest
 
 from datalake.api import captura, datalake
 
-from .conftest import TOKENS, Cliente
+from .conftest import FIXTURES, TOKENS, Cliente, fixture_texto
 from .test_autonomia import _cnj
 from .test_coletores import sem_env  # noqa: F401
 from .test_esteira import CNJ, HTML
+from .test_textos import CONTESTACAO, INICIAL, pdf
 
 SEGREDO = "o-conteudo-dos-arquivos-nao-sai-daqui"
 
@@ -469,9 +471,101 @@ def test_arquivo_ruim_nao_para_a_pasta(mesa: Mesa) -> None:
     assert "1 sem número" in r
 
 
-def test_capturar_e_importar_usam_a_mesma_ligacao(mesa: Mesa) -> None:
-    (mesa.pasta / f"{_cnj(1)}.html").write_text(_html(_cnj(1)) + "<!-- PJe -->")
-    assert "Nada foi enviado" in mesa.rodar("importar", f"{_cnj(1)}.html")
+def test_o_mesmo_programa_faz_o_resto(mesa: Mesa) -> None:
+    """Um acesso só: capturar, coletar, parsers e trabalho saem do datalake.py (D-267)."""
+    assert "fora do acesso deste agente" in mesa.rodar("capturar", "--conferir", espera=2)
+    acesso = mesa.pasta / ".datalake/acesso"
+    acesso.write_text(f"DATALAKE_URL=https://datalake.exemplo\nDATALAKE_TOKEN={TOKENS['ia']}\n")
+    assert "0 comando(s)" in mesa.rodar("capturar", "--conferir")
+    assert "eproc" in mesa.rodar("parsers", "lista")
+    assert "nada" in mesa.rodar("trabalho", "ver", "nada", espera=2)
+    assert "olhar" in mesa.rodar("importar", "acervo", espera=2)
+    # O que esses comandos deixam na pasta não é documento do cliente.
+    (mesa.pasta / "trabalhos/acme").mkdir(parents=True)
+    (mesa.pasta / f"trabalhos/acme/{_cnj(1)}.txt").write_text("texto que veio do serviço")
+    mesa.rodar("olhar")
+    assert mesa.plano["grupos"] == {}
+    acesso.unlink()
+    for nome in ("DATALAKE_URL", "DATALAKE_TOKEN"):
+        os.environ.pop(nome, None)
+    assert "não está ligada" in mesa.rodar("trabalho", "listar", espera=2)
+
+
+def test_o_acervo_de_meses_de_notebook(mesa: Mesa) -> None:
+    pub = {
+        "id": 7,
+        "siglaTribunal": "TJRN",
+        "numeroprocessocommascara": _cnj(1),
+        "data_disponibilizacao": "2026-11-03",
+        "texto": "Intime-se.",
+        "tipoComunicacao": "Intimação",
+        "destinatarios": [{"nome": "FULANA", "polo": "A"}],
+    }
+    outra = {**pub, "id": 8, "numeroprocessocommascara": _cnj(2)}
+    (mesa.pasta / "djen.json").write_text(json.dumps({"items": [pub, outra]}))
+    with (mesa.pasta / "djen_df.csv").open("w", encoding="utf-8", newline="") as f:
+        linhas = [{"": 0} | pub | {"id": 9, "texto": "Arquive-se."}]  # como o to_csv grava
+        escritor = csv.DictWriter(f, list(linhas[0]))
+        escritor.writeheader()
+        escritor.writerows(linhas)
+    shutil.copy(FIXTURES / "datajud_json/caso_dois_graus.json", "datajud.json")
+    pdpj = json.loads(fixture_texto("captura_jusbr_json/caso_pdpj.json"))
+    Path("jusbr.jsonl").write_text(json.dumps(pdpj[0]) + "\n")
+    por_numero = {_cnj(3): {"b": 2}, _cnj(4): [{"b": 3}]}
+    Path("minha_api.json").write_text(json.dumps(por_numero))
+    mesa.rodar("olhar", "--etiqueta", "cliente_acervo")
+    fontes = {g["visto"]["exemplo"]: g.get("fonte") for g in mesa.plano["grupos"].values()}
+    assert fontes["djen.json"] == "djen" and fontes["datajud.json"] == "datajud"
+    assert fontes["jusbr.jsonl"] == "jusbr" and mesa.plano["etiquetas"] == ["cliente_acervo"]
+    mesa.rodar("enviar", "--confirmado")
+    nota = mesa.cliente.get(f"/v1/entidades/{_cnj(1)}").json()
+    textos = {p["texto"] for p in nota["consolidado"]["listas"]["publicacoes"]}
+    assert textos == {"Intime-se.", "Arquive-se."} and nota["etiquetas"] == ["cliente_acervo"]
+    assert "Nada novo" in mesa.rodar("enviar")
+
+
+def _arquivos(mesa: Mesa) -> dict[str, dict[str, Any]]:
+    r = mesa.cliente.get(f"/v1/entidades/{CNJ}/arquivos").json()
+    return {a["id"]: a for a in r["arquivos"]}
+
+
+def test_pdfs_com_o_endereco_de_cada_um(mesa: Mesa) -> None:
+    (mesa.pasta / CNJ).mkdir()
+    (mesa.pasta / CNJ / "peticao_inicial.pdf").write_bytes(pdf(INICIAL))
+    (mesa.pasta / CNJ / "Contestação do réu.pdf").write_bytes(pdf(CONTESTACAO))
+    (mesa.pasta / f"{CNJ}.pdf").write_bytes(pdf(INICIAL, CONTESTACAO))
+    (mesa.pasta / f"{CNJ}_digitalizado.pdf").write_bytes(pdf("", ""))
+    mesa.rodar("olhar")
+    assert "é imagem" in mesa.rodar("enviar")
+    mesa.rodar("olhar", "--endereco", "https://autos.exemplo/acme/")
+    r = mesa.rodar("enviar")
+    assert "link abre: https://autos.exemplo/acme/" in r and "é imagem" not in r
+    mesa.rodar("enviar", "--confirmado")
+    arquivos = _arquivos(mesa)
+    assert set(arquivos) == {
+        *("integral", "doc:peticao_inicial", "doc:contestacao_do_reu", "doc:digitalizado")
+    }
+    assert not arquivos["doc:digitalizado"]["tem_texto"] and arquivos["integral"]["tem_texto"]
+    assert arquivos["integral"]["link"] == f"https://autos.exemplo/acme/{CNJ}.pdf"
+    contestacao = arquivos["doc:contestacao_do_reu"]["link"]
+    assert contestacao.startswith(f"https://autos.exemplo/acme/{CNJ}/Contesta%C3%A7")
+    r = mesa.cliente.get("/v1/textos?q=improcedencia contesta", "ia").json()
+    achados = {a["arquivo"] for a in r["itens"][0]["achados"]}
+    assert achados == {"integral", "doc:contestacao_do_reu"}
+
+
+def test_so_o_link(mesa: Mesa) -> None:
+    (mesa.pasta / f"{CNJ}.pdf").write_bytes(pdf(INICIAL, CONTESTACAO))
+    (mesa.pasta / f"{CNJ}_inicial.pdf").write_bytes(pdf(INICIAL))
+    assert "--endereco" in mesa.rodar("olhar", "--so-link", espera=2)
+    mesa.rodar("olhar", "--so-link", "--endereco", "https://autos.exemplo")
+    mesa.rodar("olhar")  # de novo, sem repetir as opções: o plano as guarda
+    mesa.rodar("enviar", "--confirmado")
+    assert "corte de energia" not in "".join(c for r, c in mesa.enviado if r == "/v1/brutos:lote")
+    assert {a["peca"]: (a["link"], a["tem_texto"]) for a in _arquivos(mesa).values()} == {
+        "copia_integral": (f"https://autos.exemplo/{CNJ}.pdf", False),
+        "peticao_inicial": (f"https://autos.exemplo/{CNJ}_inicial.pdf", False),
+    }
 
 
 def test_desfeita_no_painel_pode_ir_de_novo(mesa: Mesa) -> None:

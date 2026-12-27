@@ -203,7 +203,10 @@ async def estado(
                 vale = dada is not None and dada.marca == item["marca"]
                 item["estado"] = "respondida" if vale else "rever" if dada else "falta"
             itens[pergunta] = item
-        saida.append({"numero": nome, "captura": captura[nome], "perguntas": itens})
+        # Texto que não mudou não precisa ser baixado de novo por quem responde.
+        leitura = _marca(versao.get(nome), textos.get(nome))
+        dado = {"captura": captura[nome], "versao": leitura}
+        saida.append({"numero": nome, **dado, "perguntas": itens})
     return saida
 
 
@@ -267,6 +270,7 @@ async def a_responder(
     prontas = [
         {
             "numero": x["numero"],
+            "versao": x["versao"],
             "perguntas": {
                 n: i["marca"] for n, i in x["perguntas"].items() if i["estado"] in A_RESPONDER
             },

@@ -277,7 +277,7 @@ def test_o_script_do_sistema_pelo_mcp(cliente: Cliente) -> None:
     for pedido in ("eproc", "EPROC", "tjsc-1g-eproc"):
         texto = _ferramenta(cliente, "ia", "consultar_script", sistema=pedido)
         assert f"{EPROC} v" in texto and "acertou 100.0% de 1" in texto and "pje_" not in texto
-    assert "/parsers.py" in texto and "/tree/main/examples/parsers" in texto
+    assert "datalake.py parsers ler" in texto and "/tree/main/examples/parsers" in texto
     assert "captura_jusbr_json" in _ferramenta(cliente, "ia", "consultar_script", sistema="PDPJ")
     assert "Sem parser ainda" in _ferramenta(cliente, "ia", "consultar_script", sistema="projudi")
     assert "são datajud" in _ferramenta(cliente, "ia", "consultar_script", sistema="xpto")

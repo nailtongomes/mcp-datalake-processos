@@ -2,6 +2,39 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.49.0 • Um programa só na sua máquina
+
+Decisões: D-267 a D-269.
+
+Menos peças para manter e menos texto pago à IA.
+
+### Na sua máquina
+
+- **Um programa, um acesso:** `uv run https://seu-dominio/datalake.py ligar`, uma vez por pasta. Depois, `uv run .datalake/datalake.py` faz tudo: `olhar`,
+  `previa` e `enviar` uma pasta; `capturar` o que falta; `coletar` uma consulta avulsa; `parsers` e `trabalho`. No Jupyter vale o mesmo acesso.
+- **Links dos documentos** saem do mesmo caminho da pasta: `olhar --endereco https://...`. Agora têm prévia e podem ser desfeitos.
+- **Várias perguntas numa chamada de IA:** `t.responder(minha_llm, juntar=True)` paga o texto do processo uma vez para as perguntas que leem o mesmo (em
+  oito perguntas sobre uma petição longa, 42 mil caracteres em vez de 330 mil). Não é o padrão: `t.comparar(minha_llm)` mostra antes, sem gravar, se a resposta muda.
+- **O texto é baixado uma vez** e serve a todas as etapas, enquanto o processo não mudar.
+
+### No serviço
+
+- **Ficha parada há 14 dias fica compactada** (eram 90). Lê-se igual, e a que recebe novidade volta ao normal. O banco encolhe com `datalake compactar`.
+
+### O que muda para quem já usava
+
+- **Rode `ligar` de novo** em cada pasta ligada, para baixar os programas novos.
+- `captura.py importar` saiu: use `olhar` e `enviar`. Os comandos `capturar` e `importar` saíram também do programa do servidor.
+- Os coletores `datajud`, `djen` e o modelo só capturam. Rodados sozinhos, não têm mais `--enviar`: entregue com `coletar NOME ... --enviar`. Coletor que
+  você salvou com `--enviar` no comando continua funcionando em `capturar`.
+- Saiu o robô modelo (`/robo.py`). As rotas que ele usava continuam.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.48.0 • Do PDF, só o link
 
 Decisão: D-266.
