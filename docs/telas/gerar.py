@@ -119,7 +119,17 @@ def semear(api: Api) -> None:
         "POST",
         "/v1/propostas",
         "ia",
-        {"nome": "capa_2g_rascunho", "codigo": rascunho, "exemplos": exemplo},
+        {
+            "nome": "capa_2g_rascunho",
+            "codigo": rascunho,
+            "exemplos": exemplo,
+            "motivo": "lê a comarca no layout novo",
+            "comparacao": {
+                "arquivos": 12,
+                "situacoes": {"mudou": 9, "igual": 3},
+                "ganhou": {"comarca": 9},
+            },
+        },
     )
     cnj = _cnj("0800001", "2024.8.20.0001")
     api(
@@ -205,6 +215,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         def entrar(papel: str) -> None:
             pagina.goto(url + "/ui")
             pagina.evaluate("sessionStorage.clear()")
+            # Com o código na aba, a página acima já entrou: espera as chamadas dela acabarem.
+            pagina.goto("about:blank")
             chamadas.clear()
             pagina.goto(url + "/ui")
             pagina.click("#entrar")

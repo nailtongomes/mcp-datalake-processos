@@ -227,6 +227,15 @@ def com_dados(texto: str, conteudo: Any) -> CallToolResult:
     )
 
 
+REPOSITORIO = "https://github.com/nailtongomes/mcp-datalake-processos"
+COMO_USAR = f"""\
+Código de um: consultar_script(nome="...").
+Para ler na máquina da pessoa, sem mandar nem gravar nada aqui: baixe /parsers.py deste serviço, com
+DATALAKE_URL e DATALAKE_TOKEN no .env da pasta. uv run parsers.py ler ARQUIVO_OU_PASTA; no Jupyter,
+from parsers import Parsers; Parsers().ler("pagina.html"). Melhorou? parsers.py comparar e propor.
+Passo a passo e caderno pronto: {REPOSITORIO}/tree/main/examples/parsers"""
+
+
 def scripts_locais(itens: list[dict[str, Any]]) -> str:
     """Os parsers que só existem nesta instalação e o que acontece ao arquivar cada um (D-134)."""
     linhas = []
@@ -244,6 +253,32 @@ def scripts_locais(itens: list[dict[str, Any]]) -> str:
             texto += f"; disputa o layout com {', '.join(s['disputa'])}"
         linhas.append(f"- {s['script']}@{s['versao']}: {texto}")
     return "\n".join(linhas) or "Nenhum script local."
+
+
+def parsers_por_sistema(d: dict[str, Any]) -> str:
+    """Que parser serve a cada sistema e como rodá-lo na máquina de quem pede (D-262)."""
+    linhas = []
+    for s in d["sistemas"]:
+        if not s["tem_parser"]:
+            continue
+        linhas.append(f"{s['nome']}:")
+        linhas += [_do_parser(p, d["dias"]) for p in d["parsers"] if p["sistema"] == s["sistema"]]
+    if outros := [_do_parser(p, d["dias"]) for p in d["parsers"] if p["sistema"] is None]:
+        linhas += ["De nenhum sistema em especial:", *outros]
+    if faltam := [s for s in d["sistemas"] if not s["tem_parser"]]:
+        nomes = ", ".join(f"{s['nome']} ({s['tribunais']} tribunais)" for s in faltam)
+        linhas.append(f"Sem parser ainda: {nomes}. Escreva um e devolva pelo mesmo caminho.")
+    return "\n".join([*linhas, "", COMO_USAR])
+
+
+def _do_parser(p: dict[str, Any], dias: int) -> str:
+    acerto = (
+        f"acertou {p['sucesso_pct']}% de {p['leituras']} em {dias} dias"
+        if p["leituras"]
+        else f"sem leitura em {dias} dias"
+    )
+    formatos = ", ".join(p["formatos"]) or "qualquer formato"
+    return f"- {p['nome']} v{p['versao']} ({formatos}; {acerto}): {p['descricao']}"
 
 
 def em_markdown() -> str:

@@ -13,7 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
-from datalake.api import auth, capacidades, reparo, robo
+from datalake.api import auth, capacidades, parsers, robo
 from datalake.api.declaracao import FERRAMENTAS
 from datalake.schema import brutos, compartilhamentos, pausas, pedidos, tarefas
 
@@ -134,7 +134,7 @@ def test_quem_e_e_o_que_pode(cliente: Cliente) -> None:
         capabilities={},
         clientInfo={"name": "t", "version": "1"},
     ).json()["result"]["instructions"]
-    assert "proxima_tarefa" in guia and "/reparo.py" not in guia
+    assert "proxima_tarefa" in guia and "/parsers.py" not in guia
     assert citadas(guia) <= ferramentas(cliente, a["token"])
 
 
@@ -503,7 +503,7 @@ def test_conserto_do_inicio_ao_fim(cliente: Cliente, na_maquina: Any, capsys: An
     pasta = na_maquina(a) / "reparo"
 
     def rodar(*args: str) -> tuple[int, str]:
-        codigo = reparo.main(list(args), cliente.http)
+        codigo = parsers.main(list(args), cliente.http)
         return codigo, "".join(capsys.readouterr())
 
     assert rodar("testar")[0] == 2
@@ -536,11 +536,11 @@ def test_o_teste_local_ve_a_perda(cliente: Cliente, na_maquina: Any, capsys: Any
         0
     ]
     pasta = na_maquina(agente(cliente, "p", "propor", "ler")) / "reparo"
-    assert reparo.main(["baixar", "--script", script], cliente.http) == 0
+    assert parsers.main(["baixar", "--script", script], cliente.http) == 0
     casos = [c.name for c in (pasta / "casos").iterdir()]
     assert any(c.startswith("em_uso-") for c in casos)
     assert any(c.startswith("exemplo-") for c in casos)
-    r = reparo.testar(pasta)
+    r = parsers.testar(pasta)
     assert {c["situacao"] for c in r["casos"]} == {"igual"} and not r["pronto"]
     assert "aumente VERSAO" in r["avisos"][0]
     codigo = (pasta / "parser.py").read_text("utf-8")
@@ -549,11 +549,11 @@ def test_o_teste_local_ve_a_perda(cliente: Cliente, na_maquina: Any, capsys: Any
         "    d = _antes(item)\n    d.pop('classe', None)\n    return d\n"
     )
     (pasta / "parser.py").write_text(codigo + sem_classe, "utf-8")
-    r = reparo.testar(pasta)
+    r = parsers.testar(pasta)
     assert not r["pronto"] and {c["situacao"] for c in r["casos"]} == {"perdeu"}
     assert "classe" in r["casos"][0]["perdeu"]
     capsys.readouterr()
-    assert reparo.main(["enviar"], cliente.http) == 2
+    assert parsers.main(["enviar"], cliente.http) == 2
     assert "não enviei" in "".join(capsys.readouterr())
     assert cliente.get("/v1/propostas").json()["propostas"] == []
 
@@ -575,9 +575,9 @@ def test_kit_mascarado_para_quem_nao_le(cliente: Cliente) -> None:
 
 
 def test_o_programa_e_servido_e_explicado(cliente: Cliente) -> None:
-    assert cliente.http.get("/reparo.py").text.startswith("# /// script")
-    assert "/reparo.py" in cliente.http.get("/llms.txt").text
-    assert cliente.http.get("/integracoes.json").json()["conserto_de_parser"] == "/reparo.py"
+    assert cliente.http.get("/parsers.py").text.startswith("# /// script")
+    assert "/parsers.py" in cliente.http.get("/llms.txt").text
+    assert cliente.http.get("/integracoes.json").json()["parsers_locais"] == "/parsers.py"
 
 
 def test_fixture_do_pacote_continua_aprovada_no_programa(tmp_path: Path) -> None:
@@ -596,5 +596,5 @@ def test_fixture_do_pacote_continua_aprovada_no_programa(tmp_path: Path) -> None
         ("casos/exemplo-basico.esperado", fixture_texto(f"{nome}/caso_basico.esperado.json")),
     ):
         (tmp_path / arquivo).write_text(texto, "utf-8")
-    [caso] = reparo.testar(tmp_path)["casos"]
+    [caso] = parsers.testar(tmp_path)["casos"]
     assert caso["situacao"] in ("igual", "mudou") and not caso["erro"] and "perdeu" not in caso

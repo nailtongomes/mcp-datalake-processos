@@ -80,8 +80,8 @@ def extrai(item: str) -> dict: ...  # validado pelo schema do tipo
 Ao lado, `fixtures/pje_capa_html/<caso>.html` e `<caso>.esperado.json`. Os scripts podem usar a
 biblioteca padrão e o `selectolax` (`from selectolax.lexbor import LexborHTMLParser`).
 
-**O caminho curto** é `/reparo.py`, baixado do próprio serviço: `baixar` traz o parser, o schema e os casos, `testar` roda
-tudo em segundos e `enviar` propõe (D-179). Os casos são dados reais e não vão para o Git.
+**O caminho curto** é `/parsers.py`, baixado do serviço: `baixar`, `testar` e `enviar` (D-179); com páginas suas, no terminal ou no
+Jupyter, [comparar e propor](../examples/parsers/README.md) (D-262). Os casos são dados reais e não vão para o Git.
 
 Com uma pasta de arquivos, use `/datalake.py`: `consertar g1` monta o mesmo com os arquivos dela (D-186).
 

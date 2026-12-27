@@ -2996,3 +2996,23 @@ Completa D-77 e D-224.
   chegado, e o aviso manda conferir.
 - **Recarregar a página não pede o código de novo.** Ele continua só na aba, e fechar apaga. Falha de rede não o apaga mais; só recusa do serviço.
 - `consumir.py` tenta de novo com conexão recusada e 502, como já fazia com 429 e 503.
+
+**D-262. Os parsers saem do serviço para a máquina de quem programa.**
+Completa D-08, D-121 e D-179. O dono quer ler PJe, eproc e o que só tem HTML no Jupyter dele, sem ocupar o serviço nem gravar.
+
+- **`consultar_script(sistema="eproc")`** diz o parser em uso, quanto acertou em 7 dias, como rodar fora e o que ninguém lê ainda. É argumento de uma
+  ferramenta que já havia (D-161), e passa a aparecer também na curadoria. Para caber, `fichas_em_espera` fica só em `parsers`, onde se decide parser.
+- **O sistema sai do nome do parser** (`eproc_captura_html`). O que é aprovado hoje já aparece, sem tabela nem versão nova.
+- **`/parsers.py` é um programa só** e absorve o `/reparo.py`, que continua respondendo com o mesmo arquivo. Ele lê arquivo, pasta ou o texto
+  recém-capturado; baixa só o que mudou, pelo `sha`; e segue sem rede com a cópia que tem.
+- **A escolha do parser é a do serviço**, e um teste compara as duas em todos os casos aprovados. A diferença: lá a captura diz o tipo; aqui, sem ele, a
+  captura completa vem antes, e petição, descoberta e lixo vêm por último.
+- O código roda na máquina de quem pediu, sem isolamento. Só baixa quem já podia propor; cliente, não.
+
+**D-263. A melhoria volta como proposta, sem os arquivos.**
+Completa D-48, D-82 e D-179.
+
+- `propor` leva o código, o motivo e a contagem dos campos que ganhou, perdeu ou mudou. Nome de arquivo e valor não vão, e o serviço recusa campo a mais.
+- **A comparação de fora é a palavra de quem propôs.** O painel mostra, e não conta para aprovar: quem prova são os casos daqui e o curador.
+- Exemplo é escolha de quem propõe, arquivo por arquivo. Parser novo, ou sem caso aprovado, precisa de um.
+- Os exemplos do repositório são páginas inventadas, e um teste roda o caderno inteiro.

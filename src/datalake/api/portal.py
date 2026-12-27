@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
+from .declaracao import REPOSITORIO
 from .oauth import origem
 
 router = APIRouter()
@@ -34,7 +35,9 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 - [Pasta do computador](/datalake.py): ligar uma pasta, ver como ficaria a ficha, enviar, consertar
   e desfazer
 - [Captura local](/captura.py): rodar na sua máquina tudo o que falta, importar uma pasta, Jupyter
-- [Conserto de parser](/reparo.py): baixar os casos, testar em segundos e enviar a proposta
+- [Parsers na sua máquina](/parsers.py): ler PJe, eproc, Jus.br, DJEN e DataJud no terminal ou no
+  Jupyter sem gravar nada aqui, comparar com o seu e propor a melhoria.
+  [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers)
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
@@ -100,7 +103,8 @@ def integracoes() -> dict[str, Any]:
         "pasta_local": "/datalake.py",
         "captura_local": "/captura.py",
         "robo_modelo": "/robo.py",
-        "conserto_de_parser": "/reparo.py",
+        "parsers_locais": "/parsers.py",
+        "exemplos": f"{REPOSITORIO}/tree/main/examples",
         "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
         "painel": "/ui",
@@ -126,10 +130,11 @@ def captura_local() -> PlainTextResponse:
     return _baixar("captura.py")
 
 
-@router.get("/reparo.py", response_class=PlainTextResponse, tags=["descoberta"])
-def reparo_local() -> PlainTextResponse:
-    """Conserta um parser na sua máquina: baixa os casos, testa e envia a proposta (D-179)."""
-    return _baixar("reparo.py")
+@router.get("/reparo.py", include_in_schema=False)  # o nome até a 0.45
+@router.get("/parsers.py", response_class=PlainTextResponse, tags=["descoberta"])
+def parsers_locais() -> PlainTextResponse:
+    """Os parsers na sua máquina: ler, comparar, propor e consertar (D-179, D-262)."""
+    return _baixar("parsers.py")
 
 
 @router.get("/datalake.py", response_class=PlainTextResponse, tags=["descoberta"])

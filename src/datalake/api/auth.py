@@ -170,6 +170,7 @@ ROTAS_DO_AGENTE = {
         {
             "biblioteca",
             "schema_tipo",
+            "parsers_por_sistema",
             "script_atual",
             "historico_script",
             "grupos",

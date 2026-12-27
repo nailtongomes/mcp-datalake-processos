@@ -98,6 +98,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
 - Parser novo relê as fichas sozinho e não tira nada sem o curador (D-39, D-149).
 - Reparo e triagem acontecem fora, com casos e referências; aplicar é do curador (D-89, D-94, D-95, D-96, D-179).
+- Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
+- A melhoria volta como proposta: código, motivo e contagem, nunca os arquivos. O que foi medido fora não conta para aprovar (D-263).
 - Parser aprovado na produção vem ao repositório por uma pessoa. O local superado se arquiva (D-133, D-139).
 - Regra de indicador muda na produção com medida e aprovação; leitura repetida da IA vira sugestão (D-125, D-168, D-169).
 - A saúde das fontes tem nota, processo de controle, conferência entre fontes e radar (D-86, D-87, D-162, D-171, D-172).

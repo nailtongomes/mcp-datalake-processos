@@ -985,13 +985,17 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         exemplos: list[dict[str, Any]] | None = None,
         grupo_id: int | None = None,
         sinal_id: int | None = None,
+        motivo: str | None = None,
     ) -> str | CallToolResult:
         """(ia) Propõe um script (Python com TIPO, VERSAO, reconhece(item) e extrai(item)).
         ``exemplos``: [{"entrada": "<captura>", "esperado": {...}}]: obrigatório na prática,
         porque a proposta só fica aprovável se o script extrair algo de verdade no processo
-        isolado. Nada muda até alguém com token de curador aprovar (decidir_proposta). Sem
-        rede, disco, subprocesso, eval/exec: bloqueio de segurança, sem exceção."""
+        isolado. ``motivo``: o que melhora, em uma frase. Nada muda até alguém com token de
+        curador aprovar (decidir_proposta). Sem rede, disco, subprocesso, eval/exec: bloqueio de
+        segurança, sem exceção."""
         corpo: dict[str, Any] = {"nome": nome, "codigo": codigo, "exemplos": exemplos or []}
+        if motivo:
+            corpo["motivo"] = motivo
         if sinal_id is not None:
             corpo["sinal_id"] = sinal_id
         if grupo_id is not None:
@@ -1353,7 +1357,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         "decisao",
         "fichas_em_espera",
         "decidir_fichas_em_espera",
-        perfis="curadoria parsers",
+        perfis="parsers",
     )
     async def fichas_em_espera(
         ctx: Context,

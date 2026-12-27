@@ -49,23 +49,26 @@ Resposta longa vem em partes: repita a chamada com a `parte` que o fim dela indi
 
 ## Consertar um parser
 
+Para o que o serviço recebeu e não entendeu. Para ler páginas suas no seu computador ou no Jupyter, sem mandar nada, e devolver a
+melhoria, veja [usar os parsers no seu computador](../examples/parsers/README.md). No MCP: `consultar_script(sistema="eproc")`.
+
 ### Na sua máquina
 
 O programa baixa o parser, o contrato e os casos, testa tudo e envia a proposta. Ponha `DATALAKE_URL` e `DATALAKE_TOKEN` no
-`.env` da pasta e baixe `/reparo.py` do serviço.
+`.env` da pasta e baixe `/parsers.py` do serviço.
 
 ```bash
-uv run reparo.py baixar
+uv run parsers.py baixar
 ```
 
 Edite `reparo/parser.py`, aumentando `VERSAO`, e teste quantas vezes precisar:
 
 ```bash
-uv run reparo.py testar
+uv run parsers.py testar
 ```
 
 ```bash
-uv run reparo.py enviar
+uv run parsers.py enviar
 ```
 
 Os casos são dados reais: a pasta recusa o Git sozinha.
