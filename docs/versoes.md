@@ -2,6 +2,60 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.44.0 • Contra engano e sabotagem
+
+Decisões: D-252 a D-256.
+
+O serviço passa a perguntar antes do que mostra dados a cliente ou não tem volta, e quase tudo ganha um desfazer. É para quem for assumir,
+e para o dia em que um código vazar.
+
+### Antes do erro
+
+- **Mostrar processo a cliente pede confirmação**, na API, no painel e no MCP, com quem e quantos: “acme passa a ver 12 processo(s)”.
+- **Filtro vazio não vale para “todos”.** Etiquetar a base inteira pede o número de processos.
+- **O que não tem volta pede o nome escrito**, no painel, depois de mostrar o efeito.
+- **Só o curador tira etiqueta de cliente.** O código `ia` conseguia.
+- **Software de cliente desfaz sozinho só o que mandou nos últimos 7 dias.** O mais antigo é com você.
+- **Prazo absurdo no `.env` impede a subida**, com a linha e o mínimo aceito.
+
+### Depois do erro
+
+- **Desfazer** etiqueta e visão: abra a ação na **Auditoria**. Vale por 30 dias, a partir desta versão.
+- **Restaurar** recusa com o serviço no ar, mostra quantas capturas se perdem, pergunta e nunca apaga o banco que guardou antes.
+- **7 dias de backup local**, em vez de 3. As cópias de antes de atualizar, ou de desfazer uma remessa de 500 processos ou mais, ficam à parte.
+- **`docker compose down -v` não apaga mais a base.**
+
+### Quem fez
+
+- **Um código por curador:** `curador@maria`. Tirar o de um não derruba o outro. `curador:` sem nome continua valendo.
+- **Hoje** mostra o que foi apagado de vez na semana, e por quem.
+
+### Para quem assumir
+
+- [Manual do sucessor](sucessor.md): o primeiro dia, o que nunca fazer, “errei, e agora?” e a lista do que passar adiante.
+- Dois cuidados só o dono das contas liga: a proteção da `main` no GitHub e o bucket lock no R2. Estão no manual.
+
+### Se você usa a API
+
+- `POST /v1/etiquetas`, `/v1/listas` e `/v1/relacoes` respondem 409 quando a etiqueta abre processo a um cliente. Confira e repita com
+  `avisar_clientes: false`. A etiqueta que o robô manda com a captura continua entrando sem pergunta.
+- `POST /v1/etiquetas:filtro` com filtro vazio ou etiqueta de cliente responde 409 com o número: repita com `confirmar`.
+- `DELETE /v1/etiquetas/{etiqueta}?forcar=true` só vale com código de curador.
+
+### Atualização
+
+Há uma migração, a 0034, que cria uma tabela vazia. O `.env` com `DATALAKE_BACKUP_MANTER=3` continua com 3 cópias: apague a linha para ter 7.
+
+O volume da base agora é dito pelo nome no compose. Antes de atualizar, confira se o seu se chama assim (tem de aparecer uma linha):
+
+```bash
+docker volume ls -q --filter name=^datalake_datalake-data$
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.43.0 • O óbvio funciona
 
 Decisões: D-249, D-250 e D-251.

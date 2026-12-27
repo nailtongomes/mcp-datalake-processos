@@ -487,7 +487,7 @@ def test_etiqueta_de_cliente_pede_confirmacao(cliente: Cliente) -> None:
     texto = _ferramenta(
         cliente, "ia", "etiquetar_processos", numeros=[OUTRO], etiquetas=["cliente_a"]
     )
-    assert "Nada gravado" in texto and "cliente_a: a" in texto
+    assert "Nada gravado" in texto and "a passa a ver 1 processo(s) por cliente_a" in texto
     assert _conta(cliente, etiquetas) == antes
     assert cliente.get(f"/v1/entidades/{OUTRO}", "leitor_a").status_code == 404
     # Etiqueta interna não abre nada a ninguém: passa direto.
@@ -498,11 +498,12 @@ def test_etiqueta_de_cliente_pede_confirmacao(cliente: Cliente) -> None:
     args = {"numeros": [OUTRO], "etiquetas": ["cliente_a"]}
     _ferramenta(cliente, "ia", "etiquetar_processos", **args, liberar_cliente=True)
     assert cliente.get(f"/v1/entidades/{OUTRO}", "leitor_a").status_code == 200
-    _ferramenta(cliente, "ia", "etiquetar_processos", **args, remover=True)
+    # Tirar de um cliente é do curador, também pelo MCP (D-252).
+    texto = _ferramenta(cliente, "ia", "etiquetar_processos", **args, remover=True)
+    assert "só o curador tira" in texto
+    assert cliente.get(f"/v1/entidades/{OUTRO}", "leitor_a").status_code == 200
+    _ferramenta(cliente, "curador", "etiquetar_processos", **args, remover=True)
     assert cliente.get(f"/v1/entidades/{OUTRO}", "leitor_a").status_code == 404
-    # A rota de sempre continua como era para quem não pede o aviso.
-    corpo = {"entidades": [OUTRO], "etiquetas": ["cliente_a"]}
-    assert cliente.post("/v1/etiquetas", "ia", json=corpo).json() == {"alteradas": 1}
 
 
 def test_lote_com_numero_errado_nao_cria_processo_fantasma(cliente: Cliente) -> None:

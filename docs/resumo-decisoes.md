@@ -60,6 +60,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Segredo de justiça nunca abre sozinho: passa pelo curador, e contribuição não o põe na carteira (D-233, D-236).
 - O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado (D-53, D-67, D-197).
 - Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
+- Mostrar processo a cliente pede confirmação, com quem e quantos, na API, no painel e no MCP. Só o curador tira a etiqueta dele (D-252).
+- Etiqueta e visão se desfazem pela auditoria por 30 dias (D-253).
 - Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
 - Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
 - O papel supervisor só lê (D-80).
@@ -152,6 +154,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza (D-241).
 - Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha (D-42, D-81, D-216, D-229).
 - Disco cheio é espera, e memória avisa antes de acabar (D-194, D-223).
+- Cada curador tem o nome no código, e **Hoje** mostra o que foi apagado de vez (D-254).
+- Prazo que apagaria a base impede a subida. Restaurar exige o serviço parado, mostra o que se perde e guarda o banco de antes (D-255).
+- Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
 - Dá para ensaiar a atualização antes de trocar a imagem (D-202).
@@ -163,7 +168,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O PR abre o painel num navegador, e a cobertura dos testes tem piso. Consulta comum que falhou entra na tabela de consultas óbvias (D-251).
 - Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
 - Rotas e telas em arquivos por assunto (D-163).
-- Um guia por leitor, e guia vencido sai (D-174, D-192).
+- Um guia por leitor, e guia vencido sai (D-174, D-192). Quem assume tem o dele, em [sucessor.md](sucessor.md) (D-256).
+- Rota nova que grava diz, no teste, se tem volta (D-256).
 - Etiqueta com prefixo, um acesso por software, rota nova só com quem vai usar, e o que ninguém usa sai (D-237, D-238).
 - Só é variável de ambiente o que alguém ajusta; todas estão no `.env.example` (D-240).
 

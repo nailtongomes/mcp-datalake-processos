@@ -69,7 +69,9 @@ log "versão nova não ficou pronta: voltando imagem e banco"
 echo "$nova" > "$RECUSADA"
 docker tag datalake:anterior "$IMAGEM"
 "${COMPOSE[@]}" stop "$SERVICO"
-"${COMPOSE[@]}" run --rm --no-deps "$SERVICO" restaurar "$arquivo"
+# Sem a pergunta. A versão anterior pode ser de antes do --sim: aí vale a chamada antiga.
+"${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" restaurar --sim "$arquivo" ||
+  "${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" restaurar "$arquivo"
 "${COMPOSE[@]}" up -d "$SERVICO"
 if esperar_pronto; then
   log "voltou para a versão anterior; esta imagem fica recusada até sair outra"

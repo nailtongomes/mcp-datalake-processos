@@ -11,9 +11,12 @@ import json
 import logging
 import os
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from pydantic import ValidationError
 
 from .api import captura
 from .biblioteca import BibliotecaInvalida, carregar
@@ -320,10 +323,49 @@ def _backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _confirmado(args: argparse.Namespace, efeito: str) -> bool:
+    """Trocar o banco pede a palavra digitada; sem terminal, ``--sim`` (D-255)."""
+    print(efeito, file=sys.stderr)
+    if args.sim:
+        return True
+    if not sys.stdin.isatty():
+        print("Nada mudou. Se é isso mesmo, repita com --sim", file=sys.stderr)
+        return False
+    print("Para continuar, digite RESTAURAR: ", end="", file=sys.stderr, flush=True)
+    if sys.stdin.readline().strip() == "RESTAURAR":
+        return True
+    print("Nada mudou.", file=sys.stderr)
+    return False
+
+
+def _data(quando: float | None) -> str:
+    if quando is None:
+        return "sem captura"
+    return time.strftime("última em %d/%m/%Y %H:%M UTC", time.gmtime(quando))
+
+
+def _efeito(arquivo: Path) -> str:
+    from .backup import o_que_se_perde
+
+    r = o_que_se_perde(get_settings(), arquivo)
+    copia, agora = r["copia"], r["agora"]
+    if r["depois"] is None:
+        return "O banco de agora não abre: a cópia entra no lugar dele."
+    return (
+        f"Cópia: {copia['capturas']} captura(s), {_data(copia['ultima'])}.\n"
+        f"Banco de agora: {agora['capturas']} captura(s), {_data(agora['ultima'])}.\n"
+        f"Restaurar tira {r['depois']} captura(s) que chegaram depois da cópia, e tudo o que foi "
+        "decidido desde então. O banco de agora fica guardado ao lado."
+    )
+
+
 def _restaurar(args: argparse.Namespace) -> int:
     from .backup import BackupInvalido, restaurar
 
     try:
+        banco = get_settings().arquivo_banco  # servidor novo: não há o que perder
+        if banco and banco.exists() and not _confirmado(args, _efeito(Path(args.arquivo))):
+            return 2
         resultado = restaurar(get_settings(), Path(args.arquivo))
     except BackupInvalido as exc:
         print(f"backup inválido: {exc}", file=sys.stderr)
@@ -360,6 +402,12 @@ def _backup_remoto(args: argparse.Namespace) -> int:
         elif args.acao == "testar":
             r = remoto.testar(s, args.nome)
         else:
+            nome = args.nome or "a cópia mais nova"
+            efeito = f"O banco daqui e os scripts aprovados serão trocados por {nome}, de fora."
+            ha_banco = s.arquivo_banco is not None and s.arquivo_banco.exists()
+            guarda = f"{efeito} O que há aqui fica guardado ao lado."
+            if ha_banco and not _confirmado(args, guarda):
+                return 2
             r = remoto.restaurar(s, args.nome)
     except (remoto.RemotoInvalido, BackupInvalido) as exc:
         print(f"backup remoto: {exc}", file=sys.stderr)
@@ -569,9 +617,11 @@ def main(argv: list[str] | None = None) -> int:
     br = sub.add_parser("backup-remoto", help="cópia cifrada fora do servidor: R2 ou S3 (D-138)")
     br.add_argument("acao", choices=("enviar", "listar", "testar", "restaurar"))
     br.add_argument("nome", nargs="?", help="testar e restaurar: outro que não o mais novo")
+    br.add_argument("--sim", action="store_true", help="restaurar sem perguntar")
     br.set_defaults(func=_backup_remoto)
     rs = sub.add_parser("restaurar", help="põe um backup no lugar do banco (serviço parado)")
     rs.add_argument("arquivo")
+    rs.add_argument("--sim", action="store_true", help="não pergunta: para roteiros")
     rs.set_defaults(func=_restaurar)
     en = sub.add_parser("ensaiar", help="sobe esta versão sobre uma cópia do último backup (D-202)")
     en.add_argument("arquivo", nargs="?", type=Path, help="outro backup que não o mais novo")
@@ -620,5 +670,16 @@ def main(argv: list[str] | None = None) -> int:
         captura.opcoes(local, nome)
         local.set_defaults(func=captura.rodar)
     args = parser.parse_args(argv)
+    try:
+        get_settings()
+    except ValidationError as exc:
+        for erro in exc.errors():
+            onde = ".".join(f"{x}" for x in erro["loc"])
+            print(
+                f"Configuração: {onde and onde + ': '}{erro['msg'].removeprefix('Value error, ')}",
+                file=sys.stderr,
+            )
+        print("Nada subiu: corrija o .env e repita", file=sys.stderr)
+        return 2
     result: int = args.func(args)
     return result

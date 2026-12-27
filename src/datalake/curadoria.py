@@ -32,7 +32,7 @@ from . import (
     vigias,
 )
 from . import schema as tabelas
-from .analises import Filtro
+from .analises import Filtro, _pedacos
 from .compactado import em_texto
 from .consolidacao import comparavel, normalizar
 from .pedidos import EM_ABERTO
@@ -41,6 +41,7 @@ from .schema import (
     COM_SUGESTAO,
     compartilhamentos,
     entidades,
+    etiquetas,
     grupos,
     pedidos,
     sinais,
@@ -216,6 +217,32 @@ async def clientes_que_veem(conn: AsyncConnection, rotulos: list[str]) -> dict[s
     ):
         saida.setdefault(r.etiqueta, []).append(r.cliente)
     return saida
+
+
+async def o_que_muda(
+    conn: AsyncConnection, rotulos: list[str], alvo: Any, remover: bool = False
+) -> str:
+    """O que cada cliente passa (ou deixa) de ver se ``alvo`` ganhar (ou perder) estas etiquetas, em
+    frase. Vazio: nada muda para ninguém. ``alvo``: lista de entidades ou consulta."""
+    frases = []
+    for rotulo, clientes in (await clientes_que_veem(conn, rotulos)).items():
+        e = etiquetas.c
+        com = select(e.entidade).where(e.etiqueta == rotulo)
+        if isinstance(alvo, list):
+            tem = 0
+            for parte in _pedacos(alvo, 5000):
+                achados = com.where(e.entidade.in_(parte)).subquery()
+                tem += int(await conn.scalar(select(func.count()).select_from(achados)) or 0)
+            n = tem if remover else len(set(alvo)) - tem
+        else:
+            nome = alvo.selected_columns[0]
+            recorte = alvo.where(nome.in_(com) if remover else nome.not_in(com))
+            n = int(await conn.scalar(select(func.count()).select_from(recorte.subquery())) or 0)
+        if n:
+            verbo = "deixa de ver" if remover else "passa a ver"
+            verbo = verbo if len(clientes) == 1 else verbo.replace("a ", "am ", 1)
+            frases.append(f"{', '.join(clientes)} {verbo} {n} processo(s) por {rotulo}")
+    return "; ".join(frases)
 
 
 async def tokens_vencendo(

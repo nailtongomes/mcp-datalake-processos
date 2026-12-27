@@ -36,7 +36,7 @@ def problema_token(token: str) -> str | None:
 def validar_tokens(entradas: list[str]) -> None:
     """Formato ``papel:token`` ou ``leitor@cliente:token``; o mesmo token não se repete e não
     pode ser fraco (D-77)."""
-    supervisores: set[str] = set()
+    nomeados: set[str] = set()
     vistos: set[str] = set()
     for entrada in entradas:
         papel, _, token = entrada.partition(":")
@@ -45,12 +45,13 @@ def validar_tokens(entradas: list[str]) -> None:
             continue
         if nome not in PAPEIS or not token:
             raise ValueError(f"token inválido: use papel:token com papel em {', '.join(PAPEIS)}")
-        if nome == "supervisor":
-            if not re.fullmatch(r"supervisor@[a-z0-9_-]{1,48}", papel):
-                raise ValueError("use supervisor@nome com letras minúsculas, números, _ ou -")
-            if papel in supervisores:
-                raise ValueError("supervisor repetido")
-            supervisores.add(papel)
+        # Uma pessoa por token: dá para saber quem fez e cortar uma sem derrubar a outra (D-254).
+        if nome == "supervisor" or papel.startswith("curador@"):
+            if not re.fullmatch(rf"{nome}@[a-z0-9_-]{{1,30}}", papel):
+                raise ValueError(f"use {nome}@nome com letras minúsculas, números, _ ou -")
+            if papel in nomeados:
+                raise ValueError(f"{nome} repetido")
+            nomeados.add(papel)
         if nome == "leitor" and "@" not in papel:
             raise ValueError("token de leitor precisa do cliente: leitor@cliente:token")
         if motivo := problema_token(token):
@@ -60,6 +61,14 @@ def validar_tokens(entradas: list[str]) -> None:
         vistos.add(token)
 
 
+_PRAZOS_MINIMOS = (  # D-255
+    ("retencao_bruto_seconds", 7 * DIA, "7 dias, em segundos"),
+    ("retencao_eventos_dias", 30, "dias"),
+    ("backup_manter", 1, "cópias"),
+    ("backup_remoto_manter", 1, "cópias"),
+)
+
+
 def _split_csv(value: object) -> object:
     if isinstance(value, str):
         return [item.strip() for item in value.split(",") if item.strip()]
@@ -67,7 +76,11 @@ def _split_csv(value: object) -> object:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DATALAKE_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="DATALAKE_",
+        extra="ignore",
+        hide_input_in_errors=True,  # o erro vai para o log, e o .env tem os tokens
+    )
 
     # --- Banco -----------------------------------------------------------
     database_url: str = "sqlite+aiosqlite:///./data/datalake.db"
@@ -151,9 +164,10 @@ class Settings(BaseSettings):
     compactar_fichas_dias: int = 90
 
     # --- Backup local (D-43) ------------------------------------------------
-    # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N.
+    # Cópia consistente diária (VACUUM INTO) em <data_dir>/backups; guarda as últimas N. As feitas
+    # antes de atualizar ou de ação grande ficam à parte (D-255).
     backup_diario: bool = True
-    backup_manter: int = 3
+    backup_manter: int = 7
     # --- Backup fora da VPS (D-138) ------------------------------------------
     # Cloudflare R2 ou outro armazenamento compatível com S3. Vazio: nada sai daqui. A senha
     # cifra o pacote antes do envio; sem ela ninguém abre, nem você: guarde fora da VPS.
@@ -217,6 +231,13 @@ class Settings(BaseSettings):
         pasta = self.arquivos_dir
         if pasta and banco and banco.resolve().is_relative_to(pasta.resolve()):
             raise ValueError("arquivos_dir é só dos PDFs: não pode conter o banco de dados")
+        # Prazo curto por engano (dias no lugar de segundos) apagaria a base na primeira limpeza.
+        for campo, minimo, unidade in _PRAZOS_MINIMOS:
+            if (valor := getattr(self, campo)) < minimo:
+                raise ValueError(
+                    f"DATALAKE_{campo.upper()}={valor} apagaria dados cedo demais: o mínimo é "
+                    f"{minimo} ({unidade})"
+                )
         return self
 
     @property

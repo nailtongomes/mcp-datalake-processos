@@ -1161,6 +1161,9 @@ def enviar(p: Pasta, nomes: list[str], confirmado: bool, titulo: str | None) -> 
         for nome, n in conta.novos.items():
             g = p.grupos[nome]
             print(f"{nome}: {n} envio(s), {g['como']}, fonte {g.get('fonte') or '(cada arquivo)'}")
+            if rotulos := [*p.plano.get("etiquetas", []), *g.get("etiquetas", [])]:
+                aviso = "a de um cliente mostra o processo a ele"
+                print(f"  etiquetas: {', '.join(rotulos)} ({aviso})")
         if conta.iguais:
             print(f"{conta.iguais} já enviado(s) e igual(is): não vão de novo")
         parados = [n for n in nomes if p.grupos[n]["como"] == "decidir"]
@@ -1253,7 +1256,9 @@ def _mandar(
     """Manda o lote e diz, de cada um, o que o serviço recusou."""
     limpos = [{k: v for k, v in i.items() if not k.startswith("_")} for _, _, i in lote]
     if rota == "/v1/relacoes":
-        r = p.servico.chamar("POST", rota, json=limpos[0] | {"envio": codigo})
+        # A pessoa já viu as etiquetas antes do --confirmado.
+        corpo = limpos[0] | {"envio": codigo, "avisar_clientes": False}
+        r = p.servico.chamar("POST", rota, json=corpo)
         if r.status_code == 422:
             return [str(captura._detalhe(r))]
         captura._corpo(r)

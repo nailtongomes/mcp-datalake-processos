@@ -7,17 +7,21 @@ outro lugar. O que já estava na base, ou que outro entregou igual depois, não 
 
 from __future__ import annotations
 
+import asyncio
 import secrets
+import sqlite3
 import time
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import estados, faltas, pedidos
+from . import backup, estados, faltas, pedidos
 from .agentes_ia import PREFIXO
 from .biblioteca import Biblioteca
+from .config import DIA
 from .conhecimento import atualizar_entidade
 from .db import Database
 from .erros import Conflito, NaoEncontrado
@@ -39,6 +43,7 @@ from .schema import (
 from .schema import pedidos as fila
 
 POR_CHAMADA = 200  # processos refeitos por chamada: quem desfaz repete até acabar
+COPIA_ANTES = 500  # processos: a partir daqui, desfazer guarda antes uma cópia do banco
 PASSO = 25  # processos por transação
 _LENDO = (estados.RECEBIDO, estados.CLASSIFICANDO)
 _ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789"  # sem o que se confunde ao ditar
@@ -276,12 +281,21 @@ async def desfazer(
     quem: str | None,
     autor: str,
     aplicar: bool,
+    ate_dias: int | None = None,
 ) -> dict[str, Any]:
     """Sem ``aplicar``, só diz o que sairia. Com ele, faz até ``POR_CHAMADA`` processos e devolve
-    ``restam``: repita até zero. Interrompido no meio, continua de onde parou."""
+    ``restam``: repita até zero. Interrompido no meio, continua de onde parou.
+
+    ``ate_dias``: remessa mais velha não sai (D-252). A que tira muito processo guarda antes uma
+    cópia do banco (D-255)."""
     b = brutos.c
     async with db.leitura() as conn:
         r = await _ler(conn, codigo, quem)
+        if ate_dias and r.desfeito_em is None and r.criado_em < time.time() - ate_dias * DIA:
+            raise Conflito(
+                f"{codigo} tem mais de {ate_dias} dias: só o curador desfaz. Peça a quem forneceu "
+                "o acesso"
+            )
         contagem = await conn.execute(select(*_contagens()).where(b.envio == codigo))
         antes = dict(contagem.one()._mapping)
         somem = await _so_dela(conn, codigo)
@@ -290,6 +304,16 @@ async def desfazer(
         return saida | {"contagem": antes, "somem": somem, "ficam": antes["processos"] - somem}
     if antes["lendo"]:
         raise Conflito(f"{antes['lendo']} captura(s) ainda sendo lida(s): tente em instantes")
+    if (
+        r.desfeito_em is None
+        and antes["processos"] >= COPIA_ANTES
+        and db.settings.arquivo_banco is not None
+    ):
+        try:
+            feito = await asyncio.to_thread(backup.fazer, db.settings, "antes")
+        except (backup.BackupInvalido, sqlite3.Error, OSError) as exc:
+            raise Conflito(f"não deu para guardar a cópia de antes ({exc}): nada mudou") from exc
+        saida["copia"] = Path(feito["arquivo"]).name
     async with db.escrita() as conn:
         if r.desfeito_em is None:  # daqui em diante ninguém mais entrega nela
             await conn.execute(

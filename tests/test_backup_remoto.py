@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -103,14 +104,14 @@ def s(settings: Settings, tmp_path: Path) -> Settings:
 
 
 def _marcar(s: Settings, texto: str) -> None:
-    with sqlite3.connect(str(s.arquivo_banco)) as c:
+    with closing(sqlite3.connect(str(s.arquivo_banco))) as c, c:
         c.execute("CREATE TABLE IF NOT EXISTS marca (t TEXT)")
         c.execute("DELETE FROM marca")
         c.execute("INSERT INTO marca VALUES (?)", (texto,))
 
 
 def _marca(s: Settings) -> str:
-    with sqlite3.connect(str(s.arquivo_banco)) as c:
+    with closing(sqlite3.connect(str(s.arquivo_banco))) as c:
         return str(c.execute("SELECT t FROM marca").fetchone()[0])
 
 
@@ -203,7 +204,7 @@ def test_envia_testa_e_restaura_num_servidor_novo(
     tudo = b"".join(balde.objetos.values())
     assert b"SQLite" not in tudo and b"captura antiga" not in tudo and b"VERSAO" not in tudo
     teste = remoto.testar(s)
-    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0033"
+    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0034"
 
     novo = s.model_copy(
         update={
@@ -227,10 +228,10 @@ def test_restaurar_guarda_o_que_havia(s: Settings, balde: Balde) -> None:
     (s.pacote_local / "scripts" / "meu.py").write_text("VERSAO = 2\n")
     remoto.restaurar(s)
     assert _marca(s) == "primeiro"
-    antes = s.pacote_local.with_name("pacote-local.antes")
+    [antes] = s.pacote_local.parent.glob("pacote-local.antes-*")
     assert (antes / "scripts/meu.py").read_text() == "VERSAO = 2\n"
     assert s.arquivo_banco is not None
-    assert s.arquivo_banco.with_name(s.arquivo_banco.name + ".antes").exists()
+    assert len([*s.arquivo_banco.parent.glob(f"{s.arquivo_banco.name}.antes-*")]) == 1
 
 
 def test_restaurar_nao_esquece_a_captura_que_ainda_nao_foi(s: Settings, balde: Balde) -> None:
@@ -387,7 +388,9 @@ def test_pela_linha_de_comando(
     assert "datalake-" in capsys.readouterr().out
     _marcar(s, "depois")
     [nome] = balde.nomes("datalake-")
-    assert cli.main(["backup-remoto", "restaurar", nome]) == 0
+    # Sem terminal para perguntar, só com --sim (D-255).
+    assert cli.main(["backup-remoto", "restaurar", nome]) == 2 and _marca(s) == "depois"
+    assert cli.main(["backup-remoto", "restaurar", nome, "--sim"]) == 0
     assert _marca(s) == "primeiro"
     s.backup_senha = SecretStr("não é esta a senha")
     assert cli.main(["backup-remoto", "testar"]) == 1

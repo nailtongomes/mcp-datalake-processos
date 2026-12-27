@@ -9,10 +9,18 @@ from fastapi import FastAPI, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ... import volta
 from ...manutencao import descartar_corpos
 from ...schema import auditoria, brutos
 from ..auth import Autenticador, Identidade
 from .apoio import Contexto, auditar, versao
+
+# O que apaga de vez. O resto se desfaz: script volta à versão anterior, etiqueta e visão pela
+# auditoria, captura se reprocessa.
+SEM_VOLTA = (
+    *("desfazer_envio", "eliminar_contatos", "apagar_contato", "retirar_anotacao"),
+    *("remover_modelo", "remover_webhook", "revogar_compartilhamento"),
+)
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -72,14 +80,30 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         async with servicos.db.leitura() as conn:
             linhas = (await conn.execute(consulta)).all()
             nomes = await nomes_para(ident, conn)
-        return {"itens": [{**x._mapping, "nome": nomes.get(x.quem)} for x in linhas]}
+        agora = time.time()
+        return {
+            "itens": [
+                {**x._mapping, "nome": nomes.get(x.quem), "tem_volta": volta.tem_volta(x, agora)}
+                for x in linhas
+            ]
+        }
+
+    @app.post("/v1/auditoria/{numero}/desfazer", tags=["biblioteca"])
+    async def desfazer_acao(numero: int, ident: Identidade = curador) -> dict[str, Any]:
+        """Desfaz uma ação que mexeu em etiqueta ou visão, até 30 dias depois (D-253): tira o que
+        ela pôs e devolve o que ela tirou. O que mudou depois dela fica como está."""
+        async with servicos.db.escrita() as conn:
+            feito = await volta.desfazer(conn, numero)
+        await auditar(servicos, ident, "desfazer_acao", str(numero), feito)
+        return feito
 
     @app.get("/v1/auditoria/resumo", tags=["biblioteca"])
     async def resumo_da_auditoria(
         dias: int = Query(7, ge=1, le=30), ident: Identidade = curador
     ) -> dict[str, Any]:
         """O que cada acesso fez nos últimos dias: ações e capturas entregues, do mais recente para
-        o mais antigo (D-245). Conta até as 5.000 ações mais novas; o painel mostra em Hoje."""
+        o mais antigo (D-245), e o que apagaram de vez, em ``sem_volta`` (D-254). Conta até as 5.000
+        ações mais novas; o painel mostra em Hoje."""
         desde = time.time() - dias * 86_400
         a, b = auditoria.c, brutos.c
         novas = select(a.quem, a.acao, a.quando).order_by(a.id.desc()).limit(5_000).subquery().c
@@ -94,9 +118,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             .where(b.recebido_em >= desde, b.robo.is_not(None))
             .group_by(b.robo)
         )
+        apagou = (
+            select(auditoria)
+            .where(a.quando >= desde, a.acao.in_(SEM_VOLTA))
+            .order_by(a.id.desc())
+            .limit(500)
+        )
         acessos: dict[str, dict[str, Any]] = {}
         async with servicos.db.leitura() as conn:
             nomes = await nomes_para(ident, conn)
+            apagado = (await conn.execute(apagou)).all()
             linhas = [
                 *(await conn.execute(feito)).mappings(),
                 *({**r, "acao": "capturas"} for r in (await conn.execute(capturas)).mappings()),
@@ -108,4 +139,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             )
             x["acoes"][r["acao"]] = r["n"]
             x["ultima"] = max(x["ultima"], r["ultima"])
-        return {"dias": dias, "acessos": sorted(acessos.values(), key=lambda x: -x["ultima"])}
+        # Remessa grande se desfaz em várias chamadas: aparece uma vez.
+        sem_volta = {(r.acao, r.alvo): r for r in reversed(apagado)}
+        return {
+            "dias": dias,
+            "acessos": sorted(acessos.values(), key=lambda x: -x["ultima"]),
+            "sem_volta": [
+                {**r._mapping, "nome": nomes.get(r.quem)}
+                for r in sorted(sem_volta.values(), key=lambda r: -r.quando)[:20]
+            ],
+        }

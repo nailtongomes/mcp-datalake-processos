@@ -40,5 +40,9 @@ services:
     depends_on: [datalake]
 
 volumes:
+  # Externo: "docker compose down -v" não apaga a base (D-255). Em servidor novo, crie antes:
+  #   docker volume create datalake_datalake-data
   datalake-data:
+    external: true
+    name: datalake_datalake-data
   caddy-data:

@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Path, Query
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import analises, conhecimento, consulta_sql, curadoria, ligacoes
+from ... import analises, conhecimento, consulta_sql, curadoria, ligacoes, volta
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
 from ...schema import entidades, etiquetas, visoes
@@ -23,7 +23,7 @@ from ..entradas import (
     TravaIn,
     VisaoIn,
 )
-from .apoio import Contexto, auditar, conferir_etiquetas
+from .apoio import Contexto, auditar, conferir_abertura, conferir_etiquetas
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -36,44 +36,58 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.post("/v1/etiquetas", tags=["organização"])
     async def etiquetar(corpo: EtiquetagemIn, ident: Identidade = ia) -> dict[str, int]:
         """Aplica (ou remove) etiquetas em bloco. Entidade ainda sem dados pode ser etiquetada."""
-        alvo = [normalizar_entidade(e) for e in corpo.entidades]
+        alvo = sorted({normalizar_entidade(e) for e in corpo.entidades})
         await conferir_etiquetas(servicos, ident, corpo.etiquetas)
+        rotulos = sorted({conhecimento.normalizar_etiqueta(e) for e in corpo.etiquetas})
+        acao = "desetiquetar" if corpo.remover else "etiquetar"
         async with servicos.db.escrita() as conn:
-            if corpo.avisar_clientes and not corpo.remover:
-                abre = await curadoria.clientes_que_veem(conn, corpo.etiquetas)
-                if abre:
-                    quem = "; ".join(f"{e}: {', '.join(c)}" for e, c in sorted(abre.items()))
-                    raise HTTPException(
-                        409, f"estes clientes passariam a ver os processos ({quem}): confirme"
-                    )
-            n = await conhecimento.etiquetar(
-                conn, alvo, corpo.etiquetas, ident.impressao, corpo.remover
-            )
-        await auditar(
-            servicos,
-            ident,
-            "desetiquetar" if corpo.remover else "etiquetar",
-            ",".join(corpo.etiquetas),
-            {"entidades": len(alvo), "alteradas": n},
-        )
+            if corpo.remover:
+                muda = await curadoria.o_que_muda(conn, rotulos, alvo, True)
+                if muda and ident.papel != "curador":
+                    raise HTTPException(403, f"{muda}: só o curador tira")
+            elif corpo.avisar_clientes:
+                await conferir_abertura(conn, rotulos, alvo)
+            numero, quando = await volta.abrir(conn, ident.impressao, acao, ",".join(rotulos))
+            if corpo.remover:
+                e = etiquetas.c
+                n = await volta.tirar(
+                    conn, numero, and_(e.entidade.in_(alvo), e.etiqueta.in_(rotulos))
+                )
+            else:
+                n = await conhecimento.etiquetar(conn, alvo, rotulos, ident.impressao, quando)
+            await volta.fechar(conn, numero, n > 0, {"entidades": len(alvo), "alteradas": n})
         return {"alteradas": n}
 
     @app.post("/v1/etiquetas:filtro", tags=["organização"])
     async def etiquetar_filtro(
         corpo: EtiquetagemFiltroIn, ident: Identidade = ia
     ) -> dict[str, int]:
-        """Etiqueta (ou remove) tudo o que o filtro alcança, sem listar uma a uma (D-29)."""
+        """Etiqueta (ou remove) tudo o que o filtro alcança, sem listar uma a uma (D-29). Filtro
+        vazio, ou etiqueta que muda o que um cliente vê, pede ``confirmar`` com o número de
+        processos (D-252)."""
+        filtro = corpo.filtro.filtro()
+        rotulos = sorted({conhecimento.normalizar_etiqueta(e) for e in corpo.etiquetas})
+        acao = "desetiquetar_filtro" if corpo.remover else "etiquetar_filtro"
+        recorte = corpo.filtro.model_dump(exclude_defaults=True)
+        alvo = filtro.aplicar(select(entidades.c.entidade))
         async with servicos.db.escrita() as conn:
+            muda = await curadoria.o_que_muda(conn, rotulos, alvo, corpo.remover)
+            if muda and corpo.remover and ident.papel != "curador":
+                raise HTTPException(403, f"{muda}: só o curador tira")
+            if muda or not recorte:
+                total = await conn.scalar(select(func.count()).select_from(alvo.subquery()))
+                if corpo.confirmar != total:
+                    vazio = "" if recorte else "o filtro está vazio e alcança a base inteira. "
+                    raise HTTPException(
+                        409,
+                        f"{vazio}São {total} processo(s){f'; {muda}' if muda else ''}. "
+                        f"Nada foi gravado: confira e repita com confirmar={total}",
+                    )
+            numero, quando = await volta.abrir(conn, ident.impressao, acao, ",".join(rotulos))
             n = await analises.etiquetar_filtro(
-                conn, corpo.filtro.filtro(), corpo.etiquetas, ident.impressao, corpo.remover
+                conn, filtro, rotulos, ident.impressao, numero, quando, corpo.remover
             )
-        await auditar(
-            servicos,
-            ident,
-            "desetiquetar_filtro" if corpo.remover else "etiquetar_filtro",
-            ",".join(corpo.etiquetas),
-            {"filtro": corpo.filtro.model_dump(exclude_defaults=True), "alteradas": n},
-        )
+            await volta.fechar(conn, numero, n > 0, {"filtro": recorte, "alteradas": n})
         return {"alteradas": n}
 
     @app.delete("/v1/etiquetas/{etiqueta}", tags=["organização"])
@@ -81,10 +95,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         etiqueta: str, forcar: bool = False, ident: Identidade = ia
     ) -> dict[str, Any]:
         """Tira a etiqueta de toda a base (fim da campanha). Se ela abre visão de cliente,
-        só com ``forcar=true``."""
+        só o curador, com ``forcar=true``. Desfaz-se na auditoria por 30 dias."""
         async with servicos.db.escrita() as conn:
-            r = await analises.apagar_etiqueta(conn, etiqueta, forcar)
-        await auditar(servicos, ident, "apagar_etiqueta", r["etiqueta"], r)
+            numero, _ = await volta.abrir(conn, ident.impressao, "apagar_etiqueta", etiqueta)
+            r = await analises.apagar_etiqueta(
+                conn, etiqueta, forcar and ident.papel == "curador", numero
+            )
+            await volta.fechar(conn, numero, r["removidas"] > 0, r)
         return r
 
     @app.post("/v1/anotacoes:lote", tags=["anotações"])
@@ -149,11 +166,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def listar_etiquetas(
         limite: int = Query(500, ge=1, le=1_000),
         depois_de: str = Query("", max_length=80, description="o ``proximo`` recebido"),
+        so: str | None = Query(None, max_length=80, description="só esta etiqueta"),
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """As etiquetas em ordem alfabética, com quantos processos têm e que clientes as veem."""
         async with servicos.db.leitura() as conn:
-            return await conhecimento.contar_etiquetas(conn, limite, depois_de)
+            return await conhecimento.contar_etiquetas(conn, limite, depois_de, so)
 
     @app.get("/v1/carteira", tags=["organização"])
     async def ver_carteira(
@@ -243,8 +261,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def visao(corpo: VisaoIn, ident: Identidade = curador) -> dict[str, Any]:
         """Cliente passa a ler (ou deixa de ler) toda entidade com a etiqueta."""
         async with servicos.db.escrita() as conn:
-            await conhecimento.definir_visao(conn, corpo.cliente, corpo.etiqueta, corpo.ativa)
-        await auditar(servicos, ident, "visao", corpo.cliente, corpo.model_dump())
+            mudou = await conhecimento.definir_visao(
+                conn, corpo.cliente, corpo.etiqueta, corpo.ativa
+            )
+            numero, _ = await volta.abrir(conn, ident.impressao, "visao", corpo.cliente)
+            await volta.fechar(conn, numero, mudou, corpo.model_dump())
         return corpo.model_dump()
 
     @app.post("/v1/entidades/{entidade:path}/resolucoes", tags=["organização"])

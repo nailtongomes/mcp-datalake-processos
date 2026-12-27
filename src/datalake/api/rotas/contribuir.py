@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 MAX_ITENS = 30
 NA_FICHA, GUARDADA, LENDO, RECUSADA = "na_ficha", "guardada", "lendo", "recusada"
 # Nomes que decidem a ficha ou que só o serviço dá: um software não fala por eles.
+DESFAZ_ATE_DIAS = 7  # código vazado não apaga o que o software mandou o ano todo
 RESERVADAS = frozenset({"curador", FONTE_DESCOBERTA, FONTE_USUARIO})
 
 
@@ -366,7 +367,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         codigo: str, corpo: DesfazerIn, ident: Identidade = leitor
     ) -> dict[str, Any]:
         """Tira da base o que aquela chamada trouxe e refaz as fichas com o resto. Sem ``aplicar``,
-        só diz o que sairia. Não tem volta: para ter de novo, mande de novo."""
+        só diz o que sairia. Não tem volta: para ter de novo, mande de novo. Passados 7 dias, só o
+        curador desfaz (D-252)."""
         r = await envios.desfazer(
             db,
             servicos.biblioteca,
@@ -375,6 +377,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             quem=_so_dele(ident),
             autor=ident.rotulo,
             aplicar=corpo.aplicar,
+            ate_dias=DESFAZ_ATE_DIAS if ident.papel == "leitor" else None,
         )
         if corpo.aplicar:
             servicos.sinal_pedidos.avisar()  # pedido que ela atendia voltou à fila

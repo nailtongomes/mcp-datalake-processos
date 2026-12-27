@@ -733,7 +733,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         )
         if r.status_code == 409:
             return falha(
-                f"Nada gravado: {r.json()['detail']}.",
+                f"Nada gravado: {r.json()['detail'].split('. Nada')[0]}.",
                 "Confirme com quem pediu e repita com liberar_cliente=true.",
             )
         if r.status_code != 200:
@@ -860,7 +860,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         )
         if r.status_code == 409:
             return falha(
-                f"Nada gravado: {r.json()['detail']}.",
+                f"Nada gravado: {r.json()['detail'].split('. Nada')[0]}.",
                 "Confirme com quem pediu e repita com liberar_cliente=true.",
             )
         if r.status_code != 200:

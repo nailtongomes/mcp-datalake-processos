@@ -1,6 +1,7 @@
 # Guia do curador
 
-Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor.
+Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor. Está assumindo agora, ou errou algo? Veja
+o [manual do sucessor](sucessor.md).
 
 ## O dia
 
@@ -41,7 +42,7 @@ Em **Clientes › Acessos**, escolha o tipo, dê o nome e crie: visão geral ou 
 recebe na hora; a captura nova vai direto ou passa por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo. Software que também manda dados: escolha **Software que contribui**, siga o [README](../README.md#conectar-um-software-como-contribuidor) e veja ou desfaça o que ele mandou embaixo dos tokens.
 
 Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
-processo a ele; o serviço avisa antes. Nomes, etiqueta automática de cada acesso e contagem por cliente: [boas práticas](etiquetas.md).
+processo a ele; o serviço diz quantos e pede o seu sim (D-252). Errou? **Auditoria**, abra a ação e **Desfazer**, por 30 dias. Nomes, etiqueta automática de cada acesso e contagem por cliente: [boas práticas](etiquetas.md).
 
 ### Cliente travado (D-247)
 
@@ -102,9 +103,10 @@ git clone https://github.com/nailtongomes/mcp-datalake-processos /opt/datalake
 cd /opt/datalake/deploy && cp .env.example .env
 ```
 
-Preencha os tokens (24 caracteres ou mais) e `DATALAKE_DOMINIO`, confira e suba:
+Preencha os tokens (24 caracteres ou mais; um `curador@nome` por pessoa) e `DATALAKE_DOMINIO`, crie o volume da base, confira e suba:
 
 ```bash
+docker volume create datalake_datalake-data
 docker compose -f compose.producao.yaml run --rm datalake verificar-config
 docker compose -f compose.producao.yaml --profile https up -d
 ```
@@ -143,7 +145,7 @@ Fora disso, mexa só se algo quebrar ou um cliente pedir.
 
 ### Restaurar
 
-O backup local é diário, em `/data/backups`. O banco cresceu? `datalake compactar` o encolhe (D-210).
+O backup local é diário, em `/data/backups`. O comando recusa com o serviço no ar, mostra o que se perde e pergunta (D-255). O banco cresceu? `datalake compactar` o encolhe (D-210).
 
 ```bash
 docker compose -f compose.producao.yaml stop datalake

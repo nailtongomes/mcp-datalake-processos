@@ -22,6 +22,24 @@ async function api(caminho, opcoes = {}, texto = false) {
   return texto ? r.text() : r.json();
 }
 function erro(e) { $("erro").textContent = e ? String(e.message || e) : ""; }
+// O que não tem volta pede o nome escrito: um clique distraído não basta (D-252).
+function digitar(efeito, nome) {
+  const escrito = prompt(`${efeito}\n\nPara continuar, escreva: ${nome}`);
+  if (escrito === null) return false;
+  if (escrito.trim() === nome) return true;
+  erro("O nome não confere. Nada mudou."); return false;
+}
+// Repete a chamada depois do sim quando ela responde quem passa a ver o quê.
+async function comAviso(chamar) {
+  try { return await chamar({}); }
+  catch (e) {
+    const n = /confirmar=(\d+)/.exec(e.message);
+    if (e.status !== 409 || !(n || e.message.includes("avisar_clientes=false"))) throw e;
+    if (!confirm(`${e.message.split(". Nada foi gravado")[0]}.\n\nÉ isso mesmo?`)) return null;
+    return chamar(n ? {confirmar: Number(n[1])} : {avisar_clientes: false});
+  }
+}
+const daEtiqueta = async (nome) => (await api("/v1/etiquetas?so=" + encodeURIComponent(nome))).etiquetas[0] || {etiqueta: nome, entidades: 0, clientes: []};
 function etapa(id, numero, sub, atencao) {
   const el = $(id); el.querySelector(".numero").textContent = numero; el.querySelector(".sub").textContent = sub; el.classList.toggle("atencao", !!atencao);
 }

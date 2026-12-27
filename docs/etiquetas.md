@@ -50,6 +50,7 @@ Em **Clientes › Acessos**, ela está em **Mais opções** e no botão **Etique
 - **Não use a etiqueta de um cliente para organizar o seu trabalho.** Ela dá acesso. Para organizar, `projeto_`.
 - **Etiqueta não esconde parte da ficha.** Dois clientes no mesmo processo veem a mesma ficha, com o que cada um trouxe. O que não pode
   ser compartilhado não deve entrar na base.
+- **Leia o número antes de confirmar.** O serviço diz quantos processos o cliente passa a ver. Errou? A **Auditoria** desfaz por 30 dias (D-253).
 - **Tire a etiqueta quando o cliente sair.** Revogar o acesso o desconecta; a etiqueta continua contando.
 - **Avise nos termos de uso** que a base é compartilhada. Há um texto pronto no [README](../README.md#conectar-um-software-como-contribuidor).
 

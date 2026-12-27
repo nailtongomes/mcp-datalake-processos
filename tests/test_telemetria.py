@@ -327,7 +327,7 @@ def test_backup_e_restauracao(cliente: Cliente, settings: Settings) -> None:
     resultado = backup.restaurar(settings, backup.listar(settings)[-1])
     assert resultado["brutos"] == 2
     assert _brutos(banco) == 2
-    assert banco.with_name(banco.name + ".antes").exists()
+    assert len([*banco.parent.glob(f"{banco.name}.antes-*")]) == 1
 
 
 def test_restaurar_recusa_arquivo_corrompido(settings: Settings, tmp_path: Any) -> None:

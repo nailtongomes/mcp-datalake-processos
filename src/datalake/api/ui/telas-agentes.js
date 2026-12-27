@@ -81,7 +81,7 @@ Object.assign(OPERACAO, {
         else if (desligar) { if (!confirm(`Desligar ${nome}?`)) return; await api("/v1/conexoes/" + desligar, {method: "DELETE"}); }
         else if (desfazer) {
           const rota = `/v1/envios/${encodeURIComponent(desfazer)}/desfazer`, r = await enviar(rota);
-          if (!confirm(`Desfazer ${r.nome}? Saem ${r.contagem.capturas} captura(s): ${r.somem} processo(s) somem da base e ${r.ficam} ficam com o que os outros trouxeram. Não tem volta.`)) return;
+          if (!digitar(`Desfazer ${r.nome}. Saem ${r.contagem.capturas} captura(s): ${r.somem} processo(s) somem da base e ${r.ficam} ficam com o que os outros trouxeram. Não tem volta.`, r.nome)) return;
           ev.target.disabled = true;
           for (let restam = 1; restam;) { ({restam} = await enviar(rota, {aplicar: true})); ev.target.textContent = restam ? `faltam ${restam}` : "desfeita"; }
         }

@@ -162,6 +162,8 @@ para análise de litigância (concentração no tempo, classe dominante, advogad
 - Uma planilha só desses processos: `GET /v1/analises/tabela?documento=52998224725`.
 - Etiquetar todos (para acordo em bloco): `POST /v1/etiquetas:filtro` com
   `{"filtro": {"documento": "52998224725"}, "etiquetas": ["acordo_2026"]}`.
+  Etiqueta que mostra o processo a um cliente, ou filtro vazio, responde 409 com o número: confira
+  com quem pediu e repita com esse número em `confirmar` (D-252).
 - Só pelo nome: `GET /v1/pessoas?nome=Maria Exemplo` — cada documento é uma pessoa; homônimo
   não se junta (D-57).
 - Toda leitura de contato fica na auditoria com a `finalidade` informada (LGPD). Os números

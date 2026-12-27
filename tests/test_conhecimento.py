@@ -202,7 +202,7 @@ def test_etiquetas_em_bloco_e_visao_de_cliente(cliente: Cliente) -> None:
     # Remover em bloco tira o acesso que vinha da etiqueta.
     cliente.post(
         "/v1/etiquetas",
-        "ia",
+        "curador",
         json={"etiquetas": ["cliente-b"], "entidades": [CNJ], "remover": True},
     )
     assert [e["entidade"] for e in cliente.get("/v1/entidades", "leitor_b").json()["itens"]] == [

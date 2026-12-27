@@ -38,7 +38,7 @@ from ..sintese import sintese
 from ..verificacao import a_avisar
 from .auth import Identidade, exigir
 from .entradas import Continuar, Remessa
-from .rotas.apoio import conferir_entrega, conferir_etiquetas, usar_envio
+from .rotas.apoio import conferir_abertura, conferir_entrega, conferir_etiquetas, usar_envio
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
@@ -95,9 +95,9 @@ class RelacaoIn(BaseModel):
     )
     simular: bool = Field(default=False, description="true: só mostra o que seria feito")
     avisar_clientes: bool = Field(
-        default=False,
-        description="true: se uma etiqueta abre os processos a algum cliente, responde 409 com "
-        "os nomes em vez de gravar; repita com false para confirmar",
+        default=True,
+        description="se uma etiqueta abre processo a algum cliente, responde 409 com quem e "
+        "quantos em vez de gravar; repita com false para confirmar. Token de robô não confirma",
     )
     envio: Remessa = None
 
@@ -136,17 +136,20 @@ def registrar(
             await conferir_etiquetas(
                 servicos, ident, sorted({e for es in rotulos.values() for e in es})
             )
+            if corpo.avisar_clientes and ident.papel != "robo":
+                por_rotulo: dict[str, list[str]] = {}
+                for n, es in rotulos.items():
+                    for e in es:
+                        por_rotulo.setdefault(e, []).append(n)
+                async with db.leitura() as conn:
+                    for e, nomes in sorted(por_rotulo.items()):
+                        await conferir_abertura(conn, [e], nomes)
         if ident.etiqueta:  # a do acesso, também no processo que veio repetido (D-234)
             rotulos = {n: list(dict.fromkeys([ident.etiqueta, *es])) for n, es in rotulos.items()}
         async with db.leitura() as conn:
             situacao = await relacoes.comparar(conn, r.itens)
             abre = await curadoria.clientes_que_veem(
                 conn, sorted({e for es in rotulos.values() for e in es})
-            )
-        if abre and corpo.avisar_clientes and not corpo.simular:
-            quem = "; ".join(f"{e}: {', '.join(c)}" for e, c in sorted(abre.items()))
-            raise HTTPException(
-                409, f"estes clientes passariam a ver os processos ({quem}): confirme"
             )
         if not corpo.simular:
             await gravar_relacao(r, situacao, rotulos, ident, corpo.envio)

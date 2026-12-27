@@ -53,6 +53,8 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | A VPS se atualizar sozinha, por cron ou Watchtower | O dono do serviço prefere baixar e subir a versão quando quiser | O dono do serviço pedir | D-174, D-224 |
 | Limitar por endereço quem tem código de acesso | Escritório, túnel e nuvem põem muita gente no mesmo endereço, e o limite por cliente já resolve | Um código vazado ser usado de muitos lugares ao mesmo tempo | D-246 |
 | Guardar os contadores de limite no banco ou no Redis | É um processo só. Cada chamada viraria uma escrita, e reiniciar zera no máximo um dia de conta | O serviço passar a rodar em mais de um processo | D-246, D-247 |
+| Wiki do GitHub para quem vai assumir | Fica fora do PR e do CI: ninguém confere se a tela ou o comando ainda existe. O manual é um arquivo do repositório, e vai para o site | Alguém que não usa o GitHub precisar editar o manual | D-256 |
+| Duas pessoas para aprovar uma ação perigosa | Há um curador só, e ele ficaria parado. Confirmação com o efeito, desfazer por 30 dias e cópia antes cobrem o engano | Haver dois curadores ao mesmo tempo | D-252 |
 | Planos com limites diferentes por cliente | São poucos clientes, e o limite geral é folgado. Quem precisa de mais tem a trava desligada no painel | Dois clientes precisarem de limites por minuto diferentes | D-247 |
 | Juntar as migrações antigas numa só | Mexe em banco de produção sem ganho: as 34 rodam em 0,3 segundo numa base vazia | A subida de uma base nova passar de 5 segundos | D-225 |
 | Apagar do histórico as fotos antigas do painel | Obrigaria a reescrever o repositório inteiro, com as tags. Fotos novas não entram mais | O clone completo começar a atrapalhar o CI ou a VPS | D-243 |

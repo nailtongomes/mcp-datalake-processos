@@ -3,8 +3,8 @@
 ``VACUUM INTO`` copia o banco com o serviço no ar (uma transação de leitura, sem travar a
 recepção). A cópia passa por ``PRAGMA quick_check``, é compactada (``.db.gz``, D-211) e relida até
 o fim antes de contar como backup. Os ``.db`` das versões anteriores continuam valendo.
-A restauração é com o serviço parado: confere a cópia, guarda o banco atual como ``.antes`` e
-apaga ``-wal``/``-shm`` (senão o SQLite reaplicaria o WAL velho sobre a cópia).
+A restauração é com o serviço parado, e ela confere isso: verifica a cópia, guarda o banco atual ao
+lado, com a data, e apaga ``-wal``/``-shm`` (senão o SQLite reaplicaria o WAL velho sobre a cópia).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,9 @@ PEDACO = 8 * BLOCO  # quanto o backup escreve antes de esperar o disco
 PASSOS = 2_000  # instruções do SQLite entre uma olhada e outra no tamanho da cópia
 NIVEL = 3  # o 6 encolhe só mais uns 5% e leva 50% mais tempo
 SOBRA = 86_400  # arquivo provisório mais velho que isto é resto de uma queda
+# Cópias feitas antes de atualizar ou de ação grande: não disputam lugar com as diárias (D-255).
+A_PARTE = ("atualizacao", "antes")
+MANTER_A_PARTE = 3
 
 
 class BackupInvalido(RuntimeError):
@@ -195,7 +199,11 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
     finally:
         copia.unlink(missing_ok=True)
         pacote.unlink(missing_ok=True)
-    apagados = [p.name for p in listar(settings)[max(settings.backup_manter, 1) :]]
+    todos = listar(settings)
+    a_parte = [p for p in todos if p.name.partition(".")[0].rpartition("-")[2] in A_PARTE]
+    diarios = [p for p in todos if p not in a_parte]
+    sobram = diarios[max(settings.backup_manter, 1) :] + a_parte[MANTER_A_PARTE:]
+    apagados = [p.name for p in sobram]
     for nome_velho in apagados:
         (pasta / nome_velho).unlink(missing_ok=True)
     return {
@@ -208,18 +216,81 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
     }
 
 
+def parado(banco: Path) -> None:
+    """Recusa banco em uso (D-255) e junta a ele o que estava no WAL. Trocar o arquivo com o serviço
+    no ar perderia o que chega entre a troca e a próxima subida, sem aviso nenhum."""
+    if not banco.exists():
+        return
+    try:
+        with closing(sqlite3.connect(banco, timeout=1)) as conn:
+            # Sair do WAL exige que ninguém mais esteja com o banco aberto.
+            conn.execute("PRAGMA journal_mode=DELETE").fetchone()
+    except sqlite3.OperationalError as exc:
+        if "locked" in str(exc) or "busy" in str(exc):
+            raise BackupInvalido("o serviço está no ar: pare o datalake e repita") from exc
+        raise
+    except sqlite3.DatabaseError:
+        return  # banco com defeito: é para isso que se restaura
+
+
+def _retrato(banco: Path) -> dict[str, Any]:
+    conn = sqlite3.connect(f"file:{banco}?mode=ro", uri=True)
+    try:
+        n, ultima = conn.execute("SELECT count(*), max(recebido_em) FROM brutos").fetchone()
+        return {"capturas": n, "ultima": ultima}
+    except sqlite3.DatabaseError:
+        return {"capturas": None, "ultima": None}
+    finally:
+        conn.close()
+
+
+def o_que_se_perde(settings: Settings, arquivo: Path) -> dict[str, Any]:
+    """A cópia e o banco de agora, lado a lado. ``depois``: as capturas que a cópia não tem."""
+    banco = _banco(settings)
+    parado(banco)
+    with aberto(arquivo) as copia:
+        verificar(copia)
+        da_copia = _retrato(copia)
+    agora = _retrato(banco) if banco.exists() else {"capturas": 0, "ultima": None}
+    depois = None
+    if agora["capturas"] is not None:
+        depois = 0
+        if agora["capturas"]:
+            with closing(sqlite3.connect(f"file:{banco}?mode=ro", uri=True)) as conn:
+                sql = "SELECT count(*) FROM brutos WHERE recebido_em > ?"
+                depois = conn.execute(sql, (da_copia["ultima"] or 0,)).fetchone()[0]
+    return {"copia": da_copia, "agora": agora, "depois": depois}
+
+
 def restaurar(settings: Settings, arquivo: Path) -> dict[str, Any]:
     """Põe ``arquivo`` no lugar do banco. Só com o serviço parado."""
     banco = _banco(settings)
+    parado(banco)
     temporario = banco.with_name(banco.name + ".restaurando")
+    guardado = None
     try:
         descompactar(arquivo, temporario)
         info = verificar(temporario)
+        if info["revisao"] is None:
+            raise BackupInvalido("esta cópia não tem a base do datalake dentro")
         if banco.exists():
-            shutil.copy2(banco, banco.with_name(banco.name + ".antes"))
+            guardado = livre(banco, "antes")
+            shutil.copy2(banco, guardado)
         for sufixo in ("-wal", "-shm"):
             banco.with_name(banco.name + sufixo).unlink(missing_ok=True)
         os.replace(temporario, banco)
     finally:
         temporario.unlink(missing_ok=True)
-    return {"restaurado": str(arquivo), "banco": str(banco), **info}
+    return {
+        "restaurado": str(arquivo),
+        "banco": str(banco),
+        "guardado": str(guardado) if guardado else None,
+        **info,
+    }
+
+
+def livre(caminho: Path, motivo: str) -> Path:
+    """Nome com a hora, que ninguém usa ainda: o de antes nunca é sobrescrito (D-255)."""
+    base = f"{caminho.name}.{motivo}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
+    nomes = (base if n == 0 else f"{base}-{n}" for n in count())
+    return next(p for p in map(caminho.with_name, nomes) if not p.exists())

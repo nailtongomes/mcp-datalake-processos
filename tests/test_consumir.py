@@ -95,7 +95,7 @@ def test_sincronizar_baixa_so_o_que_mudou(cliente: Cliente, tmp_path: Path) -> N
     assert "JOANA" in (pasta / f"{CNJ}.json").read_text("utf-8")
 
     # Processo antigo, liberado só agora: não gera evento, mas tem de chegar.
-    corpo = {"entidades": [OUTRO], "etiquetas": ["cliente_a"]}
+    corpo = {"entidades": [OUTRO], "etiquetas": ["cliente_a"], "avisar_clientes": False}
     assert cliente.post("/v1/etiquetas", json=corpo).status_code == 200
     assert d.sincronizar(pasta)["baixadas"] == 1 and (pasta / f"{OUTRO}.json").exists()
 

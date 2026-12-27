@@ -2895,3 +2895,56 @@ Completa D-122.
 - As consultas que toda pessoa tenta ficam numa tabela, em `tests/test_consultas_obvias.py`: a frase e o que tem de vir. Consulta comum que
   falhou entra ali.
 - Teste de “não abre ficha por ficha” conta consultas ao banco, em vez de segundos com muitos processos.
+
+## Contra engano e sabotagem (0.44.0)
+
+Uma simulação local, com o código de cada papel, mostrou que um clique ou uma chamada bastava para mostrar a base inteira a um cliente, apagar
+dados por um número errado no `.env` ou restaurar por cima do serviço no ar. Quem cuida hoje sabe onde não pisar; quem assumir não sabe.
+
+**D-252. O que mostra processo a cliente, ou não tem volta, pergunta antes e diz o tamanho.**
+Substitui, na D-111, o aviso opcional da API (`avisar_clientes`). Completa D-215, D-232 e D-187.
+
+- **Mostrar processo a cliente** responde 409 com quem e quantos: “acme passa a ver 12 processo(s)”. Vale em `/v1/etiquetas`, `:filtro`,
+  `/v1/listas` e `/v1/relacoes`. Só conta o processo que ele ainda não via por aquela etiqueta: repetir não pergunta de novo.
+- **A etiqueta que o robô manda com a captura não pergunta** (`/v1/brutos`, `/v1/descobertas:lote`). Ela vem da configuração dele, e não há ninguém para responder. A do próprio
+  acesso (D-234) também não.
+- **Dar uma visão** (`PUT /v1/visoes`) já diz o cliente e a etiqueta. A API não pergunta; o painel mostra quantos processos são.
+- **Filtro vazio não quer dizer “todos”.** Pede `confirmar` com o número de processos. O número, e não um “sim”, porque prova que quem confirma
+  viu o tamanho; se a base mudou entre uma coisa e outra, pergunta de novo.
+- **Tirar etiqueta de cliente é do curador.** O código `ia` conseguia, com `forcar=true`.
+- **Software de cliente desfaz sozinho só o que mandou nos últimos 7 dias.** Um código vazado apagaria o que ele mandou o ano todo.
+- **Sem volta, no painel, pede o nome escrito.** Um “OK” distraído não basta. Na API e no MCP continua o ensaio seguido de `aplicar`.
+
+**D-253. Etiqueta e visão se desfazem pela auditoria, por 30 dias.**
+
+- A ação entra na auditoria antes de mexer. O que ela pôs se reconhece pelo autor e pela hora, que são os dela; o que ela tirou fica em
+  `etiquetas_retiradas` por 30 dias. Assim, etiquetar a base inteira não guarda uma lista do tamanho da base.
+- Desfazer tira só o que a ação pôs e devolve só o que ela tirou. O que mudou depois fica como está. É do curador.
+- O que o cliente já leu enquanto via não volta: o desfazer fecha a porta, não apaga o que saiu.
+- `/v1/listas` e `/v1/relacoes` não entram, porque também cadastram. A saída é tirar a etiqueta, que tem volta.
+
+**D-254. Um código por curador, com nome.**
+Completa D-55, D-80 e D-245.
+
+- `curador@maria` no `.env` ou no arquivo de tokens, como o `supervisor@nome`. `curador:` sem nome continua valendo.
+- A auditoria e **Hoje** dizem quem fez. Tirar a linha de um não derruba o outro.
+- **Hoje** lista o que foi apagado de vez nos últimos 7 dias. É onde o dono percebe sabotagem ou engano enquanto ainda há backup.
+
+**D-255. O servidor se recusa a perder a base por engano.**
+Completa D-43, D-204 e D-211.
+
+- **Prazo que apagaria a base impede a subida:** corpo das capturas abaixo de 7 dias, trilha abaixo de 30 dias, nenhuma cópia. O caso típico é
+  escrever dias onde se pedem segundos. Avisar não bastava: a primeira limpeza roda ao subir.
+- **Restaurar** recusa banco em uso, mostra quantas capturas se perdem e pede a palavra RESTAURAR (`--sim` em roteiro). O banco de antes ganha a data
+  no nome: a segunda restauração apagava o que a primeira tinha guardado. O que estava no WAL agora vai junto.
+- **Cópia antes de ação grande:** desfazer remessa com 500 processos ou mais guarda antes uma cópia. Sem espaço para ela, nada muda.
+- **As cópias de antes não disputam lugar com as diárias.** Ficam as 3 últimas de um tipo e as 7 últimas do outro, que eram 3.
+- **O volume da base é externo no compose:** `docker compose down -v` não o apaga. Servidor novo cria o volume antes.
+
+**D-256. Quem assume tem um manual, e os enganos viram teste.**
+Completa D-192: é um leitor novo, e não um guia de versão.
+
+- [sucessor.md](sucessor.md) diz o primeiro dia, o que nunca fazer, o que fazer depois do erro e o que passar adiante. Fica no repositório, para o
+  PR que muda a tela mudar o texto, e no site.
+- `tests/test_sucessor.py` tem um teste para cada engano simulado. Rota nova que grava precisa dizer ali se tem volta; sem volta, pergunta antes e
+  aparece em **Hoje**.

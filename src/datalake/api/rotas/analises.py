@@ -18,7 +18,7 @@ from ...ficha import ficha_markdown
 from .. import consumo
 from ..auth import Identidade
 from ..entradas import ListaIn
-from .apoio import Contexto, auditar
+from .apoio import Contexto, auditar, conferir_abertura
 from .filtros import FiltroQuery, e_numero, lista_param, sem_vazios, serializar
 
 
@@ -175,6 +175,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             raise ValueError("nenhum CNJ ou entidade válida na relação")
         rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta)
         async with servicos.db.escrita() as conn:
+            if corpo.avisar_clientes:
+                await conferir_abertura(conn, [rotulo], nomes)
             novas = 0
             for parte in analises._pedacos(nomes, 5000):
                 novas += await conhecimento.etiquetar(conn, parte, [rotulo], ident.impressao)
