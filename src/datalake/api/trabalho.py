@@ -60,6 +60,7 @@ CABE = 400_000  # caracteres do processo em um prompt; do que passar vão o come
 POR_ENVIO = 20
 DESISTE = 5  # falhas seguidas sem nenhuma resposta: o defeito é um só
 CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+TITULOS = {"numero": "Número", "orgao_julgador": "Órgão julgador", "confianca": "Confiança"}
 PECAS = {"inicial": "peticao_inicial", "documentos": "copia_integral"}
 VALOR = {
     "texto": "um texto curto",
@@ -492,10 +493,11 @@ class Trabalho:
         numero = d.get("entrega")
         caminho = Path(arquivo or f"{self.nome}{f'-{numero}' if numero else ''}.xlsx")
         _escrever_excel(d, caminho)
-        if d["sem_resposta"] or d["rever"]:
+        if d["sem_resposta"]:
+            avisar(f"atenção: {d['sem_resposta']} resposta(s) em branco")
+        if d["rever"]:
             avisar(
-                f"atenção: {d['sem_resposta']} resposta(s) em branco e {len(d['rever'])} a rever, "
-                "porque o processo ou a pergunta mudou"
+                f"atenção: {len(d['rever'])} resposta(s) a rever: o processo ou a pergunta mudou"
             )
         return caminho
 
@@ -528,6 +530,7 @@ def _escrever_excel(d: Item, caminho: Path) -> None:
 
     def aba(nome: str, colunas: list[str], linhas: list[Item], titulos: Item) -> None:
         folha = livro.create_sheet(nome)
+        titulos = {**TITULOS, **titulos}
         folha.append([titulos.get(c) or c.replace("_", " ").capitalize() for c in colunas])
         for linha in linhas:
             for k, coluna in enumerate(colunas, 1):
@@ -554,12 +557,12 @@ def _escrever_excel(d: Item, caminho: Path) -> None:
     aba("Respostas", d["colunas"], d["linhas"], d["titulos"])
     if d["comprovacao"]:
         como = ["numero", "pergunta", "resposta", "trecho", "confianca", "quem_leu", "quando"]
-        aba("Comprovação", como, d["comprovacao"], {"confianca": "Confiança", "numero": "Número"})
+        aba("Comprovação", como, d["comprovacao"], {})
     if any(d.get(k) for k in ("mudou", "entraram", "sairam")):
         mudou = [*d["mudou"]]
         mudou += [{"numero": n, "coluna": "processo", "agora": "entrou"} for n in d["entraram"]]
         mudou += [{"numero": n, "coluna": "processo", "agora": "saiu"} for n in d["sairam"]]
-        aba("O que mudou", ["numero", "coluna", "antes", "agora"], mudou, {"numero": "Número"})
+        aba("O que mudou", ["numero", "coluna", "antes", "agora"], mudou, {})
     livro.save(caminho)
 
 
@@ -585,7 +588,7 @@ def _dizer(r: Item) -> None:
             print(f"  {n} sem o texto de: {peca}")
     print(
         f"  respostas: {p['prontas']} prontas ({p['aproveitadas']} de outros trabalhos), "
-        f"{p['faltam']} faltam, {p['rever']} a rever, "
+        f"{p['faltam']} a responder, {p['rever']} a rever, "
         f"{p['esperam']} esperam captura ou outra resposta"
     )
     if r["entregas"]:

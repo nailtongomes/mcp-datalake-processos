@@ -30,7 +30,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 
 | Área | Abas |
 |---|---|
-| **Hoje** | O que fazer · Pedidos |
+| **Hoje** | O que fazer · Pedidos (com os [trabalhos para clientes](../examples/trabalho/README.md)) |
 | **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
 | **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Integração (formato e webhook) |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |

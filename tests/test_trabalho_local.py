@@ -97,7 +97,7 @@ def test_prompts_em_sequencia_ate_o_excel(maquina: Cliente, tmp_path: Path) -> N
 
     folhas = abas(t.planilha(entregar=True))
     titulos, *linhas = folhas["Respostas"]
-    assert titulos[0] == "Numero" and titulos[-2:] == ("Tese do autor", "Risco")
+    assert titulos[0] == "Número" and titulos[-2:] == ("Tese do autor", "Risco")
     linha = next(x for x in linhas if x[0] == A)
     assert linha[-3:] == ("rever o contrato", "Juros", 1500.5)
     # O trecho que não está no processo não passa por comprovação.
@@ -139,7 +139,7 @@ def test_script_responde_e_o_que_falha_nao_derruba(maquina: Cliente) -> None:
     assert rodar("rodar", "acme", "outro.py") == 2
     for acao in ("listar", "ver acme", "pedir acme", "planilha acme --arquivo x.xlsx"):
         assert rodar(*acao.split()) == 0, acao
-    assert abas(Path("x.xlsx"))["Respostas"][0][0] == "Numero"
+    assert abas(Path("x.xlsx"))["Respostas"][0][0] == "Número"
 
 
 def test_parou_no_meio_o_que_foi_lido_ja_esta_guardado(maquina: Cliente) -> None:
