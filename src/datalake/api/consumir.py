@@ -63,9 +63,16 @@ class Datalake:
     def _chamar(self, metodo: str, rota: str, **kw: Any) -> httpx.Response:
         headers = {**self._headers, **kw.pop("headers", {})}
         for tentativa in range(1, TENTATIVAS + 1):
-            r = self.http.request(metodo, rota, headers=headers, **kw)
-            # Ler de novo é seguro, e o pedido repetido devolve o mesmo protocolo.
-            if r.status_code not in (429, 503) or tentativa == TENTATIVAS:
+            # Ler de novo é seguro, e o pedido repetido devolve o mesmo protocolo. Serviço em
+            # atualização derruba a conexão ou responde 502 por alguns segundos.
+            try:
+                r = self.http.request(metodo, rota, headers=headers, **kw)
+            except httpx.TransportError:
+                if tentativa == TENTATIVAS:
+                    raise
+                time.sleep(2**tentativa)
+                continue
+            if r.status_code not in (429, 502, 503, 504) or tentativa == TENTATIVAS:
                 break
             pausa = r.headers.get("Retry-After", "")
             time.sleep(min(int(pausa) if pausa.isdigit() else 2**tentativa, 60))

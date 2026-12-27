@@ -457,6 +457,30 @@ class Despachante:
                 return aceitos
             cursor, aceitos = novo["cursor"], aceitos + len(itens)
 
+    async def avisar_dono(self, problema: dict[str, str], dia: int) -> None:
+        """Um aviso por problema por dia (D-260). Quem não repete é o mensageiro, pela chave."""
+        if isinstance(self.queda, TokenRecusado) and time.time() < self._tenta_em:
+            raise self.queda
+        fixo = problema["codigo"].startswith("ligado_")
+        item = {
+            "key": _na_chave(f"dono:{problema['codigo']}" + ("" if fixo else f":{dia}")),
+            "url": self.settings.aviso_url,
+            "payload": {"evento": "servico.aviso", **problema},
+            "user_id": "datalake",
+            "event": "servico.aviso",
+            "source_version": 0 if fixo else dia,
+            "on_version_tie": "reject",
+            "delivery": {"success_status_codes": [200, 201, 202, 204]},
+        }
+        try:
+            r = await self._chamar("POST", "/v1/webhooks:batch", {"items": [item]})
+        except TokenRecusado as exc:
+            self._caiu(exc, time.time())
+            raise
+        for x in r.get("results", []):
+            if x["status_code"] >= 400 and x["status_code"] != 409:  # 409: o de hoje já saiu
+                raise Fora(str(x.get("message") or x.get("error") or x["status_code"])[:300])
+
     async def testar(self, linha: Any, segundos: float = 10) -> dict[str, Any]:
         """Manda um aviso de teste e espera o desfecho no destino."""
         agora = time.time()

@@ -17,6 +17,8 @@ from typing import Any, Literal, TypeVar
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
+from ..biblioteca import DEFEITO
+
 Tipo = Literal["leitura", "registro", "decisao"]
 _PARA_QUEM = re.compile(r"^(?:\((?:robô, )?ia ou curador\)|(?:(?:Robô, )?IA ou c|C)urador\.) ")
 F = TypeVar("F", bound=Callable[..., Any])
@@ -232,6 +234,8 @@ def scripts_locais(itens: list[dict[str, Any]]) -> str:
         depois = s["passa_a_valer"]
         if s["situacao"] == "ignorado":
             texto = f"parado: a imagem já usa {depois}. Pode arquivar"
+        elif s["situacao"] == DEFEITO:
+            texto = f"com defeito, fora de uso ({depois}). Arquive, ou aprove uma versão nova"
         elif s["situacao"] == "substitui":
             texto = f"em uso no lugar de {depois}. Arquivar volta ao da imagem"
         else:

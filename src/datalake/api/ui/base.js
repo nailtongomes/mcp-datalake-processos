@@ -11,9 +11,22 @@ let eu = null; // GET /v1/quem-sou
 let comoCliente = null; // curador/ia: "ver como" este cliente na aba Carteiras
 let cursor = null; let selecionadas = new Set(); let atual = null; let painel = "hoje"; let trocando = 0;
 
+// Sem conexão, ou o proxy sem o serviço atrás (atualização, reinício): a leitura espera e continua
+// sozinha. A gravação não se repete: pode ter chegado, e só quem mandou sabe conferir (D-261).
+const SEM_SERVICO = (s) => s === 502 || s === 504 || s >= 520;
+async function naRede(caminho, opcoes) {
+  for (let n = 1; ; n++) {
+    const r = await fetch(caminho, opcoes).catch(() => null);
+    if (r && !SEM_SERVICO(r.status)) { $("rede").hidden = true; return r; }
+    if (opcoes.method && opcoes.method !== "GET") throw new Error("Sem conexão com o Datalake. Não dá para saber se gravou: confira antes de repetir.");
+    if (n === 40) { $("rede").hidden = true; throw new Error("O Datalake não respondeu. Confira a sua conexão e recarregue a página."); }
+    $("rede").hidden = false;
+    await new Promise((f) => setTimeout(f, Math.min(n, 5) * 1000));
+  }
+}
 async function api(caminho, opcoes = {}, texto = false) {
   if (!token) throw new Error("Informe seu token.");
-  const r = await fetch(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
+  const r = await naRede(caminho, {...opcoes, headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}});
   if (!r.ok) {
     const corpo = await r.json().catch(() => ({}));
     const motivo = !corpo.detail ? `${r.status}: ${r.statusText}` : typeof corpo.detail === "string" ? corpo.detail : Array.isArray(corpo.detail) ? corpo.detail.map((e) => `${(e.loc || []).slice(1).join(".") || "pedido"}: ${e.msg}`).join("; ") : JSON.stringify(corpo.detail);
@@ -101,7 +114,10 @@ async function iniciar() {
   erro();
   if (!token || !token.trim()) return;
   try { eu = await api("/v1/quem-sou"); }
-  catch (e) { sessionStorage.removeItem("datalake-token"); token = ""; $("resumo").textContent = "Não foi possível validar o token."; return; }
+  catch (e) {
+    if (![401, 403].includes(e.status)) return erro(e);  // o serviço falhou, e não o código
+    sessionStorage.removeItem("datalake-token"); token = ""; $("resumo").textContent = "Código de acesso não reconhecido."; return;
+  }
   sessionStorage.setItem("datalake-token", token);
   $("token").value = "";
   document.body.classList.add("autenticado");

@@ -61,6 +61,8 @@ Respire: quase tudo tem volta. **Não tente consertar por cima.** Ache a linha d
 | Um cliente foi travado à toa | **Clientes › Acessos › Liberar** |
 | O serviço não sobe depois de mexer no `.env` | Rode `verificar-config`, abaixo: ele diz a linha e o valor aceito |
 | A versão nova quebrou | O `atualizar.sh` volta sozinho. Não voltou? Restaure a cópia com `atualizacao` no nome |
+| O serviço não sobe, e o log diz que a base sumiu ou está com defeito | Rode o [`restaurar`](curador.md#restaurar) sem nome de arquivo: ele escolhe a última cópia boa e pergunta antes |
+| **Hoje** diz que há arquivo de parser com defeito | O resto funciona. Em **Scripts › Parsers**, arquive o arquivo ou peça a correção à IA de desenvolvimento |
 | Perdi o servidor | Servidor novo, o `.env` guardado e a [cópia de fora](curador.md#backup-fora-da-vps-d-138) |
 
 ```bash

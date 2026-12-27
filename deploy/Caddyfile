@@ -14,5 +14,7 @@
 {$DATALAKE_DOMINIO} {
 	reverse_proxy {$DATALAKE_DESTINO:datalake:8080} {
 		header_up X-Forwarded-For {client_ip}
+		# Atualização ou reinício: a chamada espera o serviço voltar, em vez de falhar com 502.
+		lb_try_duration 30s
 	}
 }

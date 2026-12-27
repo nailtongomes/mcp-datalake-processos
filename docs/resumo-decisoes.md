@@ -131,7 +131,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Cinco áreas e doze abas, uma por assunto. O cliente vê só a parte dele (D-76, D-78, D-118, D-173).
 - **Hoje** separa o que é seu, da IA do dia a dia e da IA de desenvolvimento, diz quando chamar esta e quem fez o quê (D-245).
 - Avisos de configuração e de atualização também ficam em Hoje (D-190, D-191, D-204).
-- Página única, sem nada de fora, em tema claro e escuro (D-77, D-245).
+- Página única, sem nada de fora, em tema claro e escuro. O código fica só na aba: recarregar continua, fechar sai (D-77, D-245, D-261).
 - As telas do README são geradas sozinhas e ficam no site, fora do repositório (D-79, D-243).
 
 ## Banco e desempenho
@@ -157,6 +157,11 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Disco cheio é espera, e memória avisa antes de acabar (D-194, D-223).
 - Cada curador tem o nome no código, e **Hoje** mostra o que foi apagado de vez (D-254).
 - Prazo que apagaria a base impede a subida. Restaurar exige o serviço parado, mostra o que se perde e guarda o banco de antes (D-255).
+- Base que sumiu com cópia guardada impede a subida, e cópia vazia não apaga as boas. `restaurar` sem nome escolhe a última boa (D-258).
+- Parser guardado aqui com defeito fica de fora, e **Hoje** avisa. O da imagem impede a subida (D-258).
+- Serviço travado por 2 minutos sai e volta. Base com defeito responde 503, com o motivo. Backup que falhou tenta em 1 hora (D-259).
+- O dono é avisado pelo mensageiro do que parou, uma vez por dia cada, se der o endereço (D-260).
+- Queda curta não vira erro: o Caddy segura a chamada, o painel e o programa do cliente tentam de novo. Gravação nunca se repete sozinha (D-261).
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).

@@ -28,6 +28,7 @@ __ESTILO__
   <div class="pe"><span class="papel" id="papel" hidden></span><span class="apagado" id="versao" title="versão · imagem · commit">__VERSAO__</span>
     <button id="sair" hidden title="apaga o token desta aba">Sair</button></div>
 </header>
+<p class="aviso alerta" id="rede" role="status" hidden>Sem conexão com o Datalake. Tentando de novo…</p>
 <section id="supervisao" hidden>
   <button id="reler">Atualizar</button>
   <h2>Supervisão · somente leitura</h2>
@@ -120,7 +121,7 @@ __ESTILO__
       <div id="grupos"></div>
     </div>
     <div id="painelOp" hidden></div>
-    <div id="erro"></div>
+    <div id="erro" role="alert"></div>
   </section>
   <button id="fechar" title="Fechar o detalhe" aria-label="Fechar o detalhe">×</button><section id="detalhe"></section>
 </main>

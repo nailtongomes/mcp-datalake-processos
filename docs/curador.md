@@ -145,11 +145,11 @@ Fora disso, mexa só se algo quebrar ou um cliente pedir.
 
 ### Restaurar
 
-O backup local é diário, em `/data/backups`. O comando recusa com o serviço no ar, mostra o que se perde e pergunta (D-255). O banco cresceu? `datalake compactar` o encolhe (D-210).
+O backup local é diário, em `/data/backups`. O comando escolhe a última cópia boa, recusa com o serviço no ar, mostra o que se perde e pergunta (D-255, D-258). Para outra data, escreva o arquivo no fim da linha. O banco cresceu? `datalake compactar` o encolhe (D-210).
 
 ```bash
 docker compose -f compose.producao.yaml stop datalake
-docker compose -f compose.producao.yaml run --rm datalake restaurar /data/backups/ARQUIVO.db.gz
+docker compose -f compose.producao.yaml run --rm datalake restaurar
 docker compose -f compose.producao.yaml up -d datalake
 ```
 
@@ -196,4 +196,4 @@ Remessa não gera aviso; antes de outra carga grande, pause ali. Entrega que fal
 
 ### Alertas
 
-Aponte um monitor para `https://SEU-ENDERECO/v1/telemetria?falhar=true` (503 é crítico; [exemplos](../examples/monitor/README.md)).
+Com `DATALAKE_AVISO_URL` no `.env`, o serviço chama esse endereço quando a leitura para, o backup atrasa, o disco enche ou a base estraga, uma vez por dia cada. Sai pelo mensageiro acima (D-260). Ele não avisa a própria queda: para isso, aponte um monitor para `https://SEU-ENDERECO/v1/telemetria?falhar=true` (503 é crítico; [exemplos](../examples/monitor/README.md)).

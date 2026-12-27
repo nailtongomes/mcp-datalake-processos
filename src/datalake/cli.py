@@ -31,9 +31,15 @@ def _serve(_: argparse.Namespace) -> int:
     import uvicorn
 
     from .api.app import create_app
+    from .backup import BackupInvalido, conferir_base
     from .verificacao import a_avisar
 
     settings = get_settings()
+    try:
+        conferir_base(settings)
+    except BackupInvalido as exc:
+        print(f"Nada subiu: {exc}", file=sys.stderr)
+        return 2
     for aviso in a_avisar(settings):  # D-77: o risco aparece no log da subida
         logging.getLogger("datalake.config").warning("%s: %s", aviso.codigo, aviso.mensagem)
     uvicorn.run(
@@ -360,13 +366,18 @@ def _efeito(arquivo: Path) -> str:
 
 
 def _restaurar(args: argparse.Namespace) -> int:
-    from .backup import BackupInvalido, restaurar
+    from .backup import BackupInvalido, boa, parado, restaurar
 
+    s = get_settings()
     try:
-        banco = get_settings().arquivo_banco  # servidor novo: não há o que perder
-        if banco and banco.exists() and not _confirmado(args, _efeito(Path(args.arquivo))):
+        if s.arquivo_banco:
+            parado(s.arquivo_banco)  # antes de abrir cópia por cópia, que pode demorar
+        arquivo = Path(args.arquivo) if args.arquivo else boa(s)
+        print(f"Cópia escolhida: {arquivo}", file=sys.stderr)
+        banco = s.arquivo_banco  # servidor novo: não há o que perder
+        if banco and banco.exists() and not _confirmado(args, _efeito(arquivo)):
             return 2
-        resultado = restaurar(get_settings(), Path(args.arquivo))
+        resultado = restaurar(s, arquivo)
     except BackupInvalido as exc:
         print(f"backup inválido: {exc}", file=sys.stderr)
         return 1
@@ -620,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
     br.add_argument("--sim", action="store_true", help="restaurar sem perguntar")
     br.set_defaults(func=_backup_remoto)
     rs = sub.add_parser("restaurar", help="põe um backup no lugar do banco (serviço parado)")
-    rs.add_argument("arquivo")
+    rs.add_argument("arquivo", nargs="?", help="sem isto, a última cópia boa")
     rs.add_argument("--sim", action="store_true", help="não pergunta: para roteiros")
     rs.set_defaults(func=_restaurar)
     en = sub.add_parser("ensaiar", help="sobe esta versão sobre uma cópia do último backup (D-202)")

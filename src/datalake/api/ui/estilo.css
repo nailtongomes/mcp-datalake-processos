@@ -95,7 +95,7 @@
   .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:5px 0; border-bottom:1px solid var(--borda); } .campo > * { overflow-wrap:anywhere; min-width:0; } .campo:last-child { border:0; }
   .alt { margin:6px 0 0; } details { margin:4px 0; } summary { cursor:pointer; }
   .texto { white-space:pre-wrap; font-size:13px; max-height:320px; overflow:auto; background:var(--suave); padding:8px; border-radius:8px; }
-  #erro { color:var(--erro); }
+  #erro { color:var(--erro); } #rede { position:fixed; z-index:20; top:12px; left:50%; transform:translateX(-50%); width:max-content; max-width:92vw; margin:0; }
   .numeros { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; } .numeros div { flex:1; min-width:110px; background:var(--suave); border-radius:8px; padding:8px 12px; } .numeros b { display:block; font-size:18px; }
   #credenciais textarea, #pedidoTexto { resize:vertical; } #credenciais label { display:block; margin:10px 0; } #credenciais label.opcao, .cartao label.opcao { display:block; margin:6px 0; }
   #credenciais li { padding:8px 0; border-bottom:1px solid var(--borda); } #credenciais textarea, #fEsquema { font-family:ui-monospace,monospace; font-size:12px; }
@@ -103,7 +103,7 @@
   .buscaInicio { display:flex; gap:8px; margin-bottom:12px; } .buscaInicio input { flex:1; min-width:0; padding:10px 12px; font-size:16px; } .buscaInicio button { padding:10px 18px; }
 
   /* Entrada. */
-  body:not(.autenticado) { display:grid; place-items:center; min-height:100vh; background:var(--marinho); } body:not(.autenticado) > :not(header), body:not(.autenticado) #versao { display:none !important; }
+  body:not(.autenticado) { display:grid; place-items:center; min-height:100vh; background:var(--marinho); } body:not(.autenticado) > :not(header,#rede), body:not(.autenticado) #versao { display:none !important; }
   body:not(.autenticado) header { flex-direction:column; align-items:stretch; width:min(400px,92vw); padding:32px; background:var(--folha); border-radius:16px; } body:not(.autenticado) .marca h1 { font-size:24px; }
   body:not(.autenticado) .marca img { width:40px; height:40px; } body:not(.autenticado) header .resumo { color:var(--apagado); } body:not(.autenticado) header > :is(input,button) { padding:11px 12px; font-size:16px; }
 

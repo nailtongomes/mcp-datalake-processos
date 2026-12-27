@@ -203,9 +203,9 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina.on("request", lambda r: chamadas.append(r.url) if "/v1/" in r.url else None)
 
         def entrar(papel: str) -> None:
-            chamadas.clear()
             pagina.goto(url + "/ui")
             pagina.evaluate("sessionStorage.clear()")
+            chamadas.clear()
             pagina.goto(url + "/ui")
             pagina.click("#entrar")
             assert not chamadas and not pagina.locator("main").is_visible()
@@ -235,6 +235,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
         enganar_e_desfazer(pagina, aba, ditas)
+        cair_e_voltar(pagina)
         aba("visoes")
         foto("02-clientes")
         aba("carteira")
@@ -273,6 +274,23 @@ def capturar(url: str, pasta: Path) -> list[str]:
         if erros:
             raise RuntimeError(f"erros de JavaScript no painel: {erros}")
     return feitas
+
+
+def cair_e_voltar(pagina: Any) -> None:
+    """O serviço some e volta: a tela avisa, continua sozinha e não pede o código de novo."""
+    fora = lambda rota: rota.fulfill(status=502, body="bad gateway")  # noqa: E731
+    pagina.route("**/v1/**", fora)
+    pagina.evaluate("trocar('saude')")
+    pagina.wait_for_selector("#rede:not([hidden])")
+    pagina.unroute("**/v1/**", fora)
+    pagina.wait_for_selector("#rede", state="hidden")
+    pagina.wait_for_function("!document.getElementById('erro').textContent")
+    pagina.route("**/v1/**", fora)
+    pagina.reload()
+    pagina.wait_for_selector("#rede:not([hidden])")
+    pagina.unroute("**/v1/**", fora)
+    pagina.wait_for_selector("main", state="visible")
+    pagina.wait_for_load_state("networkidle")
 
 
 def main() -> int:

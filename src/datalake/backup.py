@@ -10,6 +10,7 @@ lado, com a data, e apaga ``-wal``/``-shm`` (senão o SQLite reaplicaria o WAL v
 from __future__ import annotations
 
 import gzip
+import logging
 import os
 import shutil
 import sqlite3
@@ -23,8 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import Settings
-from .db import ESPERA_SEGUNDOS
+from .db import COMO_VOLTAR, ESPERA_SEGUNDOS
 
+log = logging.getLogger(__name__)
 PREFIXO = "datalake-"
 BLOCO = 1024 * 1024
 PEDACO = 8 * BLOCO  # quanto o backup escreve antes de esperar o disco
@@ -160,6 +162,33 @@ def ultimo(settings: Settings) -> dict[str, Any] | None:
     }
 
 
+def boa(settings: Settings) -> Path:
+    """A cópia mais nova que abre e tem captura dentro. É a que ``restaurar`` usa sem nome."""
+    for arquivo in listar(settings):
+        try:
+            info = verificar(arquivo)
+        except BackupInvalido as exc:
+            log.warning("cópia pulada, %s: %s", arquivo.name, exc)
+            continue
+        if info["brutos"]:
+            return arquivo
+    raise BackupInvalido(f"nenhuma cópia com captura dentro em {settings.backup_dir}")
+
+
+def conferir_base(settings: Settings) -> None:
+    """Antes de subir (D-258). Base que sumiu passava por instalação nova: subia vazia, e em uma
+    semana as cópias vazias tomavam o lugar das boas."""
+    banco = settings.arquivo_banco
+    if banco is None or (banco.exists() and banco.stat().st_size):
+        return
+    if copias := listar(settings):
+        raise BackupInvalido(
+            f"a base sumiu ou está vazia ({banco}), mas há cópias dela. A mais nova é "
+            f"{copias[0].name}. {COMO_VOLTAR} Quer mesmo começar do zero? Mova a pasta "
+            f"{settings.backup_dir} para outro lugar"
+        )
+
+
 def _limpar_sobras(pasta: Path) -> None:
     for resto in (*pasta.glob(f"{PREFIXO}*.parcial*"), *pasta.glob("abrindo-*")):
         if resto.stat().st_mtime < time.time() - SOBRA:
@@ -203,6 +232,8 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
     a_parte = [p for p in todos if p.name.partition(".")[0].rpartition("-")[2] in A_PARTE]
     diarios = [p for p in todos if p not in a_parte]
     sobram = diarios[max(settings.backup_manter, 1) :] + a_parte[MANTER_A_PARTE:]
+    if not info["brutos"]:
+        sobram = []  # cópia de base vazia nunca toma o lugar de uma com dados (D-258)
     apagados = [p.name for p in sobram]
     for nome_velho in apagados:
         (pasta / nome_velho).unlink(missing_ok=True)

@@ -176,7 +176,7 @@ Object.assign(OPERACAO, {
     $("sqlCsv").onclick = async () => {
       const sql = $("sqlTexto").value.trim(); if (!sql) return;
       try {
-        const r = await fetch("/v1/consultas:sql", {method: "POST", headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, body: JSON.stringify({sql, formato: "csv", limite: 100000})});
+        const r = await naRede("/v1/consultas:sql", {method: "POST", headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, body: JSON.stringify({sql, formato: "csv", limite: 100000})});
         if (!r.ok) { const c = await r.json().catch(() => ({})); throw new Error(`${r.status}: ${c.detail || r.statusText}`); }
         const url = URL.createObjectURL(await r.blob()); const a = document.createElement("a"); a.href = url; a.download = "consulta.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
       } catch (err) { erro(err); }

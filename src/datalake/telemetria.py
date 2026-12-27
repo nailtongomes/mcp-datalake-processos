@@ -33,7 +33,7 @@ from . import (
     pessoas,
     remoto,
 )
-from .biblioteca import Biblioteca
+from .biblioteca import DEFEITO, Biblioteca
 from .chaves import FONTE_DESCOBERTA
 from .config import Settings
 from .schema import (
@@ -741,6 +741,12 @@ def _m(
 
 
 _SOBREPOSTOS = {
+    DEFEITO: (
+        "alta",
+        "arquivo(s) de parser com defeito, fora de uso",
+        "Arquivar o que está com defeito em Scripts, ou aprovar uma versão nova. O motivo está na "
+        "evidência; o serviço segue com os outros.",
+    ),
     "concorre": (
         "media",
         "script(s) local(is) reconhecem o mesmo layout de um script da biblioteca",

@@ -115,7 +115,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/pedidos:cancelar` | ia | `{ids}` ou `{lote}` |
 | `GET /v1/pedidos?estado=&sistema=&entidade=&peca=&lote=&depois_de=` | robo, ia | Lista paginada (`sistema=-`: fila aberta) |
 | `GET /v1/pedidos/resumo?dias=7` | robo, ia | Por estado, filas por sistema (idade do mais antigo), tempo até atender (mediana, p95) |
-| `GET /health`, `GET /ready` | — | Saúde; `aviso` quando há script local sobre a biblioteca (D-109) |
+| `GET /health`, `GET /ready` | — | Saúde; `aviso` quando há script local sobre a biblioteca (D-109). 503 se a base está com defeito (D-259) |
 
 ## Limites
 
