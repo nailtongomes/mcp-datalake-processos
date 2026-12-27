@@ -159,7 +159,7 @@ def token_padrao(s: Settings) -> str | None:
     """O primeiro token de curador do ambiente: o smoke roda dentro do contêiner."""
     for entrada in s.tokens:
         papel, _, token = entrada.partition(":")
-        if papel == "curador":
+        if papel.partition("@")[0] == "curador":
             return token
     return None
 

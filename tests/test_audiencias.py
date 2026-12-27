@@ -253,7 +253,7 @@ def test_a_agenda_da_base(cliente: Cliente) -> None:
 
     # O cliente vê a da carteira dele, e a ficha conta a mesma história em todos os formatos.
     visao(cliente, "a", "cli-a")
-    corpo = {"entidades": [a], "etiquetas": ["cli-a"]}
+    corpo = {"entidades": [a], "etiquetas": ["cli-a"], "avisar_clientes": False}
     cliente.post("/v1/etiquetas", "ia", json=corpo).raise_for_status()
     h = headers(emitir(cliente, "a"))
     r = cliente.http.get("/v1/audiencias?dias=365", headers=h).json()

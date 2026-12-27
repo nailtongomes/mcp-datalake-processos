@@ -32,7 +32,7 @@ def _semear(cliente: Cliente) -> None:
 def _ligar(cliente: Cliente, cnj: str, etiqueta: str = "cliente_a") -> None:
     """Põe o processo na carteira do leitor de mesmo sufixo."""
     visao(cliente, etiqueta[-1], etiqueta)
-    corpo = {"entidades": [cnj], "etiquetas": [etiqueta]}
+    corpo = {"entidades": [cnj], "etiquetas": [etiqueta], "avisar_clientes": False}
     assert cliente.post("/v1/etiquetas", "ia", json=corpo).status_code == 200
 
 

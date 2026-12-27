@@ -228,6 +228,8 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
     r = cliente.http.delete(apagar, headers=cabecalho("ia"))
     assert r.status_code == 422 and "visão de a" in r.text
     r = cliente.http.delete(f"{apagar}?forcar=true", headers=cabecalho("ia"))
+    assert r.status_code == 422 and "só o curador" in r.text  # D-252
+    r = cliente.http.delete(f"{apagar}?forcar=true", headers=cabecalho("curador"))
     assert r.json() == {
         "etiqueta": "cliente-x-2026-12",
         "removidas": 3,

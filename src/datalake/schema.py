@@ -262,6 +262,17 @@ etiquetas = Table(
 )
 Index("ix_etiquetas_etiqueta", etiquetas.c.etiqueta, etiquetas.c.entidade)
 
+# O que uma ação da auditoria tirou, guardado por 30 dias para desfazer (D-253).
+etiquetas_retiradas = Table(
+    "etiquetas_retiradas",
+    metadata,
+    Column("acao", Integer, primary_key=True, autoincrement=False),
+    Column("entidade", String(200), primary_key=True),
+    Column("etiqueta", String(80), primary_key=True),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+)
+
 # Visão de cliente por etiqueta: o cliente lê toda entidade com a etiqueta, inclusive as que
 # ganharem a etiqueta depois (complementa o acesso por chave da D-11).
 visoes = Table(

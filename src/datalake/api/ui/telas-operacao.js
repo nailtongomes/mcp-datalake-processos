@@ -2,11 +2,12 @@
 const CATEGORIA = {dado_errado: "dado errado", dado_faltando: "dado faltando", desatualizado: "desatualizado", erro: "erro", lento: "lento", sugestao: "sugestão", situacao_incomum: "situação incomum"};
 const CONTROLE = {ok: "como sempre", diferente: "mudou", nao_lida: "não foi lida", sem_captura: "sem captura", esperando: "esperando a primeira captura"};
 // O que cada ação da auditoria quer dizer, para quem acompanha. O resto aparece pelo nome.
-const FEITO = {capturas: "capturas entregues", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
+const FEITO = {capturas: "capturas entregues", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", desfazer_acao: "ações desfeitas", etiquetar: "etiquetas postas", desetiquetar: "etiquetas tiradas", etiquetar_filtro: "etiquetas postas em bloco", desetiquetar_filtro: "etiquetas tiradas em bloco", apagar_etiqueta: "etiquetas tiradas da base", eliminar_contatos: "contatos eliminados", apagar_contato: "contatos apagados", retirar_anotacao: "anotações retiradas", remover_modelo: "formatos removidos", remover_webhook: "webhooks removidos", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
 const feito = (acao) => FEITO[acao] || acao.replaceAll("_", " ");
-const QUEM = {curador: ["Você", "e quem usa o seu token"], ia: ["IA da equipe", "token ia"], robo: ["Robôs", "token robo"]};
+const QUEM = {curador: ["Curador", "token sem nome"], ia: ["IA da equipe", "token ia"], robo: ["Robôs", "token robo"]};
 const deQuem = (nome, token) => {
-  const [quem, tipo] = QUEM[nome] || (nome?.startsWith("agente:") ? [nome.slice(7), "agente"] : nome?.startsWith("leitor@") ? [nome.slice(7), "cliente"] : [nome || token, nome ? "" : "acesso retirado"]);
+  if (!nome && token && !token.startsWith("token:")) nome = token;
+  const [quem, tipo] = QUEM[nome] || (nome?.startsWith("curador@") ? [nome.slice(8), "curador"] : nome?.startsWith("agente:") ? [nome.slice(7), "agente"] : nome?.startsWith("leitor@") ? [nome.slice(7), "cliente"] : [nome || token, nome ? "" : "acesso retirado"]);
   return `<b>${esc(quem)}</b>${tipo ? ` <span class="apagado">${esc(tipo)}</span>` : ""}`;
 };
 let auditoriaDe = null; // de quem mostrar, ao abrir a Auditoria por outra tela
@@ -74,11 +75,12 @@ Object.assign(OPERACAO, {
         <div class="cartao"><h3>Capturas por hora</h3><p class="apagado">${fmt(total)} nas últimas 24 horas${total ? `, até ${fmt(pico)} em uma hora` : ""}.</p>
           <div class="barras" role="img" aria-label="${total} capturas em 24 horas, no máximo ${pico} em uma hora">${h.movimento.map((n, k) => `<i style="height:${n ? Math.max(3, 100 * n / pico) : 0}%" title="${(hora + k + 1) % 24}h: ${n}"></i>`).join("")}</div>
           <div class="eixo apagado"><span>${(hora + 1) % 24}h de ontem</span><span>agora</span></div></div></div>`);
-    if (curador) api("/v1/auditoria/resumo?dias=7").then(({acessos}) => {
+    if (curador) api("/v1/auditoria/resumo?dias=7").then(({acessos, sem_volta}) => {
       const alvo = $("quemFez"); if (!alvo) return;
       alvo.hidden = false;
-      alvo.innerHTML = `<h3>Quem trabalhou nos últimos 7 dias</h3><p class="apagado">O que cada pessoa, IA e robô fez aqui. O que veio em remessa se desfaz em <a href="#" data-ir="agentes">Agentes de IA</a>.</p>
-        ${acessos.length ? `<table><tbody>${acessos.map((a) => `<tr><td>${deQuem(a.nome, a.quem)}</td><td>${Object.entries(a.acoes).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => `${fmt(n)} ${esc(feito(k))}`).join(", ")}</td><td class="apagado">${data(a.ultima)}</td><td><button class="mini" data-de="${esc(a.quem)}">ver</button></td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém ainda.</p>'}`;
+      alvo.innerHTML = `<h3>Quem trabalhou nos últimos 7 dias</h3><p class="apagado">O que cada pessoa, IA e robô fez aqui. O que veio em remessa se desfaz em <a href="#" data-ir="agentes">Agentes de IA</a>; etiqueta e visão, na <a href="#" data-ir="auditoria">Auditoria</a>. Assumiu agora, ou errou algo? <a href="https://nailtongomes.github.io/mcp-datalake-processos/docs.html?doc=sucessor.md" target="_blank" rel="noreferrer">Manual do sucessor</a>.</p>
+        ${acessos.length ? `<table><tbody>${acessos.map((a) => `<tr><td>${deQuem(a.nome, a.quem)}</td><td>${Object.entries(a.acoes).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => `${fmt(n)} ${esc(feito(k))}`).join(", ")}</td><td class="apagado">${data(a.ultima)}</td><td><button class="mini" data-de="${esc(a.quem)}">ver</button></td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém ainda.</p>'}
+        <h3>Sem volta, nos últimos 7 dias</h3>${sem_volta.length ? `<table><tbody>${sem_volta.map((x) => `<tr><td>${deQuem(x.nome, x.quem)}</td><td>${esc(feito(x.acao))}: ${esc(x.detalhes?.nome || x.alvo || "")}</td><td class="apagado">${data(x.quando)}</td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Nada foi apagado de vez.</p>'}`;
     }).catch(erro);
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("button,[data-ir]"); if (!b) return;
@@ -263,7 +265,14 @@ Object.assign(OPERACAO, {
       $("aLista").innerHTML = itens.map((i, n) => `<tr class="linha" data-a="${n}"><td class="apagado">${data(i.quando)}</td><td>${i.quem === "sistema" ? "o próprio serviço" : deQuem(i.nome, i.quem)}</td><td><span class="chip" title="${esc(feito(i.acao))}">${esc(i.acao)}</span></td><td>${esc(i.alvo || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="apagado">Nada registrado.</td></tr>`;
     };
     $("aBuscar").onclick = () => carregar().catch(erro);
-    $("aLista").onclick = (ev) => { const tr = ev.target.closest("[data-a]"); if (tr) { const i = itens[+tr.dataset.a]; det(`<div class="cartao"><h3>${esc(i.acao)} · ${data(i.quando)}</h3>${json(i)}</div>`); } };
+    $("aLista").onclick = (ev) => { const tr = ev.target.closest("[data-a]"); if (!tr) return;
+      const i = itens[+tr.dataset.a];
+      det(`<div class="cartao"><h3>${esc(i.acao)} · ${data(i.quando)}</h3>${i.tem_volta && eu.papel === "curador" ? '<p><button class="primario" id="aDesfazer">Desfazer</button> <span class="apagado">até 30 dias depois; o que mudou em seguida fica como está</span></p>' : ""}${json(i)}</div>`);
+      if ($("aDesfazer")) $("aDesfazer").onclick = async () => {
+        if (!confirm(`Desfazer ${feito(i.acao)}, ${i.alvo || ""}? Isso pode mudar o que um cliente vê.`)) return;
+        try { await enviar(`/v1/auditoria/${i.id}/desfazer`); det("<p>Desfeito.</p>"); await carregar(); } catch (e) { erro(e); }
+      };
+    };
     await carregar();
   },
 });

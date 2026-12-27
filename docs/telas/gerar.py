@@ -151,6 +151,32 @@ def semear(api: Api) -> None:
     )
 
 
+def enganar_e_desfazer(pagina: Any, aba: Any, ditas: list[str]) -> None:
+    """O painel diz quem passa a ver, pede o nome para apagar, e a Auditoria desfaz (D-253)."""
+
+    def desfazer() -> None:
+        aba("auditoria")
+        pagina.click("#aLista [data-a] >> nth=0")
+        pagina.click("#aDesfazer")
+        pagina.wait_for_selector("text=Desfeito.")
+
+    pagina.evaluate("$('emLote').open = true")
+    pagina.check("#todos")
+    pagina.fill("#novaEtiqueta", "cliente_b")
+    ditas.clear()
+    pagina.click("#aplicar")
+    pagina.wait_for_timeout(1500)
+    assert "b passa a ver 5 processo(s) por cliente_b" in ditas[-1], ditas
+    desfazer()
+    aba("base")
+    pagina.fill("#novaEtiqueta", "cliente_b")
+    ditas.clear()
+    pagina.click("#apagarEtiqueta")
+    pagina.wait_for_timeout(1500)
+    assert "sai de 1 processo(s)" in ditas[0] and "b deixa de ver" in ditas[0], ditas
+    desfazer()
+
+
 def capturar(url: str, pasta: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
@@ -163,7 +189,15 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina = navegador.new_page(viewport={"width": 1440, "height": 900})
         erros: list[str] = []
         pagina.on("pageerror", lambda e: erros.append(str(e)))
-        pagina.on("dialog", lambda d: d.accept())
+        ditas: list[str] = []
+
+        def responder(d: Any) -> None:
+            ditas.append(d.message)
+            # O que não tem volta pede o nome escrito (D-252).
+            d.accept(d.message.rsplit("escreva: ", 1)[-1] if d.type == "prompt" else "")
+
+        pagina.on("dialog", responder)
+        pagina.set_default_timeout(10_000)
 
         chamadas: list[str] = []
         pagina.on("request", lambda r: chamadas.append(r.url) if "/v1/" in r.url else None)
@@ -200,6 +234,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
+        enganar_e_desfazer(pagina, aba, ditas)
         aba("visoes")
         foto("02-clientes")
         aba("carteira")

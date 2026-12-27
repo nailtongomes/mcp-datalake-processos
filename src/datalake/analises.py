@@ -23,11 +23,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Select, and_, case, delete, func, insert, literal, or_, select, text
+from sqlalchemy import Select, and_, case, func, insert, literal, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
-from . import entender, faltas
+from . import entender, faltas, volta
 from .biblioteca import Biblioteca
 from .chaves import (
     CNJ_FORMATADO,
@@ -330,28 +330,27 @@ def _busca(q: str) -> ColumnElement[bool]:
 async def etiquetar_filtro(
     conn: AsyncConnection,
     filtro: Filtro,
-    rotulos_brutos: Iterable[str],
+    rotulos: list[str],
     autor: str,
+    acao: int,
+    em: float,
     remover: bool = False,
 ) -> int:
-    """Etiqueta (ou desetiqueta) tudo o que o filtro alcança, numa instrução só por etiqueta."""
-    rotulos = sorted({normalizar_etiqueta(e) for e in rotulos_brutos})
+    """Etiqueta (ou desetiqueta) tudo o que o filtro alcança, numa instrução só por etiqueta.
+    ``acao`` e ``em``: a linha da auditoria, por onde se desfaz (D-253)."""
     alvo = filtro.aplicar(select(entidades.c.entidade))
     total = 0
     for rotulo in rotulos:
         if remover:
-            res = await conn.execute(
-                delete(etiquetas).where(
-                    etiquetas.c.etiqueta == rotulo, etiquetas.c.entidade.in_(alvo)
-                )
-            )
+            onde = and_(etiquetas.c.etiqueta == rotulo, etiquetas.c.entidade.in_(alvo))
+            total += await volta.tirar(conn, acao, onde)
         else:
             origem = filtro.aplicar(
                 select(  # type: ignore[arg-type]
                     entidades.c.entidade,
                     literal(rotulo),
                     literal(autor),
-                    literal(time.time()),
+                    literal(em),
                 )
             )
             res = await conn.execute(
@@ -359,11 +358,13 @@ async def etiquetar_filtro(
                 .prefix_with("OR IGNORE")
                 .from_select(["entidade", "etiqueta", "autor", "criado_em"], origem)
             )
-        total += res.rowcount or 0
+            total += res.rowcount or 0
     return total
 
 
-async def apagar_etiqueta(conn: AsyncConnection, rotulo_bruto: str, forcar: bool) -> dict[str, Any]:
+async def apagar_etiqueta(
+    conn: AsyncConnection, rotulo_bruto: str, forcar: bool, acao: int
+) -> dict[str, Any]:
     """Tira a etiqueta de toda a base. Etiqueta que abre visão de cliente só sai com ``forcar``:
     sem ela, o cliente deixa de ver aquelas entidades (D-21)."""
     rotulo = normalizar_etiqueta(rotulo_bruto)
@@ -375,10 +376,10 @@ async def apagar_etiqueta(conn: AsyncConnection, rotulo_bruto: str, forcar: bool
     if clientes and not forcar:
         raise ValueError(
             f"a etiqueta {rotulo} abre a visão de {', '.join(clientes)}; "
-            "use forcar=true para remover assim mesmo"
+            "só o curador a tira, com forcar=true"
         )
-    res = await conn.execute(delete(etiquetas).where(etiquetas.c.etiqueta == rotulo))
-    return {"etiqueta": rotulo, "removidas": res.rowcount or 0, "visoes_afetadas": clientes}
+    removidas = await volta.tirar(conn, acao, etiquetas.c.etiqueta == rotulo)
+    return {"etiqueta": rotulo, "removidas": removidas, "visoes_afetadas": clientes}
 
 
 # --- Listas de casos -------------------------------------------------------------------------

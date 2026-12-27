@@ -255,9 +255,9 @@ class EtiquetagemIn(BaseModel):
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
     remover: bool = False
     avisar_clientes: bool = Field(
-        default=False,
-        description="true: se a etiqueta abre os processos a algum cliente, responde 409 com os "
-        "nomes em vez de aplicar; repita com false para confirmar",
+        default=True,
+        description="se a etiqueta abre processo a algum cliente, responde 409 com quem e quantos "
+        "em vez de aplicar; repita com false para confirmar",
     )
 
 
@@ -298,6 +298,12 @@ class EtiquetagemFiltroIn(BaseModel):
     filtro: FiltroIn
     etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
     remover: bool = False
+    confirmar: int | None = Field(
+        default=None,
+        ge=0,
+        description="quantos processos o filtro alcança. Só é pedido (409, com o número) quando o "
+        "filtro está vazio ou a etiqueta muda o que um cliente vê",
+    )
 
 
 class ListaIn(BaseModel):
@@ -311,6 +317,11 @@ class ListaIn(BaseModel):
         description="CNJs colados de planilha, qualquer separador",
     )
     dias: int = Field(default=30, ge=0, le=3650, description="captura mais velha que isso: refazer")
+    avisar_clientes: bool = Field(
+        default=True,
+        description="se a etiqueta abre processo a algum cliente, responde 409 com quem e quantos; "
+        "repita com false para confirmar",
+    )
 
 
 class AnotacaoIn(BaseModel):

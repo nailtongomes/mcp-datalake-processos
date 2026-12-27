@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import insert, not_, select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ... import __version__, agentes_ia, curadoria, envios, notas, pedidos, telemetria
 from ...chaves import chave_pessoa, normalizar_entidade
@@ -90,6 +91,14 @@ async def conferir_etiquetas(servicos: Servicos, ident: Identidade, rotulos: lis
             403,
             f"etiqueta de cliente ({', '.join(sorted(abre))}) muda o que ele vê: só o curador põe "
             "ou tira. Nada foi gravado; deixe o pedido em reportar_problema",
+        )
+
+
+async def conferir_abertura(conn: AsyncConnection, rotulos: list[str], alvo: list[str]) -> None:
+    """Mostrar processo a cliente é sempre de propósito (D-252)."""
+    if muda := await curadoria.o_que_muda(conn, rotulos, alvo):
+        raise HTTPException(
+            409, f"{muda}. Nada foi gravado: confira e repita com avisar_clientes=false"
         )
 
 

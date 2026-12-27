@@ -424,20 +424,14 @@ async def etiquetar(
     entidades_alvo: Iterable[str],
     etiquetas_alvo: Iterable[str],
     autor: str,
-    remover: bool = False,
+    em: float | None = None,
 ) -> int:
+    """``em``: a hora da ação na auditoria, por onde se desfaz (D-253)."""
     alvo = sorted(set(entidades_alvo))
     rotulos = sorted({normalizar_etiqueta(e) for e in etiquetas_alvo})
     if not alvo or not rotulos:
         return 0
-    if remover:
-        res = await conn.execute(
-            delete(etiquetas).where(
-                etiquetas.c.entidade.in_(alvo), etiquetas.c.etiqueta.in_(rotulos)
-            )
-        )
-        return res.rowcount or 0
-    agora = time.time()
+    agora = time.time() if em is None else em
     linhas = [
         {"entidade": e, "etiqueta": r, "autor": autor, "criado_em": agora}
         for e in alvo
@@ -474,12 +468,15 @@ async def etiquetas_de(conn: AsyncConnection, nomes: list[str]) -> dict[str, lis
 
 
 async def contar_etiquetas(
-    conn: AsyncConnection, limite: int = 500, depois_de: str = ""
+    conn: AsyncConnection, limite: int = 500, depois_de: str = "", so: str | None = None
 ) -> dict[str, Any]:
+    quais = etiquetas.c.etiqueta > depois_de
+    if so is not None:
+        quais = etiquetas.c.etiqueta == normalizar_etiqueta(so)
     linhas = (
         await conn.execute(
             select(etiquetas.c.etiqueta, func.count().label("entidades"))
-            .where(etiquetas.c.etiqueta > depois_de)
+            .where(quais)
             .group_by(etiquetas.c.etiqueta)
             .order_by(etiquetas.c.etiqueta)
             .limit(limite + 1)
@@ -499,19 +496,21 @@ async def contar_etiquetas(
     return {"etiquetas": itens, "proximo": itens[-1]["etiqueta"] if len(linhas) > limite else None}
 
 
-async def definir_visao(conn: AsyncConnection, cliente: str, etiqueta: str, ativa: bool) -> None:
+async def definir_visao(conn: AsyncConnection, cliente: str, etiqueta: str, ativa: bool) -> bool:
+    """Diz se mudou alguma coisa."""
     if etiqueta != GERAL:
         etiqueta = normalizar_etiqueta(etiqueta)
     if ativa:
-        await conn.execute(
+        r = await conn.execute(
             inserir(conn, visoes)
             .values(cliente=cliente, etiqueta=etiqueta, criado_em=time.time())
             .on_conflict_do_nothing()
         )
     else:
-        await conn.execute(
+        r = await conn.execute(
             delete(visoes).where(visoes.c.cliente == cliente, visoes.c.etiqueta == etiqueta)
         )
+    return r.rowcount > 0
 
 
 # --- Resoluções -------------------------------------------------------------------------------

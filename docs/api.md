@@ -24,7 +24,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/testes/captura` | robo, ia, agente | Prévia de até 20 itens crus ou com `dados`; com `ficha: true`, como ficariam os cinco primeiros processos. Não grava (D-185) |
 | `POST /v1/envios` · `GET /v1/envios` · `GET .../{codigo}` | robo, ia, agente | Abre a remessa `{nome}`; mande o código em `envio` nos três envios em lote. Lista e diz o destino de cada captura (D-187) |
 | `POST /v1/envios/{codigo}/desfazer` | robo, ia, agente | `{aplicar}`: diz o que sairia; com `true`, tira. Repita enquanto `restam` não for zero |
-| `POST /v1/relacoes` | robo, ia | Planilha colada, CSV, array ou dataframe em `dados`, com `busca`, `fonte`, `etiquetas`, `colunas`, `simular`: até 5 mil processos viram ficha mínima; responde `novos`, `novas_buscas` e `recusados` (D-114) |
+| `POST /v1/relacoes` | robo, ia | Planilha colada, CSV, array ou dataframe em `dados`, com `busca`, `fonte`, `etiquetas`, `colunas`, `simular`: até 5 mil processos viram ficha mínima; responde `novos`, `novas_buscas` e `recusados` (D-114). `avisar_clientes`, como em `/v1/etiquetas`; token `robo` não confirma |
 | `POST /v1/descobertas:lote` | robo, ia | Até 5 mil `{numero, classe?, data_distribuicao?, tribunal?, segredo_justica?, polo_ativo?, polo_passivo?, busca?}` com `etiquetas`, `clientes`, `busca`: ficha mínima (D-56). Com `varredura: {tribunal?, sistema?, total?}` (itens podem faltar): registra a varredura, com novos e variação (D-66) |
 | `GET /v1/pessoas?nome=&limite=&depois_de=` | leitor, ia | Pessoas com este nome: uma linha por documento, sem documento à parte (D-57); `proximo` |
 | `GET /v1/pessoas/{cpf, cnpj ou oab}` · `/processos?polo=&papel=` | leitor, ia | A pessoa (nomes, papéis) e os processos dela; OAB como `RN12345` |
@@ -40,12 +40,12 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/entidades/{entidade}` | leitor, ia | A nota: visão consolidada, conflitos, marcos e a última versão de cada fonte. `?formato=md`: a ficha objetiva em Markdown. Sem ficha publicada: 404 (com `pendentes`, se houver, D-67) |
 | `GET /v1/entidades/{entidade}/caso?niveis=` | leitor, ia | O processo e os ligados a ele, direto ou por outro, em ordem de árvore: até 3 níveis e 50 processos; `cortado` diz que há mais (D-227) |
 | `POST /v1/ligacoes` | ia | `{"itens": [{"numero", "ligado", "relacao", "motivo"?}]}`: liga à mão; `relacao` também aceita `separado` (não é ligado) e `automatico` (volta ao que a fonte diz) (D-226) |
-| `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco |
-| `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança |
-| `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (recusa se abre visão de cliente, sem `forcar`) |
-| `GET /v1/etiquetas?limite=&depois_de=` | ia | Etiquetas, quantas entidades e quais clientes as veem; `proximo` |
+| `POST /v1/etiquetas` | ia | `{"etiquetas": [...], "entidades": [...], "remover": false}` em bloco. Abre processo a cliente? `409` com quem e quantos; repita com `avisar_clientes: false`. Tirar a de cliente é do curador (D-252) |
+| `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança. Filtro vazio ou etiqueta de cliente: `409` com o número, que você repete em `confirmar` |
+| `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (a de cliente, só o curador, com `forcar=true`) |
+| `GET /v1/etiquetas?limite=&depois_de=&so=` | ia | Etiquetas, quantas entidades e quais clientes as veem; `proximo` |
 | `GET /v1/conflitos?campo=&fonte=&etiqueta=&depois_de=` · `/padroes?campo=&etiqueta=` | ia | Conflitos em aberto, com sugestão · os que se repetem em muitos processos, que demoram mais (D-222) |
-| `POST /v1/listas` | ia | Relação de casos: `{"etiqueta", "entidades": [...] ou "texto", "dias": 30}`; etiqueta todos e diz atuais, desatualizados e sem dados |
+| `POST /v1/listas` | ia | Relação de casos: `{"etiqueta", "entidades": [...] ou "texto", "dias": 30}`; etiqueta todos e diz atuais, desatualizados e sem dados. `avisar_clientes`, como em `/v1/etiquetas` |
 | `GET /v1/listas/{etiqueta}/consultar?dias=30&formato=txt` | ia | O que o robô precisa buscar, um CNJ por linha |
 | `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | leitor, ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |
 | `GET /v1/analises/contagem?<filtro>&por=desfecho,tribunal&parte=` | leitor, ia | Contagem e soma do valor da causa por grupo (leitor: só a carteira, sem `parte`; D-53) |
@@ -103,7 +103,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET` · `PUT /v1/controles` · `DELETE .../{fonte}` | ia · trocar, aceitar e tirar: curador | O processo de controle de cada fonte (D-172) |
 | `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo` · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
 | `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191). `para` diz quem pega cada item, e `desenvolvimento`, se vale chamar a IA que programa (D-245) |
-| `GET /v1/auditoria/resumo?dias=7` | curador | O que cada acesso fez: ações e capturas entregues, do mais recente para o mais antigo (D-245) |
+| `GET /v1/auditoria/resumo?dias=7` | curador | O que cada acesso fez: ações e capturas entregues, do mais recente para o mais antigo, e o que foi apagado de vez em `sem_volta` (D-245, D-254) |
+| `POST /v1/auditoria/{numero}/desfazer` | curador | Desfaz uma ação de etiqueta ou visão, até 30 dias depois. As que podem trazem `tem_volta: true` na auditoria (D-253) |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |

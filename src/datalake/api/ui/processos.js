@@ -101,9 +101,10 @@ async function etiquetar(remover) {
   if (!etiqueta || (!tudo && !selecionadas.size)) { erro("escolha processos (ou 'tudo o que o filtro mostra') e informe a etiqueta"); return; }
   if (tudo && !confirm(`${remover ? "Remover" : "Aplicar"} a etiqueta "${etiqueta}" em TODOS os processos do filtro atual?`)) return;
   try {
-    const r = tudo
-      ? await api("/v1/etiquetas:filtro", {method: "POST", body: JSON.stringify({filtro: filtroCorpo(), etiquetas: lista, remover})})
-      : await api("/v1/etiquetas", {method: "POST", body: JSON.stringify({etiquetas: lista, entidades: [...selecionadas], remover})});
+    const r = await comAviso((sim) => tudo
+      ? enviar("/v1/etiquetas:filtro", {filtro: filtroCorpo(), etiquetas: lista, remover, ...sim})
+      : enviar("/v1/etiquetas", {etiquetas: lista, entidades: [...selecionadas], remover, ...sim}));
+    if (!r) return;
     erro(); $("selecionadas").textContent = `${r.alteradas} alteração(ões) aplicada(s)`;
     await iniciar();
   } catch (e) { erro(e); }
@@ -112,15 +113,10 @@ async function etiquetar(remover) {
 async function apagarEtiqueta() {
   const etiqueta = $("novaEtiqueta").value.trim() || $("etiqueta").value;
   if (!etiqueta) { erro("informe ou escolha a etiqueta"); return; }
-  if (!confirm(`Tirar a etiqueta "${etiqueta}" de toda a base?`)) return;
-  const url = `/v1/etiquetas/${encodeURIComponent(etiqueta)}`;
   try {
-    let r;
-    try { r = await api(url, {method: "DELETE"}); }
-    catch (e) {
-      if (e.status !== 422 || !confirm(`${e.message}\n\nRemover mesmo assim?`)) throw e;
-      r = await api(url + "?forcar=true", {method: "DELETE"});
-    }
+    const {etiqueta: nome, entidades: n, clientes} = await daEtiqueta(etiqueta);
+    if (!digitar(`A etiqueta ${nome} sai de ${n} processo(s), na base inteira.${clientes.length ? ` ${clientes.join(", ")} deixa de ver esses processos.` : ""} Dá para desfazer na Auditoria por 30 dias.`, nome)) return;
+    const r = await api(`/v1/etiquetas/${encodeURIComponent(nome)}${clientes.length ? "?forcar=true" : ""}`, {method: "DELETE"});
     erro(`${r.removidas} processo(s) sem a etiqueta ${r.etiqueta}`);
     $("etiqueta").value = ""; await iniciar();
   } catch (e) { erro(e); }
@@ -155,7 +151,7 @@ function relacao() {
 async function processosAchados(gravar) {
   if (!$("achTexto").value.trim()) { erro("cole a relação"); return; }
   try {
-    const r = await api("/v1/relacoes", {method: "POST", body: JSON.stringify({dados: $("achTexto").value, busca: $("achBusca").value.trim() || null, fonte: $("achFonte").value.trim() || null, etiquetas: $("achEtiquetas").value, simular: !gravar})});
+    const r = await api("/v1/relacoes", {method: "POST", body: JSON.stringify({dados: $("achTexto").value, busca: $("achBusca").value.trim() || null, fonte: $("achFonte").value.trim() || null, etiquetas: $("achEtiquetas").value, simular: !gravar, avisar_clientes: false})}); // a conferência já disse quem passa a ver
     erro();
     const n = r.contagem;
     const abre = Object.entries(r.clientes_que_veem).map(([e, c]) => `${e}: ${c.join(", ")}`).join("; ");
@@ -174,7 +170,8 @@ async function enviarRelacao() {
   const etiqueta = $("relEtiqueta").value.trim(); const texto = $("relTexto").value; const dias = Number($("relDias").value || 30);
   if (!etiqueta || !texto.trim()) { erro("informe a etiqueta e cole os números"); return; }
   try {
-    const r = await api("/v1/listas", {method: "POST", body: JSON.stringify({etiqueta, texto, dias})});
+    const r = await comAviso((sim) => enviar("/v1/listas", {etiqueta, texto, dias, ...sim}));
+    if (!r) return;
     erro();
     $("relResultado").innerHTML = `<div class="numeros">
         <div>únicos<b>${r.unicos}</b></div><div>na base, atuais<b>${r.atual}</b></div>

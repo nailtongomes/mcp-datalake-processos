@@ -155,6 +155,10 @@ Object.assign(OPERACAO, {
     let contribui = false;
     const doCliente = () => $("destinoToken").value.trim();
     const geral = () => document.querySelector('input[name="acesso"]:checked').value === "geral";
+    const abre = async (cliente, etiqueta) => {
+      const n = etiqueta === "*" ? "a base inteira, de agora e do futuro" : `${(await daEtiqueta(etiqueta)).entidades} processo(s) com a etiqueta ${etiqueta}, e os que a receberem depois`;
+      return confirm(`${cliente} passará a ver ${n}. É isso mesmo?`);
+    };
     const dele = (c) => $("etiquetaToken").value.trim() || "cliente_" + c.toLowerCase();
     const explicar = () => {
       const c = doCliente(); const k = carteiras[clientes.indexOf(c)];
@@ -186,7 +190,7 @@ Object.assign(OPERACAO, {
     $("emitirToken").onclick = async () => {
       const cliente = doCliente(); erro();
       if (!cliente) { erro("Informe o cliente."); return; }
-      if (geral() && !confirm("Dar a " + cliente + " a visão da base inteira?")) return;
+      try { if (geral() ? !await abre(cliente, "*") : !clientes.includes(cliente) && (await daEtiqueta(dele(cliente))).entidades && !await abre(cliente, dele(cliente))) return; } catch (e) { erro(e); return; }
       $("emitirToken").disabled = true;
       try {
         const r = await enviar("/v1/compartilhamentos", {cliente, dias: Number($("diasToken").value), pedidos: $("modoPedidos").value, contribuir: contribui,
@@ -231,7 +235,7 @@ Object.assign(OPERACAO, {
       const codigo = ev.target.dataset.desfazer; if (!codigo) return; erro();
       try {
         const rota = `/v1/contribuicoes/${codigo}/desfazer`, sai = await enviar(rota, {});
-        if (!confirm(`Tirar da base ${sai.contagem.capturas} item(ns) desta chamada? ${sai.somem} processo(s) só existem por ela. Não tem volta.`)) return;
+        if (!digitar(`Tirar da base ${sai.contagem.capturas} item(ns) desta chamada. ${sai.somem} processo(s) só existem por ela. Não tem volta.`, codigo)) return;
         while ((await enviar(rota, {aplicar: true})).restam);
         await reler();
       } catch(e) { erro(e); }
@@ -243,7 +247,11 @@ Object.assign(OPERACAO, {
     await reler();
     const definir = async (cliente, etiqueta, ativa) => { erro(); try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };
     if (!$("vAdicionar")) return; // trocou de aba enquanto carregava
-    $("vAdicionar").onclick = () => definir($("vCliente").value.trim(), $("vEtiqueta").value.trim(), true);
+    $("vAdicionar").onclick = async () => {
+      const cliente = $("vCliente").value.trim(), etiqueta = $("vEtiqueta").value.trim(); erro();
+      if (!cliente || !etiqueta) { erro("Informe o cliente e a etiqueta."); return; }
+      try { if (await abre(cliente, etiqueta)) await definir(cliente, etiqueta, true); } catch (e) { erro(e); }
+    };
     $("painelOp").onclick = (ev) => {
       const t = ev.target.closest("[data-tirar]");
       if (t) { ev.preventDefault(); if (confirm(t.dataset.etiqueta === "*" ? `Tirar de ${t.dataset.tirar} a visão geral?` : `Tirar de ${t.dataset.tirar} a etiqueta ${t.dataset.etiqueta}?`)) definir(t.dataset.tirar, t.dataset.etiqueta, false); return; }

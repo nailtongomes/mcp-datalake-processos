@@ -45,7 +45,7 @@ CONSULTAS = (
 
 
 def _banco(settings: Settings, sql: str, *valores: Any) -> list[tuple[Any, ...]]:
-    with sqlite3.connect(str(settings.arquivo_banco)) as conn:
+    with closing(sqlite3.connect(str(settings.arquivo_banco))) as conn, conn:
         return conn.execute(sql, valores).fetchall()
 
 
@@ -183,10 +183,12 @@ def test_backup_cortado_nao_toca_no_banco(base: Cliente, settings: Settings) -> 
     banco = settings.arquivo_banco
     assert banco is not None
     agora = _banco(settings, "SELECT count(*) FROM brutos")
+    base.http.portal.call(base.servicos.fechar)  # type: ignore[union-attr]
     for ruim in (inteiro[: len(inteiro) // 2], b"isto nao e gzip", gzip.compress(b"nem banco")):
         arquivo.write_bytes(ruim)
-        with pytest.raises(backup.BackupInvalido):
+        with pytest.raises(backup.BackupInvalido) as erro:
             backup.restaurar(settings, arquivo)
+        assert "no ar" not in str(erro.value)
     assert _banco(settings, "SELECT count(*) FROM brutos") == agora
     assert not list(banco.parent.glob("*.restaurando"))
 

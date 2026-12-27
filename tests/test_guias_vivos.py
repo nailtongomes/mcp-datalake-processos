@@ -19,7 +19,7 @@ GUIAS = [
     RAIZ / "README.md",
     *(
         RAIZ / f"docs/{g}.md"
-        for g in ("agentes", "api", "cliente", "curador", "desenvolver", "etiquetas")
+        for g in ("agentes", "api", "cliente", "curador", "desenvolver", "etiquetas", "sucessor")
     ),
     RAIZ / "src/datalake/receitas.md",
 ]

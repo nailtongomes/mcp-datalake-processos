@@ -564,6 +564,8 @@ def restaurar(
 ) -> dict[str, Any]:
     """Põe tudo de volta: banco, scripts aprovados e arquivo frio. Só com o serviço parado."""
     deposito = deposito or Deposito(s)
+    if s.arquivo_banco is not None:
+        backup.parado(s.arquivo_banco)  # antes de baixar e de trocar os scripts
     pacote = _escolher(deposito, nome)
     s.backup_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=s.backup_dir, prefix="restaurando-") as nome_pasta:
@@ -589,9 +591,7 @@ def restaurar(
                 shutil.rmtree(pasta / "frios")
         if (scripts := pasta / "aberto/pacote-local").is_dir():
             if s.pacote_local.exists():
-                antes = s.pacote_local.with_name(s.pacote_local.name + ".antes")
-                shutil.rmtree(antes, ignore_errors=True)
-                s.pacote_local.rename(antes)
+                s.pacote_local.rename(backup.livre(s.pacote_local, "antes"))
             shutil.move(scripts, s.pacote_local)
         feito = backup.restaurar(s, pasta / "aberto/datalake.db")
     # Servidor novo: tudo o que está aqui veio de lá. No mesmo servidor, pode haver o que não foi.
