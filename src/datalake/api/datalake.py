@@ -58,7 +58,7 @@ except ImportError:  # na pasta de quem usa, os três ficam lado a lado
 SERVICO = ""  # o serviço de onde este arquivo foi baixado
 CASA = Path(".datalake")
 ENVIADOS = CASA / "enviados.jsonl"
-PROGRAMAS = ("datalake.py", "captura.py", "parsers.py")
+PROGRAMAS = ("datalake.py", "captura.py", "parsers.py", "trabalho.py")
 USO = "uv run .datalake/datalake.py"
 
 PAGINAS = {".html", ".htm"}
@@ -123,6 +123,10 @@ confirma.
    `{uso} enviar --confirmado`. Rodar de novo só manda o que é novo ou mudou.
 5. `{uso} situacao`: o destino de cada arquivo, também em `.datalake/relatorio.csv`.
    Ficou errado? `{uso} desfazer` diz o que sai; `--confirmado` tira.
+
+A pessoa trouxe uma lista de processos e perguntas de um cliente? É `uv run .datalake/trabalho.py`:
+`abrir`, `ver`, `baixar` (os textos vêm para `trabalhos/`), `enviar` e `planilha`. Antes de abrir,
+rode `listar`: a pergunta que já existe vai só pelo nome, e o que já foi respondido se aproveita.
 
 Quando ninguém entende um grupo:
 - Tabela ou JSON simples: `"como": "campos"` e o de-para em `campos`. Resolve quase tudo.

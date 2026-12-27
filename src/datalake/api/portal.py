@@ -38,6 +38,10 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
 - [Parsers na sua máquina](/parsers.py): ler PJe, eproc, Jus.br, DJEN e DataJud no terminal ou no
   Jupyter sem gravar nada aqui, comparar com o seu e propor a melhoria.
   [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers)
+- [Trabalho para um cliente](/trabalho.py): a lista e as perguntas do cliente, respondidas na sua
+  máquina por script ou IA, com o trecho que comprova, até o Excel. Precisa do
+  `/captura.py` ao lado.
+  [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho)
 - [Robô modelo](/robo.py): pegar os pedidos da fila, capturar e entregar
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
@@ -104,6 +108,7 @@ def integracoes() -> dict[str, Any]:
         "captura_local": "/captura.py",
         "robo_modelo": "/robo.py",
         "parsers_locais": "/parsers.py",
+        "trabalho_local": "/trabalho.py",
         "exemplos": f"{REPOSITORIO}/tree/main/examples",
         "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
@@ -135,6 +140,12 @@ def captura_local() -> PlainTextResponse:
 def parsers_locais() -> PlainTextResponse:
     """Os parsers na sua máquina: ler, comparar, propor e consertar (D-179, D-262)."""
     return _baixar("parsers.py")
+
+
+@router.get("/trabalho.py", response_class=PlainTextResponse, tags=["descoberta"])
+def trabalho_local() -> PlainTextResponse:
+    """O trabalho para um cliente na sua máquina: perguntas, respostas e a planilha (D-265)."""
+    return _baixar("trabalho.py")
 
 
 @router.get("/datalake.py", response_class=PlainTextResponse, tags=["descoberta"])

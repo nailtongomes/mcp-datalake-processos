@@ -26,6 +26,7 @@ from . import (
     sql,
     telemetria,
     testes,
+    trabalhos,
 )
 from .apoio import Contexto
 
@@ -42,6 +43,7 @@ ASSUNTOS = (
     organizacao,
     pedidos,
     analises,
+    trabalhos,
     qualidade,
     painel,
     biblioteca,

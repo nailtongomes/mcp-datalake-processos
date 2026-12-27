@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Query
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
-from .. import coletores, pedidos
+from .. import coletores, pedidos, trabalhos
 from ..analises import Filtro
 from ..chaves import normalizar_entidade
 from ..entender import Valor, lista_de_numeros, lista_de_pecas
@@ -362,6 +362,88 @@ class AnotacaoIn(BaseModel):
             raise ValueError(f"{self.entidade}#{self.campo}: valor vazio ou maior que 10 KB")
         dados = self.model_dump(exclude={"versao_base"})
         return {**dados, "entidade": normalizar_entidade(self.entidade)}
+
+
+class PerguntaIn(BaseModel):
+    """O que se quer saber de cada processo. Serve a qualquer trabalho (D-264)."""
+
+    model_config = ConfigDict(extra="forbid")
+    nome: str = Field(pattern=trabalhos.NOME, description="vira a coluna: houve_acordo")
+    texto: str = Field(min_length=3, max_length=20_000, description="a pergunta ou o prompt")
+    tipo: Literal["texto", "sim_nao", "numero", "data", "opcao"] = "texto"
+    opcoes: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=50, description="só no tipo opcao"
+    )
+    le: list[Literal["ficha", "andamentos", "inicial", "documentos"]] = Field(
+        default=["ficha"],
+        min_length=1,
+        max_length=4,
+        description="andamentos: todos, com as publicações; documentos: o texto de todos os PDFs",
+    )
+    usa: list[Annotated[str, Field(pattern=trabalhos.NOME)]] = Field(
+        default_factory=list, max_length=20, description="perguntas cuja resposta entra nesta"
+    )
+    na_ficha: bool = Field(
+        default=False,
+        description="grava também como anotação na ficha, que todo cliente do processo vê",
+    )
+
+    @model_validator(mode="after")
+    def _opcoes(self) -> PerguntaIn:
+        if (self.tipo == "opcao") != bool(self.opcoes):
+            raise ValueError("opcoes vai com o tipo opcao, e só com ele")
+        self.le = sorted(set(self.le))
+        return self
+
+
+class TrabalhoIn(BaseModel):
+    """Só ``nome`` é obrigatório: o que não vier fica como estava."""
+
+    model_config = ConfigDict(extra="forbid")
+    nome: str = Field(pattern=trabalhos.NOME, description="revisao_acme_2027")
+    cliente: str | None = Field(default=None, max_length=120, description="para quem; só o nome")
+    processos: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=20_000
+    )
+    texto: str | None = Field(
+        default=None, max_length=5_000_000, description="números colados da planilha"
+    )
+    perguntas: list[PerguntaIn | str] | None = Field(
+        default=None,
+        max_length=100,
+        description="na ordem: a pergunta inteira ou só o nome de uma já guardada",
+    )
+    colunas: list[Annotated[str, Field(max_length=80)]] | None = Field(
+        default=None,
+        max_length=60,
+        description="dados da ficha: ver /v1/analises/colunas. A "
+        "pergunta também pode vir aqui, para escolher o lugar dela",
+    )
+    titulos: dict[str, Annotated[str, Field(min_length=1, max_length=120)]] | None = Field(
+        default=None, max_length=200, description="o nome que o cliente dá a cada coluna"
+    )
+    dias: int | None = Field(default=None, ge=0, le=3650, description="captura mais velha: refazer")
+    encerrado: bool | None = None
+    avisar_clientes: bool = Field(
+        default=True, description="false: confirma que o cliente da etiqueta passa a ver"
+    )
+
+
+class LidoIn(BaseModel):
+    numero: str = Field(max_length=200)
+    pergunta: str = Field(pattern=trabalhos.NOME)
+    valor: Any = Field(description="nulo: leu e não consta")
+    trecho: str | None = Field(default=None, max_length=4_000, description="a frase que comprova")
+    confianca: Literal["alta", "media", "baixa"] | None = None
+    marca: str | None = Field(default=None, max_length=16, description="a que veio em faltam")
+
+    def item(self) -> dict[str, Any]:
+        return {**self.model_dump(), "numero": normalizar_entidade(self.numero)}
+
+
+class RespostasIn(BaseModel):
+    fonte: str = Field(pattern=r"^[a-z0-9][a-z0-9._:-]{0,79}$", description="ia ou script que leu")
+    itens: list[LidoIn] = Field(min_length=1, max_length=2_000)
 
 
 class AnotacoesIn(BaseModel):
