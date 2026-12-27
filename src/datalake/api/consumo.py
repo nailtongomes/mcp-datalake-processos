@@ -20,7 +20,7 @@ from ..analises import Filtro
 from ..biblioteca import Biblioteca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..ingestao import Entrada, ingerir
-from ..pedidos import solto
+from ..pedidos import INICIAL, peca_do_arquivo
 from ..pipeline import NaoEncontrado
 from ..schema import auditoria, entidades
 from ..servicos import Servicos
@@ -28,7 +28,6 @@ from .auth import Identidade, exigir
 from .rotas.apoio import conferir_entrega, conferir_etiquetas
 
 CLIENTE = r"^[A-Za-z0-9._@-]{1,80}$"
-INICIAL = "Petição inicial"
 LEITURA = (7_000, 5_000)  # início e fim servidos de uma vez: qualificação, pedidos e assinatura
 PEDACO = sum(LEITURA)
 
@@ -114,14 +113,6 @@ async def modelo_de(
 def _arquivos(consolidado: dict[str, Any] | None) -> list[dict[str, Any]]:
     itens = ((consolidado or {}).get("listas") or {}).get("arquivos") or []
     return [i for i in itens if isinstance(i, dict) and i.get("id")]
-
-
-def _peca(arquivo: dict[str, Any]) -> str:
-    if arquivo.get("escopo") == "integral":
-        return "copia_integral"
-    if solto(arquivo.get("nome")) == solto(INICIAL):
-        return "peticao_inicial"
-    return "documento" if arquivo.get("escopo") == "documento" else "dados"
 
 
 def _na_pasta(local: str, pasta: Path | None) -> Path | None:
@@ -283,7 +274,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             "arquivos": [
                 {
                     **{c: a[c] for c in campos if a.get(c) is not None},
-                    "peca": _peca(a),
+                    "peca": peca_do_arquivo(a),
                     "baixar": base + quote(a["id"], safe=":"),
                     "tem_texto": bool(a.get("tem_texto")),
                     **(
@@ -304,7 +295,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
 
     def procurar(itens: list[dict[str, Any]], arquivo: str) -> dict[str, Any]:
         achado = next((a for a in itens if a["id"] == arquivo), None) or next(
-            (a for a in itens if _peca(a) == arquivo and arquivo != "documento"), None
+            (a for a in itens if peca_do_arquivo(a) == arquivo and arquivo != "documento"), None
         )
         if achado is None:
             raise NaoEncontrado("a ficha não tem este arquivo; dá para pedir em /v1/solicitacoes")
@@ -341,7 +332,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         return {
             "entidade": nome,
             "id": achado["id"],
-            "peca": _peca(achado),
+            "peca": peca_do_arquivo(achado),
             "nome": achado.get("nome"),
             **guardado,
             "caracteres": total,
@@ -377,7 +368,9 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         )
         if caminho is None:
             raise HTTPException(409, f"guardado fora do alcance da API, em {local}")
-        rotulo = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{nome}-{_peca(achado)}") + caminho.suffix
+        rotulo = (
+            re.sub(r"[^A-Za-z0-9._-]+", "_", f"{nome}-{peca_do_arquivo(achado)}") + caminho.suffix
+        )
         return FileResponse(caminho, filename=rotulo, media_type=achado.get("mime"))
 
     @app.post("/v1/entidades/{entidade:path}/arquivos", status_code=202, tags=["robôs"])

@@ -26,7 +26,7 @@ baixar a base inteira número por número.
 |---|---|---|
 | `cliente_` | A carteira de um cliente. O serviço cria sozinho | `cliente_acme` |
 | `parceiro_` | De que software ou parceiro veio | `parceiro_gestor` |
-| `projeto_` | Um trabalho seu, com começo e fim | `projeto_execucoes_2027` |
+| `projeto_` | Um trabalho seu, com começo e fim. [Abrir um trabalho](../examples/trabalho/README.md) cria sozinho | `projeto_execucoes_2027` |
 
 Robô que atende todo mundo pode ter uma etiqueta genérica, como `monitoramento`, ou nenhuma. Ela é interna: não abre nada a ninguém e o
 cliente não a vê.

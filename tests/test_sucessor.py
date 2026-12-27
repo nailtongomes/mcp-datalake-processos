@@ -430,6 +430,7 @@ ROTAS = {
         POST /v1/tarefas:proxima  POST /v1/tarefas:devolver  POST /v1/vigias/{codigo}/achados
         POST /v1/grupos/{grupo_id}/reservar  POST /v1/pendencias/devolver
         POST /v1/biblioteca/recarregar  POST /v1/webhook:testar
+        POST /v1/trabalhos/{nome}/entregas
     """,
     "volta": """
         POST /v1/etiquetas  POST /v1/etiquetas:filtro  DELETE /v1/etiquetas/{etiqueta}
@@ -454,7 +455,7 @@ ROTAS = {
         POST /v1/entidades/{entidade}/reanalisar  POST /v1/reanalises:lote
         POST /v1/reanalises/em-espera  POST /v1/grupos/{grupo_id}/reprocessar
         POST /v1/grupos/{grupo_id}/descartar  POST /v1/brutos/{bruto_id}/descartar
-        PUT /v1/modelo
+        PUT /v1/modelo  POST /v1/trabalhos  POST /v1/trabalhos/{nome}/respostas
     """,
     "sem_volta": """
         POST /v1/envios/{codigo}/desfazer  POST /v1/contribuicoes/{codigo}/desfazer

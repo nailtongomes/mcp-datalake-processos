@@ -104,6 +104,12 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Regra de indicador muda na produção com medida e aprovação; leitura repetida da IA vira sugestão (D-125, D-168, D-169).
 - A saúde das fontes tem nota, processo de controle, conferência entre fontes e radar (D-86, D-87, D-162, D-171, D-172).
 
+## Trabalhos para clientes
+
+- A lista, as perguntas, as respostas e as entregas ficam guardadas. A resposta vale em outro trabalho enquanto a pergunta e o que ela leu não mudarem (D-264).
+- Resposta é da equipe; o cliente recebe a planilha. Só a pergunta com `na_ficha` vira anotação (D-264).
+- Script e IA respondem na máquina de quem trabalha, com o trecho conferido. O serviço diz o que falta e guarda (D-265).
+
 ## Saídas
 
 - Ficha em Markdown, simples, síntese ou completa. O formato do cliente nasce de um exemplo preenchido (D-25, D-105, D-137, D-165).

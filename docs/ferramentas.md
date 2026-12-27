@@ -43,7 +43,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `decidir_proposta` | decide | parsers | Curador. |
 | `decidir_solicitacao` | decide | curadoria | IA ou curador. |
 | `decidir_versao` | decide | parsers | (curador) Põe em uso uma versão de coletor, roteiro ou regra de indicador: aprova o rascunho ou a proposta, ou volta a uma versão anterior. |
-| `definir_formato` | grava | curadoria | O formato em que o cliente quer receber os processos (um por cliente). |
+| `definir_formato` | grava | completo | O formato em que o cliente quer receber os processos (um por cliente). |
 | `devolver_tarefa` | grava | curadoria, parsers | O que não deu para fazer. |
 | `enviar_relacao` | grava | curadoria | (robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier: planilha colada, CSV, lista de objetos ou de linhas. |
 | `etiquetar_processos` | grava | curadoria | (ia ou curador) Põe ou tira etiquetas de até 500 processos. |
@@ -56,7 +56,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `listar_referencias` | lê | parsers | Capturas conferidas, que servem de prova contra regressão. |
 | `listar_sinais` | lê | curadoria, parsers | Os problemas anotados, resumidos, 20 por vez, com a etapa e quantas vezes se repetiram; `numero`: os de um processo. |
 | `manter_atualizado` | decide | curadoria | (ia ou curador) Recaptura a cada `dias` um processo (`numero`) ou tudo o que tiver a `etiqueta`, inclusive o que a ganhar depois. |
-| `meu_formato` | lê | curadoria | O formato próprio do cliente e de onde sai cada campo. |
+| `meu_formato` | lê | completo | O formato próprio do cliente e de onde sai cada campo. |
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
@@ -77,5 +77,6 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `salvar_roteiro` | grava | parsers | (ia ou curador) Guarda em Markdown como usar um ou mais `coletores`: comandos, células de Jupyter, filtros, limites e campos instáveis da fonte. |
 | `testar_captura` | lê | parsers | (robô, ia ou curador) Prévia, sem gravar nada: passa até 20 capturas pelo mesmo caminho de verdade, diz qual parser leu e o que tirou, e mostra como ficaria a ficha dos cinco primeiros processos: o que ganha, o que muda e o que falta. |
 | `testar_script` | lê | parsers | IA. |
+| `trabalho` | grava | curadoria | Lista de processos com perguntas de um cliente, aproveitando o que já se respondeu. |
 | `ver_operacao` | lê | curadoria, parsers | Como vai o serviço e a leitura das capturas. |
 | `vigiar` | grava | curadoria | Acompanha uma OAB (RN1234), CPF, CNPJ ou nome: a cada `dias` alguém busca, e o processo achado entra na carteira. |

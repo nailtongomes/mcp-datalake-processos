@@ -3016,3 +3016,27 @@ Completa D-48, D-82 e D-179.
 - **A comparação de fora é a palavra de quem propôs.** O painel mostra, e não conta para aprovar: quem prova são os casos daqui e o curador.
 - Exemplo é escolha de quem propõe, arquivo por arquivo. Parser novo, ou sem caso aprovado, precisa de um.
 - Os exemplos do repositório são páginas inventadas, e um teste roda o caderno inteiro.
+
+**D-264. O trabalho para um cliente fica guardado, e a resposta se aproveita.**
+Completa D-29 e D-60. O dono recebe listas com perguntas, entrega planilhas e recomeçava do zero a cada pedido.
+
+- **Trabalho é a etiqueta `projeto_<nome>` com cliente, perguntas e colunas.** A captura, os filtros e a relação de processos são os de sempre; não há
+  outra fila nem outro cadastro de processos.
+- **A pergunta é de todos os trabalhos.** Ela diz o texto, o tipo da resposta, o que precisa ser lido (`le`) e que respostas anteriores usa (`usa`).
+- **A resposta leva a marca do que a gerou:** a pergunta, o dado lido e as respostas usadas. Marca igual, vale em qualquer trabalho. Mudou uma parte,
+  refaz-se só ela e o que depende dela. Captura nova que veio igual não refaz nada, e anotação ou leitura de IA também não.
+- Quem devolve a resposta devolve a marca que recebeu: se o processo mudou durante a leitura, ela entra como “a rever”, e não como atual.
+- **“Não consta” é resposta** (valor nulo); em branco é o que ninguém leu.
+- **Só a equipe vê.** Resposta feita para um cliente não aparece a outro. A exceção é escolha por pergunta: `na_ficha` grava também a anotação.
+- A entrega é a cópia da planilha. A seguinte diz o que mudou, célula a célula, e repetir sem mudança não cria outra.
+- O texto de uma pergunta mudada fica na auditoria.
+
+**D-265. Quem responde é a máquina de quem trabalha.**
+Completa D-08, D-152 e D-262.
+
+- **`/trabalho.py`** abre, busca, responde e faz o Excel. O serviço diz o que falta e guarda; script, IA e chave ficam fora dele.
+- **Cada resposta é enviada assim que sai.** Parar no meio, ou cair, não perde o que já foi lido e pago.
+- **O trecho é conferido contra o texto lido.** Não achou? A resposta entra com confiança baixa, e a planilha mostra.
+- Texto de processo vai ao prompt marcado como dado, nunca instrução.
+- No MCP é uma ferramenta só, `trabalho`. Para caber na curadoria, `definir_formato` e `meu_formato`, que se usam uma vez por cliente, ficam em
+  `/mcp?perfil=completo`.

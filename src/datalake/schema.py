@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     Column,
     ColumnClause,
     Float,
@@ -892,4 +893,54 @@ textos = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("entidade", String(200), nullable=False, unique=True),
     Column("sha", String(16), nullable=False),
+)
+
+# O trabalho feito para um cliente (D-264): a lista de processos é a etiqueta ``projeto_<nome>``.
+trabalhos = Table(
+    "trabalhos",
+    metadata,
+    Column("nome", String(60), primary_key=True),
+    Column("cliente", String(120), nullable=True),  # para quem; é só um nome, não dá acesso
+    Column("perguntas", JSON, nullable=False),  # nomes, na ordem
+    Column("colunas", JSON, nullable=False),  # os dados da ficha que vão na planilha
+    Column("titulos", JSON, nullable=False),  # como o cliente chama cada coluna
+    Column("dias", Integer, nullable=False),  # captura mais velha que isso: refazer
+    Column("encerrado", Boolean, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+)
+# A pergunta serve a qualquer trabalho. Mudou o texto? As respostas antigas ficam "a rever".
+perguntas = Table(
+    "perguntas",
+    metadata,
+    Column("nome", String(60), primary_key=True),
+    Column("dados", JSON, nullable=False),  # texto, tipo, opcoes, le, usa, na_ficha
+    Column("autor", String(40), nullable=False),
+    Column("mudou_em", Float, nullable=False),
+)
+# Uma por processo e pergunta. ``marca``: do que ela saiu (pergunta, dado lido, respostas usadas).
+respostas = Table(
+    "respostas",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("pergunta", String(60), primary_key=True),
+    Column("marca", String(16), nullable=False),
+    Column("confianca", String(20), nullable=True),
+    Column("fonte", String(80), nullable=False),
+    Column("trabalho", String(60), nullable=False),  # em qual foi respondida
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("valor", JSON, nullable=True),  # nulo: leu e não consta
+    Column("trecho", Text, nullable=True),
+)
+# O que foi entregue ao cliente, como foi: a planilha inteira.
+entregas = Table(
+    "entregas",
+    metadata,
+    Column("trabalho", String(60), primary_key=True),
+    Column("numero", Integer, primary_key=True),
+    Column("processos", Integer, nullable=False),
+    Column("autor", String(40), nullable=False),
+    Column("criado_em", Float, nullable=False),
+    Column("dados", JSONCompacto(ao_gravar=True), nullable=False),
 )

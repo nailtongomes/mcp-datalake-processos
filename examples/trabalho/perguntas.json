@@ -1,0 +1,21 @@
+[
+  {
+    "nome": "houve_acordo",
+    "texto": "As partes fizeram acordo neste processo?",
+    "tipo": "sim_nao",
+    "le": ["andamentos"]
+  },
+  {
+    "nome": "pedido",
+    "texto": "Qual o pedido principal da petição inicial, em uma frase?",
+    "le": ["inicial"]
+  },
+  {
+    "nome": "tese",
+    "texto": "Em qual destas teses o pedido se encaixa?",
+    "tipo": "opcao",
+    "opcoes": ["Desconto indevido", "Juros abusivos", "Dano moral", "Outra"],
+    "le": ["inicial"],
+    "usa": ["pedido"]
+  }
+]

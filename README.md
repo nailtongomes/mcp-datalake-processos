@@ -20,6 +20,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | **Quem vai assumir o serviço**, ou cuidar dele por uns dias | [Manual do sucessor](docs/sucessor.md) |
 | **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem lê páginas no próprio computador**: Jupyter ou terminal, com os parsers daqui | [Parsers na sua máquina](examples/parsers/README.md) |
+| **Quem responde perguntas de clientes** sobre uma lista de processos, até a planilha | [Trabalho para um cliente](examples/trabalho/README.md) |
 | **Quem desenvolve**: muda o código, escreve parser ou integra um robô | [Guia de quem desenvolve](docs/desenvolver.md) |
 
 Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descreve em `/llms.txt`, `/integracoes.json` e
@@ -112,6 +113,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 | Saúde: melhorias, configuração e consumo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/06-consulta-sql.png) |
 | Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: o que é seu, da sua IA e da IA de desenvolvimento ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
 | O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
+| Trabalhos: a lista do cliente, o que falta e as entregas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/15-trabalhos.png) | |
 
 | Cliente (token `leitor@a`) | |
 |---|---|

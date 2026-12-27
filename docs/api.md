@@ -52,6 +52,13 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/analises/colunas` | leitor, ia | Vocabulário de colunas e indicadores do pacote |
 | `GET /v1/entidades/{entidade}/documentos?tipo=&q=&id=&desde=&ate=` | robo, leitor, ia | Documentos com ids e links, e onde o processo está em cada sistema (leitor: só a carteira) |
 | `GET /v1/localizar?sistema=&id_interno=` | robo, ia | Do id interno de um sistema para o CNJ |
+| `GET /v1/trabalhos` | ia | Os trabalhos feitos para clientes e as perguntas guardadas (D-264) |
+| `POST /v1/trabalhos` | ia | Abre ou muda: `{"nome", "cliente", "processos" ou "texto", "perguntas": [nome ou {nome, texto, tipo, opcoes, le, usa, na_ficha}], "colunas", "titulos", "dias", "encerrado"}`. Diz o que se aproveita e o que falta |
+| `GET /v1/trabalhos/{nome}` | ia | Captura, respostas, próximo passo e entregas |
+| `GET /v1/trabalhos/{nome}/faltam?o_que=respostas\|capturas` | ia | O que já dá para responder, com a `marca` que volta junto, ou o que buscar |
+| `POST /v1/trabalhos/{nome}/respostas` | ia | `{"fonte", "itens": [{numero, pergunta, valor, trecho, confianca, marca}]}`, até 2 mil; o que não serve volta em `recusadas` |
+| `GET /v1/trabalhos/{nome}/planilha?formato=csv\|json&entrega=` | ia | A de agora ou a que foi entregue; em JSON, com a comprovação e o que mudou |
+| `POST /v1/trabalhos/{nome}/entregas` | ia | Guarda a planilha como entregue |
 | `POST /v1/anotacoes:lote` | ia | Até 5 mil `{entidade, campo, valor, fonte, documento?, categoria?, evidencia?, confianca?, gerado_em?, versao_base?}`; com `versao_base`, devolve `desatualizadas` (D-60) |
 | `GET /v1/classificacoes/pendentes?por=&etiqueta=&trechos=` · `POST /v1/classificacoes` | ia | Onde a leitura de uma IA de fora ajuda, e a resposta dela (D-152): completa, desempata, corrige ou vira sugestão; ensaia por padrão. Com `trechos`, cada pergunta vem com os pedaços do texto (D-168) |
 | `GET /v1/indicadores/sugestoes` | ia | O que a IA leu do mesmo jeito em vários processos, com a regra pronta e testada nos casos (D-169) |

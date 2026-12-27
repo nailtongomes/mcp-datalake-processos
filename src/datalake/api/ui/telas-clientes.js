@@ -116,6 +116,39 @@ Object.assign(OPERACAO, {
     await carregar();
   },
 
+  async trabalhos() {
+    // A lista e as perguntas de um cliente (D-264). Abrir e responder é na máquina de quem faz; aqui se acompanha.
+    const r = await api("/v1/trabalhos");
+    const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+    op(`${r.trabalhos.length ? `<div class="rola"><table><thead><tr><th>Trabalho</th><th>Cliente</th><th>Processos</th><th>Entregas</th></tr></thead><tbody>${r.trabalhos.map((t) => `<tr class="linha" data-trabalho="${esc(t.nome)}">
+        <td><b>${esc(t.nome)}</b>${t.encerrado ? ' <span class="chip">encerrado</span>' : ""}<div class="apagado">desde ${data(t.criado_em).slice(0, 10)}</div></td><td>${esc(t.cliente || "")}</td><td>${t.processos}</td>
+        <td>${t.entregas ? `${t.entregas}<div class="apagado">última em ${data(t.ultima_entrega).slice(0, 10)}</div>` : '<span class="apagado">nenhuma</span>'}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="cartao"><h3>Nenhum trabalho ainda</h3><p>Um cliente mandou uma lista de processos com perguntas? Abra um trabalho e as respostas ficam guardadas para o próximo.</p>
+        <p>Peça à sua IA, com o MCP ligado, ou rode na sua máquina o <a href="/trabalho.py">trabalho.py</a>. O <a href="https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho" target="_blank" rel="noopener">passo a passo</a> tem um exemplo pronto.</p></div>`}
+      ${r.perguntas.length ? `<div class="cartao" style="margin-top:16px"><h3>Perguntas guardadas</h3>${r.perguntas.map((p) => `<details><summary><b>${esc(p.nome)}</b> <span class="apagado">${plural(p.respostas, "resposta", "respostas")}</span></summary><p style="white-space:pre-wrap">${esc(p.texto)}</p></details>`).join("")}</div>` : ""}`);
+    det("");
+    const ver = async (nome) => {
+      const t = await api("/v1/trabalhos/" + nome); const c = t.captura; const p = t.respostas;
+      const falta = [[c.velha, "com captura velha"], [c.nunca, "sem captura"], [c.sem_texto.inicial, "sem o texto da inicial"], [c.sem_texto.documentos, "sem o texto dos autos"]].filter(([n]) => n);
+      det(`<h2>${esc(t.nome)}</h2>${t.cliente ? `<p>${esc(t.cliente)}</p>` : ""}<p class="aviso">${esc(t.proximo)}</p>
+        <div class="numeros"><div><b>${t.processos}</b>processos</div><div><b>${p.prontas}</b>respostas prontas</div><div><b>${p.aproveitadas}</b>vindas de outros trabalhos</div><div><b>${p.faltam + p.rever + p.esperam}</b>por responder</div></div>
+        ${p.rever ? `<p>${plural(p.rever, "resposta precisa", "respostas precisam")} ser refeita${p.rever === 1 ? "" : "s"}: o processo ou a pergunta mudou.</p>` : ""}
+        ${falta.length ? `<p>Falta buscar: ${falta.map(([n, o]) => `${n} ${o}`).join(", ")}.</p>` : ""}
+        <p><button class="primario" data-planilha="">Baixar a planilha de agora</button> <button data-processos="${esc(t.etiqueta)}">Ver os processos</button> <button data-encerrar="${!t.encerrado}">${t.encerrado ? "Reabrir" : "Encerrar"}</button></p>
+        <h3>Entregas</h3>${t.entregas.map((e) => `<div class="campo"><span>nº ${e.numero}</span><span>${data(e.criado_em)} · ${plural(e.processos, "processo", "processos")} <button class="mini" data-planilha="${e.numero}">baixar</button></span></div>`).join("") || '<p class="apagado">nenhuma ainda</p>'}
+        <h3>Perguntas</h3>${t.perguntas.map((q) => `<div class="campo"><span>${esc(q.nome)}</span><span style="white-space:pre-wrap">${esc(q.texto)}</span></div>`).join("") || '<p class="apagado">nenhuma</p>'}`);
+      $("detalhe").onclick = async (ev) => {
+        const b = ev.target.closest("button"); if (!b) return;
+        try {
+          if ("planilha" in b.dataset) { const n = b.dataset.planilha; await baixar(`/v1/trabalhos/${nome}/planilha${n ? "?entrega=" + n : ""}`, `${nome}${n ? "-entrega-" + n : ""}.csv`); }
+          else if (b.dataset.processos) { $("etiqueta").value = b.dataset.processos; trocar("base"); }
+          else if (b.dataset.encerrar) { await enviar("/v1/trabalhos", {nome, encerrado: b.dataset.encerrar === "true"}); await OPERACAO.trabalhos(); await ver(nome); }
+        } catch (e) { erro(e); }
+      };
+    };
+    $("painelOp").onclick = (ev) => { const linha = ev.target.closest("[data-trabalho]"); if (linha) ver(linha.dataset.trabalho).catch(erro); };
+  },
+
   async visoes() {
     // Clientes (D-104): um cartão emite o acesso inteiro; a tabela mostra quem lê o quê.
     const [{ visoes }, { travas }] = await Promise.all([api("/v1/visoes"), api("/v1/travas")]);

@@ -219,6 +219,13 @@ ROTAS_DO_AGENTE = {
             "corrigir_ligacoes",
             "listar_sinais",
             "andamento_sinal",
+            "listar_trabalhos",
+            "salvar_trabalho",
+            "ver_trabalho",
+            "o_que_falta_no_trabalho",
+            "responder_trabalho",
+            "planilha_do_trabalho",
+            "entregar_trabalho",
         }
     ),
 }

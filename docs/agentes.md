@@ -47,6 +47,12 @@ juntos, `obter_processos` com `formato="caso"`.
 
 Resposta longa vem em partes: repita a chamada com a `parte` que o fim dela indicar, só se precisar do resto.
 
+## Responder a lista de um cliente
+
+`trabalho()` mostra os trabalhos e as perguntas guardadas; use as que servem pelo nome. Com `nome`, `processos` e `perguntas`, abre e diz o
+que já está respondido. Com terminal e muitos processos, siga [o passo a passo](../examples/trabalho/README.md): os textos vêm para a pasta,
+e você escreve as respostas num arquivo. Copie a frase que comprova. O processo não diz? Valor nulo, sem deduzir.
+
 ## Consertar um parser
 
 Para o que o serviço recebeu e não entendeu. Para ler páginas suas no seu computador ou no Jupyter, sem mandar nada, e devolver a

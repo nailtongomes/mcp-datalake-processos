@@ -1706,15 +1706,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             origem=origem,
         )
 
-    @declarar(servidor, "leitura", "ver_modelo", perfis="curadoria")
+    @declarar(servidor, "leitura", "ver_modelo")
     async def meu_formato(ctx: Context, cliente: str | None = None) -> str | CallToolResult:
         """O formato próprio do cliente e de onde sai cada campo. IA e curador informam
         ``cliente``."""
         return await leitura(ctx, "/v1/modelo", cliente=cliente)
 
-    @declarar(
-        servidor, "registro", "definir_modelo", "remover_modelo", perfis="curadoria", apaga=True
-    )
+    @declarar(servidor, "registro", "definir_modelo", "remover_modelo", apaga=True)
     async def definir_formato(
         ctx: Context,
         exemplo: dict[str, Any] | str | None = None,

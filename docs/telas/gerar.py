@@ -153,6 +153,14 @@ def semear(api: Api) -> None:
     for i in range(2):
         numero = _cnj(f"082000{i}", "2025.8.20.0001")
         api("POST", "/v1/solicitacoes", "leitor@a", {"numero": numero})
+    acordo = {"nome": "houve_acordo", "texto": "Houve acordo?", "tipo": "sim_nao"}
+    trabalho = {"nome": "revisao_acme", "cliente": "Acme", "perguntas": [acordo]}
+    numeros = [_cnj(f"08{i:05d}", "2024.8.20.0001") for i in range(4)]
+    api("POST", "/v1/trabalhos", "ia", {**trabalho, "processos": numeros})
+    lidas = [{"numero": n, "pergunta": "houve_acordo", "valor": False} for n in numeros[:3]]
+    api("POST", "/v1/trabalhos/revisao_acme/respostas", "ia", {"fonte": "ia", "itens": lidas})
+    api("POST", "/v1/trabalhos/revisao_acme/entregas", "ia")
+    api("POST", "/v1/trabalhos", "ia", {**trabalho, "nome": "revisao_2", "processos": numeros[:2]})
     api(
         "POST",
         "/v1/consultas:sql",
@@ -248,6 +256,10 @@ def capturar(url: str, pasta: Path) -> list[str]:
         foto("01-processos")
         enganar_e_desfazer(pagina, aba, ditas)
         cair_e_voltar(pagina)
+        aba("trabalhos")
+        pagina.click("[data-trabalho] >> nth=0")
+        pagina.wait_for_selector("#detalhe [data-planilha]")
+        foto("15-trabalhos")
         aba("visoes")
         foto("02-clientes")
         aba("carteira")

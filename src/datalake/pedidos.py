@@ -191,6 +191,17 @@ def solto(valor: Any) -> str:
     return " ".join(sem.casefold().split())
 
 
+INICIAL = "Petição inicial"
+
+
+def peca_do_arquivo(arquivo: dict[str, Any]) -> str:
+    if arquivo.get("escopo") == "integral":
+        return "copia_integral"
+    if solto(arquivo.get("nome")) == solto(INICIAL):
+        return "peticao_inicial"
+    return "documento" if arquivo.get("escopo") == "documento" else "dados"
+
+
 def casa(
     peca: Peca, alvo: str, tipo: str, dados: Any, schema: Schema | None, fonte: str = ""
 ) -> bool:
