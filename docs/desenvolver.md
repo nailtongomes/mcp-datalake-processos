@@ -49,6 +49,8 @@ agrupada por formato. O bruto igual não é processado de novo, e o limpo igual 
 | Quero mudar | Arquivo |
 |---|---|
 | Como uma página é lida | `pacotes/juridico/scripts/` e as fixtures ao lado |
+| O que é página de lixo (D-249) | `scripts/pagina_lixo.py`: motivo novo, ou texto novo num motivo, com fixture e `VERSAO` maior |
+| Data, valor, tribunal e nomes que as pessoas usam | `src/datalake/entender.py`, com a frase em `tests/test_consultas_obvias.py` |
 | Prioridade de fonte, indicadores, marcos | `pacotes/juridico/pacote.json` |
 | O que a ficha junta e escolhe | `src/datalake/consolidacao.py`, `conhecimento.py` |
 | Audiências, prazos, conferência, controle | `audiencias.py`, `prazos.py`, `conferencia.py`, `controles.py` |

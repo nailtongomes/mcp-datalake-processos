@@ -54,7 +54,7 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  # Teste novo que não cobre o código novo derruba o piso (D-252).
+  # Teste novo que não cobre o código novo derruba o piso (D-251).
   cobertura:
     name: cobertura dos testes
     needs: testes

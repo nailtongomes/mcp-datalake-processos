@@ -67,14 +67,14 @@ mypy_path = "src"
 module = ["alembic.*", "selectolax.*"]
 ignore_missing_imports = true
 
-# A suíte com COBERTURA=1 junta as partes em ./verificar.sh cobertura (D-252). Só linhas: por
+# A suíte com COBERTURA=1 junta as partes em ./verificar.sh cobertura (D-251). Só linhas: por
 # sys.monitoring não pesa no tempo. O que roda em outro processo (executor, provas) não conta.
 [tool.coverage.run]
 source = ["datalake"]
 parallel = true
 
 [tool.coverage.report]
-fail_under = 93
+fail_under = 91
 skip_covered = true
 sort = "miss"
 

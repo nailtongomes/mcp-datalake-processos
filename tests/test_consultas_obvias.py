@@ -68,7 +68,7 @@ def base(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Cliente]:
                 "5ª Vara Cível da Comarca da Capital",
                 "OTAVIO LEAL PRATES",
                 "BANCO AURORA S.A.",
-                "60701190000104",
+                "44555666000181",
                 valor_causa=8700.0,
                 data_distribuicao="2021-03-10",
             ),
@@ -142,7 +142,7 @@ MCP = [
     ("andamentos_processo", {"numero": LOJA, "depois_de": "01/12/2026"}, [ERRO, "desde"]),
     # Pessoa e dinheiro.
     ("processos_da_pessoa", {"documento_ou_oab": "123456/RJ"}, [LOJA, "-?"]),
-    ("processos_da_pessoa", {"nome": "banco aurora"}, ["60701190000104"]),
+    ("processos_da_pessoa", {"nome": "banco aurora"}, ["44555666000181"]),
     ("contar_processos", {"por": "tribunal"}, ["R$ 58.700,00", "-58700.0"]),
 ]
 

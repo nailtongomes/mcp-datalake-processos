@@ -5,7 +5,7 @@
 #   ./verificar.sh qualidade    formatação, lint, tipos e biblioteca
 #   ./verificar.sh testes 2/4   uma das quatro partes da suíte (é o que cada máquina do CI roda)
 #   ./verificar.sh estresse 1/3 parte dos cenários de carga, no tamanho de DATALAKE_ESTRESSE_ESCALA
-#   ./verificar.sh cobertura    junta as partes rodadas com COBERTURA=1 e confere o piso (D-252)
+#   ./verificar.sh cobertura    junta as partes rodadas com COBERTURA=1 e confere o piso (D-251)
 #   ./verificar.sh provas       tenta quebrar o serviço e o compara com a última versão publicada
 #
 # PROCESSOS=4 divide a parte pedida entre quatro processos na mesma máquina (D-164). Os cenários de

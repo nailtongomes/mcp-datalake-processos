@@ -20,6 +20,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - CNJ com dígito errado, data mais de dez minutos no futuro e valor implausível não entram na ficha (D-38, D-52, D-193).
 - HTML, caractere invisível e texto plantado são limpos antes da validação; trecho suspeito é marcado (D-37, D-54).
 - JSON muito fundo ou grande demais é recusado antes de custar memória (D-101).
+- Página de lixo (login, captcha, erro, vazia) é aceita e depois descartada por um parser próprio, com o motivo. Na dúvida, fica como pendência (D-249).
 - Uma captura pode trazer vários fragmentos, e a fonte de cada um é quem trouxe o dado (D-18, D-50).
 - Data de captura e de recebimento são coisas diferentes; importar acervo não gera novidade (D-92).
 - Planilha ou lista entra como vier, e as descobertas se somam. Número achado vira ficha mínima, sem enriquecer sozinho (D-29, D-56, D-114).
@@ -117,6 +118,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
 - Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre (D-219).
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
+- Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).
 - Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99).
 - O link da ficha não dá acesso a ninguém (D-220).
@@ -158,6 +160,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Desenvolvimento
 
 - `./verificar.sh` é o que o CI roda. Provas comparam com a última versão, e a carga roda sozinha (D-122, D-164, D-175, D-199).
+- O PR abre o painel num navegador, e a cobertura dos testes tem piso. Consulta comum que falhou entra na tabela de consultas óbvias (D-251).
 - Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
 - Rotas e telas em arquivos por assunto (D-163).
 - Um guia por leitor, e guia vencido sai (D-174, D-192).

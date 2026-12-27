@@ -2856,3 +2856,42 @@ Completa D-107, D-142 e D-242. Medido em 26/12/2026 com o Qwen 3.5 de 2B e de 4B
   que não serviram de ajuste, de 6 para 8; em 14 da equipe, de 8 para 11. Uma rodada de cada: serve de direção, não de percentual.
 - **Limite conhecido:** o 2B ainda escreve frase errada com o dado certo na mão, e se perde com as 38 ferramentas da equipe. Os guias dizem o
   contexto mínimo e recomendam uma permissão só.
+
+## O óbvio funciona (0.43.0)
+
+**D-249. Página de lixo é aceita e descartada por um parser próprio.**
+Substitui, em D-101, o descarte por adesão com a variável `DATALAKE_DESCARTAR_RUIDO_HTML`, que saiu.
+
+- **Aceitar sempre.** Tela de login, captcha, erro do site, “nada encontrado” e página vazia recebem 202 como qualquer captura. O robô não
+  precisa saber o que é lixo, e o corpo fica guardado para conferir.
+- **O parser `pagina-lixo`** é um script da biblioteca, com versão, exemplos e proposta de correção iguais aos dos outros. Ele só é
+  perguntado depois que nenhum parser reconheceu a página. Reconheceu: a captura vai para `descartado`, com o motivo, e não vira pendência.
+- **Na dúvida, não é lixo.** Página com número de processo, texto comprido ou menção a segredo de justiça continua como pendência, para
+  alguém olhar. O “não encontrado” é a exceção: o número pesquisado aparece no próprio aviso.
+- **Tem volta.** O que o parser descartou é relido quando ele muda ou quando a biblioteca ganha um parser novo. A aprovação automática (D-182)
+  nunca aceita mudança neste parser: um erro nele esconderia captura boa.
+
+**D-250. O serviço entende o jeito brasileiro de escrever, num lugar só.**
+Completa D-248 e vale também na API. As regras ficam em `entender.py`, e a rota, a ferramenta e a busca usam as mesmas.
+
+- **Busca:** “Helena x Ponte Alta”, “contra”, “processo” antes do número, número sem os zeros da frente (só quando o dígito confere), tipo de empresa
+  (`Ltda`, `S.A.`) e OAB no campo de busca.
+- **Data e valor:** `01/10/2026`, `R$ 40.000,00`, “40 mil”. Tribunal pela sigla, pelo nome ou pelo estado: a UF sozinha é o tribunal de justiça, e o MCP
+  avisa qual usou.
+- **Filtro que nunca acharia nada é erro,** com o motivo: mínimo maior que o máximo, começo depois do fim, novidades desde uma data que não chegou.
+- **Nomes de peça:** “inicial” e “pdf completo” valem no pedido de captura. É escrita, e D-248 pede certeza nela: aqui há um sentido só. O que não é
+  sinônimo exato continua sendo erro.
+- **Erro em português.** O 422 diz o campo e o que ele aceita, e não repete mais o que foi enviado. Endereço que não existe responde com o
+  parecido que existe.
+- **Dinheiro** no texto para pessoas e agentes sai em reais por uma função só. No JSON continua número.
+- **Nome parecido fica de fora** (“Elena” por “Helena”): veja [recusadas.md](recusadas.md).
+
+**D-251. O CI abre o painel num navegador e confere quanto do código os testes percorrem.**
+Completa D-122.
+
+- O programa que fotografa as telas já parava em erro de JavaScript, mas só rodava depois do merge. Passa a rodar também no PR.
+- As quatro partes da suíte medem as linhas percorridas, e um job junta tudo e falha abaixo do piso do `pyproject.toml`. O que roda em outro processo
+  (executor dos parsers, provas) não entra na conta. O piso não desce para um PR passar.
+- As consultas que toda pessoa tenta ficam numa tabela, em `tests/test_consultas_obvias.py`: a frase e o que tem de vir. Consulta comum que
+  falhou entra ali.
+- Teste de “não abre ficha por ficha” conta consultas ao banco, em vez de segundos com muitos processos.
