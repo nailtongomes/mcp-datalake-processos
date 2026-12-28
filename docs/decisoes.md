@@ -3137,7 +3137,7 @@ Completa D-187, que só tirava remessa inteira.
 - **Tirar um arquivo** refaz a ficha sem ele. A prévia é o próprio cálculo, desfeito no fim: o que ela mostra é o que sai. Não tem volta; manda-se de novo.
 - **Retirar um processo** apaga ficha, capturas, etiquetas, anotações, pedidos, respostas e contatos, e guarda o número, o motivo e quem retirou. Esse número
   é recusado em toda entrada (captura, lista, classificação, contribuição, anotação, etiqueta e pedido) até o curador liberar.
-- **O que fica:** o registro na auditoria, as planilhas já entregues e as cópias de segurança, até vencerem. Quem pede precisa saber disso.
+- **O que fica:** o registro na auditoria, a citação do número dentro de outro processo, as planilhas já entregues e as cópias de segurança, até vencerem. Quem pede precisa saber disso.
 
 **D-277. O painel ensina a tarefa, e não a tela.**
 Completa D-118 e D-256. Com tantas funções, o dono se perdia.

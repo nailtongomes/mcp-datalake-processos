@@ -243,6 +243,10 @@ def retirado(cliente: Cliente) -> str:
     cliente.post("/v1/etiquetas", json={"entidades": [OUTRO], "etiquetas": ["projeto_x"]})
     pedido = {"itens": [{"entidade": OUTRO, "peca": "copia_integral"}]}
     cliente.post("/v1/pedidos:lote", "ia", json=pedido)
+    solicitado = {"numero": OUTRO}
+    assert cliente.post("/v1/solicitacoes", "leitor_a", json=solicitado).is_success
+    ligar = {"itens": [{"numero": N, "ligado": OUTRO, "relacao": "apenso"}]}
+    assert cliente.post("/v1/ligacoes", json=ligar).is_success
     visto = _retirar(cliente, OUTRO).json()
     assert visto["capturas"] == 2 and visto["etiquetas"] == ["projeto_x"] and visto["sai"]["partes"]
     assert cliente.get(f"/v1/entidades/{OUTRO}").status_code == 200

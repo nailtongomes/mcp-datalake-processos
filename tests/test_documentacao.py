@@ -76,7 +76,7 @@ def test_as_telas_do_readme_sao_as_que_o_site_publica() -> None:
 def test_cada_documento_tem_dono() -> None:
     """Guia de uma versão só envelhece sem ninguém ver: o texto novo entra num destes (D-192)."""
     assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {
-        *("cliente", "curador", "sucessor", "agentes", "desenvolver"),
+        *("cliente", "curador", "duvidas", "sucessor", "agentes", "desenvolver"),
         *("api", "ferramentas", "decisoes", "recusadas", "versoes"),
         *("resumo-decisoes", "etiquetas"),
     }
@@ -84,7 +84,7 @@ def test_cada_documento_tem_dono() -> None:
 
 def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
-    for guia in ("cliente", "curador", "sucessor", "agentes", "desenvolver"):
+    for guia in ("cliente", "curador", "duvidas", "sucessor", "agentes", "desenvolver"):
         texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
         assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200
 

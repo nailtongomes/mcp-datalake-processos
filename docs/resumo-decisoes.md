@@ -178,8 +178,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
-- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271).
-- Dá para ensaiar a atualização antes de trocar a imagem (D-202).
+- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271). Dá para ensaiar a troca antes (D-202).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
 ## Desenvolvimento

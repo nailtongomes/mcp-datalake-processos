@@ -67,6 +67,7 @@ FORA = (
     "usos",
     "travas",
     "etiquetas_retiradas",
+    "retirados",
     "auditoria",
     "coletores",
     "roteiros",

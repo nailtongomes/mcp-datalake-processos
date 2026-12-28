@@ -589,5 +589,5 @@ def test_o_que_ja_foi_descartado_avisa_quem_manda_de_outra_pasta(mesa: Mesa) -> 
     motivo = {"motivo": "arquivo errado"}
     assert mesa.cliente.post(f"/v1/grupos/{g['id']}/descartar", json=motivo).is_success
     (mesa.pasta / ".datalake/enviados.jsonl").unlink()  # outra pasta não sabe o que esta mandou
-    r = mesa.rodar("enviar", "--confirmado")
+    r = mesa.rodar("enviar", "--confirmado", espera=1)  # recusou: diz também no código de saída
     assert "recusado:" in r and "já veio e foi descartado: arquivo errado" in r

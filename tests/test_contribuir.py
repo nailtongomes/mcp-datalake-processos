@@ -506,3 +506,16 @@ def test_ficha_que_nao_cabe_diz_onde_ler(cliente: Cliente, monkeypatch: pytest.M
 def test_paginas_tentadas_existem_na_biblioteca(cliente: Cliente) -> None:
     tipos = {s.tipo for s in cliente.servicos.biblioteca.scripts.values()}
     assert set(ensaio.PAGINAS) <= tipos
+
+
+def test_processo_retirado_a_pedido_nao_volta_pela_contribuicao(cliente: Cliente) -> None:
+    """D-276: o item é recusado e dito, e os outros da mesma chamada seguem."""
+    motivo = {"motivo": "pedido do titular", "aplicar": True}
+    assert cliente.post(f"/v1/entidades/{CNJ}/retirar", json=motivo).status_code == 200
+    outro = "0000001-13.2024.8.20.0001"
+    a = software(cliente)
+    r = mandar(cliente, a, item(), item(HTML.replace(CNJ, outro), outro))
+    assert [i["situacao"] for i in r["itens"]] == ["recusada", "na_ficha"]
+    assert r["itens"][0]["motivo"] == "retirado" and "a pedido" in r["itens"][0]["dica"]
+    assert [p["numero"] for p in r["processos"]] == [outro]
+    assert cliente.get(f"/v1/entidades/{CNJ}").status_code == 404

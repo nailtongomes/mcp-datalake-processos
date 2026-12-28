@@ -195,6 +195,41 @@ def enganar_e_desfazer(pagina: Any, aba: Any, ditas: list[str]) -> None:
     desfazer()
 
 
+def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
+    """A pendência que veio errada sai em Hoje e volta pela Auditoria; o arquivo errado sai da
+    ficha depois de a tela dizer o que vai junto (D-275, D-276)."""
+    aba("hoje")
+    pagina.click("[data-abrir-grupo] >> nth=0")
+    pagina.click("#detalhe [data-inteiro] >> nth=0")
+    ditas.clear()
+    pagina.click("#detalhe [data-descartar] >> nth=0")
+    pagina.wait_for_selector("#detalhe >> text=Descartado")
+    assert "Sai 1 arquivo" in ditas[0], ditas
+    aba("auditoria")
+    pagina.click("#aLista [data-a] >> nth=0")
+    pagina.click("#aDesfazer")
+    pagina.wait_for_selector("text=Desfeito.")
+    aba("base")
+    linhas = pagina.locator("#lista tr.linha").count()
+    pagina.click("#lista tr.linha >> nth=-1")
+    pagina.click("#detalhe [data-tirar] >> nth=0")
+    pagina.wait_for_timeout(1500)
+    aba("base")
+    assert pagina.locator("#lista tr.linha").count() == linhas - 1, ditas
+
+
+def aprender(pagina: Any, aba: Any) -> None:
+    """Como fazer: cada botão leva a uma tela que existe, e o pedido da IA se copia (D-277)."""
+    aba("como")
+    telas = pagina.eval_on_selector_all("[data-ir]", "bs => bs.map(b => b.dataset.ir)")
+    assert len(telas) >= 10
+    for tela in set(telas):
+        assert pagina.locator(f'#abas [data-aba="{tela}"]').count() == 1, tela
+    tarefa = pagina.locator("details.tarefa", has=pagina.locator("textarea"))
+    tarefa.locator("summary").click()
+    assert "olhar" in tarefa.locator("textarea").input_value()
+
+
 def capturar(url: str, pasta: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
@@ -255,6 +290,9 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
         enganar_e_desfazer(pagina, aba, ditas)
+        descartar_e_tirar(pagina, aba, ditas)
+        aprender(pagina, aba)
+        foto("16-como-fazer")
         cair_e_voltar(pagina)
         aba("trabalhos")
         pagina.click("[data-trabalho] >> nth=0")

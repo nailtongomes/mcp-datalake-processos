@@ -45,6 +45,8 @@ from .schema import (
     respostas,
     retirados,
     sinais,
+    solicitacoes,
+    tarefas,
 )
 
 _LENDO = (estados.RECEBIDO, estados.CLASSIFICANDO)
@@ -150,6 +152,9 @@ async def retirar(
         _, grupos, corpos = await apagar(conn, nome, b.entidade == nome, 0)
         for tabela in _DELE:
             await conn.execute(delete(tabela).where(tabela.c.entidade == nome))
+        await conn.execute(delete(solicitacoes).where(solicitacoes.c.numero == nome))
+        await conn.execute(delete(tarefas).where(tarefas.c.chave == f"leitura:{nome}"))
+        await conn.execute(delete(ligacoes_decididas).where(ligacoes_decididas.c.ligado == nome))
         await conn.execute(delete(acessos).where(acessos.c.chave.in_(chaves)))
         await atualizar_entidade(conn, nome, bib)
         # O histórico conta o que o processo tinha; só a saída fica, para quem o acompanha.
