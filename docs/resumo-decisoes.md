@@ -46,7 +46,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
 - A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos (D-110, D-155).
 - O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
-- Cada processo diz onde está a petição inicial: texto, link, listada ou não localizada (D-285).
+- Cada processo diz onde está a petição inicial, e dá para filtrar por isso (D-285).
 - Prazo e audiência são o que está escrito. O serviço não calcula vencimento. Audiência só sai da agenda quando o texto fala dela (D-157, D-170, D-282).
 - Processos ligados aparecem nos dois sentidos; a correção da equipe vale mais que a fonte. O que falta é pedido por gente (D-159, D-226, D-228).
 - O caso inteiro vem numa chamada, até 3 níveis e 50 processos (D-227).
@@ -81,8 +81,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
-- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho (D-131, D-134, D-186, D-267).
-- O programa registra o enviado numa linha por captura e espera quando o serviço pede (D-206, D-207).
+- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede (D-131, D-134, D-186, D-206, D-207, D-267).
 - Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
 
 ## Contribuição de software

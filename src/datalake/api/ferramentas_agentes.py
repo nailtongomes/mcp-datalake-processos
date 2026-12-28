@@ -917,8 +917,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         ver_operacao(visao="conferencia")) ou ``inicial`` (a petição está nos documentos, sem
         texto); nestes três a peça já está dita. Os quatro últimos somam ``etiqueta``.
         ``pecas``: dados (capa e andamentos, o padrão), documentos, peticao_inicial,
-        copia_integral. Por padrão só conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
-        não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
+        copia_integral. Por padrão só conta quantos pedidos seriam; ``aplicar=true`` grava.
+        Pedido igual em aberto não duplica; use ``se_mais_velho_que_dias`` para não
+        repetir o que é recente."""
         if numeros and (etiqueta or parciais or falta or incompletas or inicial):
             return falha(
                 "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
