@@ -18,10 +18,6 @@ updates:
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: mensal
-    ignore:
-      # Correção do Python entra; trocar de 3.13 para 3.14 é decisão, não rotina.
-      - dependency-name: python
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /

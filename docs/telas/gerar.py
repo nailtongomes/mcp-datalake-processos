@@ -5,7 +5,7 @@ semeia uma base pequena, abre o painel no Chromium (Playwright) como curador e c
 (``leitor@a``) e grava os PNG na pasta pedida. O workflow ``site`` roda isto e publica as
 imagens no site, de onde o README as lê: no repositório elas não entram (D-243).
 
-Uso: ``uv run --with playwright python docs/telas/gerar.py PASTA`` (com o Chromium do Playwright).
+Uso: ``uv run --group telas python docs/telas/gerar.py PASTA`` (com o Chromium do Playwright).
 """
 
 # ruff: noqa: S310, S607 - script local: só localhost e o comando `datalake`

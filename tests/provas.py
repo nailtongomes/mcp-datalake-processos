@@ -38,6 +38,7 @@ import httpx
 from datalake.copia import comparar
 
 from . import base_grande
+from .compatibilidade import avisadas, quebras
 from .conftest import RAIZ, TOKENS
 from .test_descoberta import _capa
 from .test_esteira import CNJ, HTML
@@ -700,6 +701,35 @@ def atualizacao_interrompida(pasta: Path) -> str:
     finally:
         s.parar()
     return f"5 quedas durante a subida; as {total} fichas continuam lá"
+
+
+CONTRATO = """
+import json, sys
+from datalake.api import contrato
+from datalake.api.app import create_app
+from datalake.config import Settings
+json.dump(contrato.montar(create_app(Settings(tokens=[]), tarefas=False)), sys.stdout)
+"""
+
+
+@prova("Quem usava a versão anterior continua servido: nenhuma quebra sem aviso", contra=True)
+def contrato(pasta: Path) -> str:
+    pasta.mkdir(parents=True, exist_ok=True)
+
+    def ler(raiz: Path) -> dict[str, Any]:
+        env = os.environ | {"PYTHONPATH": str(raiz / "src")}
+        p = subprocess.run(
+            [sys.executable, "-c", CONTRATO], cwd=pasta, env=env, check=True, capture_output=True
+        )
+        lido: dict[str, Any] = json.loads(p.stdout)
+        return lido
+
+    antes = ler(Anterior.codigo)
+    achadas = quebras(antes, ler(RAIZ))
+    avisos = avisadas((RAIZ / "docs" / "versoes.md").read_text(encoding="utf-8"))
+    sem_aviso = [q for q in achadas if q.split(": ", 1)[0] not in avisos]
+    exigir(not sem_aviso, "quebra o cliente e não está em Muda para o cliente: " + str(sem_aviso))
+    return f"{len(antes['paths'])} rotas da {Anterior.rotulo}; {len(achadas)} quebras avisadas"
 
 
 ROTAS = {

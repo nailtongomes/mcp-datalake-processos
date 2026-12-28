@@ -3079,3 +3079,37 @@ Substitui o prazo de 90 dias de D-210; o resto dela vale.
 - Medido numa base inventada de 6 mil processos, com todas as fichas em texto e depois todas compactadas: a tabela foi de 153 para 28 MB, e nenhuma
   das 12 leituras medidas ficou mais lenta (**Hoje**, de 54 para 34 ms; uma ficha grande, de 14 para 12 ms; baixar 300 fichas, de 4,6 para 3,8 s).
 - A ficha que recebe novidade volta ao normal sozinha, e compactar é barato. Prazo menor só faria recompactar o que muda toda semana.
+
+**D-270. Na consulta SQL, a tabela interna não tem nome que alcance.**
+Completa D-75. O autorizador do SQLite era a única barreira entre a consulta e a tabela interna, e numa versão do SQLite ele deixou passar.
+
+- O banco entra na conexão com um nome sorteado a cada consulta, e só as visões o conhecem. Na frente de cada tabela interna fica uma vazia, de mesmo
+  nome. O autorizador continua, como segunda barreira, e o teste roda também com ele desligado.
+- **Não se lê o SQL para impor a carteira**, como em D-75. A exceção é o catálogo (`sqlite_...`, `pragma_...`), cujo nome é reservado: citá-lo é 422.
+- Medido: abrir a conexão passou de 1,0 para 2,4 ms por consulta.
+
+**D-271. O Python da imagem é o do uv, com o SQLite que ele traz.**
+Muda, em D-44, a imagem base. O SQLite do Debian estável fica anos na mesma versão, e o de antes da 3.51.3 podia corromper o banco em WAL.
+
+- Base `debian:trixie-slim` e `uv python install`. O SQLite passa de 3.46.1 para 3.55.0, o mesmo do desenvolvimento e do CI.
+- O CI sobe a imagem e recusa SQLite antes da 3.54.1. A versão do Python acompanha a do uv, que o Dependabot atualiza.
+- O arquivo do banco é o mesmo: dá para voltar à imagem anterior.
+
+**D-272. O que o cliente usa não quebra sem aviso, e o CI confere.**
+Completa D-105 e D-199. Com clientes, trocar um campo de nome para o sistema deles.
+
+- A prova `contrato` compara o `/openapi-cliente.json` da última versão publicada com o do PR. Acrescentar passa; tirar, trocar o tipo, exigir mais ou
+  aceitar menos reprova.
+- **Quebra de propósito passa quando está escrita** em `### Muda para o cliente`, nas notas da versão, com o endereço que a prova mostrou entre crases.
+  É no mesmo lugar que o cliente lê.
+- Mudança de significado o programa não vê: quem muda escreve ali também.
+- Uma versão só da API. Manter duas dobraria o que se cuida, para poucos clientes.
+- O MCP fica de fora: o agente lê a lista de ferramentas cada vez que se conecta.
+
+**D-273. O que roda no CI e entra na imagem tem versão exata.**
+Uma etiqueta como `v7` pode passar a apontar para outro código. O commit e o digest, não.
+
+- Ação do GitHub pelo commit, com a versão no comentário; imagem base pelo digest; uv com versão; Playwright no `uv.lock`. O Dependabot atualiza as
+  ações, as imagens e as bibliotecas, uma vez por mês. O uv do CI se troca à mão.
+- Pelo commit, e não pelo arquivo de trava do GitHub (`actions.lock`): ele pede mais um programa para gerar, e só ganharia nas ações que chamam outras.
+  A única daqui que faz isso já chama a outra pelo commit.

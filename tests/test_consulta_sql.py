@@ -7,11 +7,13 @@ comando são recusados; consulta que demora é interrompida; tudo vai para a aud
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 
+from datalake import consulta_sql
 from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.servicos import Servicos
@@ -85,6 +87,42 @@ def test_ia_ve_tudo_e_csv(sql: Cliente) -> None:
         "WITH x AS (SELECT cnj, ficha FROM processos) SELECT count(*) FROM x, json_each(x.ficha)",
     )
     assert cte.status_code == 200, cte.text
+
+
+INTERNAS_POR_DENTRO = [
+    f"WITH a({coluna}) AS (SELECT 'x') SELECT {coluna} FROM a {juncao}"
+    for tabela, coluna in (("entidades", "entidade"), ("entidades", "consolidado"))
+    for nome in (tabela, f"main.{tabela}", f'"{tabela}"', f"temp.{tabela}")
+    for juncao in (
+        f"JOIN {nome} USING ({coluna})",
+        f"FULL JOIN {nome} USING ({coluna})",
+        f"RIGHT JOIN {nome} USING ({coluna})",
+        f"NATURAL JOIN {nome}",
+        f"NATURAL FULL JOIN {nome}",
+    )
+]
+
+
+@pytest.mark.parametrize("autorizador", [True, False])
+def test_tabela_interna_nao_tem_nome(
+    sql: Cliente, monkeypatch: pytest.MonkeyPatch, autorizador: bool
+) -> None:
+    """Sem o autorizador também: ele já falhou numa versão do SQLite (D-270)."""
+    if not autorizador:
+        monkeypatch.setattr(consulta_sql, "_autorizador", lambda *_: sqlite3.SQLITE_OK)
+    for papel in ("leitor_a", "ia"):
+        for consulta in INTERNAS_POR_DENTRO:
+            r = _sql(sql, papel, consulta)
+            if r.status_code == 200:
+                assert r.json()["linhas"] in ([], [["x"]]), consulta
+            else:
+                assert r.status_code == 422, consulta
+        # As visões continuam com dados, e se juntam entre si.
+        r = _sql(sql, papel, "SELECT count(*) FROM processos JOIN partes USING (cnj)")
+        assert r.json()["linhas"][0][0] > 0
+    for catalogo in ("sqlite_master", '"sqlite_schema"', "pragma_table_list", "temp.sqlite_master"):
+        r = _sql(sql, "ia", f"SELECT * FROM {catalogo}")
+        assert r.status_code == 422 and "catálogo" in r.text, catalogo
 
 
 def test_leitor_ve_so_a_carteira(sql: Cliente) -> None:

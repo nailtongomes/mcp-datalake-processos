@@ -9,11 +9,15 @@ segurança não depende de ler o SQL (reescrever SQL para impor escopo é frági
    ``itens``): o contrato estável, independente das tabelas físicas. Para o leitor, elas já
    nascem filtradas pela carteira (tabela temporária com os CNJs que ele enxerga, D-64) e só
    com as etiquetas das visões dele. Contatos, brutos, auditoria e tokens não têm visão.
-3. **Autorizador do SQLite** (``set_authorizer``): só ``SELECT``, leitura das visões (e das
+3. **Tabela interna sem nome** (D-270): o banco entra na conexão com um nome sorteado a cada
+   consulta, e uma tabela vazia de mesmo nome fica na frente de cada interna. Quem escreve
+   ``main.tokens`` ou ``tokens`` acha o vazio. É uma barreira que não depende da versão do
+   SQLite, como o autorizador depende.
+4. **Autorizador do SQLite** (``set_authorizer``): só ``SELECT``, leitura das visões (e das
    tabelas *por meio* delas), CTE, ``json_each``/``json_tree`` e uma lista fechada de funções.
    Tabela base, ``sqlite_master``, ``ATTACH``, ``PRAGMA``, ``load_extension`` e qualquer
    escrita são recusados pelo próprio SQLite ao preparar a consulta.
-4. **Limites**: um comando por chamada, tempo (``set_progress_handler`` interrompe), linhas e
+5. **Limites**: um comando por chamada, tempo (``set_progress_handler`` interrompe), linhas e
    bytes da resposta.
 """
 
@@ -24,6 +28,8 @@ segurança não depende de ler o SQL (reescrever SQL para impor escopo é frági
 from __future__ import annotations
 
 import asyncio
+import re
+import secrets
 import sqlite3
 import time
 from collections.abc import Iterable
@@ -183,6 +189,8 @@ _FUNCOES = frozenset(
     ]
 )
 _TABELAS_FUNCAO = frozenset({"json_each", "json_tree"})
+# O catálogo do SQLite tem nome reservado: não dá para pôr uma tabela vazia na frente dele.
+_CATALOGO = re.compile(r"\b(sqlite|pragma)_", re.IGNORECASE)
 
 
 # Toda visão tem WHERE que lê uma coluna. Sem ele, ``count(*)`` sobre a visão é achatado pelo
@@ -201,14 +209,14 @@ def _carteira(com_escopo: bool, coluna: str) -> str:
 FICHA = compactado.sql_em_texto("e.consolidado")
 
 
-def _ddl(com_escopo: bool) -> list[str]:
+def _ddl(base: str, com_escopo: bool) -> list[str]:
     def campo(nome: str) -> str:
         return f"json_extract(e.resumo, '$.campos.{nome}')"
 
     eventos_escopo = (
         # Evento com dono (pedido de um cliente, D-108) não entra na visão de leitor nenhum.
         " WHERE ev.cliente IS NULL AND (ev.entidade IN (SELECT entidade FROM temp._carteira)"
-        " OR (ev.entidade IS NULL AND ev.pessoa IN (SELECT v.chave FROM main.vinculos v"
+        f" OR (ev.entidade IS NULL AND ev.pessoa IN (SELECT v.chave FROM {base}.vinculos v"
         " WHERE v.entidade IN (SELECT entidade FROM temp._carteira))))"
         if com_escopo
         else _sempre("ev.tipo")
@@ -240,20 +248,21 @@ def _ddl(com_escopo: bool) -> list[str]:
         "json(e.fontes) AS fontes, json(e.fontes) = '[\"descoberta\"]' AS minima, "
         "datetime(e.atualizado_em, 'unixepoch') AS atualizado_em, "
         "datetime(e.mudou_em, 'unixepoch') AS mudou_em, "
-        f"e.resumo AS resumo, {FICHA} AS ficha FROM main.entidades e"
+        f"e.resumo AS resumo, {FICHA} AS ficha FROM {base}.entidades e"
         + _carteira(com_escopo, "e.entidade"),
         "CREATE TEMP VIEW partes AS SELECT v.entidade AS cnj, v.chave, v.papel, v.polo, "
         "v.nome, v.documento, v.representa, (SELECT group_concat(DISTINCT substr(o.chave, 5)) "
-        "FROM main.vinculos o WHERE o.entidade = v.entidade AND o.principal = v.chave) "
-        "AS outras_oabs FROM main.vinculos v"
+        f"FROM {base}.vinculos o WHERE o.entidade = v.entidade AND o.principal = v.chave) "
+        f"AS outras_oabs FROM {base}.vinculos v"
         + _carteira(com_escopo, "v.entidade")
         + " AND v.principal IS NULL",
         "CREATE TEMP VIEW etiquetas AS SELECT t.entidade AS cnj, t.etiqueta "
-        "FROM main.etiquetas t" + etiquetas_escopo,
+        f"FROM {base}.etiquetas t" + etiquetas_escopo,
         "CREATE TEMP VIEW eventos AS SELECT ev.id, datetime(ev.quando, 'unixepoch') AS quando, "
-        "ev.tipo, ev.entidade AS cnj, ev.pessoa, ev.detalhes FROM main.eventos ev" + eventos_escopo,
+        f"ev.tipo, ev.entidade AS cnj, ev.pessoa, ev.detalhes FROM {base}.eventos ev"
+        + eventos_escopo,
         "CREATE TEMP VIEW itens AS SELECT e.entidade AS cnj, l.key AS lista, i.value AS item "
-        f"FROM main.entidades e, json_each({FICHA}, '$.listas') l, json_each(l.value) i"
+        f"FROM {base}.entidades e, json_each({FICHA}, '$.listas') l, json_each(l.value) i"
         + _carteira(com_escopo, "e.entidade"),
     ]
 
@@ -290,12 +299,21 @@ class Escopo:
 
 
 def _abrir(arquivo: Path, escopo: Escopo, prazo: float) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{arquivo}?mode=ro", uri=True, check_same_thread=False)
+    # Vazio de propósito: quem escreve ``main.`` não acha nada.
+    conn = sqlite3.connect("file::memory:", uri=True, check_same_thread=False)
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_TEXTO)
     conn.execute(f"PRAGMA hard_heap_limit = {MEMORIA_SQLITE}")
     conn.execute("PRAGMA temp_store = MEMORY")
     compactado.registrar(conn)
-    for comando in _ddl(escopo.carteira is not None):
+    base = "b" + secrets.token_hex(16)
+    conn.execute(f"ATTACH DATABASE ? AS {base}", (f"file:{arquivo}?mode=ro",))
+    internas = conn.execute(
+        f"SELECT name FROM {base}.sqlite_master WHERE type IN ('table', 'view')"
+    )
+    for (nome,) in internas.fetchall():
+        if nome not in VISOES and not nome.startswith("sqlite_"):
+            conn.execute(f'CREATE TEMP TABLE "{nome}" (vazia)')
+    for comando in _ddl(base, escopo.carteira is not None):
         conn.execute(comando)
     if escopo.carteira is not None:
         conn.executemany("INSERT INTO temp._carteira VALUES (?)", ((e,) for e in escopo.carteira))
@@ -389,6 +407,10 @@ class ConsultaSql:
         texto = sql.strip().rstrip(";").strip()
         if not texto:
             raise ConsultaInvalida("SQL vazio")
+        if _CATALOGO.search(texto):
+            raise ConsultaInvalida(
+                "o catálogo do SQLite não abre; veja as visões em /v1/consultas/esquema"
+            )
         n = min(limite or self.limite_linhas, self.limite_linhas)
         self._reservar(quem)
         try:

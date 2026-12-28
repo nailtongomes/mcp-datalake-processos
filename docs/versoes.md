@@ -2,6 +2,32 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.50.0 • Pronto para o primeiro cliente
+
+Decisões: D-270 a D-273.
+
+### Segurança
+
+- **Consulta SQL mais fechada:** quem usa `POST /v1/consultas:sql` só alcança as visões, seja qual for a versão do SQLite. **Atualize antes de pôr um
+  acesso de cliente em `DATALAKE_CONSULTA_SQL`.** Quem nunca usou essa variável não estava exposto.
+- **SQLite 3.55.0 na imagem** (era 3.46.1), com a correção de um defeito raro que podia corromper o banco. Não há migração.
+
+### Para o cliente
+
+- **O que não muda sem aviso:** o guia do cliente diz o que pode aparecer e o que é quebra. Cada mudança do serviço é comparada com a versão publicada
+  antes de entrar, e quebra sem aviso é barrada.
+- **Aviso perdido se recupera:** o guia mostra como conferir uma vez por dia, por `GET /v1/eventos`, o que o webhook não entregou.
+
+### Para quem desenvolve
+
+- As ações do CI vão pelo commit, as imagens base pelo digest e o navegador do painel pelo `uv.lock`.
+
+### Atualização
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.49.0 • Um programa só na sua máquina
 
 Decisões: D-267 a D-269.

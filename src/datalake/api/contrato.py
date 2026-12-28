@@ -397,7 +397,7 @@ class Evento(BaseModel):
 
 class Eventos(BaseModel):
     itens: list[Evento]
-    proximo: int = Field(description="guarde e mande em desde")
+    proximo: int = Field(description="guarde e mande em depois_de")
 
 
 class PecaProtocolada(BaseModel):
