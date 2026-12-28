@@ -349,12 +349,15 @@ def multiplicar(banco: Path, n: int, avisar: Any = None) -> int:
 
 
 @contextmanager
-def montar(pasta: Path, n: int, avisar: Any = None) -> Iterator[Any]:
-    """O serviço de verdade em cima de uma base com ``n`` processos."""
+def montar(
+    pasta: Path, n: int, avisar: Any = None, env: dict[str, str] | None = None
+) -> Iterator[Any]:
+    """O serviço de verdade em cima de uma base com ``n`` processos. ``env``: outra versão dele."""
     from .test_estresse import Servico, _cadastrar_clientes
 
     pasta.mkdir(parents=True, exist_ok=True)
     s = Servico(pasta)
+    s.env |= env or {}
     s.subir()
     try:
         semear(s.url)
