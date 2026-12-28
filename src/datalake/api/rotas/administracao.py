@@ -18,7 +18,8 @@ from .apoio import Contexto, auditar, versao
 # O que apaga de vez. O resto se desfaz: script volta à versão anterior, etiqueta e visão pela
 # auditoria, captura se reprocessa.
 SEM_VOLTA = (
-    *("desfazer_envio", "eliminar_contatos", "apagar_contato", "retirar_anotacao"),
+    *("tirar_arquivo", "retirar_processo", "desfazer_envio", "retirar_anotacao"),
+    *("eliminar_contatos", "apagar_contato"),
     *("remover_modelo", "remover_webhook", "revogar_compartilhamento"),
 )
 
@@ -90,10 +91,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.post("/v1/auditoria/{numero}/desfazer", tags=["biblioteca"])
     async def desfazer_acao(numero: int, ident: Identidade = curador) -> dict[str, Any]:
-        """Desfaz uma ação que mexeu em etiqueta ou visão, até 30 dias depois (D-253): tira o que
-        ela pôs e devolve o que ela tirou. O que mudou depois dela fica como está."""
+        """Desfaz uma ação que mexeu em etiqueta ou visão, ou um descarte, até 30 dias depois
+        (D-253, D-275): tira o que ela pôs e devolve o que ela tirou. O que mudou depois dela fica
+        como está. Em ``retirar_processo``, libera o número, sem prazo; os dados não voltam."""
         async with servicos.db.escrita() as conn:
             feito = await volta.desfazer(conn, numero)
+        servicos.pipeline.acordar.set()  # o que foi descartado volta para a fila
         await auditar(servicos, ident, "desfazer_acao", str(numero), feito)
         return feito
 

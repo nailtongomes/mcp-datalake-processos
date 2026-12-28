@@ -21,12 +21,13 @@ from . import coletores, estados, profundidade
 from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
-from .conhecimento import etiquetar, etiquetas_da_captura
+from .conhecimento import etiquetar, etiquetas_da_captura, retirados_de
 from .db import Database
 from .formatos import Formato, assinatura, detectar, trecho
 from .hashing import hash_bruto
 from .pedidos import atender_repetido
 from .schema import acessos, brutos, conteudos
+from .volta import PRAZO
 
 FOLGA_RELOGIO = 600  # segundos: relógio do robô um pouco adiantado (D-193)
 
@@ -202,14 +203,24 @@ async def gravar(
         quem = {"coletor": p.entrada.coletor, "coletor_versao": p.entrada.coletor_versao}
     ultimo = (
         await conn.execute(
-            select(brutos.c.id, brutos.c.hash_bruto, brutos.c.envio)
+            select(
+                *(brutos.c.id, brutos.c.hash_bruto, brutos.c.envio),
+                *(brutos.c.estado, brutos.c.erro, brutos.c.processado_em),
+            )
             .where(brutos.c.chave == chave, brutos.c.historico == int(p.entrada.historico))
             .order_by(brutos.c.id.desc())
             .limit(1)
         )
     ).first()
     await _conceder(conn, chave, p.entrada.clientes, agora)
-    if ultimo is not None and ultimo.hash_bruto == p.hash:
+    # O descarte vale enquanto dá para voltar atrás; depois, o mesmo arquivo entra como novo.
+    if (
+        ultimo is not None
+        and ultimo.hash_bruto == p.hash
+        and not (
+            ultimo.estado == estados.DESCARTADO and (ultimo.processado_em or 0) < agora - PRAZO
+        )
+    ):
         if ultimo.envio:
             # Outro entregou o mesmo: a captura não é mais só daquela remessa, e desfazê-la não a
             # tira. A que já estava aqui antes nunca passa a ser de uma remessa.
@@ -219,7 +230,14 @@ async def gravar(
             .where(brutos.c.id == ultimo.id)
             .values(repeticoes=brutos.c.repeticoes + 1, ultimo_recebimento=agora, **quem)
         )
-        return {"chave": chave, "status": "repetido", "id": ultimo.id}
+        r = {"chave": chave, "status": "repetido", "id": ultimo.id}
+        if ultimo.estado == estados.DESCARTADO:
+            dia = time.strftime("%d/%m/%Y", time.localtime(ultimo.processado_em or agora))
+            r["aviso"] = (
+                f"este mesmo arquivo já veio e foi {ultimo.erro or 'descartado'} (em {dia}). "
+                "Foi engano? O curador traz de volta na Auditoria"
+            )
+        return r
 
     tem_corpo = (
         await conn.execute(select(func.count()).where(conteudos.c.hash == p.hash))
@@ -292,10 +310,16 @@ async def ingerir(
     resultados: list[dict[str, Any]] = []
     async with db.escrita() as conn:
         agora = time.time()
+        fora = await retirados_de(
+            conn, (p.chave.entidade for p in preparados if not isinstance(p, str))
+        )
         origens = await coletores.procedencia(conn, (e.coletor for e in entradas if e.coletor))
         for entrada, p in zip(entradas, preparados, strict=True):
             if isinstance(p, str):
                 resultados.append({"chave": entrada.chave, "status": "invalido", "erro": p})
+            elif p.chave.entidade in fora:
+                erro = fora[p.chave.entidade]
+                resultados.append({"chave": p.chave.texto, "status": "invalido", "erro": erro})
             else:
                 aviso = None
                 if origem := origens.get(entrada.coletor or ""):
@@ -303,7 +327,7 @@ async def ingerir(
                     aviso = coletores.aviso_de_versao(*origem)
                 gravado = await gravar(conn, p, robo, agora)
                 if aviso:
-                    gravado["aviso"] = aviso
+                    gravado.setdefault("aviso", aviso)
                 if p.etiquetas_ignoradas:
                     gravado["etiquetas_ignoradas"] = p.etiquetas_ignoradas
                 if p.truncado_de:

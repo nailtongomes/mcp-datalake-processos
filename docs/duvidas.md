@@ -1,0 +1,107 @@
+# Dúvidas comuns
+
+O básico do dia a dia, em perguntas. As mesmas tarefas, com o botão que abre a tela certa, estão no painel em **Operação › Como fazer**. Quer entender
+melhor? Cada resposta aponta o guia.
+
+## Por onde começo
+
+**O que preciso olhar todo dia?** Só **Hoje**. A fila **Você decide** é a sua. Em **Peça à sua IA**, copie o pedido e cole na conversa dela. **IA de
+desenvolvimento** diz se vale chamar agora ou deixar juntar. Está vazia? Não há o que fazer.
+
+**São muitas telas. Quais importam?** Três resolvem quase tudo: **Hoje**, para trabalhar; **Processos**, para achar e ler; **Clientes › Acessos**, para
+dar entrada a alguém. As outras você abre quando **Hoje** manda.
+
+**O que é etiqueta?** O nome que junta processos e, se for de um cliente, os mostra a ele. Para se organizar, use `projeto_`. Mais em
+[etiquetas](etiquetas.md).
+
+## Popular a base com o que tenho no computador
+
+**Tenho uma pasta com capturas, planilhas e PDFs. Como ponho aqui?** Com uma IA que tenha terminal, como o Claude Code:
+
+1. No painel, em **Clientes › Acessos › Agentes de IA**, crie um acesso com **Enviar meus dados**. Copie o código.
+2. Abra um terminal na pasta e rode o comando abaixo. Ele pede o código ali mesmo: não cole o código na conversa com a IA.
+
+```bash
+uv run https://datalake.exemplo.com/datalake.py ligar
+```
+
+3. Abra o Claude Code nessa pasta e cole o pedido que está em **Como fazer › Popular a base**. Ele olha a pasta, mostra como as fichas ficariam, corrige
+   o que preciso e só envia com o seu sim.
+
+**Por onde começar, se é muita coisa?** Por uma pasta com umas dezenas de arquivos de um tipo só. Confira duas ou três fichas com o original. Deu certo?
+Mande o resto.
+
+**Precisa ter número do processo em cada arquivo?** Sim, no nome, no conteúdo ou no nome da pasta. O arquivo sem número fica de fora, e o relatório em
+`.datalake/relatorio.csv` diz qual.
+
+**E os PDFs?** O serviço guarda o link e o texto, nunca o arquivo. Suba os PDFs para o seu armazenamento e diga o endereço em `olhar --endereco`.
+
+**Parou no meio.** Mande enviar de novo: o que já foi não vai outra vez.
+
+**Apareceu um formato que ninguém entende.** Pode enviar mesmo assim: ele fica em **Pendências**, com o conteúdo guardado, e vira ficha quando houver
+parser. Formato que só você tem? Peça à IA um conversor (`converter`). Passo a passo no [guia do agente](agentes.md#mandar-dados-antigos).
+
+**Não gostei do resultado.** Peça para desfazer a remessa, ou desfaça em **Agentes de IA**. Sai tudo o que ela trouxe, e os arquivos podem ir de novo.
+
+## Mandei errado
+
+| O que aconteceu | O que fazer | Tem volta? |
+|---|---|---|
+| Um arquivo errado virou pendência | **Scripts › Pendências**, ou direto em **Hoje**: abra o grupo, escolha o arquivo e **descartar** | Sim, por 30 dias, na **Auditoria** |
+| O grupo inteiro está errado | No mesmo lugar, **descartar todos** | Sim, por 30 dias |
+| O arquivo errado virou ficha | Abra o processo e, em **Registros por fonte**, **tirar este arquivo**. A tela mostra antes o que sai | Não. Mande de novo, se precisar |
+| Uma pasta inteira | **Agentes de IA**, na remessa, **desfazer** | Não. Mande de novo |
+| Etiqueta ou visão de cliente | **Auditoria**, abra a ação e **Desfazer** | Sim, por 30 dias |
+
+**Descartei e depois mandei o mesmo arquivo. Não entrou.** É de propósito, para o erro não voltar sozinho. Mudou de ideia? **Auditoria**, abra a ação
+`descartar` e **Desfazer**.
+
+**Hoje pergunta o que fazer com uma pendência antiga.** Ela está parada há mais de 30 dias. Se é dado de processo, clique em **É para consertar**, e ela
+volta à lista da IA de desenvolvimento. Se não é, descarte.
+
+**Pediram para apagar um processo.** Abra o processo e clique em **Retirar da base**. Saem a ficha, os arquivos, as etiquetas, os pedidos e as respostas, e
+o número fica bloqueado: nem robô, nem lista, nem pedido o traz de volta. Continuam o registro de quem retirou e por quê, as planilhas já entregues a
+clientes e as cópias de segurança, até vencerem. Para liberar o número, **Auditoria**, abra a ação `retirar_processo` e **Liberar o número**.
+
+## Ler uma ficha
+
+**Em que sistema e instância o processo está agora?** Em **Tramita hoje**, no alto da ficha. Vale o que os andamentos e a própria fonte mostram, não o
+primeiro lugar onde o processo foi visto. Processo que migrou aparece no sistema novo, com o antigo ao lado. Sem uma
+fonte que o mostre ali, a ficha diz “provável”: confira.
+
+**Posso confiar no que está aqui?** A ficha diz: **em dia**, **conferir** (fontes discordam) ou **recapturar** (velha ou incompleta).
+
+**Falta dado. Como completo?** Em **Processos › Acompanhar › O que falta**, peça a captura. Sem robô ligado, o seu computador atende: na pasta ligada, rode o comando
+abaixo.
+
+```bash
+uv run .datalake/datalake.py capturar
+```
+
+**O texto da petição veio com o campo `atencao`.** Há ali uma frase que parece recado para uma IA. É raro, e pode não ser nada: leia o trecho. O serviço
+não apaga nem bloqueia.
+
+## Clientes
+
+**Como dou acesso?** **Clientes › Acessos**: escolha o tipo, dê o nome, diga se ele vê tudo ou só a etiqueta dele e mande o texto pronto. **Ver como
+cliente** mostra o que ele enxerga.
+
+**Como respondo perguntas sobre uma lista de processos?** Com um **trabalho**: a lista e as perguntas ficam guardadas, e a próxima planilha aproveita o que
+já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
+
+**Um cliente parou de receber dados.** Pode estar travado por ler demais. **Hoje** avisa, e em **Acessos** você clica em **Liberar**.
+
+## Servidor
+
+**Como atualizo?** À mão, quando quiser. Ele faz a cópia antes e volta sozinho se algo falhar:
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
+**Há “scripts parados”. O que são?** Parsers guardados aqui que a versão nova já traz. Não atrapalham. Em **Scripts › Parsers**, **Arquivar os parados** faz tudo de uma vez.
+
+**Algo quebrou.** Siga a tabela **Errei, e agora?** do [manual do sucessor](sucessor.md#errei-e-agora).
+
+**Preciso de uma melhoria.** Em **Hoje**, na fila da IA de desenvolvimento, **Preparar pedido**. Antes de propor, vale ver o que já foi
+[recusado](recusadas.md).

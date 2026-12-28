@@ -591,6 +591,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 extra.append(f"último andamento ou publicação: {i['ultimo_evento'][:10]}")
             if i.get("fase"):
                 extra.append(f"fase: {i['fase']}")
+            if i.get("tramitacao"):
+                extra.append(f"tramita em: {i['tramitacao']}")
             if i.get("indicadores"):
                 extra.append("indicadores: " + ", ".join(i["indicadores"]))
             if i.get("conflitos"):
@@ -1338,8 +1340,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         limite: int | None = None,
     ) -> str | CallToolResult:
         """Curador. ``reprocessar`` devolve à fila os pendentes do ``grupo_id`` (até ``limite``);
-        ``descartar`` tira de vez um ``bruto_id`` ou o grupo inteiro, com ``motivo``. O que um
-        agente reservou fica de fora."""
+        ``descartar`` tira da fila um ``bruto_id`` ou o grupo inteiro, com ``motivo``; volta em 30
+        dias, pela Auditoria. O que um agente reservou fica de fora."""
         if acao == "reprocessar":
             if grupo_id is None or bruto_id is not None or motivo is not None:
                 return falha("Reprocessar é por grupo", "Mande só grupo_id e, se quiser, limite.")

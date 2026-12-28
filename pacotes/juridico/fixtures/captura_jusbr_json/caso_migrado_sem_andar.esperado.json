@@ -1,0 +1,107 @@
+{
+  "fragmentos": [
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0800321-02.2025.8.19.0202",
+        "tribunal": "TJRJ",
+        "classe": "Procedimento Comum Cível",
+        "assuntos": [],
+        "orgao_julgador": "Juízo da 2ª Vara Cível da Comarca de Beta",
+        "comarca": "Comarca de Beta",
+        "grau": "G1",
+        "data_distribuicao": null,
+        "valor_causa": null,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "MARINA COSTA LIMA",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "BANCO BETA S.A.",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          }
+        ],
+        "consultado_em": "2026-07-29T13:50:16",
+        "classe_codigo": "7",
+        "segredo_justica": false
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0800321-02.2025.8.19.0202",
+        "movimentos": [
+          {
+            "id": "m299de4431d991176",
+            "data_hora": "2025-02-07T11:36:53",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G1"
+          },
+          {
+            "id": "m4172974e95cd6754",
+            "data_hora": "2025-11-12T14:42:46",
+            "descricao": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de petição",
+            "grau": "G1"
+          },
+          {
+            "id": "mb32b2756c0e69eb5",
+            "data_hora": "2026-07-29T13:49:14",
+            "descricao": "Migrada a tramitação do processo do sistema eletrônico originário para o outro sistema eletrônico",
+            "grau": "G1"
+          },
+          {
+            "id": "mb1b20190445ed7f1",
+            "data_hora": "2026-07-29T13:49:19",
+            "descricao": "Juntada de Petição de certidão de migração",
+            "grau": "G1"
+          },
+          {
+            "id": "m145662b237a05c6f",
+            "data_hora": "2026-07-29T13:50:16",
+            "descricao": "Migrada a tramitação do processo do sistema eletrônico originário para o outro sistema eletrônico",
+            "grau": "G1"
+          }
+        ]
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "acesso",
+      "dados": {
+        "numero_processo": "0800321-02.2025.8.19.0202",
+        "acessos": [
+          {
+            "id": "tjrj-1g-pje@g1",
+            "sistema": "tjrj-1g-pje",
+            "grau": "G1",
+            "id_interno": "4600001",
+            "extras": {
+              "ultimo_andamento": "2026-07-29T13:50:16",
+              "migrado_em": "2026-07-29T13:50:16"
+            }
+          },
+          {
+            "id": "tjrj-1g-eproc@g1",
+            "sistema": "tjrj-1g-eproc",
+            "grau": "G1",
+            "id_interno": "190000000000000000000000000001",
+            "extras": {
+              "ultimo_andamento": "2026-07-29T13:49:14"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

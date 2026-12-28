@@ -56,7 +56,9 @@ Respire: quase tudo tem volta. **Não tente consertar por cima.** Ache a linha d
 | Criei um acesso para a pessoa errada | **Clientes › Acessos › Revogar**. Para de valer na hora |
 | Aprovei um parser que lê pior | **Scripts › Parsers**, abra a proposta aprovada, escreva o motivo e clique em **Desfazer**. As fichas são relidas |
 | Decidi um conflito errado | Na ficha, no campo, **desfazer resolução**: ele volta ao que as fontes dizem |
-| Mandei dados errados | Desfaça a remessa, em **Agentes de IA** ou embaixo dos tokens do cliente. Isto **não tem volta** |
+| Descartei uma pendência que era boa | **Auditoria**, abra a ação `descartar` e clique em **Desfazer**. Vale por 30 dias |
+| Mandei um arquivo errado | Pendência se descarta; se já virou ficha, abra o processo e **tirar este arquivo** ([como](duvidas.md#mandei-errado)) |
+| Mandei uma pasta errada | Desfaça a remessa, em **Agentes de IA** ou embaixo dos tokens do cliente. Isto **não tem volta** |
 | Desfiz a remessa errada | Mande de novo. Se tirou 500 processos ou mais, o serviço guardou antes uma cópia do banco, com `antes` no nome |
 | Um cliente foi travado à toa | **Clientes › Acessos › Liberar** |
 | O serviço não sobe depois de mexer no `.env` | Rode `verificar-config`, abaixo: ele diz a linha e o valor aceito |
@@ -78,7 +80,7 @@ de novo: os outros continuam valendo. Depois veja na Auditoria o que ele fez.
 
 ## O que não tem volta
 
-Desfazer remessa ou contribuição, apagar contato ou anotação, remover o formato ou o webhook de um cliente, e revogar um acesso (cria-se outro,
+Desfazer remessa ou contribuição, tirar um arquivo da ficha, retirar um processo (só o número se libera), apagar contato ou anotação, remover o formato ou o webhook de um cliente, e revogar um acesso (cria-se outro,
 com outro código). **Hoje** mostra as da semana, com o nome de quem fez. As duas primeiras pedem o nome escrito no painel.
 
 ## Proteções que ficam fora do serviço

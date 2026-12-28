@@ -100,6 +100,10 @@ def derivar(
         )
         if fa and fd and fa != fd:  # a fase calculada pela primeira vez não é mudança
             ev("campo_mudou", campo="fase", antes=fa, depois=fd)
+        ta, td = antes.get("tramitacao") or {}, depois.get("tramitacao") or {}
+        for campo, chave in (("sistema", "nome"), ("instancia", "instancia")):
+            if ta.get(chave) and td.get(chave) and ta[chave] != td[chave]:
+                ev("campo_mudou", campo=campo, antes=ta[chave], depois=td[chave])
         ma, md = antes.get("ultimo_marco"), depois.get("ultimo_marco")
         if md and md != ma:
             ev(
@@ -337,7 +341,7 @@ def assunto(e: dict[str, Any]) -> str:
     d = e["detalhes"] or {}
     if e["tipo"] == "itens_novos":
         return {"publicacoes": "publicacoes", "movimentos": "andamentos"}.get(d["lista"], "outros")
-    if e["tipo"] == "campo_mudou" and d.get("campo") == "fase":
+    if e["tipo"] == "campo_mudou" and d.get("campo") in ("fase", "instancia"):
         return "decisoes"
     return {
         "audiencia": "audiencias",

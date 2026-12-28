@@ -20,6 +20,7 @@ import re
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -670,6 +671,9 @@ def atualizacao(pasta: Path) -> str:
     s.subir()
     try:
         esvaziar(s)
+        # Versão que acrescenta algo a toda ficha faz de todas uma ficha que acabou de mudar.
+        with closing(sqlite3.connect(s.banco, timeout=30)) as conn, conn:
+            conn.execute("UPDATE entidades SET mudou_em = mudou_em - 60 * 86400")
         feito = chamar(s, "curador", "POST", "/v1/manutencao").json()
         compactas = s.ler("SELECT count(*) FROM entidades WHERE typeof(consolidado) = 'blob'")[0][0]
         exigir(compactas, f"nenhuma ficha parada foi compactada: {feito}")

@@ -18,17 +18,18 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Conteúdo igual vira `repetido`. Só se guarda versão nova quando o dado limpo muda (D-04, D-05).
 - Entrada imperfeita é aceita: corpo cru, charset errado, texto comprido. Etiqueta pode vir como texto (D-45, D-46).
 - CNJ com dígito errado, data mais de dez minutos no futuro e valor implausível não entram na ficha (D-38, D-52, D-193).
-- HTML, caractere invisível e texto plantado são limpos antes da validação; trecho suspeito é marcado (D-37, D-54).
+- HTML, caractere invisível e texto plantado são limpos antes da validação; o recado claro a uma IA é marcado, sem barrar (D-37, D-54, D-278).
 - JSON muito fundo ou grande demais é recusado antes de custar memória (D-101).
 - Página de lixo (login, captcha, erro, vazia) é aceita e depois descartada por um parser próprio, com o motivo. Na dúvida, fica como pendência (D-249).
 - Uma captura pode trazer vários fragmentos, e a fonte de cada um é quem trouxe o dado (D-18, D-50).
 - Data de captura e de recebimento são coisas diferentes; importar acervo não gera novidade (D-92).
 - Planilha ou lista entra como vier, e as descobertas se somam. Número achado vira ficha mínima, sem enriquecer sozinho (D-29, D-56, D-114).
-- Uma remessa tem código e sai inteira se preciso. Dado que não passou por parser leva o nome de quem mandou (D-187, D-188).
+- Uma remessa tem código e sai inteira se preciso; um arquivo sai sozinho da ficha, com prévia (D-187, D-276). Dado que não passou por parser leva o nome de quem mandou (D-188).
 - Há prévia de tudo antes de gravar: do que o parser tira e de como ficaria a ficha (D-132, D-185).
 
 ## Ficha
 
+- A ficha diz em que sistema e instância o processo tramita hoje, com a certeza e o motivo; a vara e a fila seguem isso (D-274).
 - Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22).
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
@@ -61,7 +62,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado (D-53, D-67, D-197).
 - Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
 - Mostrar processo a cliente pede confirmação, com quem e quantos, na API, no painel e no MCP. Só o curador tira a etiqueta dele (D-252).
-- Etiqueta e visão se desfazem pela auditoria por 30 dias (D-253).
+- Etiqueta, visão e descarte se desfazem pela auditoria por 30 dias (D-253, D-275).
+- Processo retirado a pedido some, e o número é recusado em toda entrada até o curador liberar (D-276).
 - Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
 - Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
 - O papel supervisor só lê (D-80).
@@ -92,7 +94,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A biblioteca é uma pasta no git, e cada caso aprovado é um teste (D-06, D-07).
 - A API nunca executa código de script: lê por AST e roda em processo à parte, com limites (D-08, D-195). Processo que morre é trocado, e só o
   parser que derruba de novo, sozinho, leva a culpa (D-257).
-- Falha vira pendência agrupada por formato. Parser novo devolve os pendentes à fila (D-09, D-14, D-85, D-93).
+- Falha vira pendência agrupada por formato; parser novo a devolve à fila, e a parada há 30 dias pergunta ao curador (D-09, D-14, D-85, D-93, D-275).
 - Correção pode chegar pela API: testada isolada, comparada com o que há, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
@@ -139,7 +141,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Painel
 
-- Cinco áreas e doze abas, uma por assunto. O cliente vê só a parte dele (D-76, D-78, D-118, D-173).
+- Cinco áreas e doze abas, uma por assunto; **Como fazer** ensina as tarefas. O cliente vê só a parte dele (D-76, D-78, D-118, D-173, D-277).
 - **Hoje** separa o que é seu, da IA do dia a dia e da IA de desenvolvimento, diz quando chamar esta e quem fez o quê (D-245).
 - Avisos de configuração e de atualização também ficam em Hoje (D-190, D-191, D-204).
 - Página única, sem nada de fora, em tema claro e escuro. O código fica só na aba: recarregar continua, fechar sai (D-77, D-245, D-261).
@@ -176,8 +178,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
-- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271).
-- Dá para ensaiar a atualização antes de trocar a imagem (D-202).
+- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271). Dá para ensaiar a troca antes (D-202).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
 ## Desenvolvimento

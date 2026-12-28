@@ -58,6 +58,8 @@ VISOES: dict[str, dict[str, Any]] = {
             "assunto": "primeiro assunto",
             "orgao_julgador": "vara ou órgão",
             "grau": "G1, G2...",
+            "sistema": "onde tramita hoje: pje, eproc, esaj...",
+            "instancia": "onde tramita hoje: 1º grau, 2º grau, 2º grau (turma recursal)...",
             "data_distribuicao": "AAAA-MM-DD",
             "valor_causa": "número",
             "segredo_justica": "0/1, quando a fonte informa",
@@ -241,6 +243,8 @@ def _ddl(base: str, com_escopo: bool) -> list[str]:
         f"{campo('orgao_julgador')} AS orgao_julgador, {campo('grau')} AS grau, "
         f"substr({campo('data_distribuicao')}, 1, 10) AS data_distribuicao, "
         f"{campo('valor_causa')} AS valor_causa, {campo('segredo_justica')} AS segredo_justica, "
+        "json_extract(e.resumo, '$.tramitacao.sistema') AS sistema, "
+        "json_extract(e.resumo, '$.tramitacao.instancia') AS instancia, "
         "json_extract(e.resumo, '$.indicadores.fase.valor') AS fase, "
         "json_extract(e.resumo, '$.ultimo_marco.marco') AS ultimo_marco, "
         "json_extract(e.resumo, '$.ultimo_marco.data') AS ultimo_marco_data, "

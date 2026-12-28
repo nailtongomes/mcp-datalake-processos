@@ -1,8 +1,9 @@
-"""Desfazer etiqueta e visão pela auditoria (D-253).
+"""Desfazer etiqueta, visão e descarte pela auditoria (D-253, D-275).
 
 Etiqueta e visão dizem o que cada cliente vê: um clique errado mostra ou esconde a carteira inteira.
 Cada ação dessas entra na auditoria com ``volta`` nos detalhes. O que foi posto se reconhece pelo
-autor e pela hora, que são os da ação; o que foi tirado fica guardado por ``PRAZO``."""
+autor e pela hora, que são os da ação; o que foi tirado fica guardado por ``PRAZO``. A pendência
+descartada volta para a fila e é lida de novo: se nada mudou, volta a ser pendência."""
 
 from __future__ import annotations
 
@@ -12,11 +13,12 @@ from typing import Any
 from sqlalchemy import ColumnElement, delete, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import estados
 from .config import DIA
 from .conhecimento import definir_visao
 from .db import inserir
 from .erros import Conflito, NaoEncontrado
-from .schema import auditoria, etiquetas, etiquetas_retiradas
+from .schema import auditoria, brutos, etiquetas, etiquetas_retiradas, retirados
 
 PRAZO = 30 * DIA
 _E, _R = etiquetas.c, etiquetas_retiradas.c
@@ -45,6 +47,8 @@ async def tirar(conn: AsyncConnection, numero: int, onde: ColumnElement[bool]) -
 
 def tem_volta(acao: Any, agora: float) -> bool:
     d = acao.detalhes
+    if acao.acao == "retirar_processo":  # o número se libera a qualquer hora (D-276)
+        return isinstance(d, dict) and not d.get("desfeita_em")
     return isinstance(d, dict) and bool(d.get("volta")) and acao.quando > agora - PRAZO
 
 
@@ -56,13 +60,31 @@ async def desfazer(conn: AsyncConnection, numero: int) -> dict[str, Any]:
         raise Conflito("esta ação já foi desfeita")
     if not tem_volta(a, time.time()):
         raise Conflito(
-            "esta ação não se desfaz por aqui: só etiqueta e visão, por 30 dias. "
+            "esta ação não se desfaz por aqui: só etiqueta, visão e descarte, por 30 dias. "
             "Veja o manual do sucessor, em “Errei, e agora?”"
         )
     if a.acao == "visao":
         d = a.detalhes
         await definir_visao(conn, d["cliente"], d["etiqueta"], not d["ativa"])
         feito = {"visoes": 1}
+    elif a.acao == "retirar_processo":
+        # Os dados não voltam: o número pode entrar de novo.
+        await conn.execute(delete(retirados).where(retirados.c.entidade == a.alvo))
+        feito = {"liberado": 1}
+    elif a.acao == "descartar":
+        b, ids, voltaram = brutos.c, a.detalhes["ids"], 0
+        for i in range(0, len(ids), 500):
+            res = await conn.execute(
+                update(brutos)
+                .where(
+                    b.id.in_(ids[i : i + 500]),
+                    b.estado == estados.DESCARTADO,
+                    b.corpo_descartado_em.is_(None),
+                )
+                .values(estado=estados.RECEBIDO)
+            )
+            voltaram += res.rowcount or 0
+        feito = {"devolvidas": voltaram}
     else:
         # Só o que a ação pôs: a etiqueta que o processo já tinha é de outra hora.
         postas = (_E.autor == a.quem, _E.criado_em == a.quando)

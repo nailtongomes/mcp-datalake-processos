@@ -2,6 +2,42 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.51.0 • Descartar, voltar atrás e saber onde o processo está
+
+Decisões: D-274 a D-278.
+
+### Onde o processo tramita hoje
+
+- **Sistema e instância atuais** no alto da ficha, na lista, na síntese, nas tabelas (colunas `sistema` e `instancia`) e na API (`tramitacao`), com o
+  motivo e a data. Processo que passou do PJe para o eproc, ou que subiu ao 2º grau, aparece onde está, e a vara da ficha passa a ser a de lá.
+- **O robô é mandado primeiro ao sistema de hoje**, e por último ao que o processo deixou.
+
+### Quando algo veio errado
+
+- **Descartar na tela**, um arquivo ou o grupo inteiro, em **Pendências** e direto em **Hoje**, com o motivo. **Volta por 30 dias**, pela Auditoria.
+- **Pendência parada há 30 dias pergunta** se é para consertar ou descartar.
+- **Tirar da ficha um arquivo errado:** a tela mostra o que sairia, e a ficha é refeita sem ele.
+- **Retirar um processo a pedido:** sai tudo dele, e o número fica bloqueado para robô, lista e pedido, até você liberar.
+- **Arquivar de uma vez** os scripts locais que a versão nova já traz.
+
+### Para não se perder
+
+- **Operação › Como fazer:** as tarefas do dia a dia em passos curtos, com o botão que abre a tela e o texto pronto para a sua IA, inclusive para popular a
+  base com uma pasta do seu computador. As [dúvidas comuns](duvidas.md) ficam no repositório.
+
+### Para o cliente
+
+- Campos novos: `tramitacao`, na ficha e na lista, e `atencao`, no texto de um arquivo, quando uma frase parece recado para uma IA. Nada saiu.
+- O aviso de texto suspeito ficou mais exigente: frase comum de petição não é mais marcada.
+
+### Atualização
+
+As fichas são refeitas sozinhas depois de subir, para ganhar o **Tramita hoje**. Quem usa o programa local: rode `ligar` de novo.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.50.0 • Pronto para o primeiro cliente
 
 Decisões: D-270 a D-273.

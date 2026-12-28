@@ -204,10 +204,10 @@ const ultimaAba = {};
 // Quem administra vê uma aba por assunto e, dentro dela, as telas (D-173). O cliente vê as telas direto.
 const CONJUNTOS = {
   "O que fazer": ["hoje"], Pedidos: ["solicitacoes", "trabalhos"],
-  Processos: ["base"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias"], "O que falta": ["faltas"],
+  Processos: ["base"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias", "faltas"],
   Acessos: ["visoes", "agentes", "carteira"], "Integração": ["formato", "webhook"],
   Parsers: ["parsers", "pendencias", "propostas", "regras"], Coletores: ["coletores", "roteiros"],
-  "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
+  "Como fazer": ["como"], "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
 };
 const ORDEM = Object.values(CONJUNTOS).flat();
 const conjuntoDe = (aba) => Object.keys(CONJUNTOS).find((c) => CONJUNTOS[c].includes(aba));

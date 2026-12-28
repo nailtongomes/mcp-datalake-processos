@@ -15,15 +15,17 @@ repetida, sem mudança) fecha os pedidos do processo cuja peça ela traz. Assim 
 "envia e esquece" (D-16) e a fila não depende de o robô lembrar de responder.
 
 Roteamento (onde procurar): o sistema pedido explicitamente; senão os sistemas onde o processo
-já foi visto (``enderecos``, D-31); senão o catálogo do pacote pelo tribunal do número CNJ;
-senão a fila fica "aberta" a qualquer worker que diga atender aquele tribunal. Cada "não está
-aqui" descarta o sistema e passa ao próximo; o endereço que o robô envia depois corrige a rota
-dos outros pedidos do processo.
+já foi visto (``enderecos``, D-31); senão o catálogo do pacote pelo tribunal do número CNJ. O
+sistema e a instância onde ele tramita hoje passam na frente, e o que ele deixou vai para o fim
+(D-274). Sem nada disso, a fila fica "aberta" a qualquer worker que diga atender aquele tribunal.
+Cada "não está aqui" descarta o sistema e passa ao próximo; o endereço que o robô envia depois
+corrige a rota dos outros pedidos do processo.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import statistics
 import time
@@ -35,9 +37,11 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import atendimento, coletores, estados, eventos, pausas
+from . import atendimento, coletores, estados, eventos, pausas, tramitacao
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import CNJ_FORMATADO, FONTE_USUARIO
+from .conhecimento import retirados_de
+from .erros import Conflito
 from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
 
 ABERTO = "aberto"
@@ -140,6 +144,20 @@ async def _enderecos_de(conn: AsyncConnection, nomes: Iterable[str]) -> dict[str
     return saida
 
 
+async def _onde_tramitam(conn: AsyncConnection, nomes: Iterable[str]) -> dict[str, Any]:
+    saida: dict[str, Any] = {}
+    lista = list(nomes)
+    onde = func.json_extract(entidades.c.resumo, "$.tramitacao")
+    for i in range(0, len(lista), LOTE_CONSULTA):
+        linhas = await conn.execute(
+            select(entidades.c.entidade, onde).where(
+                entidades.c.entidade.in_(lista[i : i + LOTE_CONSULTA])
+            )
+        )
+        saida.update({e: json.loads(t) for e, t in linhas.all() if t})
+    return saida
+
+
 @dataclass
 class Rota:
     rota: str
@@ -154,6 +172,8 @@ def rotear(
     explicito: str | None,
     conhecidos: list[str],
     descartados: list[str],
+    onde: dict[str, Any] | None = None,
+    peca: str = "",
 ) -> Rota:
     """Para onde o pedido vai agora, pulando os sistemas que já disseram "não está aqui"."""
     tribunal = tribunal_de(entidade)[0]
@@ -161,10 +181,19 @@ def rotear(
     if explicito:
         opcoes = [("pedido", [explicito])]
     else:
-        # Endereço conhecido primeiro (na ordem do catálogo, se o catálogo os cita).
+        # Onde ele tramita hoje; depois, endereço conhecido, na ordem do catálogo, se ele os cita.
         ordem = {s: i for i, s in enumerate(catalogo)}
-        conhecidos = sorted(conhecidos, key=lambda s: (ordem.get(s, len(ordem)), s))
-        opcoes = [("endereco", conhecidos), ("catalogo", catalogo)]
+        conhecidos = [
+            s for s in conhecidos if s in ordem or not tramitacao.do_catalogo(s, catalogo)
+        ]
+        hoje = tramitacao.ordem(onde, peca)
+        todos = sorted(
+            {*conhecidos, *catalogo},
+            key=lambda s: (hoje(s), s not in conhecidos, ordem.get(s, len(ordem)), s),
+        )
+        livre = next((s for s in todos if s not in descartados), None)
+        rota = "endereco" if livre in conhecidos else "catalogo"
+        opcoes = [(rota, [s for s in todos if (s in conhecidos) == (livre in conhecidos)])]
     for rota, candidatos in opcoes:
         restantes = [c for c in candidatos if c not in descartados]
         if restantes:
@@ -335,23 +364,24 @@ async def atender_repetido(conn: AsyncConnection, bib: Biblioteca, bruto: Any, a
 
 
 async def reavaliar_rotas(conn: AsyncConnection, bib: Biblioteca, entidade: str) -> int:
-    """O processo ganhou endereço (D-31): pedidos ainda não reservados vão direto ao sistema."""
-    conhecidos = (await _enderecos_de(conn, [entidade])).get(entidade, [])
-    if not conhecidos:
-        return 0
+    """O processo ganhou endereço (D-31) ou mudou de sistema ou de instância (D-274): pedido ainda
+    não reservado vai direto para lá."""
+    c = pedidos.c
     linhas = (
         await conn.execute(
-            select(pedidos.c.id, pedidos.c.descartados, pedidos.c.sistema).where(
-                pedidos.c.entidade == entidade,
-                pedidos.c.estado == ABERTO,
-                pedidos.c.rota.in_(("catalogo", "aberta")),
+            select(c.id, c.peca, c.descartados, c.sistema, c.rota).where(
+                c.entidade == entidade, c.estado == ABERTO, c.rota != "pedido"
             )
         )
     ).all()
+    if not linhas:
+        return 0
+    conhecidos = (await _enderecos_de(conn, [entidade])).get(entidade, [])
+    onde = (await _onde_tramitam(conn, [entidade])).get(entidade)
     n = 0
     for p in linhas:
-        r = rotear(bib, entidade, None, conhecidos, list(p.descartados or []))
-        if r.rota == "endereco":
+        r = rotear(bib, entidade, None, conhecidos, list(p.descartados or []), onde, p.peca)
+        if r.sistema and (r.sistema, r.rota) != (p.sistema, p.rota):
             await conn.execute(
                 update(pedidos)
                 .where(pedidos.c.id == p.id)
@@ -480,6 +510,10 @@ async def criar(
     com ``se_mais_velho_que`` não pede o que a base já tem, recente."""
     agora = time.time()
     novos = [validar_novo(bib, n) for n in itens]
+    fora = await retirados_de(conn, (n.entidade for n in novos))
+    if fora and all(n.entidade in fora for n in novos):
+        raise Conflito(next(iter(fora.values())))
+    novos = [n for n in novos if n.entidade not in fora]
     # O mesmo (entidade, peça, alvo) duas vezes no lote: fica um, com a maior prioridade.
     unicos: dict[tuple[str, str, str], Novo] = {}
     for n in novos:
@@ -508,6 +542,7 @@ async def criar(
         )
         abertos.update({(r.entidade, r.peca, r.alvo): r for r in linhas.all()})
     conhecidos = await _enderecos_de(conn, nomes)
+    onde = await _onde_tramitam(conn, nomes)
     linhas_novas: list[dict[str, Any]] = []
     ja_abertos = 0
     rotas: dict[str, int] = {}
@@ -523,7 +558,8 @@ async def criar(
                     .values(prioridade=n.prioridade, atualizado_em=agora)
                 )
             continue
-        r = rotear(bib, n.entidade, n.sistema, conhecidos.get(n.entidade, []), [])
+        vistos = conhecidos.get(n.entidade, [])
+        r = rotear(bib, n.entidade, n.sistema, vistos, [], onde.get(n.entidade), n.peca)
         rotas[r.rota] = rotas.get(r.rota, 0) + 1
         linhas_novas.append(
             {
@@ -557,6 +593,7 @@ async def criar(
         "repetidos_no_lote": len(novos) - len(unicos),
         "rotas": dict(sorted(rotas.items())),
         "ids": ids[:5000],
+        **({"retirados": sorted(fora)[:100]} if fora else {}),
     }
 
 
@@ -834,7 +871,8 @@ async def responder(
         conhecidos = (
             [] if explicito else (await _enderecos_de(conn, [p.entidade])).get(p.entidade, [])
         )
-        r = rotear(bib, p.entidade, explicito, conhecidos, descartados)
+        onde = (await _onde_tramitam(conn, [p.entidade])).get(p.entidade)
+        r = rotear(bib, p.entidade, explicito, conhecidos, descartados, onde, p.peca)
         valores.update(
             descartados=descartados,
             rota=r.rota,

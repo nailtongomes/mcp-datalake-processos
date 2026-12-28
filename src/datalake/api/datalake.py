@@ -812,7 +812,7 @@ def _precisa(nome: str, g: dict[str, Any], v: dict[str, Any]) -> list[str]:
     if v["sem_numero"] and g["como"] != "ignorar":
         saida.append(
             f"{v['sem_numero']} sem número de processo ({', '.join(v['exemplos_sem_numero'])}): "
-            'aponte a coluna em "numero" ou ligue o arquivo em "numeros"'
+            'aponte a coluna em "numero" ou ligue o arquivo em "numeros" (não é processo? ignorar)'
         )
     return saida
 
@@ -1395,7 +1395,11 @@ def _mandar(
         return [str(captura._detalhe(r))[:400]]
     d = captura._corpo(r)
     if rota == "/v1/brutos:lote":
-        return [x.get("erro") for x in d["resultados"]]
+        # O repetido com aviso já foi descartado aqui (D-275): não entrou, e a pessoa precisa saber.
+        return [
+            x.get("erro") or (x.get("aviso") if x.get("status") == "repetido" else None)
+            for x in d["resultados"]
+        ]
     return [
         str(x.get("erro") or x.get("motivo")) if x["status"] == "recusado" else None
         for x in d["itens"]

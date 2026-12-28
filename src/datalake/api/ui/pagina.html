@@ -60,6 +60,7 @@ __ESTILO__
   <button data-aba="amostras" data-area="operacao">Amostras</button>
   <button data-aba="propostas" data-area="scripts">Propostas <span class="cont" id="cPropostas">–</span></button>
   <button data-aba="sinais" data-area="operacao">Problemas <span class="cont" id="cSinais">–</span></button>
+  <button data-aba="como" data-area="operacao">Como fazer</button>
   <button data-aba="saude" data-area="operacao">Saúde <span class="cont" id="cSaude">–</span></button>
   <button data-aba="manutencao" data-area="operacao">Manutenção</button>
   <button data-aba="auditoria" data-area="operacao">Auditoria</button>
@@ -116,9 +117,8 @@ __ESTILO__
       <p><button id="mais" hidden>Carregar mais</button></p>
     </div>
     <div id="painelPendencias" hidden>
-      <p class="apagado">Capturas que nenhum script reconheceu (ou cuja saída não passou no schema), agrupadas pela forma do conteúdo.
-        Um grupo é um formato: um script novo resolve todos os itens dele. Para a IA trabalhar o grupo por fora:
-        <code>POST /v1/grupos/{id}/reservar</code>, testar um script nas amostras, abrir o PR na biblioteca e recarregar.</p>
+      <p class="apagado">Arquivos que chegaram e nenhum parser entendeu, juntos quando têm a mesma forma: um parser novo resolve todos do grupo.
+        É dado de processo? Fica para a IA de desenvolvimento. Veio por engano? Abra e descarte.</p>
       <div id="grupos"></div>
     </div>
     <div id="painelOp" hidden></div>

@@ -154,6 +154,15 @@ async function verCaso() {
 }
 const ligar = (numero, ligado, relacao, motivo) => enviar("/v1/ligacoes", {itens: [{numero, ligado, relacao, motivo: motivo || null}]});
 
+// Em que sistema e instância o processo está hoje (D-274).
+function ondeTramita(t) {
+  if (!t) return "";
+  const antes = (t.outros || []).map((o) => `${o.sistema}${o.grau ? " " + o.grau : ""}: ${o.situacao}${o.ate ? " em " + o.ate.split("-").reverse().join("/") : ""}`);
+  return `<div class="cartao"><h3>Tramita hoje</h3><div class="campo"><div><b>${esc([t.nome, t.instancia].filter(Boolean).join(", "))}</b></div>
+    <div>${t.certeza === "confirmada" ? '<span class="chip confirmado">confirmado por uma fonte</span>' : '<span class="chip">provável, confira</span>'}${t.codigo ? ` <span class="apagado">${esc(t.codigo)}</span>` : ""}
+    ${t.evidencia ? `<div class="alt apagado">${esc((t.desde || "").split("-").reverse().join("/"))}: “${esc(t.evidencia)}”</div>` : ""}${antes.length ? `<div class="alt apagado">${esc(antes.join("; "))}</div>` : ""}</div></div></div>`;
+}
+
 function desenhar(nota) {
   const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}, marcos: []};
   const listas = c.listas || {};
@@ -186,7 +195,7 @@ function desenhar(nota) {
   const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
   const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${(d.arquivos || []).map(a => " · " + esc(a.escopo) + (a.paginas ? " (" + esc(a.paginas) + " pág.)" : "")).join("")}${d.tem_texto === false ? " · sem texto (OCR)" : ""}${d.ids ? " · ids " + esc(Object.entries(d.ids).map(([k, v]) => k + " " + v).join(", ")) : ""}</span></div></div>`).join("");
   const regs = nota.registros.map((r) => `<details data-chave="${esc(r.chave)}"><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span>
-      ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
+      <button class="mini so-curador" data-tirar="${r.bruto.id}">tirar este arquivo</button> ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
   const pend = nota.pendentes && Object.keys(nota.pendentes).length ? Object.entries(nota.pendentes).map(([k, n]) => `${esc(k)} (${n})`).join(", ") : "";
   $("detalhe").innerHTML = `
     <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
@@ -196,7 +205,9 @@ function desenhar(nota) {
       <br><button class="mini" data-ficha="1">ficha em Markdown</button>
       <button class="mini" data-ab2l="1">Exportar AB2L</button>
       ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
-      <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button></p>
+      <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button>
+      <button class="mini so-curador" data-retirar="1">Retirar da base</button></p>
+    ${ondeTramita(c.tramitacao)}
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>
@@ -241,6 +252,26 @@ async function mostrarArquivos(entidade) {
   }).join("") || '<p class="apagado">nenhum arquivo</p>'}</div>`;
 }
 
+// O que sai de uma ficha, em palavras: "2 partes, 14 movimentos".
+const oQueSai = (sai) => Object.entries(sai).map(([k, n]) => `${fmt(n)} ${k.replaceAll("_", " ")}`).join(", ") || "nada que outra captura não traga";
+async function tirarArquivo(id) {
+  const url = `/v1/brutos/${id}/tirar`, s = await enviar(url, {motivo: "ver antes"});
+  const motivo = prompt(`Tirar ${s.chave}, o arquivo #${id}?\n\nSai da ficha: ${oQueSai(s.sai)}.${s.processo_some ? " Nenhuma outra captura sustenta este processo: ele some da base." : ""}${s.ficha_refeita ? " A ficha é lida de novo das outras capturas, e algum item pode voltar por elas." : ""}\nNão se desfaz: para ter o arquivo de novo, mande outra vez.\n\nPor quê?`, "arquivo errado");
+  if (motivo === null) return;
+  await enviar(url, {motivo: motivo.trim(), aplicar: true});
+  if (s.processo_some) det(`<p>${esc(s.entidade)} saiu da base com o arquivo.</p>`); else await abrir(s.entidade);
+}
+async function retirarProcesso(numero) {
+  const url = `/v1/entidades/${encodeURIComponent(numero)}/retirar`, s = await enviar(url, {motivo: "ver antes"});
+  const motivo = prompt(`Retirar ${numero} da base, a pedido de alguém?\n\nApaga ${s.capturas} captura(s), a ficha, as etiquetas${s.etiquetas.length ? ` (${s.etiquetas.join(", ")})` : ""} e o histórico, e impede que ele volte por robô, relação ou pedido.\n\nQuem pediu e por quê?`);
+  if (motivo === null) return;
+  if (motivo.trim().length < 3) return erro("Diga quem pediu ou por quê. Nada mudou.");
+  if (!digitar(`Os dados de ${numero} não voltam.`, numero)) return;
+  await enviar(url, {motivo: motivo.trim(), aplicar: true});
+  det(`<p>${esc(numero)} foi retirado. As cópias de segurança antigas ainda o têm até vencerem. Para deixá-lo entrar de novo: Auditoria, Liberar o número.</p>`);
+  if (painel === "base") buscar(true);
+}
+
 // Mudou depois de conferir: o que seria gravado já não é o que está na tela.
 $("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ach")) $("achResultado").innerHTML = ""; });
 $("detalhe").addEventListener("click", async (ev) => {
@@ -250,6 +281,11 @@ $("detalhe").addEventListener("click", async (ev) => {
     const alvo = b.parentElement.querySelector(".texto");
     if (!alvo.hidden) { alvo.hidden = true; return; }
     try { const t = await api(b.dataset.ler + "?inteiro=true"); alvo.textContent = t.texto; alvo.hidden = false; } catch (e) { erro(e); }
+    return;
+  }
+  if (b.dataset.tirar || b.dataset.retirar) {
+    ev.preventDefault(); erro(); // o botão fica no título do trecho, que abriria
+    try { if (b.dataset.tirar) await tirarArquivo(+b.dataset.tirar); else await retirarProcesso(atual); } catch (e) { erro(e); }
     return;
   }
   if (b.dataset.caso || b.dataset.pedirLigado || b.dataset.ligar || b.dataset.relacao) {

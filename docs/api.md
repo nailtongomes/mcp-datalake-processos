@@ -98,7 +98,11 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/consultas/lentas` · `GET /v1/configuracao` | curador | Consultas SQL mais lentas (p95, estouradas) e configuração arriscada com a versão no ar (D-77) |
 | `GET /v1/consultas/esquema` · `POST /v1/consultas:sql` | tokens em `DATALAKE_CONSULTA_SQL` (curador sempre) | `{"sql": "SELECT ...", "limite"?, "formato"?: "csv"}`: SELECT livre sobre as visões `processos`, `partes`, `etiquetas`, `eventos`, `itens`; leitor só a carteira (D-75) |
 | `POST /mcp` | leitor, ia | Servidor MCP (D-49) |
-| `POST /v1/brutos/{id}/descartar` | curador | Página de erro, captcha: sai das pendências |
+| `GET /v1/grupos/{id}/itens?limite=&depois_de=` | ia | Os arquivos de uma pendência, um por um, com o começo de cada (D-275) |
+| `POST /v1/brutos/{id}/descartar` · `POST /v1/grupos/{id}/descartar` | curador | `{motivo}`: um arquivo ou o grupo sai das pendências; volta pela auditoria por 30 dias (D-275) |
+| `POST /v1/grupos/{id}/manter` | curador | A pendência velha é para consertar: volta à fila de desenvolvimento e só pergunta de novo em 30 dias |
+| `POST /v1/brutos/{id}/tirar` | curador | `{motivo, aplicar}`: tira da ficha um arquivo mandado errado. Sem `aplicar`, diz o que sairia (D-276) |
+| `POST /v1/entidades/{numero}/retirar` | curador | `{motivo, aplicar}`: tira o processo a pedido e bloqueia o número (D-276) |
 | `POST /v1/grupos/{id}/reprocessar` | curador | Manda o grupo de volta à fila |
 | `POST /v1/biblioteca/recarregar` | curador | Relê os pacotes sem reiniciar |
 | `POST /v1/manutencao`, `GET /v1/auditoria?acao=&alvo=&quem=` | curador | Retenção e auditoria (`acao=suspeito`: instrução injetada, D-54) |
@@ -111,7 +115,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo` · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
 | `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191). `para` diz quem pega cada item, e `desenvolvimento`, se vale chamar a IA que programa (D-245) |
 | `GET /v1/auditoria/resumo?dias=7` | curador | O que cada acesso fez: ações e capturas entregues, do mais recente para o mais antigo, e o que foi apagado de vez em `sem_volta` (D-245, D-254) |
-| `POST /v1/auditoria/{numero}/desfazer` | curador | Desfaz uma ação de etiqueta ou visão, até 30 dias depois. As que podem trazem `tem_volta: true` na auditoria (D-253) |
+| `POST /v1/auditoria/{numero}/desfazer` | curador | Desfaz uma ação de etiqueta, visão ou descarte, até 30 dias depois, e libera o número de um processo retirado. As que podem trazem `tem_volta: true` na auditoria (D-253) |
 | `POST /v1/pedidos:lote` | ia, leitor (D-71: carteira, até 500, prioridade ≤ 5) | Até 5 mil `{entidade, peca, alvo?, sistema?, prioridade?}` ou `{etiqueta, peca}`; `lote`, `validade_dias`, `se_mais_velho_que_dias`. CNJ com dígito errado volta em `recusados` (D-52) |
 | `POST /v1/pedidos:reservar` | robo | `{sistema, worker, n, pecas?, tribunais?, espera?}`: bloco reservado, com endereço e documento-alvo |
 | `POST /v1/pedidos/{id}/responder` | robo | `nao_encontrado` (próximo sistema), `sem_acesso`, `inexistente`, `erro`, `fora_do_ar` e `login_vencido` (param a fonte), `devolvido` (D-177) |
@@ -184,7 +188,7 @@ sempre: a esteira fecha o pedido sozinha (mesmo se a captura vier igual à anter
 não consegue é que ele responde (`nao_encontrado`, `sem_acesso`, `inexistente`, `erro`).
 
 **Onde procurar.** O número CNJ dá o tribunal (`J.TR`), não o sistema. A rota é, nesta ordem: o
-sistema pedido explicitamente; os sistemas onde o processo já foi visto (o `acesso` que o robô
+sistema pedido explicitamente; o sistema e a instância de hoje (`tramitacao`, D-274); os sistemas onde o processo já foi visto (o `acesso` que o robô
 envia, D-31); o catálogo do pacote (`pacote.json`, `pedidos.tribunais`, com `desde_ano`,
 `ate_ano` e `origens`); senão a fila fica **aberta** a quem disser atender o tribunal. Cada
 "não está aqui" passa ao próximo candidato; o endereço que chega corrige a rota dos outros

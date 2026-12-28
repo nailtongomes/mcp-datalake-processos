@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 import time
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -195,12 +196,39 @@ async def _tirar(
     conn: AsyncConnection, bib: Biblioteca, r: Any, nome: str
 ) -> tuple[bool, list[int], list[str]]:
     """Apaga o que a remessa pôs neste processo. (precisa refazer?, grupos mexidos, corpos)."""
+    b = brutos.c
+    saiu = await apagar(conn, nome, b.envio == r.codigo, r.criado_em)
+    e = etiquetas.c
+    outra = de_contribuicao(r.codigo) and await conn.scalar(
+        select(b.id)
+        .where(b.entidade == nome, b.robo == r.quem, b.envio.startswith(CONTRIBUICAO))
+        .limit(1)
+    )
+    if not outra:  # o software mandou mais deste processo: ele continua na carteira
+        await conn.execute(delete(etiquetas).where(e.entidade == nome, _postas(r)))
+    await atualizar_entidade(conn, nome, bib, silencioso=True)
+    return saiu
+
+
+async def soltar(conn: AsyncConnection, grupos: Iterable[int], corpos: Iterable[str]) -> None:
+    """Fecha as pendências que esvaziaram e apaga o conteúdo que ninguém mais usa."""
+    for g in grupos:
+        await _fechar_grupo_se_vazio(conn, g, time.time())
+    lista, c = sorted(set(corpos)), conteudos.c
+    for i in range(0, len(lista), 500):
+        sem_uso = ~exists().where(brutos.c.hash_bruto == c.hash)
+        await conn.execute(delete(conteudos).where(c.hash.in_(lista[i : i + 500]), sem_uso))
+
+
+async def apagar(
+    conn: AsyncConnection, nome: str, quais: Any, desde: float
+) -> tuple[bool, list[int], list[str]]:
+    """Tira deste processo as capturas ``quais`` e o que saiu delas, sem refazer a ficha. Devolve o
+    mesmo que :func:`_tirar`. ``desde``: quando elas começaram a chegar."""
     b, v = brutos.c, limpos.c
     dela = (
         await conn.execute(
-            select(b.id, b.chave, b.grupo_id, b.hash_bruto).where(
-                b.entidade == nome, b.envio == r.codigo
-            )
+            select(b.id, b.chave, b.grupo_id, b.hash_bruto).where(b.entidade == nome, quais)
         )
     ).all()
     ids = [x.id for x in dela]
@@ -248,20 +276,11 @@ async def _tirar(
         .where(
             f.entidade == nome,
             f.estado == pedidos.ATENDIDO,
-            f.atendido_em >= r.criado_em,
+            f.atendido_em >= desde,
             f.atendido_por.in_({x.chave for x in dela}),
         )
         .values(estado=pedidos.ABERTO, atendido_em=None, atendido_por=None, tentativas=0)
     )
-    e = etiquetas.c
-    outra = de_contribuicao(r.codigo) and await conn.scalar(
-        select(b.id)
-        .where(b.entidade == nome, b.robo == r.quem, b.envio.startswith(CONTRIBUICAO))
-        .limit(1)
-    )
-    if not outra:  # o software mandou mais deste processo: ele continua na carteira
-        await conn.execute(delete(etiquetas).where(e.entidade == nome, _postas(r)))
-    await atualizar_entidade(conn, nome, bib, silencioso=True)
     return refazer, [x.grupo_id for x in dela if x.grupo_id], [x.hash_bruto for x in dela]
 
 
@@ -334,13 +353,7 @@ async def desfazer(
                 grupos.update(mexidos)
                 corpos.update(hashes)
                 refazer += [nome] if precisa else []
-            for g in grupos:
-                await _fechar_grupo_se_vazio(conn, g, time.time())
-            await conn.execute(
-                delete(conteudos).where(
-                    conteudos.c.hash.in_(corpos), ~exists().where(b.hash_bruto == conteudos.c.hash)
-                )
-            )
+            await soltar(conn, grupos, corpos)
     parciais = []
     for nome in refazer:
         feito = await reanalisar(db, bib, executor, nome, aplicar=True, quem=autor)

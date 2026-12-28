@@ -17,6 +17,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | **Cliente**: quer os dados no agente, no sistema ou no navegador | [Guia do cliente](docs/cliente.md) |
 | **Software que também manda dados**: junta o que obteve com o que a base tem | [Conectar como contribuidor](#conectar-um-software-como-contribuidor) |
 | **Curador**: mantém a base, os acessos e o servidor | [Guia do curador](docs/curador.md) |
+| **Quem tem uma dúvida do dia a dia**: mandei errado, como populo a base, como dou acesso | [Dúvidas comuns](docs/duvidas.md) |
 | **Quem vai assumir o serviço**, ou cuidar dele por uns dias | [Manual do sucessor](docs/sucessor.md) |
 | **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem lê páginas no próprio computador**: Jupyter ou terminal, com os parsers daqui | [Parsers na sua máquina](examples/parsers/README.md) |
@@ -113,7 +114,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 | Saúde: melhorias, configuração e consumo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/05-saude.png) | Consulta SQL com esquema e mais lentas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/06-consulta-sql.png) |
 | Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: o que é seu, da sua IA e da IA de desenvolvimento ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
 | O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
-| Trabalhos: a lista do cliente, o que falta e as entregas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/15-trabalhos.png) | |
+| Trabalhos: a lista do cliente, o que falta e as entregas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/15-trabalhos.png) | Como fazer: as tarefas do dia a dia, passo a passo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/16-como-fazer.png) |
 
 | Cliente (token `leitor@a`) | |
 |---|---|

@@ -933,6 +933,15 @@ respostas = Table(
     Column("valor", JSON, nullable=True),  # nulo: leu e não consta
     Column("trecho", Text, nullable=True),
 )
+# Processo que saiu da base a pedido e não entra de novo (D-276): só o número, para reconhecê-lo.
+retirados = Table(
+    "retirados",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("motivo", Text, nullable=False),
+    Column("quem", String(200), nullable=False),
+    Column("quando", Float, nullable=False),
+)
 # O que foi entregue ao cliente, como foi: a planilha inteira.
 entregas = Table(
     "entregas",

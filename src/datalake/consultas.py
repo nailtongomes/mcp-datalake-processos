@@ -38,6 +38,7 @@ from .schema import (
     pedidos,
     so_os,
 )
+from .tramitacao import em_palavras
 
 _escopo = escopo_limpos
 
@@ -254,6 +255,7 @@ async def listar_entidades(
             "polos": [p.get("polo") for p in res.get("partes", [])][:6],
             "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),
             "fase": (inds.get("fase") or {}).get("valor"),
+            "tramitacao": em_palavras(t) if (t := res.get("tramitacao")) else None,
         }
         if campos.get("aviso_captura"):
             item["aviso_captura"] = campos["aviso_captura"]
@@ -380,6 +382,28 @@ async def agenda_de_audiencias(
         "itens": itens[inicio:seguinte],
         "proximo": seguinte if seguinte < len(itens) else None,
     }
+
+
+async def grupo_fechado(conn: AsyncConnection, grupo_id: int) -> bool:
+    q = select(grupos.c.estado).where(grupos.c.id == grupo_id)
+    return bool(await conn.scalar(q) != estados.GRUPO_ABERTO)
+
+
+async def itens_do_grupo(
+    conn: AsyncConnection, grupo_id: int, limite: int, inicio: int
+) -> dict[str, Any]:
+    b, agora = brutos.c, time.time()
+    q = (
+        select(b.id, b.chave, b.entidade, b.trecho, b.tamanho, b.recebido_em, b.reservado_ate)
+        .where(b.grupo_id == grupo_id, b.estado.in_(estados.PENDENTES), b.id > inicio)
+        .order_by(b.id)
+        .limit(limite + 1)
+    )
+    linhas = [dict(r) for r in (await conn.execute(q)).mappings()]
+    for x in linhas:
+        x["reservado"] = (x.pop("reservado_ate") or 0) > agora
+    proximo = linhas[limite - 1]["id"] if len(linhas) > limite else None
+    return {"itens": linhas[:limite], "proximo": proximo}
 
 
 async def listar_grupos(

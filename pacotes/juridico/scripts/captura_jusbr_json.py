@@ -39,6 +39,11 @@ listado entre os destinatários do DJEN não vira parte.
 (v11) O texto da petição inicial sai sem o ruído do OCR, com início e fim quando é longo, e a peça
 aparece na lista de arquivos da ficha (D-151).
 
+(v12) A resposta do PDPJ diz em que sistema cada tramitação corre (``sistemaProcessual``, ou o
+código da fonte no Codex): vira o endereço do processo naquele sistema, com o último andamento.
+Quando o processo foi migrado (o PJe passou para o eproc), a tramitação que ficou para trás leva
+``migrado_em`` e não dá mais a capa, mesmo que a resposta ainda a chame de atual (D-274).
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -52,7 +57,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 11
+VERSAO = 12
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -760,6 +765,72 @@ def _grau(t):
     }.get(t.get("instancia"))
 
 
+# ``sistemaProcessual`` da resposta -> como o catálogo de tribunais chama o sistema. A resposta mais
+# curta só traz o código da fonte no Codex: aqui, os que já vieram junto com o nome.
+_SISTEMAS = {"PJE": "pje", "EPROC": "eproc", "ESAJ": "esaj", "SAJ": "esaj", "PROJUDI": "projudi"}
+_SISTEMAS["DCP"] = "dcp"
+_CODEX = {102: "pje", 1387: "dcp", 2394: "eproc"}
+_NIVEL = {"G1": "1g", "JE": "1g", "G2": "2g", "TR": "2g", "SUP": "3g"}
+_DATA_HORA = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+_MIGRADA = re.compile(r"^migrada a tramita[cç][aã]o do processo", re.I)
+
+
+def _sistema(t):
+    dito = re.sub(r"[^A-Z]", "", _texto(t.get("sistemaProcessual")).upper())
+    return _SISTEMAS.get(dito) if dito else _CODEX.get(t.get("idFonteDadosCodex"))
+
+
+def _andamentos(t):
+    """``(data, texto)`` da tramitação, do mais antigo ao mais novo."""
+    datados = [
+        (_texto(m.get("dataHora"))[:19], _texto(m.get("descricao")))
+        for m in t.get("movimentos") or []
+        if isinstance(m, dict)
+    ]
+    return sorted((d, texto) for d, texto in datados if _DATA_HORA.match(d))
+
+
+def _migradas(tramitacoes):
+    """Posição -> dia em que a tramitação passou para outro sistema. O andamento da migração
+    aparece nos dois: ficou para trás a que não andou depois dele. Se nenhuma andou, é a que não
+    está no eproc, para onde os tribunais estão indo."""
+    ultimos = [(_andamentos(t) or [("", "")])[-1] for t in tramitacoes]
+    lugares = [(_grau(t), _sistema(t)) for t in tramitacoes]
+    saida = {}
+    for (dia, texto), lugar, i in zip(ultimos, lugares, range(len(lugares)), strict=True):
+        if not _MIGRADA.match(texto):
+            continue
+        seguiu = any(
+            grau == lugar[0] and sistema != lugar[1] and not _MIGRADA.match(outro) and quando >= dia
+            for (quando, outro), (grau, sistema) in zip(ultimos, lugares, strict=True)
+        )
+        if seguiu or lugar[1] != "eproc":
+            saida[i] = dia
+    return saida
+
+
+def _acessos(numero, tribunal, tramitacoes, migradas):
+    acessos = {}
+    for i, t in enumerate(tramitacoes):
+        sistema, grau, interno = _sistema(t), _grau(t), _texto(t.get("idOrigem"))
+        sigla = re.sub(r"[^a-z0-9]", "", _texto(tribunal).lower())
+        if not (sistema and grau in _NIVEL and interno and sigla):
+            continue
+        codigo = f"{sigla}-{_NIVEL[grau]}-{sistema}"
+        andamentos = _andamentos(t)
+        extras = {"ultimo_andamento": andamentos[-1][0]} if andamentos else {}
+        if i in migradas:
+            extras["migrado_em"] = migradas[i]
+        acessos[f"{codigo}@{grau.lower()}"] = {
+            "id": f"{codigo}@{grau.lower()}",
+            "sistema": codigo,
+            "grau": grau,
+            "id_interno": interno[:200],
+            **({"extras": extras} if extras else {}),
+        }
+    return {"numero_processo": numero, "acessos": list(acessos.values())} if acessos else None
+
+
 def _juntar_tramitacoes(numero, tramitacoes):
     """Andamentos de todas as tramitações, cada um uma vez.
 
@@ -813,7 +884,10 @@ def _pdpj(itens):
         if isinstance(i.get("tramitacaoAtual"), dict):
             tramitacoes.append(i["tramitacaoAtual"])
         tramitacoes += [t for t in i.get("tramitacoes") or [] if isinstance(t, dict)]
-    atual = tramitacoes[0] if tramitacoes else {}
+    migradas = _migradas(tramitacoes)
+    vivas = [t for i, t in enumerate(tramitacoes) if i not in migradas] or tramitacoes
+    atual = vivas[0] if vivas else {}
+    tribunal = itens[0].get("siglaTribunal") or (atual.get("tribunal") or {}).get("sigla")
 
     lista = _juntar_tramitacoes(numero, tramitacoes)
 
@@ -829,7 +903,7 @@ def _pdpj(itens):
     if classe and orgao and partes:
         dp = {
             "numero_processo": numero,
-            "tribunal": itens[0].get("siglaTribunal") or (atual.get("tribunal") or {}).get("sigla"),
+            "tribunal": tribunal,
             "classe": classe,
             "assuntos": [_nome(a) for a in atual.get("assunto") or []],
             "orgao_julgador": orgao,
@@ -874,6 +948,7 @@ def _pdpj(itens):
         fragmentos += _da_captura(
             "pdpj", "movimentacao", {"numero_processo": numero, "movimentos": lista}
         )
+    fragmentos += _da_captura("pdpj", "acesso", _acessos(numero, tribunal, tramitacoes, migradas))
     documentos = [d for t in tramitacoes for d in _documentos_pdpj(t.get("documentos"))]
     fragmentos += _da_captura("pdpj", "documentos", _documentos(numero, documentos))
     return fragmentos

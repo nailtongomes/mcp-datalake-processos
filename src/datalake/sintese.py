@@ -25,6 +25,7 @@ from .ficha import (
     suspeito,
 )
 from .pausas import BRASIL
+from .tramitacao import em_palavras
 
 MARCOS = 5
 INDICADORES = 6
@@ -128,6 +129,8 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
     movimentos = listas.get("movimentos", [])
     inds: dict[str, dict[str, Any]] = c.get("indicadores") or {}
     linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora, inds.get("fase"))]
+    if onde := c.get("tramitacao"):
+        linhas.append(f"Tramita hoje: {em_palavras(onde)}.")
     if confianca := nota.get("confianca"):
         linhas.append(_confianca(confianca).removeprefix("> "))
 

@@ -28,17 +28,8 @@ def oab_e_uf(advogado: dict[str, Any]) -> tuple[str, str]:
 
 
 def instancia(ficha: dict[str, Any]) -> str:
-    """Grau da capa; se a fonte não o declara (eproc, autos do PJe), o do sistema que trouxe o
-    órgão julgador (``tjrn-pje-1g`` é G1) e, por fim, o do andamento mais recente."""
-    campos = ficha["campos"]
-    if grau := (campos.get("grau") or {}).get("valor"):
-        return str(grau)
-    for nome in ("orgao_julgador", "classe"):
-        for fonte in (campos.get(nome) or {}).get("fontes") or []:
-            if m := re.search(r"(?:^|-)([12])g(?:-|$)", str(fonte)):
-                return f"G{m[1]}"
-    com_grau = [m for m in ficha["listas"].get("movimentos", []) if m.get("grau")]
-    return str(max(com_grau, key=lambda m: str(m["data_hora"]))["grau"]) if com_grau else ""
+    """A de onde o processo tramita hoje (D-274)."""
+    return str((ficha.get("tramitacao") or {}).get("grau", ""))
 
 
 def exportar(cnj: str, ficha: dict[str, Any]) -> list[dict[str, Any]]:

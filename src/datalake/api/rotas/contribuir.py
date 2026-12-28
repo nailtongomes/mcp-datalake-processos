@@ -251,6 +251,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             rotulos = await rotulos_do_acesso(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
             # Mandar qualquer página de um número abriria a ficha dele: a dos outros conta (D-247).
             nomes = list({normalizar_entidade(i.numero) for i in corpo.itens})
+            retirados = await conhecimento.retirados_de(conn, nomes)
             minhas = await conhecimento.visiveis(conn, nomes, ident.escopo)
             e = entidades.c
             novas = await conn.execute(
@@ -284,6 +285,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 dito |= {"situacao": RECUSADA, "motivo": "invalido", "dica": str(lida)}
             elif isinstance(lida, BaseException):
                 raise lida
+            elif dito["numero"] in retirados:
+                dito |= {
+                    "situacao": RECUSADA,
+                    "motivo": "retirado",
+                    "dica": "saiu da base a pedido",
+                }
             else:
                 p, r = lida
                 por_processo.setdefault(p.chave.entidade, []).append((n, p, r))

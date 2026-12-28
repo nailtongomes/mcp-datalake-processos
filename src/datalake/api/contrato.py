@@ -252,9 +252,33 @@ class Totais(BaseModel):
     documentos: int
 
 
+class OutroLugar(BaseModel):
+    sistema: str
+    grau: str | None = None
+    situacao: str = Field(description="migrado, mais antigo ou outra instância")
+    ate: str | None = Field(default=None, description="quando saiu de lá")
+
+
+class Tramitacao(BaseModel):
+    sistema: str | None = Field(default=None, description="pje, eproc, esaj, projudi, dcp, portal")
+    nome: str | None = None
+    codigo: str | None = Field(default=None, description="no catálogo de tribunais: tjrj-1g-eproc")
+    grau: str = Field(description="G1, JE, G2, TR ou SUP")
+    instancia: str = Field(description="por extenso: 1º grau, 2º grau (turma recursal)")
+    certeza: Literal["confirmada", "provavel"] = Field(
+        description="provavel: saiu da remessa, do número ou do catálogo; nenhuma fonte o viu lá"
+    )
+    desde: str | None = Field(default=None, description="quando mudou de instância")
+    evidencia: str | None = None
+    outros: list[OutroLugar] = Field(default=[], description="onde ele esteve antes")
+
+
 class FichaSimples(BaseModel):
     numero: str
     dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
+    tramitacao: Tramitacao | None = Field(
+        default=None, description="em que sistema e instância o processo está hoje"
+    )
     partes: list[Parte]
     indicadores: dict[str, dict[str, Any]]
     andamentos: list[Texto] = Field(description="os 20 mais novos; todos em /andamentos")
@@ -322,6 +346,7 @@ class ProcessoListado(BaseModel):
     polos: list[str | None] = Field(description="o polo de cada parte, na mesma ordem")
     indicadores: list[Any]
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
+    tramitacao: str | None = Field(None, description="onde está hoje: eproc, 1º grau")
 
 
 class Lista(BaseModel):
@@ -361,6 +386,9 @@ class TextoDoArquivo(BaseModel):
     caracteres: int
     recortado: bool = Field(description="ficou texto de fora desta resposta")
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+    atencao: str | None = Field(
+        default=None, description="um trecho que parece recado para uma IA. Pode não ser: confira"
+    )
     texto: str
 
 

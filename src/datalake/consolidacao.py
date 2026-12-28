@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
-from . import classificacao
+from . import classificacao, tramitacao
 from .biblioteca import (
     Biblioteca,
     Campo,
@@ -1185,11 +1185,13 @@ def _consolidar(
         )
     instancias: dict[str, dict[str, Any]] = {}
     principais: dict[str, str] = {}
+    graus: list[tuple[str, str]] = []  # de quando é cada capa e de que instância
     for r in ordenados:
         if not (schema := bib.schemas.get(r.tipo)):
             continue
         if (eixo := schema.documento.get("x-instancia")) and (grau := r.dados.get(eixo)):
             principais.setdefault(eixo, grau)
+            graus.append((str(r.dados.get("consultado_em") or ""), grau))
             for g, info in {**r.dados.get("outras_instancias", {}), grau: r.dados}.items():
                 instancias.setdefault(g, {})[r.fonte] = {
                     k: info[k] for k in schema.documento["x-por-instancia"] if k in info
@@ -1215,6 +1217,22 @@ def _consolidar(
     marcos = _marcos(listas, bib)
     indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros))
     _encerrar(indicadores, marcos, bib.indicadores)
+
+    onde = tramitacao.montar(
+        next((n for n in sorted(numeros_do(registros)) if len(n) == 20), ""),
+        bib,
+        listas,
+        graus,
+        next((o for r in ordenados if (o := r.dados.get("orgao_julgador"))), None),
+        normalizar,
+        (resolucoes.get("grau") or {}).get("valor"),
+    )
+    if onde and onde["certeza"] == tramitacao.CONFIRMADA:
+        # A classe e o órgão são os de onde o processo está hoje, quando alguma capa é de lá.
+        nivel = tramitacao.NIVEL[onde["grau"]]
+        for eixo in principais:
+            if de_la := [g for _, g in graus if tramitacao.NIVEL.get(g) == nivel]:
+                principais[eixo] = de_la[0]
 
     decididos = {
         nome.removeprefix(classificacao.INDICADOR): r
@@ -1258,7 +1276,7 @@ def _consolidar(
         for nome, campo in schema.campos.items():
             if (
                 (eixo := schema.documento.get("x-instancia"))
-                and nome in schema.documento["x-por-instancia"]
+                and nome in (eixo, *schema.documento["x-por-instancia"])
                 and r.dados.get(eixo)
                 and r.dados[eixo] != principais[eixo]
             ):
@@ -1429,6 +1447,7 @@ def _consolidar(
         }
     )
     return {
+        **({"tramitacao": onde} if onde else {}),
         **({"instancias": instancias} if instancias else {}),
         **({"parciais": parciais} if parciais else {}),
         **({"classificacao": pareceres} if pareceres else {}),
@@ -1474,6 +1493,7 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
             if not isinstance(info["valor"], list | dict)
         },
         **({"parciais": consolidado["parciais"]} if consolidado.get("parciais") else {}),
+        **({"tramitacao": onde} if (onde := consolidado.get("tramitacao")) else {}),
         "conflitos": [c["campo"] for c in consolidado.get("conflitos", [])],
         **(
             {"sugestoes": abertas}
