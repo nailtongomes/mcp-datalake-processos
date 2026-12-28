@@ -3153,3 +3153,66 @@ Muda os padrões de D-54, que marcavam “ignora as regras” e “aja como dete
   capturas e 3,7 milhões de caracteres, nenhuma foi marcada. É pouco para medir o que escapa: recado escrito de outro jeito passa, e o guia do
   cliente continua dizendo que texto de processo é dado.
 - No texto de um arquivo, vem em `atencao`, com a frase para a pessoa julgar. O texto vem inteiro e nada é barrado.
+
+**D-279. A idade da ficha é a data em que o tribunal foi visto, não a do envio.**
+Muda D-92 e D-110, em que só o acervo marcado com `historico` contava pela data dele. Uma pasta antiga mandada sem a marca deixava a ficha “em dia”: na
+produção, 100% das fichas apareciam assim depois de uma carga.
+
+- Cada captura guarda `visto_em`: o `capturado_em` de quem mandou ou, sem ele, a hora da chegada. Captura igual confirma a que existe, na data dela, e
+  a mais antiga nunca troca a mais nova.
+- **Uma regra só** para ficha, `:frescor`, telemetria, “manter atualizado” e “se for mais velho que”. Antes eram quatro contas diferentes.
+- No que já estava na base, a migração usa o `capturado_em`. Da captura repetida fora de uma remessa não se sabe quando foi a repetição: fica como estava.
+- No programa local, arquivo dentro de ZIP leva a data dele. ZIP sem data usa a do próprio ZIP.
+
+**D-280. Contestação juntada como documento conta, quando nenhum andamento a diz.**
+Completa D-23 e D-27. Há fonte em que a contestação só aparece na lista de documentos, e a ficha dizia que não havia.
+
+- A lista `documentos` é de **apoio** no pacote: vale só para a regra que a cita, e só quando nenhuma outra lista trouxe o indicador. O que já tinha
+  contestação não muda de data nem de trecho.
+- Só o tipo exato. “Impugnação à contestação” e “réplica” não contam.
+- **Documento não é o último movimento do processo.** Juntada tem andamento próprio; contar os dois mudaria “parado há” e as novidades.
+- Fica de fora dizer qual réu contestou: a lista de documentos não diz.
+
+**D-281. Valor da causa zero é “não informado”.**
+Completa D-116. O recurso costuma vir com zero, e o zero ganhava do valor da origem.
+
+- `zero_e_falta`, no pacote, diz em que campos o zero não é dado. Ele não concorre, não gera conflito e o campo aparece em **O que falta**.
+- A regra fica na consolidação, e não no parser: no parser, a proteção contra perda seguraria a ficha para o curador.
+- Entre as tramitações, vale a primeira com valor. Na petição, o valor sai da frase do próprio pedido, e não do acórdão que ela cita.
+
+**D-282. Audiência marcada só sai da agenda quando o texto fala dela.**
+Completa D-170. A publicação que dizia “nova data” e a própria data cancelava a audiência que anunciava.
+
+- “Nova data” e a marcação no mesmo texto são uma coisa só. “Julgamento antecipado” não é audiência antecipada.
+- Publicação sem data só mexe em audiência que ainda não passou. “Fica adiada a audiência” continua cancelando a que está em aberto.
+
+**D-283. Resposta de erro da API do tribunal não vira processo, e o programa lista o que recapturar.**
+Completa D-249 e D-186. Com o login vencido, o script grava um arquivo de erro com o número do processo no nome.
+
+- O parser de lixo reconhece o JSON de 401. No programa local, o grupo vira `ignorar`, com o motivo, e `.datalake/recapturar.txt` traz os números que só têm
+  resposta de erro.
+- JSON em que só `tribunal`, `status` ou `grau` são reconhecidos fica para decidir, como já era na planilha.
+
+**D-284. Na referência, o que bloqueia é o parser ler diferente.**
+Muda D-94 e a comparação da ficha inteira que havia na proposta. A ficha de um processo vivo muda sozinha, e toda referência vencia: as cinco da produção
+estavam assim, e nenhuma proposta passava.
+
+- Compara-se o que os dois parsers leem na mesma captura. A ficha é montada disso: lendo igual, ela fica igual. A conta da ficha saiu.
+- A proposta diz **em que campo** o parser lê diferente. Sem o arquivo original, a referência só avisa (`vencidas`).
+
+**D-285. Cada processo diz onde está a petição inicial, e filtro que não existe é erro para todos.**
+Completa D-116 e D-126; amplia D-142 e D-239, que não valiam para a equipe.
+
+- Quatro situações: `texto`, `link`, `listada` (dá para pedir) e `nao_localizada`. O texto diz se veio cortado. Fica no resumo, sem mudar a data de alteração
+  das fichas.
+- Só o documento do tipo exato. Emenda e anexo não contam, e os candidatos vão todos.
+- `inicial=` vale na lista, na tabela, na contagem, na etiqueta em bloco, no painel e no MCP. `POST /v1/pedidos:lote` só aceita `listada`: onde nenhuma fonte
+  mostrou a peça, repetir o pedido gasta o robô à toa.
+- **Não entra em “O que falta”.** Nem todo trabalho precisa da inicial, e a base inteira pareceria incompleta.
+- `tem=` com indicador que não existe, ou parâmetro desconhecido na leitura, responde erro com os nomes aceitos. Antes vinha zero, ou a base inteira.
+
+**D-286. Se o proxy entrega um endereço da rede interna, vale o que a Cloudflare disse.**
+Completa D-246. Sem o bloco `servers` no Caddyfile, todo visitante chegava com o endereço do contêiner do túnel, e o limite juntava todos.
+
+- Só quando o endereço que chega é interno. De fora, o cabeçalho não conta: qualquer um o escreve, e a Cloudflare sobrescreve o dela.
+- **Hoje** continua avisando, agora com o endereço que chegou e o que copiar para o Caddyfile. O certo segue sendo o Caddy decidir.

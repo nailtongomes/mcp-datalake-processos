@@ -20,9 +20,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - CNJ com dígito errado, data mais de dez minutos no futuro e valor implausível não entram na ficha (D-38, D-52, D-193).
 - HTML, caractere invisível e texto plantado são limpos antes da validação; o recado claro a uma IA é marcado, sem barrar (D-37, D-54, D-278).
 - JSON muito fundo ou grande demais é recusado antes de custar memória (D-101).
-- Página de lixo (login, captcha, erro, vazia) é aceita e depois descartada por um parser próprio, com o motivo. Na dúvida, fica como pendência (D-249).
+- Página de lixo (login, captcha, erro, vazia) é aceita e depois descartada por um parser próprio, com o motivo. Na dúvida, fica como pendência. Do que só tem erro, o programa lista o que recapturar (D-249, D-283).
 - Uma captura pode trazer vários fragmentos, e a fonte de cada um é quem trouxe o dado (D-18, D-50).
-- Data de captura e de recebimento são coisas diferentes; importar acervo não gera novidade (D-92).
+- A idade da ficha é a data em que o tribunal foi visto, e não a do envio; importar acervo não gera novidade (D-92, D-279).
 - Planilha ou lista entra como vier, e as descobertas se somam. Número achado vira ficha mínima, sem enriquecer sozinho (D-29, D-56, D-114).
 - Uma remessa tem código e sai inteira se preciso; um arquivo sai sozinho da ficha, com prévia (D-187, D-276). Dado que não passou por parser leva o nome de quem mandou (D-188).
 - Há prévia de tudo antes de gravar: do que o parser tira e de como ficaria a ficha (D-132, D-185).
@@ -36,7 +36,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Publicação é reconhecida por data e texto (D-123).
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
-- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho (D-23, D-27, D-147, D-242).
+- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz (D-23, D-27, D-147, D-242, D-280).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
 - Marca de gratuidade na capa e gratuidade concedida são campos diferentes (D-153).
 - Dinheiro vai para uma seção só, com a origem, sem somar (D-33).
@@ -45,8 +45,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - DataJud completa e não substitui (D-135).
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
 - A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos (D-110, D-155).
-- O que falta é dito e guardado, e só se pede a peça que pode trazer o dado (D-116, D-201).
-- Prazo e audiência são o que está escrito. O serviço não calcula vencimento (D-157, D-170).
+- O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
+- Cada processo diz onde está a petição inicial: texto, link, listada ou não localizada (D-285).
+- Prazo e audiência são o que está escrito. O serviço não calcula vencimento. Audiência só sai da agenda quando o texto fala dela (D-157, D-170, D-282).
 - Processos ligados aparecem nos dois sentidos; a correção da equipe vale mais que a fonte. O que falta é pedido por gente (D-159, D-226, D-228).
 - O caso inteiro vem numa chamada, até 3 níveis e 50 processos (D-227).
 - Dias se contam no horário de Brasília (D-209).
@@ -99,7 +100,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
 - Parser novo relê as fichas sozinho e não tira nada sem o curador (D-39, D-149).
-- Reparo e triagem acontecem fora, com casos e referências; aplicar é do curador (D-89, D-94, D-95, D-96, D-179).
+- Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284).
 - Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
 - A melhoria volta como proposta: código, motivo e contagem, nunca os arquivos. O que foi medido fora não conta para aprovar (D-263).
 - Parser aprovado na produção vem ao repositório por uma pessoa. O local superado se arquiva (D-133, D-139).
@@ -118,7 +119,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ficha em Markdown, simples, síntese ou completa. O formato do cliente nasce de um exemplo preenchido (D-25, D-105, D-137, D-165).
 - 200 só com dado; o 404 diz o que há a fazer (D-67). A ficha responde `ETag` (D-112).
 - Análise em massa lê o resumo, e exporta em tabela, linhas ou fichas (D-28, D-30, D-34, D-60).
-- Filtros iguais em toda parte. Processo com duas etiquetas conta em cada uma (D-70, D-126).
+- Filtros iguais em toda parte; o que não existe é erro, também para a equipe. Processo com duas etiquetas conta em cada uma (D-70, D-126, D-285).
 - Retrato da pessoa: números da base por polo, tribunal e desfecho (D-59).
 - Busca de palavras nos textos, no próprio SQLite (D-158).
 - Do PDF, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
@@ -161,7 +162,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Token fraco impede a subida. O curador nunca é barrado por limite (D-55, D-77).
 - O limite é por cliente, somando os acessos dele; as chamadas ao mesmo tempo esperam a vez (D-246).
 - Sem código, o limite é baixo e por endereço, e o corpo é descartado. Código errado em série tem freio (D-196, D-246).
-- O Caddy decide o endereço de quem chama e entrega um só ao serviço (D-246).
+- O Caddy decide o endereço de quem chama. Se chega um interno, vale o que a Cloudflare disse (D-246, D-286).
 - Quem copia a base em lote é travado até o curador liberar. A própria carteira não conta (D-247).
 - Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
 - As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).

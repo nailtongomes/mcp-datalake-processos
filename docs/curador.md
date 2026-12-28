@@ -113,7 +113,7 @@ docker compose -f compose.producao.yaml --profile https up -d
 
 **Caddy e túnel (D-246).** O limite de quem não tem código é por endereço, e quem diz o endereço é o Caddy, com o
 [Caddyfile](../deploy/Caddyfile) deste repositório. Seu Caddy atende outros sites? Copie o bloco `servers`, no topo, e o `header_up`, no site
-do datalake. **Com o túnel da Cloudflare, feche as portas 80 e 443 para fora.** Se o endereço chegar errado, **Hoje** avisa.
+do datalake. **Com o túnel da Cloudflare, feche as portas 80 e 443 para fora.** Se o endereço chegar errado, **Hoje** mostra qual chegou e o que copiar. Reinicie o Caddy depois.
 
 ### Atualizar
 

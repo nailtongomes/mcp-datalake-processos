@@ -111,7 +111,7 @@ e correção em `src/datalake/ab2l.py`.
 Uma captura conferida vira prova: todo parser novo é testado nela antes de aprovar.
 
 - O curador guarda com `salvar_referencia(bruto_id=...)`.
-- `listar_referencias(script="nome", ficha_alterada=true)` acha as que mudaram desde a conferência.
+- Bloqueia o parser que lê a captura de outro jeito, e a proposta diz em que campo. Andamento novo na ficha não conta (D-284).
 - `origem_corpo` diz se o original ainda existe: em `ausente`, só capturando de novo.
 
 ## Mandar dados antigos

@@ -488,8 +488,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         recurso é Recursal. ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem
         andamento nem publicação. ``sem_atualizacao_dias``: ficha velha, peça captura.
         ``minima``: nada capturado ainda. ``apenas_parciais``: a captura avisou que faltam páginas.
-        ``falta``: sem este dado (códigos em o_que_falta). ``inicial``: a petição inicial está em
-        texto | link | listada (dá para pedir) | nao_localizada.
+        ``falta``: sem este dado (códigos em o_que_falta). ``inicial``, a petição: texto | link |
+        listada (dá para pedir) | nao_localizada.
         Pagine com ``depois_de`` = o último CNJ recebido."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:

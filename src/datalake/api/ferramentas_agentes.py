@@ -912,13 +912,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta``, ``parciais=true`` (faltaram páginas),
-        ``falta`` (só o que pode trazer este dado, com o código de o_que_falta), ``incompletas``
-        (a fonte que veio cortada, em ver_operacao(visao="conferencia")) ou ``inicial`` (a petição
-        aparece nos documentos, sem o texto); nestes três a peça já está dita, e os quatro
-        últimos somam ``etiqueta``. ``pecas``: dados (capa e
-        andamentos, o padrão), documentos, peticao_inicial, copia_integral. Por padrão só
-        conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
+        ``etiqueta``, ``parciais=true`` (faltaram páginas), ``falta`` (só o que pode trazer este
+        dado, com o código de o_que_falta), ``incompletas`` (a fonte que veio cortada, em
+        ver_operacao(visao="conferencia")) ou ``inicial`` (a petição está nos documentos, sem
+        texto); nestes três a peça já está dita. Os quatro últimos somam ``etiqueta``.
+        ``pecas``: dados (capa e andamentos, o padrão), documentos, peticao_inicial,
+        copia_integral. Por padrão só conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
         não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
         if numeros and (etiqueta or parciais or falta or incompletas or inicial):
             return falha(

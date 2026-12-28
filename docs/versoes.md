@@ -2,6 +2,46 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.52.0 • A ficha não diz mais do que sabe
+
+Decisões: D-279 a D-286. Resolve as issues 117 a 125, achadas em produção.
+
+### A ficha mais certa
+
+- **Captura antiga não aparece como “em dia”.** Vale a data em que o tribunal foi visto, na ficha, na lista, na telemetria e nos pedidos. Arquivo dentro de
+  ZIP leva a data dele.
+- **Audiência marcada não vira cancelada** quando a publicação diz “nova data” ou “julgamento antecipado”.
+- **Contestação juntada como documento** passa a contar.
+- **Valor da causa:** com centavos, sem pegar o do acórdão citado na petição, e o do processo de origem quando o recurso vem com zero.
+
+### Petição inicial
+
+- **Onde ela está, em cada processo:** `texto`, `link`, `listada` (dá para pedir) ou `nao_localizada`, com o aviso de texto cortado. Filtro no painel, na
+  API, na contagem (`por=inicial`), na etiqueta em bloco e no MCP. Pedido em lote só de onde dá para trazer.
+
+### Menos engano
+
+- **Resposta de erro do tribunal não vira processo.** O programa local diz o que é e lista o que recapturar em `.datalake/recapturar.txt`.
+- **Filtro que não existe é erro**, também para a equipe e os agentes dela. Antes vinha a base inteira, como se fosse a resposta.
+- **Proposta de parser não trava mais por andamento novo** na ficha de referência. Se o parser lê diferente, ela diz em que campo.
+- **Endereço de quem chama:** quando o Caddy entrega o do túnel, o serviço usa o que a Cloudflare disse. **Hoje** mostra o que chegou e o que copiar para o
+  Caddyfile.
+
+### Muda para o cliente
+
+- Nada saiu. Campo novo: `inicial`, na ficha e na lista.
+- `confianca` fica mais exigente: ficha montada de arquivo antigo passa de `em_dia` para `recapturar`.
+- `valor_causa` igual a zero deixa de vir: é o mesmo que não informado.
+
+### Atualização
+
+As fichas são refeitas sozinhas depois de subir. **Mais processos vão aparecer para recapturar:** eram os que estavam velhos e não se via. Quem usa o programa
+local: rode `ligar` de novo.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.51.0 • Descartar, voltar atrás e saber onde o processo está
 
 Decisões: D-274 a D-278.
