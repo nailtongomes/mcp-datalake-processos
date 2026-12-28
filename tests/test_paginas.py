@@ -134,7 +134,7 @@ def test_etiquetas(cliente: Cliente) -> None:
     )
     todas = cliente.get("/v1/etiquetas").json()
     assert todas["proximo"] is None and len(todas["etiquetas"]) == 5
-    paginas = _andar(cliente, "/v1/etiquetas", "etiquetas", manda="depois_de")
+    paginas = _andar(cliente, "/v1/etiquetas", "etiquetas")
     assert paginas == todas["etiquetas"]
 
 

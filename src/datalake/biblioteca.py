@@ -59,6 +59,8 @@ Indicadores (D-27) são fatos com data e evidência (o trecho que casou), não d
 decretada em 2025-05-20", "desfecho: improcedente". O grupo ``alvo`` guarda quem o andamento
 nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha parte?"; o
 grupo ``valor`` captura uma quantia (``R$ 1.234,56``), que vira ``montante`` (D-33).
+Lista com ``"apoio": true`` só completa: vale para a regra que a cita em ``em``, quando nenhuma
+outra lista trouxe o indicador, e não conta como último movimento (D-280).
 ``encerra`` diz que marcos encerram um indicador de estado: ``{"arquivamento":
 ["desarquivamento"]}`` (D-147).
 
@@ -260,6 +262,7 @@ class Indicadores:
     # As regras como foram escritas, para mostrar, trocar e comparar (D-125).
     declaradas: tuple[dict[str, Any], ...] = ()
     encerra: dict[str, tuple[str, ...]] = field(default_factory=dict)  # indicador -> marcos
+    apoio: frozenset[str] = frozenset()  # listas que só completam (D-280)
 
 
 @dataclass(frozen=True)
@@ -380,7 +383,7 @@ LIXO = "pagina-lixo"
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 7
+PROJECAO = 8
 
 
 @dataclass
@@ -401,6 +404,7 @@ class Biblioteca:
     complementares: set[str] = field(default_factory=set)
     criterios: dict[str, str] = field(default_factory=dict)  # campo -> CRITERIOS
     mudancas: dict[str, tuple[str, ...]] = field(default_factory=dict)  # campo -> marcos (D-154)
+    zero_e_falta: set[str] = field(default_factory=set)  # campos em que 0 é "não informado" (D-281)
     decididos: dict[str, Decidido] = field(default_factory=dict)  # campo -> decisão (D-153)
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
@@ -669,6 +673,7 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     for chave, destino in (
         ("fontes_provisorias", bib.provisorias),
         ("fontes_complementares", bib.complementares),
+        ("zero_e_falta", bib.zero_e_falta),
     ):
         fontes = dados.get(chave, [])
         if not isinstance(fontes, list) or not all(isinstance(t, str) for t in fontes):
@@ -731,7 +736,7 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
             k: dados.get(k)
             for k in (
                 *("criterios", "transicoes", "marcos", "indicadores", "fase"),
-                *("mudancas", "decididos"),
+                *("mudancas", "decididos", "zero_e_falta"),
             )
             if k in dados
         }
@@ -937,7 +942,9 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         onde = f"indicadores.listas.{nome}"
         campos = _textos(config, onde, regra, ("texto", "data"))
         listas[nome] = (campos["texto"], campos["data"])
-        if extra := set(regra) - {"texto", "data"}:
+        if regra.get("apoio", False) not in (True, False):
+            raise BibliotecaInvalida(f"{config}: {onde}.apoio: true | false")
+        if extra := set(regra) - {"texto", "data", "apoio"}:
             leitura[nome] = _ler_leitura(config, onde, regra, extra)
     escolha = dados.get("escolha", {})
     if not isinstance(escolha, dict) or any(e not in ESCOLHAS for e in escolha.values()):
@@ -983,6 +990,7 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         leitura=leitura,
         declaradas=tuple(regras_cfg),
         encerra={nome: tuple(e) for nome, e in encerra.items()},
+        apoio=frozenset(n for n, r in listas_cfg.items() if r.get("apoio")),
     )
 
 

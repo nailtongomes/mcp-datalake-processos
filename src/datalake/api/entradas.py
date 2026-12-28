@@ -311,6 +311,7 @@ class FiltroIn(BaseModel):
     parado_ha_dias: int | None = Field(default=None, ge=0, le=36500)
     sem_atualizacao_dias: int | None = Field(default=None, ge=0, le=36500)
     falta: str | None = Field(default=None, max_length=40)
+    inicial: str | None = Field(default=None, max_length=20)
 
     def filtro(self) -> Filtro:
         return Filtro(**self.model_dump())
@@ -551,6 +552,11 @@ class PedidosIn(BaseModel):
         default=None,
         max_length=40,
         description="pede só o que pode trazer este dado, onde falta (GET /v1/faltas); "
+        "soma com etiqueta e escolhe a peça sozinho",
+    )
+    inicial: Literal["listada"] | None = Field(
+        default=None,
+        description="pede a petição inicial só onde ela aparece nos documentos e falta o texto; "
         "soma com etiqueta e escolhe a peça sozinho",
     )
     pecas: Annotated[

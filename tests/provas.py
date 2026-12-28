@@ -637,20 +637,23 @@ class Anterior:
             ["git", "archive", rotulo, "src", "pacotes"], cwd=RAIZ, check=True, capture_output=True
         )
         subprocess.run(["tar", "x", "-C", str(cls.codigo)], input=arquivo.stdout, check=True)
-        os.environ["PYTHONPATH"] = str(cls.codigo / "src")
-        try:
-            with base_grande.montar(cls.base, PROCESSOS):
-                pass
-        finally:
-            del os.environ["PYTHONPATH"]
+        with base_grande.montar(cls.base, PROCESSOS, env=cls.env()):
+            pass
+
+    @classmethod
+    def env(cls) -> dict[str, str]:
+        """O código e as regras dela: como na imagem, um não anda sem o outro."""
+        return {
+            "PYTHONPATH": str(cls.codigo / "src"),
+            "DATALAKE_PACOTES": str(cls.codigo / "pacotes" / "juridico"),
+        }
 
     @classmethod
     def servico(cls, pasta: Path, anterior: bool) -> Servico:
         shutil.copytree(cls.base, pasta)
         s = Servico(pasta)
         if anterior:
-            s.env["PYTHONPATH"] = str(cls.codigo / "src")
-            s.env["DATALAKE_PACOTES"] = str(cls.codigo / "pacotes" / "juridico")
+            s.env |= cls.env()
         return s
 
 

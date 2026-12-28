@@ -196,7 +196,7 @@ def test_posso_confiar_no_topo_da_ficha(cliente: Cliente) -> None:
     assert "Posso confiar? Sim, a captura está em dia" in "\n".join(md.splitlines()[:6])
 
     velha = time.time() - 45 * DIA
-    _executar(cliente, update(brutos).values(ultimo_recebimento=velha))
+    _executar(cliente, update(brutos).values(visto_em=velha))
     c = cliente.get(f"/v1/entidades/{CNJ}", "leitor_a").json()["confianca"]
     assert (c["situacao"], c["proximo_passo"]) == ("recapturar", "pedir_captura")
     assert 44 < c["idade_dias"] < 46
@@ -223,7 +223,7 @@ def test_captura_parcial_e_historico_nao_passam_por_em_dia() -> None:
 def test_acervo_historico_conta_pela_data_dele(cliente: Cliente) -> None:
     _base(cliente)
     antiga = time.time() - 400 * DIA
-    _executar(cliente, update(brutos).values(historico=1, capturado_em=antiga))
+    _executar(cliente, update(brutos).values(historico=1, visto_em=antiga))
     c = cliente.get(f"/v1/entidades/{CNJ}").json()["confianca"]
     assert c["situacao"] == "recapturar" and c["idade_dias"] > 399
     r = cliente.post("/v1/entidades:frescor", json={"entidades": [CNJ], "dias": 30}).json()

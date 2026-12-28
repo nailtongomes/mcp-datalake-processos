@@ -463,7 +463,7 @@ async def _recentes(
                 vista.c.chave == origem.c.chave,
                 vista.c.historico == 0,
                 vista.c.estado.in_(estados.TRATADOS),
-                vista.c.ultimo_recebimento >= limite,
+                vista.c.visto_em >= limite,
             )
             .exists()
         )

@@ -230,6 +230,18 @@ def aprender(pagina: Any, aba: Any) -> None:
     assert "olhar" in tarefa.locator("textarea").input_value()
 
 
+def filtrar_pela_inicial(pagina: Any) -> None:
+    """A lista diz onde está a petição inicial de cada processo, e dá para escolher por isso."""
+    pagina.click("summary:has-text('Mais filtros')")
+    for situacao, tem in (("nao_localizada", True), ("texto", False)):
+        with pagina.expect_response(lambda r, s=situacao: f"inicial={s}" in r.url):
+            pagina.select_option("#inicial", situacao)
+        pagina.wait_for_timeout(300)
+        assert bool(pagina.locator("#lista tr.linha").count()) is tem, situacao
+    pagina.select_option("#inicial", "")
+    pagina.wait_for_timeout(300)
+
+
 def capturar(url: str, pasta: Path) -> list[str]:
     from playwright.sync_api import sync_playwright
 
@@ -242,6 +254,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina = navegador.new_page(viewport={"width": 1440, "height": 900})
         erros: list[str] = []
         pagina.on("pageerror", lambda e: erros.append(str(e)))
+        # Parâmetro ou valor que a API não aceita: a tela e a rota discordam (D-285).
+        pagina.on("response", lambda r: erros.append(r.url) if r.status == 422 else None)
         ditas: list[str] = []
 
         def responder(d: Any) -> None:
@@ -289,6 +303,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
+        filtrar_pela_inicial(pagina)
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)
         aprender(pagina, aba)
@@ -318,6 +333,9 @@ def capturar(url: str, pasta: Path) -> list[str]:
         foto("07-eventos")
         aba("faltas")
         foto("12-o-que-falta")
+        todas = "[data-aba]:not([data-area=cliente])"  # cada tela só chama o que a API aceita
+        for nome in pagina.eval_on_selector_all(todas, "x => x.map((b) => b.dataset.aba)"):
+            aba(nome)
         aba("coletores")
         pagina.click('[data-coletor="datajud"]')
         foto("14-coletores")
@@ -334,7 +352,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         foto("13-celular")
         navegador.close()
         if erros:
-            raise RuntimeError(f"erros de JavaScript no painel: {erros}")
+            raise RuntimeError(f"erros no painel, de JavaScript ou de chamada recusada: {erros}")
     return feitas
 
 

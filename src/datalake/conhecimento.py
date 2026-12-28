@@ -292,7 +292,7 @@ async def atualizar_entidade(
     ``silencioso``: o que mudou não é notícia do processo e não vira webhook (D-214)."""
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
-    from . import eventos, faltas, ligacoes, textos  # leem o escopo e os registros daqui
+    from . import eventos, faltas, inicial, ligacoes, textos  # leem o escopo e os registros daqui
     from .pessoas import gravar as gravar_vinculos  # pessoas lê as visões daqui
 
     antes = (
@@ -337,6 +337,7 @@ async def atualizar_entidade(
     )
     if conferida := conferencia.conferir(registros):
         res["conferencia"] = conferida
+    res["inicial"] = inicial.situacao(((r.tipo, r.dados) for r in registros), consolidado["listas"])
     sha = hashlib.sha256(
         json.dumps(consolidado, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()[:16]

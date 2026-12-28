@@ -273,11 +273,32 @@ class Tramitacao(BaseModel):
     outros: list[OutroLugar] = Field(default=[], description="onde ele esteve antes")
 
 
+class DocumentoInicial(BaseModel):
+    id: str | None = None
+    nome: str | None = None
+    data_juntada: str | None = None
+
+
+class PeticaoInicial(BaseModel):
+    situacao: Literal["texto", "link", "listada", "nao_localizada"] = Field(
+        description="listada: aparece nos documentos, dá para pedir peticao_inicial"
+    )
+    truncado: bool | None = Field(default=None, description="só com texto: veio cortado")
+    caracteres: int | None = None
+    caracteres_originais: int | None = None
+    documentos: list[DocumentoInicial] = Field(
+        default=[], description="os candidatos: mais de um pede conferência"
+    )
+
+
 class FichaSimples(BaseModel):
     numero: str
     dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
     tramitacao: Tramitacao | None = Field(
         default=None, description="em que sistema e instância o processo está hoje"
+    )
+    inicial: PeticaoInicial | None = Field(
+        default=None, description="se a petição inicial está na base, e como"
     )
     partes: list[Parte]
     indicadores: dict[str, dict[str, Any]]
@@ -347,6 +368,7 @@ class ProcessoListado(BaseModel):
     indicadores: list[Any]
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
     tramitacao: str | None = Field(None, description="onde está hoje: eproc, 1º grau")
+    inicial: PeticaoInicial | None = Field(None, description="se a petição inicial está na base")
 
 
 class Lista(BaseModel):

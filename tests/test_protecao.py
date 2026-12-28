@@ -47,6 +47,43 @@ def test_regressao(cliente: Cliente, pacote: Path, tmp_path: Path) -> None:
     )
 
 
+def test_andamento_novo_nao_vence_a_referencia(
+    cliente: Cliente, pacote: Path, tmp_path: Path
+) -> None:
+    """A ficha andou; o parser continua lendo igual a captura da referência (D-284)."""
+    _script(pacote, 1, True)
+    cliente.post("/v1/biblioteca/recarregar")
+    bid = cliente.enviar(CHAVE, _captura(), motor="robo-teste")["id"]
+    cliente.processar()
+    rid = cliente.post(f"/v1/referencias/{bid}").json()["id"]
+    cliente.enviar(CHAVE, _captura(classe="EXECUÇÃO"), motor="robo-teste")
+    cliente.processar()
+    assert cliente.get("/v1/referencias?ficha_alterada=true").json()["itens"][0]["id"] == rid
+    for ok in (True, False):
+        codigo = _script(pacote, 2, ok, tmp_path / "candidato.py").read_text()
+        corpo = {"nome": "robo_teste_json", "codigo": codigo}
+        r = cliente.post("/v1/propostas", "ia", json=corpo).json()
+        ditos = [b for b in r["bloqueios"] if "referência" in b]
+        assert bool(ditos) != ok, r
+        assert ok or ("lê diferente" in ditos[0] and "classe" in ditos[0]), ditos
+
+
+def test_sem_o_original_a_referencia_so_avisa(
+    cliente: Cliente, pacote: Path, tmp_path: Path
+) -> None:
+    cliente.servicos.settings.retencao_bruto_seconds = 0
+    _script(pacote, 1, True)
+    cliente.post("/v1/biblioteca/recarregar")
+    bid = cliente.enviar(CHAVE, _captura(), motor="robo-teste")["id"]
+    cliente.processar()
+    rid = cliente.post(f"/v1/referencias/{bid}").json()["id"]
+    assert cliente.post("/v1/manutencao").json()["corpos_apagados"] == 1
+    codigo = _script(pacote, 2, True, tmp_path / "candidato.py").read_text()
+    corpo = {"nome": "robo_teste_json", "codigo": codigo}
+    refs = cliente.post("/v1/propostas", "ia", json=corpo).json()["referencias"]
+    assert refs["falhas"] == [] and [v["id"] for v in refs["vencidas"]] == [rid]
+
+
 def test_impacto_saude(cliente: Cliente, pacote: Path) -> None:
     _script(pacote, 1, False)
     cliente.post("/v1/biblioteca/recarregar")

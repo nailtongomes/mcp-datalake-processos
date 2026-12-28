@@ -199,7 +199,7 @@ def test_capturas_separadas_viram_ficha_objetiva(cliente: Cliente) -> None:
     assert "**trânsito em julgado**" in md and "**retorno do 2º grau**" in md
     assert "Expedição de Outros documentos" not in md  # ruído fica fora da ficha
     assert md.count("| Acórdão.html |") == 1  # juntado duas vezes no mesmo dia
-    assert "Petição inicial juntada, mas o texto ainda não foi capturado." in md
+    assert "Petição inicial: está nos documentos do processo, sem o texto: peça a peça." in md
     assert "adv.: BELTRANO ADVOGADO, CICLANO ADVOGADO" in md
     assert "Etiquetas: campanha-x." in md
     assert f"`n8n:{CNJ}:resumo-md`: 1 captura(s) aguardando padronização" in md

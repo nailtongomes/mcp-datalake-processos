@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import audiencias, classificacao, conferencia, estados, ligacoes, prazos
+from . import audiencias, classificacao, conferencia, estados, inicial, ligacoes, prazos
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -144,6 +144,7 @@ async def nota_entidade(
     if (escopo := _escopo(cliente)) is not None:
         q = q.where(escopo)
     registros = [_limpo(linha) for linha in (await conn.execute(q)).all()]
+    com_texto = [(r["tipo"], r["dados"]) for r in registros]
     for r in registros:
         r["dados"] = _sem_texto(r["dados"])
     leituras = classificacao.tipos(bib)
@@ -188,6 +189,7 @@ async def nota_entidade(
         nota["audiencias"] = audiencias.montar(
             nota["consolidado"].get("listas", {}).get("movimentos", []), publicacoes, guardar=10
         )
+        nota["inicial"] = inicial.situacao(com_texto, nota["consolidado"].get("listas", {}))
         nota["ligados"] = await ligacoes.do_processo(conn, entidade, leitor)
         if leitor is None and (separados := await ligacoes.separados(conn, entidade)):
             nota["separados"] = separados
@@ -256,6 +258,7 @@ async def listar_entidades(
             "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),
             "fase": (inds.get("fase") or {}).get("valor"),
             "tramitacao": em_palavras(t) if (t := res.get("tramitacao")) else None,
+            "inicial": res.get("inicial"),
         }
         if campos.get("aviso_captura"):
             item["aviso_captura"] = campos["aviso_captura"]

@@ -88,7 +88,7 @@ def test_referencia(cliente: Cliente, pacote: Path) -> None:
         r = json.loads(
             _ferramenta(cliente, "ia", "testar_script", nome=nome, codigo=texto, referencia_id=rid)
         )
-        assert r["consolidado_igual"] == ok and r["extracao_igual"] == ok, r
+        assert r["extracao_igual"] == ok and bool(r["diff"]["caminhos"]) != ok, r
     (pacote / "scripts" / f"{nome}.py").write_text(codigo.replace("VERSAO = 1", "VERSAO = 2"))
     assert cliente.post("/v1/biblioteca/recarregar").status_code == 200
     h = json.loads(

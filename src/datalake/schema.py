@@ -74,6 +74,7 @@ brutos = Table(
     Column("capturado_em", Float, nullable=True),
     Column("recebido_em", Float, nullable=False),
     Column("ultimo_recebimento", Float, nullable=False),
+    Column("visto_em", Float, nullable=True),  # quando o tribunal foi visto assim (D-279)
     Column("processado_em", Float, nullable=True),
     Column("corpo_descartado_em", Float, nullable=True),
     Column("robo", String(40), nullable=True),

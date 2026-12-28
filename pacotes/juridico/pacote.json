@@ -23,6 +23,9 @@
   "fontes_complementares": [
     "datajud"
   ],
+  "zero_e_falta": [
+    "valor_causa"
+  ],
   "criterios": {
     "classe": "recente",
     "justica_gratuita": "afirmativo",
@@ -150,6 +153,11 @@
           "\\bementa\\s*:(?:(?!\\b(?:isto posto|ante o exposto|diante do exposto|acordam)\\b).){0,3000}?\\((?:stj|stf|tst|tj[a-z]{2}|tj-|trf|trt)[^)]{0,400}\\)",
           "\\((?:stj|stf|tst|tj[a-z]{2}|tj-|trf|trt)[^)]{10,400}\\)"
         ]
+      },
+      "documentos": {
+        "texto": "tipo",
+        "data": "data_juntada",
+        "apoio": true
       }
     },
     "ruido": "^(juntado\\(a\\) - )?expedicao de (outros documentos|informacoes|certidao)\\.?$|^disponibilizacao no diario|^publicado .{0,40}diario da justica",
@@ -193,6 +201,13 @@
         "padrao": "contestac(ao|oes)|peticao de defesa|excecao de pre.?executividade|embargos (a|de) (execucao|monitoria)|reconvencao",
         "em": [
           "movimentos"
+        ]
+      },
+      {
+        "indicador": "contestacao",
+        "padrao": "^contestacao( \\(outros\\))?$",
+        "em": [
+          "documentos"
         ]
       },
       {

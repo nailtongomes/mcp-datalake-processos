@@ -7,10 +7,9 @@ from typing import Any
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import conhecimento, radar
-from .biblioteca import Biblioteca, script_de_codigo
-from .consolidacao import Registro, consolidar
-from .pipeline import Conflito, NaoEncontrado, _mesclar, carregar_corpo, fonte_do_fragmento, novo_id
+from . import radar
+from .biblioteca import script_de_codigo
+from .pipeline import Conflito, NaoEncontrado, carregar_corpo, novo_id
 from .schema import brutos, entidades, limpos, referencias, scripts
 
 
@@ -118,68 +117,3 @@ async def original(conn: AsyncConnection, ref: dict[str, Any]) -> Any:
     nome = ref["script"]
     dados = await historico(conn, nome, ref["versao"], None)
     return script_de_codigo(dados["codigo"], nome, "referencia")
-
-
-async def comparar(
-    conn: AsyncConnection, bib: Biblioteca, ref: dict[str, Any], fragmentos: Any
-) -> bool:
-    """Recalcula a ficha substituindo a contribuição da captura, sem publicar."""
-    b = (await conn.execute(select(brutos).where(brutos.c.id == ref["bruto_id"]))).one()
-    e = entidades.c
-    atual = (
-        await conn.execute(select(e.consolidado, e.consolidado_sha).where(e.entidade == b.entidade))
-    ).one()
-    if atual.consolidado_sha != ref["amostra"]["assinatura"]:
-        raise Conflito("ficha mudou desde a curadoria, valide uma nova referência")
-    regs = {r.chave: r for r in await conhecimento.registros_atuais(conn, b.entidade)}
-    pub = limpos.c
-    fontes = {f"{fonte_do_fragmento(f, b.fonte, bib)}:{b.entidade}:{f.tipo}": f for f in fragmentos}
-    anteriores = set(
-        (
-            await conn.execute(
-                select(pub.chave).where(
-                    pub.bruto_id == b.id,
-                    pub.script == ref["script"],
-                    pub.script_versao == ref["versao"],
-                )
-            )
-        ).scalars()
-    )
-    if set(fontes) != anteriores:
-        return False
-    for chave, f in fontes.items():
-        publicado = (
-            await conn.execute(
-                select(pub.bruto_id, pub.versao, pub.referencia_em)
-                .where(pub.chave == chave)
-                .order_by(pub.versao.desc())
-                .limit(1)
-            )
-        ).one()
-        if publicado.bruto_id != b.id:
-            raise Conflito("captura substituída, renove a referência")
-        dados = f.dados
-        if f.schema.colecao or f.schema.documento.get("x-acumular"):
-            anterior = await conn.scalar(
-                select(pub.dados).where(pub.chave == chave, pub.versao == publicado.versao - 1)
-            )
-            if publicado.versao > 1 and anterior is None:
-                raise Conflito("versão anterior indisponível")
-            if (
-                b.historico
-                and publicado.referencia_em
-                and publicado.referencia_em > b.capturado_em
-                and anterior
-            ):
-                dados = _mesclar(dados, anterior, f.schema)
-            else:
-                dados = _mesclar(anterior or {}, dados, f.schema)
-        r = regs[chave]
-        regs[chave] = Registro(chave, r.fonte, r.tipo, dados, r.publicado_em, historico=r.historico)
-    sim = consolidar(
-        list(regs.values()),
-        bib,
-        await conhecimento.resolucoes_de(conn, b.entidade),
-        await conhecimento.anotacoes_atuais(conn, b.entidade),
-    )
-    return bool(sim == atual.consolidado)

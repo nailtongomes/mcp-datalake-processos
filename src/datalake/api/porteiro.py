@@ -22,7 +22,16 @@ from .. import uso
 from ..config import Settings
 from ..telemetria import Medidor
 from ..travas import NUMERO, Travado, Travas
-from .auth import Autenticador, Identidade, PorMinuto, ate_virar, ip_de, rede
+from ..verificacao import interno
+from .auth import (
+    Autenticador,
+    Identidade,
+    PorMinuto,
+    ate_virar,
+    ip_de,
+    pela_cloudflare,
+    rede,
+)
 
 Escopo = MutableMapping[str, Any]
 Mensagem = MutableMapping[str, Any]
@@ -45,13 +54,6 @@ class Interrompida(Exception):
     def __init__(self, status: int, detalhe: str) -> None:
         super().__init__(detalhe)
         self.status, self.detalhe = status, detalhe
-
-
-def _interno(ip: str) -> bool:
-    try:
-        return not ipaddress.ip_address(ip).is_global
-    except ValueError:
-        return True
 
 
 def _mesmo(a: str, b: str) -> bool:
@@ -89,7 +91,7 @@ class Porteiro:
         self._esperando: Counter[str] = Counter()
 
     def _sem_codigo(self, scope: Escopo, ip: str) -> None:
-        teto = self.settings.sem_codigo_por_minuto * (DE_DENTRO if _interno(ip) else 1)
+        teto = self.settings.sem_codigo_por_minuto * (DE_DENTRO if interno(ip) else 1)
         if teto and scope["path"] not in SEM_LIMITE and self.anonimos.somar(rede(ip)) > teto:
             self.medidor.recusa("(sem código)", "acima do limite por endereço (429)")
             raise HTTPException(
@@ -150,9 +152,9 @@ class Porteiro:
             # A ferramenta do MCP já foi contada na chamada de fora, e já tem a vez.
             if uso.NO_MCP.get() is None:
                 ip = ip_de(scope)
-                visitante = dict(scope["headers"]).get(b"cf-connecting-ip", b"").decode("latin-1")
-                if visitante:
-                    self.medidor.endereco(_mesmo(visitante, ip))
+                if visitante := pela_cloudflare(scope):
+                    veio = str((scope.get("client") or ("?",))[0])
+                    self.medidor.endereco(_mesmo(visitante, veio), veio)
                 if ident is None:
                     self._sem_codigo(scope, ip)
                 else:

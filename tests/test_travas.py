@@ -317,6 +317,12 @@ def test_proxy_que_nao_entrega_o_endereco_vira_aviso_em_hoje(cliente: Cliente) -
     for _ in range(31):
         cliente.http.get("/v1/quem-sou", headers=errado)
     assert "endereco_do_visitante" in codigos()
+    [a] = [
+        a
+        for a in cliente.get("/v1/configuracao").json()["avisos"]
+        if a["codigo"] == "endereco_do_visitante"
+    ]
+    assert "testclient" in a["mensagem"] and "header_up X-Forwarded-For" in a["correcao"]
     assert "Caddyfile" in json.dumps(cliente.get("/v1/curadoria/hoje").json())
 
 

@@ -138,11 +138,17 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 for p in compartilhar.ATALHOS["dados"]
                 if not problema_cnj(i["numero"])
             ]
-        elif corpo.etiqueta or corpo.parciais:
+        elif corpo.etiqueta or corpo.parciais or corpo.inicial:
+            if corpo.inicial:
+                if pecas or corpo.parciais or itens or recusados or carteira is not None:
+                    raise ValueError("inicial já escolhe a peça: use só com etiqueta")
+                pecas = ["peticao_inicial"]
             if not pecas:
                 raise ValueError("com etiqueta, diga a peça")
-            if corpo.parciais:
-                recorte = Filtro(apenas_parciais=True, etiqueta=corpo.etiqueta)
+            if corpo.parciais or corpo.inicial:
+                recorte = Filtro(
+                    apenas_parciais=corpo.parciais, inicial=corpo.inicial, etiqueta=corpo.etiqueta
+                )
                 alvos = recorte.aplicar(select(entidades.c.entidade))
             else:
                 rotulo = conhecimento.normalizar_etiqueta(corpo.etiqueta or "")
@@ -158,7 +164,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if not itens:
             if recusados:
                 raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
-            if corpo.parciais or corpo.falta or corpo.incompletas:
+            if corpo.parciais or corpo.falta or corpo.incompletas or corpo.inicial:
                 return {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400

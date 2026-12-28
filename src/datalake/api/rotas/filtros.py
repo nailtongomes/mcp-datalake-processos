@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Request
 
 from ... import analises, faltas
 from ...analises import Filtro
 from ...entender import Valor
+from ...inicial import SITUACOES
 
 
 def _filtro_query(
+    request: Request,
     q: str | None = Query(None, max_length=200, description="CNJ, parte, documento, classe"),
     etiqueta: str | None = Query(None, max_length=800),
     sem_etiqueta: bool = False,
@@ -50,7 +52,12 @@ def _filtro_query(
     falta: str | None = Query(
         None, max_length=40, description=f"processos sem este dado: {', '.join(faltas.FALTAS)}"
     ),
+    inicial: str | None = Query(
+        None, max_length=20, description=f"petição inicial: {' | '.join(SITUACOES)}"
+    ),
 ) -> Filtro:
+    if tem:
+        analises.conferir_tem(tem, request.app.state.servicos.biblioteca)
     return Filtro(
         q=q,
         etiqueta=etiqueta,
@@ -75,6 +82,7 @@ def _filtro_query(
         parado_ha_dias=parado_ha_dias,
         sem_atualizacao_dias=sem_atualizacao_dias,
         falta=falta,
+        inicial=inicial,
     )
 
 

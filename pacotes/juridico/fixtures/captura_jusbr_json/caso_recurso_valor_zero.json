@@ -1,0 +1,57 @@
+[
+ {
+  "numeroProcesso": "0801234-12.2024.8.20.0001",
+  "siglaTribunal": "TJXX",
+  "nivelSigilo": 0,
+  "tramitacaoAtual": {
+   "grau": {
+    "sigla": "G2"
+   },
+   "valorAcao": 0.0,
+   "classe": [
+    {
+     "codigo": 198,
+     "descricao": "Apelação Cível"
+    }
+   ],
+   "distribuicao": [
+    {
+     "dataHora": "2026-04-14T10:00:00",
+     "orgaoJulgador": [
+      {
+       "nome": "1ª Câmara Cível"
+      }
+     ]
+    }
+   ],
+   "partes": [
+    {
+     "polo": "ATIVO",
+     "nome": "Maria Exemplo"
+    }
+   ],
+   "movimentos": []
+  },
+  "tramitacoes": [
+   {
+    "grau": {
+     "sigla": "G1"
+    },
+    "valorAcao": 20000.419921875,
+    "classe": [
+     {
+      "codigo": 7,
+      "descricao": "Procedimento Comum Cível"
+     }
+    ],
+    "partes": [
+     {
+      "polo": "ATIVO",
+      "nome": "Maria Exemplo"
+     }
+    ],
+    "movimentos": []
+   }
+  ]
+ }
+]

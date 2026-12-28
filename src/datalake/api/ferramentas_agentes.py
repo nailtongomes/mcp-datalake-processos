@@ -905,30 +905,32 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         parciais: bool = False,
         falta: str | None = None,
         incompletas: str | None = None,
+        inicial: Literal["listada"] | None = None,
         pecas: list[str] | None = None,
         se_mais_velho_que_dias: float | None = None,
         prioridade: int = 5,
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta``, ``parciais=true`` (faltaram páginas),
-        ``falta`` (só o que pode trazer este dado, com o código de o_que_falta) ou
-        ``incompletas`` (a fonte que veio cortada, em ver_operacao(visao="conferencia")); nestes
-        dois a peça já está dita, e os três últimos somam ``etiqueta``. ``pecas``: dados (capa e
-        andamentos, o padrão), documentos, peticao_inicial, copia_integral. Por padrão só
-        conta quantos pedidos seriam; ``aplicar=true`` grava. Pedido igual em aberto
-        não duplica; use ``se_mais_velho_que_dias`` para não repetir o que é recente."""
-        if numeros and (etiqueta or parciais or falta or incompletas):
+        ``etiqueta``, ``parciais=true`` (faltaram páginas), ``falta`` (só o que pode trazer este
+        dado, com o código de o_que_falta), ``incompletas`` (a fonte que veio cortada, em
+        ver_operacao(visao="conferencia")) ou ``inicial`` (a petição está nos documentos, sem
+        texto); nestes três a peça já está dita. Os quatro últimos somam ``etiqueta``.
+        ``pecas``: dados (capa e andamentos, o padrão), documentos, peticao_inicial,
+        copia_integral. Por padrão só conta quantos pedidos seriam; ``aplicar=true`` grava.
+        Pedido igual em aberto não duplica; use ``se_mais_velho_que_dias`` para não
+        repetir o que é recente."""
+        if numeros and (etiqueta or parciais or falta or incompletas or inicial):
             return falha(
                 "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
                 "escolhem processos, e etiqueta aqui não marca nenhum.",
                 "Repita só com numeros e aplicar. Para cadastrar processo novo já com etiqueta: "
                 "enviar_relacao(dados=[números], etiquetas=[...], aplicar=true).",
             )
-        if not (numeros or etiqueta or parciais or falta or incompletas):
+        if not (numeros or etiqueta or parciais or falta or incompletas or inicial):
             return falha(
                 "Diga o que capturar.",
-                "Informe numeros, etiqueta, falta, incompletas ou parciais=true.",
+                "Informe numeros, etiqueta, falta, incompletas, inicial ou parciais=true.",
             )
         if len(numeros or []) > 5000:
             return falha("Informe até 5000 números.", "Divida a lista.")
@@ -941,7 +943,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "parciais": parciais,
                 "falta": falta,
                 "incompletas": incompletas,
-                "pecas": [] if falta or incompletas else pecas or ["dados"],
+                "inicial": inicial,
+                "pecas": [] if falta or incompletas or inicial else pecas or ["dados"],
                 "se_mais_velho_que_dias": se_mais_velho_que_dias,
                 "prioridade": prioridade,
                 "simular": not aplicar,

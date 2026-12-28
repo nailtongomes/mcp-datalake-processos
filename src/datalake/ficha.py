@@ -14,7 +14,7 @@ import json
 import time
 from typing import Any
 
-from . import conferencia, tramitacao
+from . import conferencia, inicial, tramitacao
 from .chaves import FONTE_DESCOBERTA
 from .consolidacao import normalizar
 from .entender import reais
@@ -500,11 +500,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
                     f" | {_celula(d.get('nome', ''))} | {texto} |"
                 )
         linhas.append("")
-        tipos = {r["tipo"] for r in nota.get("registros", [])}
-        if "peticao-inicial" not in tipos and any(
-            "peticao inicial" in normalizar(d.get("tipo", "")) for d in documentos
-        ):
-            linhas += ["Petição inicial juntada, mas o texto ainda não foi capturado.", ""]
+    if (peca := nota.get("inicial")) and peca["situacao"] != inicial.NAO_LOCALIZADA:
+        linhas += [f"Petição inicial: {inicial.em_palavras(peca)}.", ""]
 
     if pendentes := nota.get("pendentes"):
         linhas += ["## Pendências", ""]

@@ -18,7 +18,7 @@ TRECHO = 300
 MAX_TEXTO = 60_000
 _CURTO = 220  # andamento: sem data na frase, ainda vale para a audiência em aberto
 
-_AUDIENCIA = re.compile(r"\b(audiencias?|sessao (?:virtual )?de (?:conciliacao|mediacao))\b")
+_AUDIENCIA = re.compile(r"(audiencias?|\bsessao (?:virtual )?de (?:conciliacao|mediacao))\b")
 _MESES = [
     *("janeiro", "fevereiro", "marco", "abril", "maio", "junho"),
     *("julho", "agosto", "setembro", "outubro", "novembro", "dezembro"),
@@ -27,13 +27,18 @@ _DATA = re.compile(
     r"(?<![\d/.-])(?P<d>\d{1,2})(?P<s>[/.-])(?P<m>\d{1,2})(?P=s)(?P<a>\d{4}|\d{2})\b"
     rf"|\b(?P<d2>\d{{1,2}})[ºo°]?\s(?:de\s)?(?P<mes>{'|'.join(_MESES)})\s(?:de\s)?(?P<a2>\d{{4}})\b"
 )
-_HORA = r"(?P<h>[01]?\d|2[0-3])\s?(?::|h(?:oras?|rs?|s)?\b|h(?=\d))\s?(?P<min>[0-5]\d)?"
+_HORA = (
+    r"(?P<h>[01]?\d|2[0-3])\s?(?::|h(?:oras?|rs?|s)?\b|h(?=\d))\s?"
+    r"(?:e\s(?=\d\d\s?min))?(?P<min>[0-5]\d)?"
+)
 _HORA_DEPOIS = re.compile(rf"^[\s,()-]{{0,4}}(?:[^\d.;]{{0,28}}?\s)?{_HORA}")
 _HORA_ANTES = re.compile(rf"\b{_HORA}(?:min)?[\s,]{{1,2}}(?:do|no|de) (?:dia )?$")
 
 # A primeira que casar na frase vale: "cancelada a audiência designada para" é cancelamento.
 _REMARCA = re.compile(
-    r"\b(redesign|remarc|reagend|antecip(?:o|ad[ao])\b|adi(?:o|ad[ao])\b|nova data|novo dia)"
+    r"\b(redesign|remarc|reagend"
+    r"|(?<!julgamento )(?<!tutela )(?<!producao )antecip(?:o|ad[ao])\b"
+    r"|adi(?:o|ad[ao])\b|nova data|novo dia)"
 )
 _CANCELA = re.compile(
     r"\b(cancel(?:o|ad[ao]s?|e-se|amento)|retir(?:o|ad[ao]|e-se) (?:de|da) pauta|desmarcad[ao]"
@@ -186,7 +191,7 @@ def ler(texto: Any, dito_em: str, andamento: bool = False) -> list[dict[str, Any
                     **_onde(original, plano, antes, trecho, fim, andamento),
                 )
             elif not novo:
-                nota("cancela", None)  # adiada, sem dizer para quando
+                nota("cancela", None, sem_dia=True)  # adiada, sem dizer para quando
         elif cancela:
             if velho or curto or not andamento:
                 nota("cancela", velho)
@@ -205,6 +210,13 @@ def ler(texto: Any, dito_em: str, andamento: bool = False) -> list[dict[str, Any
                         **_onde(original, plano, antes, trecho, fim, andamento),
                     )
                     break
+    # "Foi marcada nova data de audiência. (...) designada para 10/12": é uma remarcação só.
+    novas = [d for d in saida if d["ato"] == "marca"]
+    if novas and any(d.get("sem_dia") for d in saida):
+        novas[0] |= {"ato": "remarca", "era": None}
+        saida = [d for d in saida if not d.get("sem_dia")]
+    for d in saida:
+        d.pop("sem_dia", None)
     return saida
 
 
@@ -262,7 +274,9 @@ def montar(
         alvo = dela[-1] if dela else None
         fonte = {k: d[k] for k in ("origem", "dito_em", "trecho")}
         if d["ato"] in ("cancela", "nao_houve", "houve"):
-            alvo = alvo or (None if d["data"] else _aberta(todas, "", d["tipo"]))
+            # Publicação sem data não mexe na audiência que já passou: só está falando dela.
+            desde = d["dito_em"] if d["origem"] == "publicacao" else ""
+            alvo = alvo or (None if d["data"] else _aberta(todas, desde, d["tipo"]))
             if alvo is None and d["data"]:
                 alvo = _nova(d)
                 todas.append(alvo)

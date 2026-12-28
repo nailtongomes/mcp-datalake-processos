@@ -214,6 +214,56 @@ def test_duas_no_mesmo_dia_sao_duas() -> None:
     assert [a["hora"] for a in audiencias.montar(itens, [])] == ["15:00", "14:00"]
 
 
+MARCADA = "Audiência Conciliação designada para 10/03/2027 14:00 " + VARA
+NOVA_DATA = "Foi marcada nova data de audiência. "
+
+
+@pytest.mark.parametrize(
+    ("andamentos", "publicacao", "esperado"),
+    [
+        (  # diz que há nova data e, na mesma publicação, qual é: uma audiência só, marcada
+            [("2026-11-20", MARCADA)],
+            NOVA_DATA + "Ciência da Audiência de Conciliação designada para 10/03/2027 às 14:00.",
+            ("2027-03-10", "14:00", "marcada"),
+        ),
+        (  # o diário cola as palavras
+            [("2026-11-20", MARCADA)],
+            NOVA_DATA + "PARA CIÊNCIA DAAudiência de Conciliação designada para 10/03/2027"
+            " às 14:00.",
+            ("2027-03-10", "14:00", "marcada"),
+        ),
+        (  # antecipado é o julgamento
+            [("2026-11-20", MARCADA)],
+            "Caso não concorde com o julgamento antecipado, diga as provas que pretende produzir"
+            " em audiência.",
+            ("2027-03-10", "14:00", "marcada"),
+        ),
+        (  # já passou: a publicação sem data não fala dela
+            [("2026-01-20", MARCADA.replace("2027", "2026"))],
+            "Certifique-se a intimação sobre a data da redesignação da audiência.",
+            ("2026-03-10", "14:00", "marcada"),
+        ),
+        (
+            [],
+            "Audiência de Conciliação designada para o dia 26/01/2027, às 13h e 40min.",
+            ("2027-01-26", "13:40", "marcada"),
+        ),
+        (  # sem data e com a audiência pela frente: esta cancela
+            [("2026-11-20", MARCADA)],
+            "Fica adiada a audiência de conciliação.",
+            ("2027-03-10", "14:00", "cancelada"),
+        ),
+    ],
+)
+def test_marcada_nao_vira_cancelada(
+    andamentos: list[tuple[str, str]], publicacao: str, esperado: tuple[str, str, str]
+) -> None:
+    movimentos = [_m(f"{dia}T10:00:00", texto) for dia, texto in andamentos]
+    dia = "2026-05-22" if "2026" in esperado[0] else "2026-11-22"
+    [a] = audiencias.montar(movimentos, [_p(dia, publicacao)])
+    assert (a["data"], a["hora"], a["situacao"]) == esperado
+
+
 # --- No serviço -------------------------------------------------------------------------------
 
 

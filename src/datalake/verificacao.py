@@ -8,6 +8,7 @@ versão nova fica ou volta.
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -32,7 +33,15 @@ def _padrao(campo: str) -> str:
     return f"DATALAKE_{campo.upper()}={Settings.model_fields[campo].default}"
 
 
-def a_avisar(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
+def interno(ip: str) -> bool:
+    """Endereço da rede interna, ou o que nem endereço é."""
+    try:
+        return not ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return True
+
+
+def a_avisar(s: Settings, endereco_errado: str = "") -> list[Aviso]:
     """O que pede ação (D-204). Alerta que o dono aceitou sai; erro não se aceita."""
     return [
         a
@@ -41,7 +50,7 @@ def a_avisar(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
     ]
 
 
-def verificar_config(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
+def verificar_config(s: Settings, endereco_errado: str = "") -> list[Aviso]:
     """``endereco_errado``: visto no ar, pelo ``Medidor``; antes de subir não dá para saber."""
     avisos: list[Aviso] = []
 
@@ -88,9 +97,14 @@ def verificar_config(s: Settings, endereco_errado: bool = False) -> list[Aviso]:
         add(
             ALERTA,
             "endereco_do_visitante",
-            "o proxy não entrega o endereço de quem chama, e o limite por endereço junta todos ou "
-            "aceita endereço inventado",
-            "use o deploy/Caddyfile no seu Caddy e reinicie-o",
+            f"o proxy entrega {endereco_errado} no lugar do endereço de quem chama"
+            + (
+                "; o serviço está usando o que a Cloudflare diz"
+                if interno(endereco_errado)
+                else ", e o limite por endereço junta todos ou aceita endereço inventado"
+            ),
+            "no Caddyfile, copie de deploy/Caddyfile o bloco servers (no topo) e, no site do "
+            "datalake, header_up X-Forwarded-For {client_ip}; depois reinicie o Caddy",
         )
     if "leitor@*" in s.consulta_sql:
         add(

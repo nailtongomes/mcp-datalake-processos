@@ -69,7 +69,11 @@ clientes e as cópias de segurança, até vencerem. Para liberar o número, **Au
 primeiro lugar onde o processo foi visto. Processo que migrou aparece no sistema novo, com o antigo ao lado. Sem uma
 fonte que o mostre ali, a ficha diz “provável”: confira.
 
-**Posso confiar no que está aqui?** A ficha diz: **em dia**, **conferir** (fontes discordam) ou **recapturar** (velha ou incompleta).
+**Posso confiar no que está aqui?** A ficha diz: **em dia**, **conferir** (fontes discordam) ou **recapturar** (velha ou incompleta). A idade é a do dia em que o
+tribunal foi visto: arquivo antigo mandado hoje continua antigo.
+
+**Quais processos já têm a petição inicial?** Em **Processos**, abra **Mais filtros** e escolha a situação: texto na base, só o link, dá para pedir ou não
+localizada. “Dá para pedir” quer dizer que ela está nos documentos do processo.
 
 **Falta dado. Como completo?** Em **Processos › Acompanhar › O que falta**, peça a captura. Sem robô ligado, o seu computador atende: na pasta ligada, rode o comando
 abaixo.
@@ -80,6 +84,9 @@ uv run .datalake/datalake.py capturar
 
 **O texto da petição veio com o campo `atencao`.** Há ali uma frase que parece recado para uma IA. É raro, e pode não ser nada: leia o trecho. O serviço
 não apaga nem bloqueia.
+
+**O programa disse para recapturar.** Esses arquivos são resposta de erro do tribunal, quase sempre login vencido. Os números estão em
+`.datalake/recapturar.txt`: entre de novo e capture só eles.
 
 ## Clientes
 

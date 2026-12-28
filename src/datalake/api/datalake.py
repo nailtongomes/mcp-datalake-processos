@@ -500,6 +500,17 @@ def _abrir(arquivo: str, corpo: bytes, quando: str) -> Iterator[Folha | Fora]:
         yield Fora(arquivo, f"não leio {ext or 'arquivo sem extensão'}")
 
 
+def _data_no_zip(i: zipfile.ZipInfo, do_zip: str) -> str:
+    """A data do arquivo, no fuso desta máquina: o ZIP não guarda fuso. 1980 é ZIP sem data."""
+    try:
+        quando = datetime(*i.date_time).astimezone(UTC)
+    except (ValueError, OverflowError, OSError):
+        return do_zip
+    if quando.year <= 1980 or quando > datetime.now(UTC):
+        return do_zip
+    return quando.isoformat(timespec="seconds")
+
+
 def _arquivos(raiz: Path) -> Iterator[tuple[str, Callable[[], bytes], str] | Fora]:
     """Cada arquivo da pasta e de dentro dos ZIPs. Atalhos e pastas ocultas ficam de fora."""
     for pasta, pastas, nomes in os.walk(raiz):
@@ -527,7 +538,7 @@ def _arquivos(raiz: Path) -> Iterator[tuple[str, Callable[[], bytes], str] | For
                         partes = PurePosixPath(i.filename).parts
                         if any(p.startswith((".", "__MACOSX")) for p in partes):
                             continue
-                        yield f"{rel}!/{i.filename}", partial(z.read, i), quando
+                        yield f"{rel}!/{i.filename}", partial(z.read, i), _data_no_zip(i, quando)
             except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as exc:
                 yield Fora(rel, f"não consegui abrir o ZIP: {type(exc).__name__}")
 
@@ -718,6 +729,9 @@ def _sugerir_campos(colunas: list[str]) -> dict[str, str]:
     return saida
 
 
+POUCO = {"tribunal", "status", "grau"}  # sozinhos, não são dado do processo
+
+
 def _fonte(modelo: str, numero: str) -> str:
     return modelo.replace("{tribunal}", _tribunal(numero) or "outro")
 
@@ -757,7 +771,7 @@ def _sugerir(p: Pasta, v: _Visto) -> tuple[dict[str, Any], dict[str, Any]]:
         return {"como": "documento"}, {}
     campos = _sugerir_campos(list(v.colunas)) if f.forma in ("json", "tabela") else {}
     if f.forma == "tabela":
-        como = "campos" if set(campos.values()) - {"tribunal", "status", "grau"} else "relacao"
+        como = "campos" if set(campos.values()) - POUCO else "relacao"
         return {"como": como, "fonte": seu, "numero": "", "campos": campos}, {}
     fonte, tipo = f.conhecido or ("teste", "captura")
     melhor: dict[str, Any] = {}
@@ -787,6 +801,9 @@ def _sugerir(p: Pasta, v: _Visto) -> tuple[dict[str, Any], dict[str, Any]]:
                 problemas.setdefault(str(i.get("erro") or i.get("dica") or i["motivo"])[:300], a)
         if problemas:
             visto["problemas"] = [f"{a}: {m}" for m, a in problemas.items()][:3]
+        if not lidos and {i["motivo"] for i in melhor["itens"]} == {"lixo"}:
+            visto["erro"] = str(melhor["itens"][0].get("erro") or "não traz processo")
+            return {"como": "ignorar"}, visto
         if lidos:
             if f.conhecido is None:
                 sistema = _sistema(
@@ -794,7 +811,7 @@ def _sugerir(p: Pasta, v: _Visto) -> tuple[dict[str, Any], dict[str, Any]]:
                 )
                 fonte = f"{{tribunal}}-{sistema}" if sistema else ""
             return {"como": "captura", "fonte": fonte, "tipo": tipo}, visto
-    if f.forma == "json" and f.conhecido is None and campos:
+    if f.forma == "json" and f.conhecido is None and set(campos.values()) - POUCO:
         return {"como": "campos", "fonte": seu, "numero": "", "campos": campos}, {}
     return {"como": "decidir", "fonte": "", "tipo": tipo, "numero": ""}, visto
 
@@ -876,6 +893,15 @@ def olhar(p: Pasta, **dito: Any) -> dict[str, Any]:
         if v.avisos:
             visto["avisos"] = sorted(v.avisos)
         grupos[nome] = {**g, "visto": visto, "precisa": _precisa(nome, g, visto)}
+    # Processo que só tem resposta de erro ficou sem captura. O que outro grupo traz não precisa.
+    erros = [n for n, g in grupos.items() if g["como"] == "ignorar" and g["visto"].get("erro")]
+    vieram: set[str] = set().union(*(v.numeros for n, v in vistos.items() if n not in erros))
+    faltam = sorted(set().union(*(vistos[n].numeros for n in erros)) - vieram)
+    lista = CASA / "recapturar.txt"
+    if faltam:
+        lista.write_text("\n".join(faltam) + "\n")
+    else:
+        lista.unlink(missing_ok=True)
     p.plano = {
         "etiquetas": p.plano.get("etiquetas", []),
         "endereco": p.plano.get("endereco", ""),
@@ -883,6 +909,7 @@ def olhar(p: Pasta, **dito: Any) -> dict[str, Any]:
         "numeros": p.plano.get("numeros", {}),
         "grupos": grupos,
         "fora": [{"arquivo": x.arquivo, "motivo": x.motivo} for x in fora],
+        "recapturar": len(faltam),
     }
     p.salvar()
     return p.plano
@@ -901,6 +928,8 @@ def _mostrar_plano(plano: dict[str, Any]) -> None:
         if "entendidas" in v:
             quem = f" ({', '.join(v['parsers'])})" if v.get("parsers") else ""
             print(f"    o serviço entende {v['entendidas']}{quem}")
+        if v.get("erro"):
+            print(f"    não é processo: {v['erro']}")
         if g.get("campos"):
             print("    " + "; ".join(f"{a} -> {b}" for a, b in g["campos"].items()))
             vai = {*g["campos"], g.get("numero")}
@@ -915,6 +944,8 @@ def _mostrar_plano(plano: dict[str, Any]) -> None:
             print(f"    atenção: {x}")
         for x in g["precisa"]:
             print(f"    precisa: {x}")
+    if n := plano.get("recapturar"):
+        print(f"Recapture {n} processo(s), que só têm resposta de erro: .datalake/recapturar.txt")
     if fora := plano["fora"]:
         print(f"Ficam de fora ({len(fora)}):")
         for motivo, n in Counter(x["motivo"] for x in fora).most_common(8):
