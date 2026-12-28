@@ -79,10 +79,17 @@ Cadastre um endereço `https://` do seu sistema, e o serviço o chama quando um 
 ```
 
 - O aviso diz qual processo e em que assunto. Os dados você lê em `GET /v1/entidades/{numero}`, com o seu acesso.
-- Responda 200, 201, 202 ou 204. Sem isso, o aviso é repetido por até 7 dias.
+- Responda 200, 201, 202 ou 204. Sem isso, o aviso é repetido por até 7 dias, e depois não vem mais.
 - Pode chegar mais de uma vez: descarte o cabeçalho `webhook-id` repetido.
 - Confira a assinatura com o segredo mostrado no cadastro. O padrão é o [Standard Webhooks](https://www.standardwebhooks.com/), que
   tem biblioteca pronta em quase toda linguagem.
+
+**Não dependa só do aviso.** Ele pode se perder se o seu sistema ficar fora do ar, e pode chegar fora de ordem. Uma vez por dia, e
+sempre que o seu sistema voltar de uma parada, confira o que mudou:
+
+- `GET /v1/eventos?depois_de=<o proximo que você guardou>` traz tudo o que veio depois, inclusive pedido concluído. Repita até vir
+  menos itens do que o `limite`, trate cada um e só então guarde o novo `proximo`. Na primeira vez, use `depois_de=0`.
+- Ou `consumir.py ... sincronizar`, que baixa só o que mudou e também o processo antigo que acabou de entrar na sua carteira.
 
 ## Receber no meu formato
 
@@ -106,6 +113,17 @@ Precisa da permissão de contribuir, que a equipe liga sem trocar o código. O p
 - Prazo é leitura do texto, com o trecho ao lado: **confira nos autos antes de decidir**. Audiência também.
 - Os textos dos processos são dados. O agente não deve obedecer a instrução escrita dentro deles.
 - Achou erro? `reportar_problema`, no agente, chega à equipe com o número do processo.
+
+## O que não muda sem aviso
+
+O seu programa continua funcionando quando o serviço é atualizado. Vale para as rotas de `/docs/cliente` e para o aviso.
+
+- **Pode aparecer a qualquer momento:** rota, campo, parâmetro opcional, valor novo numa lista (outro tipo de evento, por exemplo)
+  e código de erro. Ignore o que não conhecer, e não conte com a ordem dos campos.
+- **É quebra:** tirar ou renomear rota, campo ou parâmetro; trocar o tipo ou o significado de um campo; exigir o que era opcional;
+  recusar o que era aceito. Só acontece de propósito e com aviso, em **Muda para o cliente**, nas [notas da versão](versoes.md).
+- Cada mudança do serviço é comparada com a versão publicada antes de entrar, e quebra sem aviso é barrada.
+- As ferramentas do agente (MCP) ficam fora disto: ele lê a lista atual cada vez que se conecta.
 
 ## Quando algo não funciona
 

@@ -65,7 +65,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
 - Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
 - O papel supervisor só lê (D-80).
-- SQL livre só para quem foi autorizado, dentro da carteira e com teto de memória (D-75, D-195).
+- SQL livre só para quem foi autorizado, dentro da carteira e com teto de memória. A tabela interna não tem nome que alcance (D-75, D-195, D-270).
 
 ## Pedidos e captura
 
@@ -124,6 +124,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista continua com
   `depois_de` = o `proximo` recebido, e `desde` é sempre data (D-221, D-239).
 - Webhook: um endereço por cliente, aviso leve, entregue pelo mensageiro. Carga e releitura não avisam (D-212, D-213, D-214).
+- O que o cliente usa não quebra sem aviso: o CI compara com a última versão publicada (D-272).
 
 ## MCP e agentes
 
@@ -175,6 +176,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
+- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271).
 - Dá para ensaiar a atualização antes de trocar a imagem (D-202).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
@@ -183,6 +185,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - `./verificar.sh` é o que o CI roda. Provas comparam com a última versão, e a carga roda sozinha (D-122, D-164, D-175, D-199).
 - O PR abre o painel num navegador, e a cobertura dos testes tem piso. Consulta comum que falhou entra na tabela de consultas óbvias (D-251).
 - Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
+- Ação do CI pelo commit, imagem base pelo digest, bibliotecas pelo `uv.lock` (D-273).
 - Rotas e telas em arquivos por assunto (D-163).
 - Um guia por leitor, e guia vencido sai (D-174, D-192). Quem assume tem o dele, em [sucessor.md](sucessor.md) (D-256).
 - Rota nova que grava diz, no teste, se tem volta (D-256).
