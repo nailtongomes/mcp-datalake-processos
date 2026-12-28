@@ -189,6 +189,12 @@ async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agor
         await conn.execute(insert(acessos), novos)
 
 
+def visto_de_novo(entrada: Entrada, agora: float) -> Any:
+    """A captura igual confirma a que existe, na data dela: a mais antiga não troca a mais nova."""
+    quando = entrada.capturado_em.timestamp() if entrada.capturado_em else agora
+    return func.max(func.coalesce(brutos.c.visto_em, 0), quando)
+
+
 async def gravar(
     conn: AsyncConnection,
     p: Preparado,
@@ -228,7 +234,12 @@ async def gravar(
         await conn.execute(
             update(brutos)
             .where(brutos.c.id == ultimo.id)
-            .values(repeticoes=brutos.c.repeticoes + 1, ultimo_recebimento=agora, **quem)
+            .values(
+                repeticoes=brutos.c.repeticoes + 1,
+                ultimo_recebimento=agora,
+                visto_em=visto_de_novo(p.entrada, agora),
+                **quem,
+            )
         )
         r = {"chave": chave, "status": "repetido", "id": ultimo.id}
         if ultimo.estado == estados.DESCARTADO:
@@ -272,6 +283,7 @@ async def gravar(
             capturado_em=e.capturado_em.timestamp() if e.capturado_em else None,
             recebido_em=agora,
             ultimo_recebimento=agora,
+            visto_em=e.capturado_em.timestamp() if e.capturado_em else agora,
             robo=robo,
             envio=e.envio,
             **quem,

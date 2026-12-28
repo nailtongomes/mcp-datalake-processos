@@ -34,8 +34,8 @@ from . import (
     remoto,
 )
 from .biblioteca import DEFEITO, Biblioteca
-from .chaves import FONTE_DESCOBERTA
 from .config import Settings
+from .leitura import VELHA_DIAS, captura_que_conta
 from .schema import (
     COM_CONFLITO,
     auditoria,
@@ -127,6 +127,7 @@ class Medidor:
         self.tokens: dict[str, _Consumo] = {}
         self.falhas: Counter[str] = Counter()  # token inválido, por IP
         self.enderecos: Counter[bool] = Counter()
+        self.endereco_visto = ""
         self.ultimas: deque[tuple[float, bool]] = deque(maxlen=2_000)  # (ms, erro interno)
 
     def consumo(self, ident: Any, ip: str, agora: float | None = None) -> int:
@@ -144,14 +145,18 @@ class Medidor:
             c.ips[ip] += 1
         return c.n_minuto
 
-    def endereco(self, certo: bool) -> None:
+    def endereco(self, certo: bool, visto: str) -> None:
         """Se o endereço que o proxy entregou é o que a Cloudflare disse ser o do visitante."""
         self.enderecos[certo] += 1
+        if not certo:
+            self.endereco_visto = visto
 
     @property
-    def endereco_errado(self) -> bool:
-        """O limite por endereço junta todos, ou aceita o que quem chama escrever (D-246)."""
-        return self.enderecos[False] >= 20 and self.enderecos[False] > self.enderecos[True]
+    def endereco_errado(self) -> str:
+        """O endereço que chega no lugar do certo: o limite junta todos, ou aceita o que quem
+        chama escrever (D-246). Vazio, se está tudo bem."""
+        errou = self.enderecos[False] >= 20 and self.enderecos[False] > self.enderecos[True]
+        return self.endereco_visto if errou else ""
 
     def barrado(self, ident: Any) -> None:
         if c := self.tokens.get(ident.impressao):
@@ -294,11 +299,6 @@ async def que_muda_devagar(conn: AsyncConnection, agora: float) -> dict[str, Any
 async def atualidade(conn: AsyncConnection, agora: float) -> dict[str, int]:
     """Quantas fichas foram vistas no tribunal há menos de 30 dias (D-113)."""
     e, b = entidades.c, brutos.c
-    limite = agora - 30 * DIA
-    vista = case(
-        (b.historico == 1, func.coalesce(b.capturado_em, b.ultimo_recebimento)),
-        else_=b.ultimo_recebimento,
-    )
     total = await conn.scalar(
         select(func.count())
         .select_from(entidades)
@@ -306,7 +306,7 @@ async def atualidade(conn: AsyncConnection, agora: float) -> dict[str, int]:
     )
     em_dia = await conn.scalar(
         select(func.count(b.entidade.distinct())).where(
-            vista >= limite, b.fonte != FONTE_DESCOBERTA, b.estado.in_(estados.TRATADOS)
+            b.visto_em >= agora - VELHA_DIAS * DIA, *captura_que_conta()
         )
     )
     return {"total": total or 0, "em_dia": min(em_dia or 0, total or 0)}

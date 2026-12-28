@@ -36,6 +36,7 @@ from ..analises import FASES
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
 from ..entender import Pecas, Valor, lista_de_numeros
+from ..inicial import em_palavras
 from ..pessoas import POLOS
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
@@ -251,6 +252,7 @@ _DA_EQUIPE = {
         "minima",
         "apenas_parciais",
         "falta",
+        "inicial",
         "sem_atualizacao_dias",
     )
 }
@@ -472,6 +474,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         minima: bool = False,
         apenas_parciais: bool = False,
         falta: str | None = None,
+        inicial: str | None = None,
         limite: Limite = 20,
         depois_de: str | None = None,
         formato: Literal["texto", "json"] = "texto",
@@ -485,7 +488,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         recurso é Recursal. ``valor_min``/``max``: valor da causa. ``parado_ha_dias``: sem
         andamento nem publicação. ``sem_atualizacao_dias``: ficha velha, peça captura.
         ``minima``: nada capturado ainda. ``apenas_parciais``: a captura avisou que faltam páginas.
-        ``falta``: sem este dado (códigos em o_que_falta).
+        ``falta``: sem este dado (códigos em o_que_falta). ``inicial``: a petição inicial está em
+        texto | link | listada (dá para pedir) | nao_localizada.
         Pagine com ``depois_de`` = o último CNJ recebido."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
@@ -522,6 +526,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             ("parado_ha_dias", parado_ha_dias),
             ("sem_atualizacao_dias", sem_atualizacao_dias),
             ("falta", falta),
+            ("inicial", inicial),
         ):
             if valor not in (None, ""):
                 params[nome] = valor
@@ -591,6 +596,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 extra.append(f"último andamento ou publicação: {i['ultimo_evento'][:10]}")
             if i.get("fase"):
                 extra.append(f"fase: {i['fase']}")
+            if inicial and i.get("inicial"):
+                extra.append(f"petição inicial: {em_palavras(i['inicial'])}")
             if i.get("tramitacao"):
                 extra.append(f"tramita em: {i['tramitacao']}")
             if i.get("indicadores"):

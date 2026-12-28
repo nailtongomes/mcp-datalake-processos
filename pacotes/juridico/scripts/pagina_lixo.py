@@ -15,7 +15,7 @@ import unicodedata
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 TIPO = "pagina-lixo"
-VERSAO = 1
+VERSAO = 2
 FORMATOS = ("html", "json", "texto")
 
 _CNJ = re.compile(r"\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}")
@@ -27,7 +27,8 @@ _CAPTCHA = re.compile(
 _LOGIN = re.compile(
     r"sessao (?:foi )?(?:expirad|expirou|invalid)|sua sessao (?:foi |esta )?encerrad|"
     r"session (?:has )?(?:expired|timed out)|"
-    r"(?:faca|efetue|realize) (?:o )?(?:seu )?login|usuario nao autenticado|login required"
+    r"(?:faca|efetue|realize) (?:o )?(?:seu )?login|usuario nao autenticado|login required|"
+    r"requisicao nao autenticada|nao_autenticado|token (?:de acesso )?(?:invalido|expirado)"
 )
 _ERRO = re.compile(
     r"\b(?:http |status |erro |error )?(?:40[0134589]|429|50[0-4]|52[0-7])\b[ :.-]*"
@@ -52,7 +53,10 @@ _REGRAS = (
     ("nao_encontrado", _NADA, 800),
 )
 _DE_ERRO = {"error", "erro", "errors", "erros", "message", "mensagem", "detail", "msg"}
-_JUNTO_DO_ERRO = {"status", "statuscode", "code", "codigo", "path", "timestamp", "success", "title"}
+_JUNTO_DO_ERRO = {
+    *("status", "statuscode", "code", "codigo", "path", "timestamp", "success", "title"),
+    *("correlationid", "externalurlservice", "requestid", "traceid"),
+}
 
 
 def _plano(texto):
@@ -97,7 +101,9 @@ def _de_json(d):
     chaves = {str(k).lower() for k, v in d.items() if v not in (None, "", [], {})}
     if not chaves & _DE_ERRO or chaves - _DE_ERRO - _JUNTO_DO_ERRO:
         return None
-    texto = _plano(json.dumps(d, ensure_ascii=False))
+    # O endereço pedido repete o número do processo, e não é informação sobre ele.
+    dito = {k: v for k, v in d.items() if str(k).lower() != "path"}
+    texto = _plano(json.dumps(dito, ensure_ascii=False))
     if len(texto) > 800 or _INFORMA.search(texto):
         return None
     return _por_texto(texto) or "erro_do_site"

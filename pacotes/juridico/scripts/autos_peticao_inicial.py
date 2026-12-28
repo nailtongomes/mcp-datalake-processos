@@ -15,7 +15,7 @@ import re
 import unicodedata
 
 TIPO = "peticao-inicial"
-VERSAO = 2
+VERSAO = 3
 FORMATOS = ("json", "texto")
 
 _LOCAL = re.compile(r"^(https?|s3|file|smb)://\S+$", re.I)
@@ -24,7 +24,9 @@ _SHA = re.compile(r"^[0-9a-f]{64}$")
 # --- Texto da petição inicial (igual em autos_peticao_inicial e captura_jusbr_json) ---
 _GUARDADO = (30_000, 20_000)  # início e fim: 50 mil caracteres bastam para ler a peça (D-151)
 _VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
-_CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
+_DA_SE = re.compile(r"(?:d[aá]|atribui)-se\s+[aà]\s+(?:presente\s+)?causa", re.I)
+_CAUSA = re.compile(r"valor\s+da\s+causa", re.I)
+_OUTRA_FRASE = re.compile(r"\.\s|\bcondena[cç][aã]o\b", re.I)
 _OAB_TEXTO = re.compile(
     r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)"
     r"|OAB\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)\s*[/-]\s*([A-Z]{2})\b"
@@ -123,11 +125,18 @@ def _sem_ruido(texto):
 
 
 def _valor_causa(texto):
+    """A frase que declara o valor ("dá-se à causa"). Só sem ela, "valor da causa", que também
+    aparece em jurisprudência citada: ali o valor tem de estar na mesma frase."""
     corrido = " ".join(texto.split())
     achado = None
-    for m in _CAUSA.finditer(corrido):
+    for m in _DA_SE.finditer(corrido):
         if v := _VALOR.search(corrido, m.end(), m.end() + 200):
             achado = v.group(1)
+    if achado is None:
+        for m in _CAUSA.finditer(corrido):
+            v = _VALOR.search(corrido, m.end(), m.end() + 200)
+            if v and not _OUTRA_FRASE.search(corrido, m.end(), v.start()):
+                achado = v.group(1)
     if achado is None:
         return None
     return float(achado.replace(".", "").replace(",", "."))

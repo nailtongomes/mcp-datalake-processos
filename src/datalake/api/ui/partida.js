@@ -31,6 +31,7 @@ $("csv").onclick = baixarCsv;
 $("tem").onchange = () => buscar(true);
 $("fase").onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
+$("inicial").onchange = () => buscar(true);
 
 // O que quem propôs viu nos arquivos dele (D-263). É a palavra dele: quem prova é a comparação daqui.
 function deFora(c) {

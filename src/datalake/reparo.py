@@ -223,7 +223,8 @@ async def testar_parser(
     depois = await executar([reanalise._candidato(script)])
     r = validar(bib.schemas, script.tipo, depois, entidade, entrada=texto)
     if ref:
-        igual = bool(r.fragmentos) and await referencias.comparar(conn, bib, ref, r.fragmentos)
+        # A ficha é montada do que o parser lê: lendo igual, ela fica igual. Comparar com a ficha
+        # de hoje acusava o andamento novo, e não o parser (D-284).
         return dict(
             isolamento="seccomp-v1",
             referencia_id=ref["id"],
@@ -231,7 +232,7 @@ async def testar_parser(
             motivo=r.motivo,
             extracao_igual=antes.get("status") == "ok"
             and antes.get("dados") == depois.get("dados"),
-            consolidado_igual=igual,
+            diff=reanalise.comparar_campos(antes.get("dados"), depois.get("dados")),
         )
     return dict(
         isolamento="seccomp-v1",

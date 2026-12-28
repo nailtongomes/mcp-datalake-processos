@@ -27,7 +27,7 @@ from sqlalchemy import Select, and_, case, func, insert, literal, or_, select, t
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
-from . import entender, faltas, volta
+from . import entender, faltas, inicial, volta
 from .biblioteca import Biblioteca
 from .chaves import (
     CNJ_FORMATADO,
@@ -48,12 +48,12 @@ from .conhecimento import (
 )
 from .consolidacao import comparavel, normalizar, sem_acento
 from .db import Database
+from .leitura import ultimas_capturas
 from .pessoas import POLOS, entidades_com
 from .schema import (
     CAPTURA_PARCIAL,
     COM_CONFLITO,
     TRIBUNAL,
-    brutos,
     entidades,
     etiquetas,
     indexado,
@@ -113,6 +113,7 @@ class Filtro:
     parado_ha_dias: int | None = None  # último andamento/publicação há pelo menos N dias
     sem_atualizacao_dias: int | None = None  # ficha sem consolidar há pelo menos N dias
     falta: str | None = None  # processos sem este dado (códigos em faltas.FALTAS, D-116)
+    inicial: str | None = None  # onde está a petição inicial (inicial.SITUACOES, D-285)
 
     def __post_init__(self) -> None:
         """O que veio como a pessoa escreve vira o que a base guarda (D-250)."""
@@ -151,6 +152,8 @@ class Filtro:
             faltas.condicao(self.falta)
         if self.fase and comparavel(self.fase) not in _FASES:
             raise ValueError(f"fase: {' | '.join(FASES)}")
+        if self.inicial and self.inicial not in inicial.SITUACOES:
+            raise ValueError(f"inicial: {' | '.join(inicial.SITUACOES)}")
         for nome in self.tem:
             if not _INDICADOR.match(nome):
                 raise ValueError(f"indicador inválido: {nome!r}")
@@ -271,7 +274,19 @@ class Filtro:
             )
         if self.falta:
             consulta = consulta.where(faltas.condicao(self.falta))
+        if self.inicial:
+            consulta = consulta.where(
+                func.json_extract(entidades.c.resumo, "$.inicial.situacao") == self.inicial
+            )
         return consulta
+
+
+def conferir_tem(nomes: list[str], bib: Biblioteca) -> None:
+    """Indicador que não existe é erro, e não zero processos (D-285)."""
+    aceitos = Colunas(bib, None, None).indicadores
+    for nome in nomes:
+        if nome not in aceitos and not nome.startswith("anot_"):
+            raise ValueError(f"tem: {nome[:60]!r} não é indicador. Aceitos: {', '.join(aceitos)}")
 
 
 _MASCARA_CNJ = "NNNNNNN-NN.NNNN.N.NN.NNNN"
@@ -413,7 +428,7 @@ def _pedacos(itens: list[str], n: int = _PARAMETROS) -> Iterable[list[str]]:
 async def situacao(
     conn: AsyncConnection, nomes: list[str], dias: int, agora: float | None = None
 ) -> dict[str, str]:
-    """Para cada entidade: ``atual``, ``desatualizado`` (nenhuma captura nos últimos ``dias``)
+    """Para cada entidade: ``atual``, ``desatualizado`` (não vista no tribunal há ``dias``)
     ou ``sem_dados`` (nada consolidado ainda)."""
     limite = (agora or time.time()) - dias * 86400
     saida = dict.fromkeys(nomes, "sem_dados")
@@ -425,15 +440,7 @@ async def situacao(
                 )
             ).scalars()
         )
-        capturas = dict(
-            (
-                await conn.execute(
-                    select(brutos.c.entidade, func.max(brutos.c.ultimo_recebimento))
-                    .where(brutos.c.entidade.in_(parte))
-                    .group_by(brutos.c.entidade)
-                )
-            ).all()
-        )
+        capturas = await ultimas_capturas(conn, parte)
         for nome in parte:
             if nome in com_dados:
                 ultima = capturas.get(nome)
@@ -470,6 +477,8 @@ _FIXAS = (
     "ultimo_marco_data",
     "sistema",  # onde tramita hoje (D-274)
     "instancia",
+    "inicial",  # onde está a petição inicial (D-285)
+    "inicial_truncada",
     "conflitos",
     "fontes",
     "etiquetas",
@@ -597,6 +606,10 @@ class Colunas:
                 v = (marco.get("data") or "")[:10] or None
             elif nome in ("sistema", "instancia"):
                 v = (res.get("tramitacao") or {}).get("nome" if nome == "sistema" else nome)
+            elif nome == "inicial":
+                v = (res.get("inicial") or {}).get("situacao")
+            elif nome == "inicial_truncada":
+                v = (res.get("inicial") or {}).get("truncado")
             elif nome == "conflitos":
                 v = "; ".join(res.get("conflitos", []))
             elif nome == "fontes":
@@ -748,6 +761,8 @@ def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
         return func.json_extract(resumo, "$.ultimo_marco.marco")
     if nome in ("sistema", "instancia"):
         return func.json_extract(resumo, f"$.tramitacao.{'nome' if nome == 'sistema' else nome}")
+    if nome == "inicial":
+        return func.json_extract(resumo, "$.inicial.situacao")
     if nome.startswith("qtd_"):
         return func.coalesce(
             func.json_extract(resumo, f"$.contagens.{nome.removeprefix('qtd_')}"), 0

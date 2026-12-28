@@ -75,7 +75,7 @@ def executar(c: Cliente, comando: Any) -> None:
 def envelhecer(c: Cliente, dias: float) -> None:
     """Como se tudo o que a base tem tivesse chegado há ``dias``."""
     quando = time.time() - dias * DIA
-    executar(c, update(brutos).values(ultimo_recebimento=quando, recebido_em=quando))
+    executar(c, update(brutos).values(visto_em=quando, recebido_em=quando))
     executar(
         c,
         update(fila)

@@ -128,7 +128,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                                 .scalars()
                                 .all()
                             )
-                            falhas = []
+                            falhas, avisos = [], []
                             for rid in ids:
                                 try:
                                     teste = await reparo.testar_parser(
@@ -143,23 +143,30 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                                         ),
                                         settings.script_timeout_seconds,
                                     )
-                                    if not all(
-                                        teste[k]
-                                        for k in ("valido", "extracao_igual", "consolidado_igual")
-                                    ):
+                                    if not teste["valido"] or not teste["extracao_igual"]:
+                                        onde = [x["campo"] for x in teste["diff"]["caminhos"][:5]]
                                         falhas.append(
                                             {
                                                 "id": rid,
-                                                "motivo": "extração ou consolidado divergente",
+                                                "motivo": "lê diferente em " + ", ".join(onde)
+                                                if teste["valido"] and onde
+                                                else f"não lê a captura: {teste['motivo']}",
                                             }
                                         )
+                                except NaoEncontrado as exc:  # sem o original, não prova nada
+                                    avisos.append({"id": rid, "motivo": str(exc)[:180]})
                                 except (ValueError, LookupError) as exc:
                                     falhas.append({"id": rid, "motivo": str(exc)[:180]})
-                            avaliacao["referencias"] = {"total": len(ids), "falhas": falhas}
+                            avaliacao["referencias"] = {
+                                "total": len(ids),
+                                "falhas": falhas,
+                                "vencidas": avisos,
+                            }
                             if falhas:
                                 avaliacao["aprovavel"] = avaliacao["so_perda"] = False
                                 avaliacao["bloqueios"].append(
-                                    f"{len(falhas)} referência(s) divergentes ou indisponíveis"
+                                    f"{len(falhas)} referência(s) que o parser lê diferente: "
+                                    + "; ".join(f"{f['id']} {f['motivo']}" for f in falhas[:3])
                                 )
                 except (AvaliacaoInterrompida, TimeoutError):
                     bloqueios.append("avaliação interrompida: confira seccomp, tempo e memória")

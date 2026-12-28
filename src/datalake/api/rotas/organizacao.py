@@ -66,6 +66,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         vazio, ou etiqueta que muda o que um cliente vê, pede ``confirmar`` com o número de
         processos (D-252)."""
         filtro = corpo.filtro.filtro()
+        analises.conferir_tem(filtro.tem, servicos.biblioteca)
         rotulos = sorted({conhecimento.normalizar_etiqueta(e) for e in corpo.etiquetas})
         acao = "desetiquetar_filtro" if corpo.remover else "etiquetar_filtro"
         recorte = corpo.filtro.model_dump(exclude_defaults=True)

@@ -100,6 +100,7 @@ function filtroCorpo() {
   if ($("tem").value) f.tem = [$("tem").value];
   if ($("fase").value) f.fase = $("fase").value;
   if ($("falta").value) f.falta = $("falta").value;
+  if ($("inicial").value) f.inicial = $("inicial").value;
   if ($("novidades").value) f.novidades_desde = $("novidades").value;
   return f;
 }

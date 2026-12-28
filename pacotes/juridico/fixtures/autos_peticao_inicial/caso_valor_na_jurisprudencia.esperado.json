@@ -1,0 +1,19 @@
+{
+  "texto": "EXCELENTÍSSIMO SENHOR DOUTOR JUIZ DE DIREITO DA VARA CÍVEL DA COMARCA EXEMPLO\n\nMARIA EXEMPLO, já qualificada, propõe AÇÃO DE COBRANÇA em face de BANCO EXEMPLO S.A.\n\nRequer honorários por equidade, conforme a jurisprudência: \"admite-se o arbitramento equitativo quando o valor da causa for muito baixo. 5. No caso, o valor da condenação (R$ 1.234,56) é reduzido\" (Acórdão 0000000).\n\nDá-se à presente causa o valor de R$ 20.000,00.\n\nRequer, por fim, a majoração, pois \"o valor da causa não vincula. O valor da condenação\n(R$ 9.876,54) deve ser revisto\" (Acórdão 0000001).",
+  "truncado": false,
+  "paginas": null,
+  "caracteres_originais": 569,
+  "valor_causa": 20000.0,
+  "oabs": [],
+  "pedido_gratuidade": false,
+  "pedido_tutela_urgencia": false,
+  "arquivos": [
+    {
+      "id": "doc:peticao_inicial",
+      "escopo": "documento",
+      "nome": "Petição inicial",
+      "tem_texto": true,
+      "caracteres": 569
+    }
+  ]
+}

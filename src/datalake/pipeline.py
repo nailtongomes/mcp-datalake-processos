@@ -35,7 +35,15 @@ from .erros import Conflito as Conflito
 from .erros import NaoEncontrado as NaoEncontrado
 from .executor import Executor
 from .hashing import hash_limpo
-from .ingestao import Entrada, Preparado, de_contribuicao, descomprimir, gravar, preparar
+from .ingestao import (
+    Entrada,
+    Preparado,
+    de_contribuicao,
+    descomprimir,
+    gravar,
+    preparar,
+    visto_de_novo,
+)
 from .schema import acessos, auditoria, brutos, conteudos, entidades, grupos, limpos
 
 log = logging.getLogger(__name__)
@@ -752,7 +760,12 @@ async def _ja_veio(conn: AsyncConnection, p: Preparado, r: Resultado, quem: str)
     await conn.execute(
         update(brutos)
         .where(b.id == achada.id)
-        .values(repeticoes=b.repeticoes + 1, ultimo_recebimento=time.time(), envio=envio)
+        .values(
+            repeticoes=b.repeticoes + 1,
+            ultimo_recebimento=(agora := time.time()),
+            visto_em=visto_de_novo(p.entrada, agora),
+            envio=envio,
+        )
     )
     return achada
 

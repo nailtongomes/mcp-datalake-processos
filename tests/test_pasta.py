@@ -524,6 +524,56 @@ def test_o_acervo_de_meses_de_notebook(mesa: Mesa) -> None:
     assert "Nada novo" in mesa.rodar("enviar")
 
 
+def _erro_401(cnj: str) -> str:
+    corpo = json.loads(fixture_texto("pagina_lixo/caso_json_401.json"))
+    return json.dumps({**corpo, "path": f"/processos/{cnj}"})
+
+
+def test_resposta_de_erro_nao_vira_processo(mesa: Mesa) -> None:
+    for i in range(3):
+        (mesa.pasta / f"{_cnj(i)}.json").write_text(_erro_401(_cnj(i)))
+    (mesa.pasta / f"{_cnj(1)}.html").write_text(_html(_cnj(1)))  # este veio de outro jeito
+    linhas = [{"num_proc": _cnj(9), "status": "ativo", "vara": "1ª Vara"}]
+    (mesa.pasta / "minha_api.json").write_text(json.dumps(linhas))
+    saida = mesa.rodar("olhar")
+    assert "não é processo: página de login ou sessão expirada" in saida
+    assert "Recapture 2 processo(s)" in saida
+    lista = (mesa.pasta / ".datalake/recapturar.txt").read_text().split()
+    assert lista == sorted([_cnj(0), _cnj(2)])
+    como = {g["visto"]["exemplo"]: g["como"] for g in mesa.plano["grupos"].values()}
+    assert como.pop("minha_api.json") == "campos"  # o campo status não atrapalha
+    assert sorted(como.values()) == ["captura", "ignorar"]
+    mesa.rodar("enviar", "--confirmado")
+    assert not mesa.ficha(0) and mesa.ficha(1) and mesa.ficha(9)
+    # Recapturados: a lista some.
+    for i in (0, 2):
+        (mesa.pasta / f"{_cnj(i)}.html").write_text(_html(_cnj(i)))
+    assert "Recapture" not in mesa.rodar("olhar")
+    assert not (mesa.pasta / ".datalake/recapturar.txt").exists()
+
+
+def test_so_o_status_nao_e_dado_do_processo(mesa: Mesa) -> None:
+    (mesa.pasta / f"{_cnj(1)}.json").write_text(json.dumps({"status": "ok", "tribunal": "TJRN"}))
+    mesa.rodar("olhar")
+    [g] = mesa.plano["grupos"].values()
+    assert g["como"] == "decidir"
+
+
+def test_no_zip_vale_a_data_de_cada_arquivo(mesa: Mesa) -> None:
+    antigo = zipfile.ZipInfo(f"{_cnj(1)}.html", (2024, 5, 6, 12, 0, 0))
+    sem_data = zipfile.ZipInfo(f"{_cnj(2)}.html")  # 1980
+    with zipfile.ZipFile(mesa.pasta / "lote.zip", "w") as z:
+        z.writestr(antigo, _html(_cnj(1)))
+        z.writestr(sem_data, _html(_cnj(2)))
+    mesa.rodar("olhar")
+    mesa.rodar("enviar", "--confirmado")
+    idades = [
+        mesa.cliente.get(f"/v1/entidades/{_cnj(i)}").json()["confianca"]["idade_dias"]
+        for i in (1, 2)
+    ]
+    assert idades[0] > 365 and idades[1] < 1
+
+
 def _arquivos(mesa: Mesa) -> dict[str, dict[str, Any]]:
     r = mesa.cliente.get(f"/v1/entidades/{CNJ}/arquivos").json()
     return {a["id"]: a for a in r["arquivos"]}

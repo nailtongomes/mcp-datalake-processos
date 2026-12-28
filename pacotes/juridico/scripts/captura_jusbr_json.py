@@ -57,7 +57,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 12
+VERSAO = 14
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -301,7 +301,8 @@ def _capa(dp):
         "comarca": comarca,
         "grau": _ou_nada(dp.get("grau")),
         "data_distribuicao": _data(dp.get("data_ajuizamento")),
-        "valor_causa": float(valor) if isinstance(valor, int | float) else None,
+        # Há origem que guarda em precisão simples: 42939.42 chega como 42939.421875.
+        "valor_causa": round(float(valor), 2) if isinstance(valor, int | float) else None,
         "partes": sorted(
             (_parte(p) for p in dp.get("partes") or [] if _texto(p.get("nome"))),
             key=lambda p: (p["polo"], p["nome"]),
@@ -444,7 +445,9 @@ def _publicacoes(numero, itens, tribunal=None):
 # --- Texto da petição inicial (igual em autos_peticao_inicial e captura_jusbr_json) ---
 _GUARDADO = (30_000, 20_000)  # início e fim: 50 mil caracteres bastam para ler a peça (D-151)
 _VALOR = re.compile(r"R\$\s*([\d.]{1,15},\d{2})")
-_CAUSA = re.compile(r"valor\s+da\s+causa|d[aá]-se\s+[aà]\s+causa|atribui-se\s+[aà]\s+causa", re.I)
+_DA_SE = re.compile(r"(?:d[aá]|atribui)-se\s+[aà]\s+(?:presente\s+)?causa", re.I)
+_CAUSA = re.compile(r"valor\s+da\s+causa", re.I)
+_OUTRA_FRASE = re.compile(r"\.\s|\bcondena[cç][aã]o\b", re.I)
 _OAB_TEXTO = re.compile(
     r"OAB\s*[/-]?\s*([A-Z]{2})\s*[-–]?\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)"
     r"|OAB\s*(?:N[.º°O]*\s*)?(\d[\d.]{2,9}\d)\s*[/-]\s*([A-Z]{2})\b"
@@ -543,11 +546,18 @@ def _sem_ruido(texto):
 
 
 def _valor_causa(texto):
+    """A frase que declara o valor ("dá-se à causa"). Só sem ela, "valor da causa", que também
+    aparece em jurisprudência citada: ali o valor tem de estar na mesma frase."""
     corrido = " ".join(texto.split())
     achado = None
-    for m in _CAUSA.finditer(corrido):
+    for m in _DA_SE.finditer(corrido):
         if v := _VALOR.search(corrido, m.end(), m.end() + 200):
             achado = v.group(1)
+    if achado is None:
+        for m in _CAUSA.finditer(corrido):
+            v = _VALOR.search(corrido, m.end(), m.end() + 200)
+            if v and not _OUTRA_FRASE.search(corrido, m.end(), v.start()):
+                achado = v.group(1)
     if achado is None:
         return None
     return float(achado.replace(".", "").replace(",", "."))
@@ -900,6 +910,9 @@ def _pdpj(itens):
         (_ultimo(distribuicao.get("orgaoJulgador")).get("jurisdicao") or {}).get("descricao")
     )
     partes = next((t["partes"] for t in tramitacoes if t.get("partes")), [])
+    # No recurso o Jus.br costuma mandar 0.0: vale o da outra tramitação, que é o da causa.
+    valores = [t.get("valorAcao") for t in (atual, *tramitacoes)]
+    valor = next((v for v in valores if v), valores[0])
     if classe and orgao and partes:
         dp = {
             "numero_processo": numero,
@@ -910,7 +923,7 @@ def _pdpj(itens):
             "comarca": comarca or None,
             "grau": _grau(atual),
             "data_ajuizamento": atual.get("dataHoraAjuizamento"),
-            "valor_acao": atual.get("valorAcao"),
+            "valor_acao": valor,
             "partes": [_parte_pdpj(p) for p in partes if isinstance(p, dict)],
             # A resposta não diz quando foi consultada: o andamento mais recente é a melhor data
             # da "foto" que existe nela (D-22).

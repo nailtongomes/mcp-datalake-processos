@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import logging
 import time
 from collections import Counter
@@ -26,6 +27,7 @@ from ..conhecimento import GERAL, Carteira
 from ..db import Database
 from ..schema import compartilhamentos, conexoes, visoes
 from ..telemetria import VENCE_EM_DIAS
+from ..verificacao import interno
 from .mensagens import parecido
 
 bearer = Depends(HTTPBearer(auto_error=False))
@@ -575,8 +577,8 @@ def _de_consulta(dep: Dependant) -> list[str]:
 
 
 def _recusar_desconhecidos(request: Request) -> None:
-    """Filtro com o nome errado, ignorado em silêncio, devolvia ao cliente a carteira inteira
-    como se fosse a resposta (D-142)."""
+    """Filtro com o nome errado, ignorado em silêncio, devolvia a base inteira como se fosse a
+    resposta (D-142), também à equipe (D-285)."""
     rota = request.scope["route"]
     aceitos = list(dict.fromkeys(_de_consulta(rota.dependant)))
     if sobram := [a for a in request.query_params if a not in aceitos]:
@@ -587,8 +589,20 @@ def _recusar_desconhecidos(request: Request) -> None:
         raise HTTPException(422, f"{'; '.join(trechos)}. Aceitos: {', '.join(aceitos) or 'nenhum'}")
 
 
+def pela_cloudflare(scope: Any) -> str:
+    """O endereço de quem chamou, como a Cloudflare disse. Vazio, se ela não está no caminho."""
+    dito = dict(scope["headers"]).get(b"cf-connecting-ip", b"").decode("latin-1").strip()
+    try:
+        return str(ipaddress.ip_address(dito))
+    except ValueError:
+        return ""
+
+
 def ip_de(scope: Any) -> str:
-    return str((scope.get("client") or ("?",))[0])
+    """O endereço de quem chama. Se chega um da rede interna, é o do túnel ou o do proxy, e vale o
+    que a Cloudflare disse (D-286). De fora, o cabeçalho não conta: qualquer um o escreve."""
+    ip = str((scope.get("client") or ("?",))[0])
+    return (pela_cloudflare(scope) or ip) if interno(ip) else ip
 
 
 def token_de(scope: Any) -> str:
@@ -631,9 +645,7 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
                 raise HTTPException(403, f"fora do acesso deste agente, que pode: {pode}")
         elif ident.papel not in autorizados:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
-        nomes = request.query_params.keys() if request.method == "GET" else ()
-        # Da equipe, só os nomes antigos do cursor: ignorados, o robô relia a página 1 (D-239).
-        if nomes and (ident.escopo is not None or {"inicio", "antes_de"} & set(nomes)):
+        if request.method == "GET" and request.query_params:
             _recusar_desconhecidos(request)
         return ident
 

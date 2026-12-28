@@ -12,7 +12,7 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, estados, prazos
@@ -43,26 +43,23 @@ LISTAS = {
 # --- Confiança ------------------------------------------------------------------------------
 
 
-def instante_captura() -> Any:
-    """Quando o tribunal foi visto pela última vez. Acervo antigo (``historico``) conta pela data
-    dele: subir hoje um arquivo de 2020 não deixa a ficha em dia."""
+def captura_que_conta() -> tuple[Any, ...]:
+    """As capturas que dizem que o tribunal foi visto. Quando, está em ``brutos.visto_em``: subir
+    hoje um arquivo de 2020 não deixa a ficha em dia (D-279)."""
     b = brutos.c
-    return func.max(
-        case(
-            (b.historico == 1, func.coalesce(b.capturado_em, b.ultimo_recebimento)),
-            else_=b.ultimo_recebimento,
-        )
+    return (
+        b.fonte.not_in((FONTE_DESCOBERTA, FONTE_USUARIO)),
+        b.tipo.not_in(SEM_CAPTURA),
+        b.estado.in_(estados.TRATADOS),
     )
 
 
 async def ultimas_capturas(conn: AsyncConnection, nomes: list[str]) -> dict[str, float]:
     linhas = await conn.execute(
-        select(brutos.c.entidade, instante_captura().label("u"))
+        select(brutos.c.entidade, func.max(brutos.c.visto_em).label("u"))
         .where(
             brutos.c.entidade.in_(nomes),
-            brutos.c.fonte.not_in((FONTE_DESCOBERTA, FONTE_USUARIO)),
-            brutos.c.tipo.not_in(SEM_CAPTURA),
-            brutos.c.estado.in_(estados.TRATADOS),
+            *captura_que_conta(),
         )
         .group_by(brutos.c.entidade)
     )

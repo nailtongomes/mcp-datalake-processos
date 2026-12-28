@@ -656,6 +656,8 @@ def _indicadores(
             for regra in cfg.regras:
                 if regra.indicador in feitos or (regra.em and nome_lista not in regra.em):
                     continue
+                if nome_lista in cfg.apoio and not regra.em:
+                    continue
                 if tipo and regra.ignorar_tipo is not None and regra.ignorar_tipo.search(tipo):
                     continue
                 m = _procurar(regra, forma, inicio, leitura, numeros or set())
@@ -683,6 +685,7 @@ def _indicadores(
                 achados.setdefault(regra.indicador, []).append(achado)
     saida: dict[str, dict[str, Any]] = {}
     for nome, lista in sorted(achados.items()):
+        lista = [a for a in lista if a["lista"] not in cfg.apoio] or lista
         # Mais recente primeiro (empate: regra de cima); com "ordem", a regra de cima manda.
         lista.sort(key=lambda a: (a["data"] or "", -a["_ordem"]), reverse=True)
         if cfg.escolha.get(nome) == "ordem":
@@ -1282,7 +1285,7 @@ def _consolidar(
             ):
                 continue
             for valor, data in _valores_de(r, campo):
-                if not _vazio(valor):
+                if not _vazio(valor) and (valor != 0 or nome not in bib.zero_e_falta):
                     candidatos.setdefault(nome, []).append(
                         _Candidato(
                             valor,
@@ -1480,7 +1483,9 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
     if bib.marcos is not None:
         fontes_texto[bib.marcos.lista] = (bib.marcos.texto, bib.marcos.data)
     if bib.indicadores is not None:
-        fontes_texto.update(bib.indicadores.listas)
+        fontes_texto.update(
+            {n: x for n, x in bib.indicadores.listas.items() if n not in bib.indicadores.apoio}
+        )
     ultimos = {}
     for nome, (campo_texto, campo_data) in fontes_texto.items():
         if u := _ultimo(listas.get(nome, []), campo_texto, campo_data):
