@@ -577,3 +577,17 @@ def test_desfeita_no_painel_pode_ir_de_novo(mesa: Mesa) -> None:
     r = mesa.cliente.post(f"/v1/envios/{e['codigo']}/desfazer", json={"aplicar": True})
     assert r.json()["restam"] == 0 and mesa.ficha(1) == {}
     assert "1 captura(s)" in mesa.rodar("enviar", "--confirmado") and mesa.ficha(1)
+
+
+def test_o_que_ja_foi_descartado_avisa_quem_manda_de_outra_pasta(mesa: Mesa) -> None:
+    """D-275: sem isso, o programa diria "enviado" de um arquivo que não entrou."""
+    (mesa.pasta / f"{_cnj(1)}.html").write_text("<html><h2>Receita de bolo</h2><p>ovos</p></html>")
+    mesa.rodar("olhar")
+    mesa.corrigir("g1", como="captura", fonte="tjxx-outro")
+    mesa.rodar("enviar", "--confirmado")
+    [g] = mesa.cliente.get("/v1/grupos").json()["grupos"]
+    motivo = {"motivo": "arquivo errado"}
+    assert mesa.cliente.post(f"/v1/grupos/{g['id']}/descartar", json=motivo).is_success
+    (mesa.pasta / ".datalake/enviados.jsonl").unlink()  # outra pasta não sabe o que esta mandou
+    r = mesa.rodar("enviar", "--confirmado")
+    assert "recusado:" in r and "já veio e foi descartado: arquivo errado" in r

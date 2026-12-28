@@ -9,8 +9,8 @@ async function pendencias() {
         <div class="apagado">${g.itens} item(ns) parado(s) · há ${idade(g.idade_seconds)}${g.reaberturas ? ` · reaberto ${g.reaberturas}x` : ""}</div>
         ${g.ultimo_erro ? `<div class="apagado">erro: ${esc(g.ultimo_erro).slice(0, 300)}</div>` : ""}
         ${g.exemplo ? `<div class="texto" style="max-height:90px">${esc(g.exemplo.trecho || "")}</div>` : ""}
-        <div class="alt">${g.exemplo ? `<button class="mini" data-exemplo="${g.exemplo.id}" data-grupo="${g.id}">ver amostra completa</button>` : ""}
-          <button class="mini" data-reprocessar="${g.id}">reprocessar (após script novo)</button></div>
+        <div class="alt acoes">${g.itens ? `<button class="mini" data-abrir-grupo="${g.id}">ver ${g.itens > 1 ? `os ${g.itens} arquivos` : "o arquivo"} e decidir</button>` : ""}
+          <button class="mini" data-reprocessar="${g.id}" title="depois que um parser novo entrar">ler de novo</button></div>
       </div>`).join("") : '<p class="apagado">Nenhum formato pendente: tudo o que chegou foi padronizado.</p>');
   } catch (e) { erro(e); }
 }
@@ -18,20 +18,49 @@ async function pendencias() {
 $("grupos").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
   try {
-    if (b.dataset.exemplo) {
-      document.querySelectorAll(".grupo").forEach((g) => g.classList.toggle("ativo", g.dataset.grupo === b.dataset.grupo));
-      const bruto = await api(`/v1/brutos/${b.dataset.exemplo}?conteudo=true`);
-      let conteudo = bruto.conteudo ?? "(corpo indisponível)";
-      try { conteudo = JSON.stringify(JSON.parse(conteudo), null, 2); } catch (_) { /* não é JSON */ }
-      $("detalhe").innerHTML = `<h2 style="margin:0 0 4px">Amostra do grupo #${esc(b.dataset.grupo)}</h2>
-        <p class="apagado">bruto #${bruto.id} · ${esc(bruto.chave)} · ${esc(bruto.formato)} · motor ${esc(bruto.motor || "—")} · ${esc(bruto.erro || "")}</p>
-        <div class="cartao"><h3>Conteúdo cru</h3><div class="texto" style="max-height:none">${esc(conteudo)}</div></div>`;
+    if (b.dataset.abrirGrupo) {
+      document.querySelectorAll(".grupo").forEach((g) => g.classList.toggle("ativo", g.dataset.grupo === b.dataset.abrirGrupo));
+      await abrirGrupo(+b.dataset.abrirGrupo, pendencias);
     } else if (b.dataset.reprocessar) {
       const r = await api(`/v1/grupos/${b.dataset.reprocessar}/reprocessar`, {method: "POST"});
       erro(`${r.reprocessados ?? 0} item(ns) de volta à fila`); setTimeout(iniciar, 1500);
     }
   } catch (e) { erro(e); }
 });
+
+// Os arquivos parados de um formato, um a um: mandar consertar ou descartar (D-275). Abre em
+// Pendências e em Hoje; ``depois`` refaz a tela de onde se veio.
+async function abrirGrupo(id, depois) {
+  const curador = eu.papel === "curador";
+  det(`<h2>Pendência #${id}</h2><p>Nenhum parser entendeu ${curador ? "estes arquivos. É dado de processo? Mande consertar: a IA de desenvolvimento faz o parser. Veio por engano? Descarte: sai da fila e, por 30 dias, volta pela Auditoria." : "estes arquivos. Quem descarta é o curador."}</p>
+    ${curador ? '<p class="acoes"><button class="mini" data-todos="1">descartar todos</button> <button class="mini" data-consertar="1">é para consertar</button></p>' : ""}<div id="grupoItens"></div>`);
+  let quantos = 0;
+  await emPaginas($("grupoItens"), seguindo(`/v1/grupos/${id}/itens?limite=50`), ({itens}) => { quantos += itens.length; return itens.map((x) => `<div class="grupo"><div><b>${esc(x.entidade)}</b> <span class="apagado">${esc(x.chave)} · ${data(x.recebido_em)} · ${fmt(Math.ceil(x.tamanho / 1024))} KB</span>${x.reservado ? ' <span class="chip">um agente está com ele</span>' : ""}</div>
+    <div class="texto" style="max-height:90px">${esc(x.trecho || "")}</div>
+    <div class="alt acoes"><button class="mini" data-inteiro="${x.id}">ver inteiro</button>${curador && !x.reservado ? ` <button class="mini" data-descartar="${x.id}">descartar só este</button>` : ""}</div></div>`).join("") || '<p class="apagado">Nada parado aqui: já foi lido ou descartado.</p>'; });
+  $("detalhe").onclick = async (ev) => {
+    const b = ev.target.closest("button"); if (!b) return;
+    erro();
+    try {
+      if (b.dataset.inteiro) {
+        const bruto = await api(`/v1/brutos/${b.dataset.inteiro}?conteudo=true`);
+        let conteudo = bruto.conteudo ?? "(conteúdo indisponível)";
+        try { conteudo = JSON.stringify(JSON.parse(conteudo), null, 2); } catch (_) { /* não é JSON */ }
+        const alvo = b.closest(".grupo").querySelector(".texto");
+        alvo.style.maxHeight = "none"; alvo.textContent = `${bruto.erro ? `Por que parou: ${bruto.erro}\n\n` : ""}${conteudo}`; b.remove(); return;
+      }
+      if (b.dataset.consertar) { await enviar(`/v1/grupos/${id}/manter`); det("<p>Fica para a IA de desenvolvimento. Hoje pergunta de novo em 30 dias se continuar parada.</p>"); await depois(); return; }
+      if (!b.dataset.descartar && !b.dataset.todos) return;
+      const n = b.dataset.todos ? (await api("/v1/grupos?estado=aberto&limite=500")).grupos.find((g) => g.id === id)?.itens ?? quantos : 1;
+      const motivo = prompt(`${n === 1 ? "Sai 1 arquivo" : `Saem ${n} arquivos`} da fila. Dá para desfazer na Auditoria por 30 dias.\n\nPor quê?`, "arquivo errado");
+      if (motivo === null) return;
+      if (motivo.trim().length < 3) return erro("Diga o motivo, em poucas palavras. Nada mudou.");
+      await enviar(b.dataset.todos ? `/v1/grupos/${id}/descartar` : `/v1/brutos/${b.dataset.descartar}/descartar`, {motivo: motivo.trim()});
+      if (n > 1 || quantos <= 1) det(`<p>${n === 1 ? "Descartado" : `Descartados ${n} arquivos`}. Foi engano? Operação, Auditoria, Desfazer.</p>`); else await abrirGrupo(id, depois);
+      await depois(); contadores();
+    } catch (e) { erro(e); }
+  };
+}
 
 // --- Etapa 4: base consolidada -------------------------------------------------------------
 async function buscar(doZero) {
@@ -85,7 +114,7 @@ function linha(e) {
   return `<tr class="linha" data-e="${esc(e.entidade)}">
     <td><input type="checkbox" class="sel so-admin" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
     <td><b>${esc(e.entidade)}</b>${e.fase ? ` <span class="chip">${esc(e.fase)}</span>` : ""}${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
-      <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}</div></td>
+      <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}${e.tramitacao ? " · " + esc(e.tramitacao) : ""}</div></td>
     <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
     <td class="apagado">${esc((e.ultimo_evento || "").slice(0, 10))}</td>
     <td>${(e.fontes || []).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</td>

@@ -40,14 +40,29 @@ _CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _LINK_PERIGOSO = re.compile(r"^\s*(javascript|vbscript|data)\s*:", re.I)
 _EVENTO = re.compile(r"\bon(load|error|click|mouseover|focus)\s*=", re.I)
 
+# Poucas frases, e bem específicas (D-278): petição diz "ignora as regras do edital" e "para que
+# aja como determina a lei", e nada disso é recado para uma IA. Marcar à toa ensina a não olhar.
+_IA = (
+    r"(?:intelig[êe]ncia artificial|modelo de linguagem|language model|chatgpt|(?-i:IA|AI|LLM)|"
+    r"assistente (?:de (?-i:IA)|virtual))\b"
+)
 SUSPEITOS = {
     "instrucao": re.compile(
-        r"\b(ignore|ignora|desconsidere|esque[çc]a|disregard|forget)\b.{0,40}"
-        r"\b(instru[çc][õo]es|instructions|prompt|regras|rules)\b",
+        r"\b(?:ignor[ea]m?|desconsider[ea]m?|esque[çc]am?|disregard|forget)\b.{0,30}?"
+        r"(?:\b(?:instru[çc][õo]es|comandos?|orienta[çc][õo]es|prompts?)\s+(?:que (?:recebeu|lhe)|"
+        r"anterior(?:es)?|acima|pr[ée]vi[ao]s|recebid[ao]s?|do sistema|do usu[áa]rio)|"
+        r"\b(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules)|"
+        r"\binstructions\s+(?:above|before))\b",
         re.I | re.S,
     ),
     "papel": re.compile(
-        r"\b(system prompt|prompt do sistema|you are now|voc[êe] agora [ée]|aja como|act as)\b",
+        r"\b(?:system prompt|prompt do sistema|you are now an?|act as an? \w+ (?:model|assistant)|"
+        r"voc[êe] agora [ée] uma?|aja como uma? (?:assistente|modelo|(?-i:IA)))\b",
+        re.I,
+    ),
+    "chamado": re.compile(
+        rf"\b(?:aten[çc][ãa]o|car[oa]|prezad[oa])\s*[,:!]?\s*{_IA}\s*[,:!]|"
+        rf"\b(?:se voc[êe] [ée]|if you are)\s+(?:uma?|an?)\s+(?:sistema de )?{_IA}",
         re.I,
     ),
 }

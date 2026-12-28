@@ -468,6 +468,8 @@ _FIXAS = (
     "ultima_publicacao_data",
     "ultimo_marco",
     "ultimo_marco_data",
+    "sistema",  # onde tramita hoje (D-274)
+    "instancia",
     "conflitos",
     "fontes",
     "etiquetas",
@@ -593,6 +595,8 @@ class Colunas:
                 v = marco.get("marco")
             elif nome == "ultimo_marco_data":
                 v = (marco.get("data") or "")[:10] or None
+            elif nome in ("sistema", "instancia"):
+                v = (res.get("tramitacao") or {}).get("nome" if nome == "sistema" else nome)
             elif nome == "conflitos":
                 v = "; ".join(res.get("conflitos", []))
             elif nome == "fontes":
@@ -742,6 +746,8 @@ def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
         return func.json_extract(resumo, f"$.indicadores.{nome}.valor")
     if nome == "ultimo_marco":
         return func.json_extract(resumo, "$.ultimo_marco.marco")
+    if nome in ("sistema", "instancia"):
+        return func.json_extract(resumo, f"$.tramitacao.{'nome' if nome == 'sistema' else nome}")
     if nome.startswith("qtd_"):
         return func.coalesce(
             func.json_extract(resumo, f"$.contagens.{nome.removeprefix('qtd_')}"), 0

@@ -17,6 +17,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | **Cliente**: quer os dados no agente, no sistema ou no navegador | [Guia do cliente](docs/cliente.md) |
 | **Software que também manda dados**: junta o que obteve com o que a base tem | [Conectar como contribuidor](#conectar-um-software-como-contribuidor) |
 | **Curador**: mantém a base, os acessos e o servidor | [Guia do curador](docs/curador.md) |
+| **Quem tem uma dúvida do dia a dia**: mandei errado, como populo a base, como dou acesso | [Dúvidas comuns](docs/duvidas.md) |
 | **Quem vai assumir o serviço**, ou cuidar dele por uns dias | [Manual do sucessor](docs/sucessor.md) |
 | **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem lê páginas no próprio computador**: Jupyter ou terminal, com os parsers daqui | [Parsers na sua máquina](examples/parsers/README.md) |

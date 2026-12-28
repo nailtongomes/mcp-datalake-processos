@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ast
 import time
-import unicodedata
 from typing import Any
 
 from sqlalchemy import func, select
@@ -17,27 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from .biblioteca import Biblioteca
 from .pipeline import NaoEncontrado
 from .schema import brutos
+from .tramitacao import NOMES, codigo
 
-NOMES = {
-    "pje": "PJe",
-    "eproc": "eproc",
-    "jusbr": "Jus.br (PDPJ)",
-    "djen": "DJEN",
-    "datajud": "DataJud",
-    "esaj": "e-SAJ",
-    "projudi": "Projudi",
-    "portal": "portal próprio",
-}
-APELIDOS = {"pdpj": "jusbr", "cnj": "jusbr", "saj": "esaj", "pjetr": "pje", "comunica": "djen"}
 DIAS = 7
-
-
-def codigo(texto: str) -> str:
-    """``Jus.br`` e ``PDPJ`` são ``jusbr``; ``tjrn-1g-pje`` é ``pje``."""
-    fim = texto.strip().lower().split("-")[-1] if texto.count("-") >= 2 else texto.lower()
-    sem = unicodedata.normalize("NFKD", fim).encode("ascii", "ignore").decode()
-    limpo = "".join(c for c in sem if c.isalnum())
-    return APELIDOS.get(limpo, limpo)
 
 
 def _descricao(fonte: str) -> str:

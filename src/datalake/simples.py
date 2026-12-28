@@ -54,6 +54,8 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
     return {
         "numero": nota["entidade"],
         "dados": {k: v["valor"] for k, v in campos.items() if k != "numero"},
+        # Em que sistema e instância ele está hoje, e com que certeza (D-274).
+        "tramitacao": c.get("tramitacao"),
         "partes": [_parte(p) for p in listas.get("partes", [])],
         "indicadores": {
             nome: _so(i, valor="valor", data="data") for nome, i in c.get("indicadores", {}).items()

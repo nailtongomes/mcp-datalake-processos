@@ -28,7 +28,7 @@ from .chaves import (
     parse_chave,
     problema_cnj,
 )
-from .conhecimento import EXTERNO, atualizar_entidade, em_segredo, etiquetar
+from .conhecimento import EXTERNO, atualizar_entidade, em_segredo, etiquetar, retirados_de
 from .consolidacao import _unir_lista, identidade
 from .db import Database, disco_cheio
 from .erros import Conflito as Conflito
@@ -478,8 +478,7 @@ async def _publicar(
                 historico_em=em,
                 silencioso=all(b.envio and not de_contribuicao(b.envio) for b, _ in novas),
             )
-            tipos = {f.tipo for _, r in novas for f in r.fragmentos or []}
-            if not historico and "acesso" in tipos:
+            if not historico:
                 await pedidos.reavaliar_rotas(conn, bib, novas[0][0].entidade)
         for bruto, r in parte:
             await _encerrar(conn, bruto, r, bib, agora)
@@ -1164,6 +1163,9 @@ class Pipeline:
                 if isinstance(p, str):
                     resultados.append({"chave": entrada.chave, "status": "recusado", "erro": p})
                     continue
+                if fora := (await retirados_de(conn, [p.chave.entidade])).get(p.chave.entidade):
+                    resultados.append({"chave": p.chave.texto, "status": "recusado", "erro": fora})
+                    continue
                 tipo = p.chave.tipo
                 schema = self.biblioteca.schemas.get(tipo)
                 if schema is None:
@@ -1255,7 +1257,7 @@ class Pipeline:
                     quem=quem,
                     acao="descartar",
                     alvo=alvo,
-                    detalhes={"motivo": motivo, "ids": ids},
+                    detalhes={"motivo": motivo, "ids": ids, "volta": True},
                 )
             )
             return len(ids)

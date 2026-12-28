@@ -39,6 +39,7 @@ from .pedidos import EM_ABERTO
 from .schema import (
     COM_CONFLITO,
     COM_SUGESTAO,
+    auditoria,
     compartilhamentos,
     entidades,
     etiquetas,
@@ -335,6 +336,10 @@ def _item(
     }
 
 
+def _sem_data(grupo: Any) -> dict[str, Any]:
+    return {k: v for k, v in grupo._mapping.items() if k != "primeiro_visto"}
+
+
 def _das_trocas(feitas: list[dict[str, Any]], agora: float) -> list[dict[str, Any]]:
     """O que o vigia achou nas trocas de parser (D-183) e o que entrou sem esperar ninguém."""
     itens = []
@@ -556,11 +561,34 @@ async def hoje(
     g = grupos.c
     formatos = (
         await conn.execute(
-            select(g.id, g.fonte, g.tipo, g.motivo)
+            select(g.id, g.fonte, g.tipo, g.motivo, g.primeiro_visto)
             .where(g.estado == "aberto")
             .order_by(g.ultimo_visto.desc())
         )
     ).all()
+    # Parada há um mês, quem decide é a pessoa: conserta ou descarta (D-275).
+    if velhos := [x for x in formatos if x.primeiro_visto < agora - 30 * DIA]:
+        a = auditoria.c
+        ficam = set(
+            await conn.scalars(
+                select(a.alvo).where(a.acao == "manter_pendencia", a.quando > agora - 30 * DIA)
+            )
+        )
+        velhos = [x for x in velhos if f"grupo:{x.id}" not in ficam]
+    if velhos:
+        formatos = [x for x in formatos if x not in velhos]
+        itens.append(
+            _item(
+                "formatos_parados",
+                2,
+                "Capturas paradas há mais de 30 dias: consertar ou descartar?",
+                len(velhos),
+                [_sem_data(r) for r in velhos],
+                "decidir_pendencia",
+                {"grupo_id": velhos[0].id, "acao": "descartar"},
+                decide="curador",
+            )
+        )
     if formatos:
         itens.append(
             _item(
@@ -568,7 +596,7 @@ async def hoje(
                 2,
                 "Formatos de captura que nenhum script entendeu",
                 len(formatos),
-                [dict(r._mapping) for r in formatos],
+                [_sem_data(r) for r in formatos],
                 "preparar_reparo",
                 {"grupo_id": formatos[0].id},
             )

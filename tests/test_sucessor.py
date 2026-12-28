@@ -454,10 +454,12 @@ ROTAS = {
         DELETE /v1/vigias/{codigo}  POST /v1/vigias/{codigo}/decidir  PUT /v1/webhook
         POST /v1/entidades/{entidade}/reanalisar  POST /v1/reanalises:lote
         POST /v1/reanalises/em-espera  POST /v1/grupos/{grupo_id}/reprocessar
+        POST /v1/grupos/{grupo_id}/manter
         POST /v1/grupos/{grupo_id}/descartar  POST /v1/brutos/{bruto_id}/descartar
         PUT /v1/modelo  POST /v1/trabalhos  POST /v1/trabalhos/{nome}/respostas
     """,
     "sem_volta": """
+        POST /v1/brutos/{bruto_id}/tirar  POST /v1/entidades/{entidade}/retirar
         POST /v1/envios/{codigo}/desfazer  POST /v1/contribuicoes/{codigo}/desfazer
         DELETE /v1/anotacoes/{anotacao_id}  DELETE /v1/contatos/{contato_id}
         DELETE /v1/pessoas/{chave}/contatos  DELETE /v1/modelo  DELETE /v1/webhook

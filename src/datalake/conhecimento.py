@@ -18,6 +18,7 @@ from .biblioteca import Biblioteca
 from .classificacao import INDICADOR, campos_aceitos, valores_de_indicador
 from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
 from .db import Database, inserir
+from .erros import Conflito
 from .schema import (
     acessos,
     anotacoes,
@@ -27,6 +28,7 @@ from .schema import (
     etiquetas,
     limpos,
     resolucoes,
+    retirados,
     visoes,
 )
 
@@ -419,6 +421,22 @@ async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
 # --- Etiquetas e visões -----------------------------------------------------------------------
 
 
+async def retirados_de(conn: AsyncConnection, nomes: Iterable[str]) -> dict[str, str]:
+    """Os que saíram da base a pedido (D-276) e o que dizer a quem os manda de novo."""
+    lista, saida = sorted(set(nomes)), dict[str, str]()
+    for i in range(0, len(lista), 500):
+        achados = select(retirados.c.entidade, retirados.c.quando).where(
+            retirados.c.entidade.in_(lista[i : i + 500])
+        )
+        for r in await conn.execute(achados):
+            dia = time.strftime("%d/%m/%Y", time.localtime(r.quando))
+            saida[r.entidade] = (
+                f"{r.entidade} foi retirado da base a pedido em {dia} e não entra de novo. "
+                "Só o curador libera, na Auditoria. Não tente outra vez"
+            )
+    return saida
+
+
 async def etiquetar(
     conn: AsyncConnection,
     entidades_alvo: Iterable[str],
@@ -431,6 +449,10 @@ async def etiquetar(
     rotulos = sorted({normalizar_etiqueta(e) for e in etiquetas_alvo})
     if not alvo or not rotulos:
         return 0
+    if fora := await retirados_de(conn, alvo):
+        alvo = [e for e in alvo if e not in fora]
+        if not alvo:
+            return 0
     agora = time.time() if em is None else em
     linhas = [
         {"entidade": e, "etiqueta": r, "autor": autor, "criado_em": agora}
@@ -579,6 +601,8 @@ async def anotar(
     """Grava anotações; a do mesmo (entidade, campo, fonte, documento) com outro valor aposenta
     a anterior (fica no histórico); com o mesmo valor, nada muda. Reconsolida as entidades."""
     agora = time.time()
+    if fora := await retirados_de(conn, (i["entidade"] for i in itens)):
+        raise Conflito(next(iter(fora.values())))
     novas = iguais = 0
     tocadas: set[str] = set()
     for item in itens:

@@ -17,6 +17,7 @@ from .. import conhecimento, consultas, depara, modelos
 from ..analises import Filtro
 from ..biblioteca import Biblioteca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
+from ..ficha import trecho_suspeito
 from ..ingestao import Entrada, ingerir
 from ..pedidos import INICIAL, peca_do_arquivo
 from ..pipeline import NaoEncontrado
@@ -306,6 +307,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         if guardado is None:
             raise NaoEncontrado("este arquivo está na ficha sem o texto: abra em baixar")
         texto = guardado.pop("texto")
+        estranho = trecho_suspeito(texto)
         total, proximo = len(texto), None
         if inicio is not None:
             texto = texto[inicio : inicio + PEDACO]
@@ -323,6 +325,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
             "caracteres": total,
             "recortado": not inteiro and total > PEDACO,
             "proximo": proximo,
+            "atencao": estranho and f"parece recado para uma IA, mas pode não ser: {estranho}",
             "texto": texto,
         }
 

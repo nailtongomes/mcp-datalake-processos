@@ -8,14 +8,15 @@ from typing import Any, Literal
 from fastapi import FastAPI, Query
 from sqlalchemy import func, select
 
-from ... import consultas, estados, propostas, sinais, sistemas
+from ... import consultas, estados, propostas, retirada, sinais, sistemas
+from ...chaves import normalizar_entidade
 from ...pipeline import NaoEncontrado
 from ...reparo import LIMPEZA
 from ...schema import propostas as tabela_propostas
 from ...schema import scripts
 from ...schema import sinais as tabela_sinais
 from ..auth import Identidade
-from ..entradas import Continuar, DescarteIn
+from ..entradas import Continuar, DescarteIn, RetiradaIn
 from .apoio import Contexto, auditar
 
 
@@ -134,6 +135,54 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         teto = min(limite, 50) if ident.papel == "supervisor" else limite
         async with servicos.db.leitura() as conn:
             return await consultas.listar_grupos(conn, estado, teto, depois_de)
+
+    @app.get("/v1/grupos/{grupo_id}/itens", tags=["pendências"])
+    async def itens_do_grupo(
+        grupo_id: int,
+        limite: int = Query(50, ge=1, le=200),
+        depois_de: Continuar = 0,
+        _: Identidade = ia,
+    ) -> dict[str, Any]:
+        """Cada captura parada do grupo: ele junta as parecidas, e só uma pode ser a errada."""
+        async with servicos.db.leitura() as conn:
+            return await consultas.itens_do_grupo(conn, grupo_id, limite, depois_de)
+
+    @app.post("/v1/grupos/{grupo_id}/manter", tags=["pendências"])
+    async def manter_grupo(grupo_id: int, ident: Identidade = curador) -> dict[str, Any]:
+        """Fica para consertar: "O que fazer hoje" só volta a perguntar daqui a 30 dias."""
+        async with servicos.db.leitura() as conn:
+            if await consultas.grupo_fechado(conn, grupo_id):
+                raise NaoEncontrado("não há pendência aberta com este número")
+        await auditar(servicos, ident, "manter_pendencia", f"grupo:{grupo_id}")
+        return {"grupo_id": grupo_id, "pergunta_de_novo_em_dias": 30}
+
+    @app.post("/v1/brutos/{bruto_id}/tirar", tags=["pendências"])
+    async def tirar_arquivo(
+        bruto_id: int, corpo: RetiradaIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Tira da ficha um arquivo que entrou por engano, com tudo o que ele trouxe, e refaz a
+        ficha com o resto. Sem ``aplicar``, só diz o que sairia. Não tem volta: para tê-lo de novo,
+        mande o arquivo outra vez. Remessa inteira se desfaz em ``/v1/envios``."""
+        return await retirada.tirar_arquivo(
+            *(servicos.db, servicos.biblioteca, servicos.executor, bruto_id),
+            motivo=corpo.motivo.strip(),
+            autor=ident.impressao,
+            aplicar=corpo.aplicar,
+        )
+
+    @app.post("/v1/entidades/{entidade}/retirar", tags=["pendências"])
+    async def retirar_processo(
+        entidade: str, corpo: RetiradaIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Apaga o processo e tudo o que é dele, a pedido de alguém, e guarda o número para que
+        ninguém o traga de volta. Sem ``aplicar``, só diz o que sairia. Os dados não voltam; o
+        número se libera na Auditoria."""
+        return await retirada.retirar(
+            *(servicos.db, servicos.biblioteca, normalizar_entidade(entidade)),
+            motivo=corpo.motivo.strip(),
+            autor=ident.impressao,
+            aplicar=corpo.aplicar,
+        )
 
     @app.post("/v1/grupos/{grupo_id}/reservar", tags=["pendências"])
     async def reservar(

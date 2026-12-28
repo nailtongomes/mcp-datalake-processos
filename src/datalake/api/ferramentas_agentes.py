@@ -20,6 +20,7 @@ from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, proble
 from ..eficiencia import BOLAS
 from ..entender import Pecas, escolha, lista_de_numeros
 from ..ficha import MARCA_SUSPEITO, linha_da_audiencia, linhas_do_caso, suspeito
+from ..tramitacao import em_palavras
 from .classificador import Leitura
 from .declaracao import VISIVEIS, com_dados, declarar, objeto, onde_esta
 from .entradas import RelacaoDita
@@ -110,6 +111,8 @@ def _resumo(i: dict[str, Any]) -> str:
         partes.append("partes: " + ", ".join(nomes[:6]))
     if fase := i["indicadores"].get("fase"):
         partes.append(f"fase: {fase['valor']}")
+    if onde := i.get("tramitacao"):
+        partes.append(f"tramita em: {em_palavras(onde)}")
     if marco := i.get("ultimo_marco"):
         partes.append(f"último marco: {marco['marco']} em {str(marco['data'])[:10]}")
     for u in list(i["ultimos"].values())[:1]:

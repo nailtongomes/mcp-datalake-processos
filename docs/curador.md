@@ -1,7 +1,7 @@
 # Guia do curador
 
-Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor. Está assumindo agora, ou errou algo? Veja
-o [manual do sucessor](sucessor.md).
+Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor. Quer só o passo a passo de uma tarefa?
+**Operação › Como fazer**, no painel, ou [dúvidas comuns](duvidas.md). Está assumindo agora? Veja o [manual do sucessor](sucessor.md).
 
 ## O dia
 
@@ -16,7 +16,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Processo de controle mudou | A página da fonte pode ter mudado | Ver o que sumiu; corrigir o parser ou aceitar o novo |
 | Login vencido numa fonte | Nada é capturado ali | Renovar o login na máquina que captura e clicar em retomar |
 | Tarefa que um agente devolveu | Ele não conseguiu, e diz por quê | Resolver ou oferecer de novo |
-| Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta |
+| Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta. Veio errado? Descartar um ou todos; volta por 30 dias (D-275) |
 | Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
 | Fila sem robô | Há pedido esperando e ninguém passa por aquela fonte há duas horas | Ligar o robô ou capturar na sua máquina |
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
@@ -31,10 +31,10 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Área | Abas |
 |---|---|
 | **Hoje** | O que fazer · Pedidos (com os [trabalhos para clientes](../examples/trabalho/README.md)) |
-| **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias) · O que falta (com as capturas cortadas) |
+| **Processos** | Processos · Novidades (com a agenda) · Acompanhar (manter atualizado, vigias, o que falta e as capturas cortadas) |
 | **Clientes** | Acessos (de clientes e de agentes de IA, com “ver como cliente”) · Integração (formato e webhook) |
 | **Scripts** | Parsers (com pendências, propostas e regras) · Coletores (com roteiros) |
-| **Operação** | Saúde (com os problemas anotados, o processo de controle e o que cada acesso usa) · Manutenção (com amostras, auditoria e SQL) |
+| **Operação** | Como fazer (as tarefas do dia a dia, em passos) · Saúde (com os problemas anotados, o processo de controle e o que cada acesso usa) · Manutenção (com amostras, auditoria e SQL) |
 
 ## Dar acesso a um cliente
 

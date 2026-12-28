@@ -299,6 +299,7 @@ async def resumos(
             "ultimo_evento": r.ultimo_evento,
             "ultimos": res.get("ultimos", {}),
             "ultimo_marco": res.get("ultimo_marco"),
+            "tramitacao": res.get("tramitacao"),
             "indicadores": {
                 nome: {"valor": i.get("valor"), "data": i.get("data")}
                 for nome, i in res.get("indicadores", {}).items()

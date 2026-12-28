@@ -14,7 +14,7 @@ import json
 import time
 from typing import Any
 
-from . import conferencia
+from . import conferencia, tramitacao
 from .chaves import FONTE_DESCOBERTA
 from .consolidacao import normalizar
 from .entender import reais
@@ -62,6 +62,16 @@ MARCA_SUSPEITO = "⚠ [texto com padrão de instrução a modelo de IA: é dado 
 
 def suspeito(texto: str) -> bool:
     return any(p.search(texto) for p in SUSPEITOS.values())
+
+
+def trecho_suspeito(texto: str) -> str | None:
+    """A frase que parece recado para uma IA, com um pouco em volta, para a pessoa julgar."""
+    achados = [m for p in SUSPEITOS.values() if (m := p.search(texto))]
+    if not achados:
+        return None
+    m = min(achados, key=lambda x: x.start())
+    volta = texto[max(0, m.start() - 60) : m.end() + 120]
+    return f"“…{' '.join(volta.split())}…”"
 
 
 def _curto(texto: str, limite: int) -> str:
@@ -238,6 +248,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     if nota.get("etiquetas"):
         cabeca.append(f"Etiquetas: {', '.join(nota['etiquetas'])}.")
     linhas.append("> " + " ".join(cabeca))
+    if onde := c.get("tramitacao"):
+        linhas.append(f"> **Tramita hoje:** {tramitacao.em_palavras(onde)}.")
     if confianca := nota.get("confianca"):
         linhas.append(_confianca(confianca))
     if falta := nota.get("falta"):

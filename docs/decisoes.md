@@ -3113,3 +3113,43 @@ Uma etiqueta como `v7` pode passar a apontar para outro código. O commit e o di
   ações, as imagens e as bibliotecas, uma vez por mês. O uv do CI se troca à mão.
 - Pelo commit, e não pelo arquivo de trava do GitHub (`actions.lock`): ele pede mais um programa para gerar, e só ganharia nas ações que chamam outras.
   A única daqui que faz isso já chama a outra pelo commit.
+
+**D-274. A ficha diz onde o processo tramita hoje: sistema e instância.**
+Completa D-31 e D-35. O número diz o tribunal, e só. Os tribunais estão trocando PJe, e-SAJ e DCP pelo eproc, e o processo sobe e volta.
+
+- Um cálculo só (`tramitacao.py`), usado pela ficha, pela API, pelo MCP, pelas tabelas e pela fila de pedidos. Instância: o grau que a fonte dá a cada
+  andamento, a remessa, a baixa e o órgão que publicou. Sistema: o endereço que a fonte deu, com o último andamento visto lá, e a migração.
+- **Diz a certeza e o motivo.** `confirmada`, se uma fonte mostrou o processo ali; `provavel`, se saiu de uma remessa, do catálogo ou do número. Jus.br,
+  DJEN e DataJud juntam processos de todos os sistemas: nenhum deles é onde o processo tramita.
+- A vara e o grau da ficha seguem esse lugar. A fila manda o robô primeiro ao sistema de hoje; a petição inicial continua sendo pedida na origem.
+
+**D-275. O descarte é uma ação de gente, um a um, e tem volta por 30 dias.**
+Completa D-253. Havia como descartar pela API, sem botão, e era definitivo: um arquivo errado ficava na lista ou sumia de vez.
+
+- Na tela, um arquivo ou o grupo, com o motivo. O conteúdo fica guardado pelos 30 dias, mesmo que a retenção seja menor, e a auditoria o devolve à fila.
+- **O mesmo arquivo mandado de novo não entra nesses 30 dias**, e quem mandou recebe o motivo. Senão o erro voltaria sozinho pelo robô. Depois disso, entra
+  como novo.
+- **Pendência parada há 30 dias vira pergunta ao curador:** consertar ou descartar. “É para consertar” cala a pergunta por mais 30 dias.
+
+**D-276. O curador tira um arquivo da ficha e retira um processo a pedido.**
+Completa D-187, que só tirava remessa inteira.
+
+- **Tirar um arquivo** refaz a ficha sem ele. A prévia é o próprio cálculo, desfeito no fim: o que ela mostra é o que sai. Não tem volta; manda-se de novo.
+- **Retirar um processo** apaga ficha, capturas, etiquetas, anotações, pedidos, respostas e contatos, e guarda o número, o motivo e quem retirou. Esse número
+  é recusado em toda entrada (captura, lista, classificação, contribuição, anotação, etiqueta e pedido) até o curador liberar.
+- **O que fica:** o registro na auditoria, as planilhas já entregues e as cópias de segurança, até vencerem. Quem pede precisa saber disso.
+
+**D-277. O painel ensina a tarefa, e não a tela.**
+Completa D-118 e D-256. Com tantas funções, o dono se perdia.
+
+- **Operação › Como fazer:** uma dúzia de tarefas, cada uma com até três passos, o botão que abre a tela e, se a tarefa é da IA, o texto para colar. Uma dúvida
+  que se repete entra ali ou em [duvidas.md](duvidas.md), que um teste confere como os outros guias.
+- O teto de doze abas continua: **O que falta** passou para dentro de **Acompanhar**.
+
+**D-278. Texto que parece recado para uma IA: poucas frases, bem claras, e um aviso discreto.**
+Muda os padrões de D-54, que marcavam “ignora as regras” e “aja como determina a lei”. Marca demais ensina a não olhar.
+
+- Só casa a ordem de ignorar instruções ou comandos **recebidos**, o papel dado a um assistente e o chamado direto a uma IA. Nas amostras da produção, 27
+  capturas e 3,7 milhões de caracteres, nenhuma foi marcada. É pouco para medir o que escapa: recado escrito de outro jeito passa, e o guia do
+  cliente continua dizendo que texto de processo é dado.
+- No texto de um arquivo, vem em `atencao`, com a frase para a pessoa julgar. O texto vem inteiro e nada é barrado.

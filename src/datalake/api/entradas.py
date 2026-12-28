@@ -266,6 +266,12 @@ class DescarteIn(BaseModel):
     motivo: str = Field(min_length=3, max_length=300)
 
 
+class RetiradaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    motivo: str = Field(min_length=3, max_length=300, description="fica na auditoria")
+    aplicar: bool = Field(default=False, description="false só diz o que sairia")
+
+
 class EtiquetagemIn(BaseModel):
     etiquetas: list[Annotated[str, Field(max_length=80)]] = Field(min_length=1, max_length=20)
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)

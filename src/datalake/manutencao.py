@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, delete, exists, func, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 
 from . import arquivo_frio, estados, uso, volta
 from .compactado import MINIMO
@@ -217,6 +217,11 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
         brutos.c.estado.in_(estados.INCORPORADOS),
         brutos.c.corpo_descartado_em.is_(None),
         brutos.c.processado_em < limite,
+        # O descarte se desfaz por 30 dias (D-275): até lá o conteúdo fica.
+        or_(
+            brutos.c.estado != estados.DESCARTADO,
+            brutos.c.processado_em < agora - volta.PRAZO,
+        ),
     )
     marcar = update(brutos).values(corpo_descartado_em=agora)
     marcados = await _em_lotes(db, brutos.c.id, vencidos, marcar)
