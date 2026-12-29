@@ -44,6 +44,7 @@ from .schema import (
     anotacoes,
     brutos,
     controles,
+    correcoes,
     entidades,
     etiquetas,
     guardados,
@@ -82,7 +83,7 @@ def _em_uso(nome: Column[str], desde: Any) -> ColumnElement[bool]:
         select(controles.c.fonte).where(controles.c.entidade == nome).exists(),
         *(
             select(t.c.entidade).where(t.c.entidade == nome, t.c.criado_em > desde).exists()
-            for t in (etiquetas, anotacoes, resolucoes, respostas)
+            for t in (etiquetas, anotacoes, resolucoes, respostas, correcoes)
         ),
     )
 

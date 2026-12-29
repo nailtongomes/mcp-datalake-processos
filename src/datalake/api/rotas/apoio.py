@@ -3,22 +3,47 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, cast
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import insert, not_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import __version__, agentes_ia, curadoria, envios, notas, pedidos, telemetria
+from ... import __version__, agentes_ia, analises, curadoria, envios, notas, pedidos, telemetria
 from ...chaves import chave_pessoa, normalizar_entidade
 from ...conhecimento import EXTERNO, etiquetas_da_captura, separar_etiquetas
 from ...ingestao import Entrada
 from ...schema import auditoria, limpos
 from ...servicos import Servicos
 from ..auth import Identidade, exigir
+
+
+def em_jsonl(linhas: AsyncIterator[dict[str, Any]], nome: str, gzip: bool) -> StreamingResponse:
+    """Uma linha JSON por item, em streaming: a base inteira não passa pela memória."""
+
+    async def corpo() -> AsyncIterator[bytes]:
+        z = analises.Gzip() if gzip else None
+        bloco: list[str] = []
+        async for item in linhas:
+            bloco.append(json.dumps(item, ensure_ascii=False))
+            if len(bloco) >= 2000:
+                dados = ("\n".join(bloco) + "\n").encode()
+                yield z.parte(dados) if z else dados
+                bloco = []
+        dados = ("\n".join(bloco) + "\n").encode() if bloco else b""
+        yield (z.parte(dados) + z.fim()) if z else dados
+
+    arquivo = f"{nome}-{time.strftime('%Y%m%d')}.jsonl{'.gz' if gzip else ''}"
+    return StreamingResponse(
+        corpo(),
+        media_type="application/gzip" if gzip else "application/x-ndjson",
+        headers={"Content-Disposition": f'attachment; filename="{arquivo}"'},
+    )
 
 
 def versao() -> dict[str, str]:
@@ -131,6 +156,8 @@ class Contexto:
         self._uma_por_vez = asyncio.Lock()  # quem chega junto usa a conta de quem chegou antes
         self._cache_notas: dict[str, Any] = {}
         # Rotas que a próxima tarefa reaproveita; cada assunto põe a sua ao se registrar.
+        self.obter: Callable[..., Awaitable[dict[str, Any]]]
+        self.recepcao: Any  # o que os softwares mandam: contribuir.py
         self.preparar_reparo: Callable[..., Awaitable[dict[str, Any]]]
         self.pendentes: Callable[..., Awaitable[dict[str, Any]]]
         self._trava_publicacao = asyncio.Lock()

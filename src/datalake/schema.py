@@ -980,6 +980,26 @@ guardados = Table(
     Column("desde", Float, nullable=False),
     sqlite_with_rowid=False,
 )
+# O que um software disse que a leitura de uma publicação tem de errado (D-311). É só a fila: a
+# decisão aceita fica em ``resolucoes``, como as outras do curador.
+correcoes = Table(
+    "correcoes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entidade", String(200), nullable=False),
+    Column("campo", String(80), nullable=False),  # publicacao:<id>:<ato ou indicador>
+    Column("dito", JSON, nullable=True),  # o que a leitura dizia na hora
+    Column("certo", JSON, nullable=False),
+    Column("trecho", Text, nullable=True),
+    Column("cliente", String(80), nullable=False),
+    Column("usuario", String(80), nullable=True),
+    Column("criado_em", Float, nullable=False),
+    Column("estado", String(10), nullable=False),  # aberta | aceita | recusada
+    Column("decidido_em", Float, nullable=True),
+    Column("decidido_por", String(40), nullable=True),
+    Index("ix_correcoes_estado", "estado", "id"),
+    Index("uq_correcoes", "entidade", "campo", "cliente", unique=True),
+)
 # Quanto a base ocupava em cada dia, para prever quando o disco enche (D-302).
 tamanhos = Table(
     "tamanhos",

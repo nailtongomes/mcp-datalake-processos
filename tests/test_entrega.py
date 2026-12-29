@@ -40,6 +40,13 @@ from .test_mcp import OUTRO, _base, _ferramenta
 URL = "/v1/processos"
 REGRAS = "/v1/acompanhamentos"
 FORA = _cnj(1)
+PUBLICACAO = {
+    "numero": CNJ,
+    "data": "02/03/2026",
+    "codigo": 7,
+    "texto": "SENTENÇA. JULGO PROCEDENTE o pedido e condeno a ré a pagar R$ 5.000,00. Intime-se o "
+    "autor no prazo de 15 dias. Designo audiência de conciliação para 10/04/2026, às 10h30.",
+}
 DIA = 86_400
 
 
@@ -612,8 +619,26 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
     feita = cliente.http.post(
         "/v1/contribuicoes", headers=h, json={"usuario": "u-1", "itens": [mandado]}
     )
+    recebidas = cliente.http.post(
+        "/v1/publicacoes",
+        headers=h,
+        json={"publicacoes": [PUBLICACAO, {"numero": "1"}], "pedir_captura": True},
+    )
+    certa = {
+        "numero": CNJ,
+        "publicacao": recebidas.json()["publicacoes"][0]["id"],
+        "campo": "ato",
+        "certo": "despacho",
+    }
     respostas = {
         "contribuir": feita,
+        "receber_publicacoes": recebidas,
+        "corrigir_publicacao": cliente.http.post(
+            "/v1/correcoes",
+            headers=h,
+            json={"correcoes": [certa, {**certa, "publicacao": "t0"}]},
+        ),
+        "listar_correcoes": cliente.http.get("/v1/correcoes", headers=h),
         "listar_contribuicoes": cliente.http.get("/v1/contribuicoes", headers=h),
         "desfazer_contribuicao": cliente.http.post(
             f"/v1/contribuicoes/{feita.json()['contribuicao']}/desfazer", headers=h, json={}

@@ -400,7 +400,7 @@ def create_app(
         )
 
     atender = compartilhar.registrar(app, servicos)
-    obter.registrar(app, servicos, atender, auditar)
+    c.obter = obter.registrar(app, servicos, atender, auditar)
     contrato.registrar(app)
     consumo.registrar(app, servicos)
     webhook.registrar(app, servicos, auditar)

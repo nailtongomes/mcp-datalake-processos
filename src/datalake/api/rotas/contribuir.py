@@ -7,6 +7,8 @@ import json
 import logging
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -16,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import delete, exists, select
 from sqlalchemy.exc import DBAPIError
 
-from ... import conhecimento, consultas, ensaio, envios, estados, faltas, leitura
+from ... import conhecimento, consultas, djen, ensaio, envios, estados, faltas, leitura
 from ...chaves import FONTE_DESCOBERTA, FONTE_USUARIO, documento_forte, normalizar_entidade
 from ...config import DIA
 from ...ingestao import CONTRIBUICAO, Entrada, Preparado, ingerir
@@ -34,9 +36,14 @@ from .envios import DesfazerIn
 log = logging.getLogger(__name__)
 
 MAX_ITENS = 30
+MAX_SEPARADOS = 100  # uma página do DJEN traz até 100 publicações
 NA_FICHA, GUARDADA, LENDO, RECUSADA = "na_ficha", "guardada", "lendo", "recusada"
 # Nomes que decidem a ficha ou que só o serviço dá: um software não fala por eles.
 DESFAZ_ATE_DIAS = 7  # código vazado não apaga o que o software mandou o ano todo
+AVISO_SEGREDO = (
+    "segredo de justiça: a ficha traz só o que veio nesta chamada, e o processo não entra na "
+    "carteira"
+)
 RESERVADAS = frozenset({"curador", FONTE_DESCOBERTA, FONTE_USUARIO})
 
 
@@ -76,16 +83,19 @@ class ItemIn(BaseModel):
     )
 
 
+Usuario = Annotated[
+    str,
+    Field(
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+        description="código interno de quem usa o seu software: sem nome, CPF ou e-mail",
+    ),
+    AfterValidator(_sem_documento),
+]
+
+
 class ContribuicaoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    usuario: Annotated[
-        str,
-        Field(
-            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
-            description="código interno de quem usa o seu software: sem nome, CPF ou e-mail",
-        ),
-        AfterValidator(_sem_documento),
-    ]
+    usuario: Usuario
     itens: list[ItemIn] = Field(min_length=1, max_length=MAX_ITENS)
     etiqueta: str | None = Field(
         default=None, max_length=80, description="só se o seu acesso tiver mais de uma"
@@ -103,7 +113,7 @@ class Cota:
         self._dia = 0
         self._bytes: Counter[str] = Counter()
 
-    def gastar(self, software: str, usuario: str, n: int, tamanho: int) -> None:
+    def gastar(self, software: str, usuario: str | None, n: int, tamanho: int) -> None:
         if (dia := int(time.time() // DIA)) != self._dia:
             self._dia = dia
             self._bytes.clear()
@@ -114,10 +124,15 @@ class Cota:
                 "gravado; volta a aceitar à meia-noite UTC",
                 headers={"Retry-After": str(DIA - int(time.time() % DIA) + 1)},
             )
-        for chave, teto, de_quem in (
-            ((software, usuario), self.por_usuario, "deste usuário"),
-            ((software, ""), self.por_software, "deste software"),
-        ):
+        # Sem usuário, é a rotina do próprio software: vale só o limite dele.
+        limites = [((software, ""), self.por_software, "deste software")]
+        if usuario is not None:
+            limites.insert(0, ((software, usuario), self.por_usuario, "deste usuário"))
+        for chave, teto, de_quem in limites:
+            if teto and n > teto:
+                raise HTTPException(
+                    422, f"o limite é de {teto} itens por minuto {de_quem}: divida a chamada"
+                )
             if teto and self._usos.n(chave) + n > teto:
                 raise HTTPException(
                     429,
@@ -125,12 +140,12 @@ class Cota:
                     "repita no próximo minuto",
                     headers=ate_virar(),
                 )
-        self._usos.somar((software, usuario), n)
-        self._usos.somar((software, ""), n)
+        for chave, _, _ in limites:
+            self._usos.somar(chave, n)
         self._bytes[software] += tamanho
 
 
-def _so_dele(ident: Identidade) -> str | None:
+def so_dele(ident: Identidade) -> str | None:
     """O curador vê e desfaz qualquer contribuição; o software, só as próprias."""
     if ident.papel == "curador":
         return None
@@ -145,25 +160,39 @@ def _da_contribuicao(codigo: str) -> str:
     return codigo
 
 
-def registrar(app: FastAPI, c: Contexto) -> None:
-    servicos, settings, db = c.servicos, c.settings, c.servicos.db
-    # A leitura divide os processos com quem publica as capturas: um fica sempre livre para elas.
-    vagas = asyncio.Semaphore(max(1, settings.executor_processos - 1))
-    cota = Cota(
-        settings.contribuicao_por_usuario,
-        settings.contribuicao_por_software,
-        settings.contribuicao_mb_por_dia,
-    )
-    leitor = Depends(exigir("leitor"))
+@dataclass
+class Recebido:
+    """O que uma chamada trouxe: o destino de cada item e, por processo, o que foi lido."""
 
-    async def ler(item: ItemIn, envio: str) -> tuple[Preparado, Resultado]:
+    envio: str | None
+    itens: list[dict[str, Any]]
+    # processo -> (posição em ``itens``, captura preparada, resultado do parser)
+    por_processo: dict[str, list[tuple[int, Preparado, Resultado]]]
+
+
+class Recepcao:
+    """Ler, gravar e mostrar o que um software manda: o mesmo caminho para a página de um processo
+    (D-232) e para as publicações do dia (D-308)."""
+
+    def __init__(self, c: Contexto) -> None:
+        settings = c.settings
+        self.servicos, self.settings, self.db = c.servicos, settings, c.servicos.db
+        # A leitura divide os processos com quem publica as capturas: um fica sempre livre.
+        self.vagas = asyncio.Semaphore(max(1, settings.executor_processos - 1))
+        self.cota = Cota(
+            settings.contribuicao_por_usuario,
+            settings.contribuicao_por_software,
+            settings.contribuicao_mb_por_dia,
+        )
+
+    async def ler(self, item: ItemIn, envio: str | None) -> tuple[Preparado, Resultado]:
         """A página lida, sem gravar. ``ValueError``: não serve como captura, com o motivo."""
         numero, fonte = normalizar_entidade(item.numero), item.fonte.lower()
         if motivo := cnj_invalido(numero):
             raise ValueError(motivo)
         if fonte in RESERVADAS:
             raise ValueError(f"fonte {fonte!r} é reservada: diga o sistema de onde a página veio")
-        bib = servicos.biblioteca
+        bib = self.servicos.biblioteca
         if item.tipo and item.tipo not in {s.tipo for s in bib.scripts.values()}:
             raise ValueError(f"tipo {item.tipo!r} não existe: omita, ou use peticao-inicial")
         origem = item.url
@@ -179,17 +208,17 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             capturado_em=item.capturado_em,
             envio=envio,
         )
-        async with vagas:
+        async with self.vagas:
             return await ensaio.ler_pagina(
-                bib, servicos.executor, settings, entrada, numero, item.tipo
+                bib, self.servicos.executor, self.settings, entrada, numero, item.tipo
             )
 
     async def gravar(
-        lidos: list[tuple[Preparado, Resultado]], ident: Identidade, rotulos: list[str]
+        self, lidos: list[tuple[Preparado, Resultado]], ident: Identidade, rotulos: list[str]
     ) -> list[int]:
         """Um processo por vez: o que derrubar um não tira os outros."""
         try:
-            return await servicos.pipeline.contribuir(lidos, ident.impressao, rotulos)
+            return await self.servicos.pipeline.contribuir(lidos, ident.impressao, rotulos)
         except DBAPIError:
             raise
         except Exception:
@@ -197,15 +226,15 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             log.exception("contribuição guardada para a esteira")
             for p, _ in lidos:
                 p.entrada.etiquetas = list(rotulos)
-            r = await ingerir(db, [p.entrada for p, _ in lidos], ident.impressao)
-            servicos.pipeline.acordar.set()
+            r = await ingerir(self.db, [p.entrada for p, _ in lidos], ident.impressao)
+            self.servicos.pipeline.acordar.set()
             return [x["id"] for x in r]
 
-    async def ficha(
-        nome: str, lidos: list[tuple[Preparado, Resultado]], ident: Identidade
-    ) -> dict[str, Any]:
-        """O que a base sabe do processo ou, em segredo, só o que veio nesta chamada (D-233)."""
-        async with db.leitura() as conn:
+    async def nota(
+        self, nome: str, lidos: list[tuple[Preparado, Resultado]], ident: Identidade
+    ) -> tuple[bool, bool, dict[str, Any]]:
+        """(em segredo, na carteira, o que a base sabe). Em segredo a nota vem vazia (D-233)."""
+        async with self.db.leitura() as conn:
             segredo = any(diz_segredo(r) for _, r in lidos)
             segredo = segredo or await conhecimento.em_segredo(conn, nome)
             assert ident.escopo is not None
@@ -213,11 +242,18 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             nota: dict[str, Any] = {}
             if carteira and not segredo:
                 nota = await consultas.nota_entidade(
-                    conn, nome, cliente=ident.escopo, bib=servicos.biblioteca
+                    conn, nome, cliente=ident.escopo, bib=self.servicos.biblioteca
                 )
                 if nota.get("consolidado"):
                     nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
                     nota["falta"] = faltas.da_ficha(nota)
+        return segredo, carteira, nota
+
+    async def ficha(
+        self, nome: str, lidos: list[tuple[Preparado, Resultado]], ident: Identidade
+    ) -> dict[str, Any]:
+        """O que a base sabe do processo ou, em segredo, só o que veio nesta chamada (D-233)."""
+        segredo, carteira, nota = await self.nota(nome, lidos, ident)
         saida: dict[str, Any] = {
             "numero": nome,
             "em_segredo": segredo,
@@ -225,32 +261,32 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             "ficha": ficha_simples(nota) if nota.get("consolidado") else None,
         }
         if segredo:
-            bons = [(p.entrada, p.chave.fonte, nome, r) for p, r in lidos if r.motivo is None]
             saida["ficha"] = await asyncio.to_thread(
-                ensaio.so_do_que_veio, servicos.biblioteca, nome, bons
+                ensaio.so_do_que_veio, self.servicos.biblioteca, nome, lidos_de(nome, lidos)
             )
-            saida["aviso"] = (
-                "segredo de justiça: a ficha traz só o que veio nesta chamada, e o processo não "
-                "entra na carteira"
-            )
+            saida["aviso"] = AVISO_SEGREDO
         return saida
 
-    @app.post("/v1/contribuicoes", tags=["consumo"], response_model=None)
-    async def contribuir(
-        corpo: ContribuicaoIn, request: Request, ident: Identidade = leitor
-    ) -> JSONResponse:
-        """Mande o que o seu software obteve de um ou mais processos, até 30 itens, e receba a
-        ficha de cada um na hora. O que chega é gravado e melhora a base; o que não deu para ler
-        fica guardado e vira tarefa da equipe. O processo entra na sua carteira.
-
-        Um item ruim não derruba os outros: veja ``situacao`` em ``itens``. Repetir a mesma chamada
-        não duplica nada. Precisa da permissão de contribuir (D-232)."""
-        if _so_dele(ident) is None or ident.escopo is None:
-            raise HTTPException(403, "contribuir é do acesso de um cliente; use /v1/brutos:lote")
+    async def receber(
+        self,
+        ident: Identidade,
+        entram: list[tuple[int, ItemIn]],
+        *,
+        usuario: str | None,
+        etiqueta: str | None,
+        tamanho: int,
+        ensaiar: bool = False,
+        antes: Callable[[list[str]], Awaitable[None]] | None = None,
+    ) -> Recebido:
+        """``entram``: a posição do item na chamada e o item. ``ensaiar``: lê e não grava nada,
+        mas gasta a cota e conta na trava, porque também mostra ficha. ``antes`` roda com os
+        processos aceitos, depois dos limites e antes de gravar."""
+        db, servicos = self.db, self.servicos
+        assert ident.escopo is not None
         async with db.leitura() as conn:
-            rotulos = await rotulos_do_acesso(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
+            rotulos = await rotulos_do_acesso(conn, ident.escopo, etiqueta, ident.etiqueta)
             # Mandar qualquer página de um número abriria a ficha dele: a dos outros conta (D-247).
-            nomes = list({normalizar_entidade(i.numero) for i in corpo.itens})
+            nomes = list({normalizar_entidade(i.numero) for _, i in entram})
             retirados = await conhecimento.retirados_de(conn, nomes)
             minhas = await conhecimento.visiveis(conn, nomes, ident.escopo)
             e = entidades.c
@@ -261,25 +297,29 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 )
             )
             da_base = list(novas.scalars())
-        cota.gastar(str(ident.cliente), corpo.usuario, len(corpo.itens), len(await request.body()))
+        self.cota.gastar(str(ident.cliente), usuario, len(entram), tamanho)
         if await servicos.travas.leu(str(ident.cliente), da_base):
             raise HTTPException(403, servicos.travas.mensagem(ident.cliente))
-        async with db.escrita() as conn:
-            envio = await envios.criar(
-                conn,
-                f"usuário {corpo.usuario}",
-                ident.impressao,
-                ident.rotulo,
-                CONTRIBUICAO,
-                rotulos,
-            )
+        if antes is not None:
+            await antes(nomes)
+        envio = None
+        if not ensaiar:
+            async with db.escrita() as conn:
+                envio = await envios.criar(
+                    conn,
+                    f"usuário {usuario}" if usuario else "publicações do software",
+                    ident.impressao,
+                    ident.rotulo,
+                    CONTRIBUICAO,
+                    rotulos,
+                )
         leituras = await asyncio.gather(
-            *(ler(i, envio) for i in corpo.itens), return_exceptions=True
+            *(self.ler(i, envio) for _, i in entram), return_exceptions=True
         )
         itens: list[dict[str, Any]] = []
         por_processo: dict[str, list[tuple[int, Preparado, Resultado]]] = {}
-        for n, (item, lida) in enumerate(zip(corpo.itens, leituras, strict=True)):
-            dito: dict[str, Any] = {"item": n, "numero": normalizar_entidade(item.numero)}
+        for n, ((item, entrou), lida) in enumerate(zip(entram, leituras, strict=True)):
+            dito: dict[str, Any] = {"item": item, "numero": normalizar_entidade(entrou.numero)}
             itens.append(dito)
             if isinstance(lida, ValueError):
                 dito |= {"situacao": RECUSADA, "motivo": "invalido", "dica": str(lida)}
@@ -299,19 +339,29 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     dito["parser"] = f"{r.script}@{r.script_versao}"
                 if r.motivo:
                     dito["dica"] = ensaio.DICAS_DO_SOFTWARE.get(r.motivo) or r.erro
+                if ensaiar:
+                    dito["situacao"] = NA_FICHA if r.motivo is None else GUARDADA
+        if ensaiar:
+            return Recebido(None, itens, por_processo)
+        assert envio is not None
         ids: dict[int, int] = {}
         for grupo in por_processo.values():
-            feitos = await gravar([(p, r) for _, p, r in grupo], ident, rotulos)
+            feitos = await self.gravar([(p, r) for _, p, r in grupo], ident, rotulos)
             ids |= dict(zip((n for n, _, _ in grupo), feitos, strict=True))
+        usada = await self._destino(itens, ids, envio)
+        return Recebido(envio if usada else None, itens, por_processo)
+
+    async def _destino(self, itens: list[dict[str, Any]], ids: dict[int, int], envio: str) -> bool:
+        """Põe em cada item onde ele foi parar. Devolve se a contribuição guardou alguma coisa."""
         b = brutos.c
-        async with db.escrita() as conn:
+        async with self.db.escrita() as conn:
             q = await conn.execute(
                 select(b.id, b.estado, b.erro).where(b.id.in_(set(ids.values())))
             )
             linhas = q.all()
             destino = {r.id: r.estado for r in linhas}
             motivos = {r.id: r.erro for r in linhas}
-            usada = await conn.scalar(select(exists().where(b.envio == envio)))
+            usada = bool(await conn.scalar(select(exists().where(b.envio == envio))))
             if not usada:  # tudo já estava aqui, ou nada serviu: não há o que desfazer
                 await conn.execute(delete(tabela_envios).where(tabela_envios.c.codigo == envio))
         for n, codigo in ids.items():
@@ -327,9 +377,65 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             )
             if estado == estados.DESCARTADO:
                 itens[n]["dica"] = f"{motivos[codigo]}: capture de novo"
+        return usada
+
+
+def lidos_de(nome: str, lidos: list[tuple[Preparado, Resultado]]) -> list[ensaio.Lido]:
+    """Só o que deu para ler, como o ensaio espera."""
+    return [(p.entrada, p.chave.fonte, nome, r) for p, r in lidos if r.motivo is None]
+
+
+def separados(itens: list[ItemIn]) -> list[tuple[int, ItemIn]]:
+    """A página do DJEN com vários processos vira um item por processo (D-308). Só quando o número
+    informado está nela: a que é de outro processo continua recusada pelo parser."""
+    saida: list[tuple[int, ItemIn]] = []
+    for n, item in enumerate(itens):
+        partes = {} if item.tipo not in (None, "publicacao") else djen.separar(item.conteudo)
+        if normalizar_entidade(item.numero) not in partes:
+            saida.append((n, item))
+            continue
+        saida += [
+            (n, item.model_copy(update={"numero": numero, "conteudo": conteudo}))
+            for numero, conteudo in partes.items()
+        ]
+    if len(saida) > MAX_SEPARADOS:
+        raise HTTPException(
+            413, f"mais de {MAX_SEPARADOS} processos numa chamada: divida. Nada foi gravado"
+        )
+    return saida
+
+
+def registrar(app: FastAPI, c: Contexto) -> None:
+    servicos, db = c.servicos, c.servicos.db
+    recepcao = c.recepcao = Recepcao(c)
+    leitor = Depends(exigir("leitor"))
+
+    @app.post("/v1/contribuicoes", tags=["consumo"], response_model=None)
+    async def contribuir(
+        corpo: ContribuicaoIn, request: Request, ident: Identidade = leitor
+    ) -> JSONResponse:
+        """Mande o que o seu software obteve de um ou mais processos, até 30 itens, e receba a
+        ficha de cada um na hora. O que chega é gravado e melhora a base; o que não deu para ler
+        fica guardado e vira tarefa da equipe. O processo entra na sua carteira.
+
+        Para as publicações do dia, use POST /v1/publicacoes: a resposta é menor e já classificada.
+        A página do DJEN com vários processos é separada: um item da chamada dá uma linha por
+        processo em ``itens``.
+
+        Um item ruim não derruba os outros: veja ``situacao`` em ``itens``. Repetir a mesma chamada
+        não duplica nada. Precisa da permissão de contribuir (D-232)."""
+        if so_dele(ident) is None or ident.escopo is None:
+            raise HTTPException(403, "contribuir é do acesso de um cliente; use /v1/brutos:lote")
+        r = await recepcao.receber(
+            ident,
+            await asyncio.to_thread(separados, corpo.itens),
+            usuario=corpo.usuario,
+            etiqueta=corpo.etiqueta,
+            tamanho=len(await request.body()),
+        )
         processos, gasto = [], 0
-        for nome, grupo in por_processo.items():
-            pronto = await ficha(nome, [(p, r) for _, p, r in grupo], ident)
+        for nome, grupo in r.por_processo.items():
+            pronto = await recepcao.ficha(nome, [(p, lido) for _, p, lido in grupo], ident)
             tamanho = len(json.dumps(pronto["ficha"], ensure_ascii=False, default=str))
             if gasto and gasto + tamanho > TETO:
                 pronto["ficha"] = None
@@ -342,10 +448,10 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             processos.append(pronto)
         return JSONResponse(
             {
-                "contribuicao": envio if usada else None,
-                "contagem": dict(Counter(i["situacao"] for i in itens)),
+                "contribuicao": r.envio,
+                "contagem": dict(Counter(i["situacao"] for i in r.itens)),
                 "processos": processos,
-                "itens": itens,
+                "itens": r.itens,
             }
         )
 
@@ -357,7 +463,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         async with db.leitura() as conn:
             return {
                 "contribuicoes": await envios.listar(
-                    conn, _so_dele(ident), limite, contribuicoes=True
+                    conn, so_dele(ident), limite, contribuicoes=True
                 )
             }
 
@@ -365,7 +471,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def ver_contribuicao(codigo: str, ident: Identidade = leitor) -> dict[str, Any]:
         """O destino de cada item: ``ficha``, ``pendente`` (com o motivo), ``lendo`` ou
         ``descartado``."""
-        quem = _so_dele(ident)
+        quem = so_dele(ident)
         async with db.leitura() as conn:
             return await envios.situacao(conn, _da_contribuicao(codigo), quem, 0, MAX_ITENS)
 
@@ -381,7 +487,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             servicos.biblioteca,
             servicos.executor,
             _da_contribuicao(codigo),
-            quem=_so_dele(ident),
+            quem=so_dele(ident),
             autor=ident.rotulo,
             aplicar=corpo.aplicar,
             ate_dias=DESFAZ_ATE_DIAS if ident.papel == "leitor" else None,

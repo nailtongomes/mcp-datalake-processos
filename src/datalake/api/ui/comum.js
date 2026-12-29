@@ -23,10 +23,14 @@ O código vale como senha: não cole na conversa com o agente.`;
 const conexaoSoftware = (segredo) => `Endereço: ${location.origin}
 Código de acesso: ${segredo}
 
-O software manda o que baixou do tribunal ou do DJEN e recebe a ficha pronta:
-POST ${location.origin}/v1/contribuicoes
+O software manda as publicações que já tem e recebe cada uma classificada, com a ficha do processo:
+POST ${location.origin}/v1/publicacoes
 Authorization: Bearer <código de acesso>
-{"usuario": "código interno de quem usa", "itens": [{"numero": "CNJ do processo", "fonte": "tjrn-pje-1g", "conteudo": "a página inteira"}]}
+{"ensaiar": true, "publicacoes": [{"numero": "CNJ do processo", "data": "2026-03-02", "texto": "o texto inteiro", "codigo": "o seu código"}]}
+Com ensaiar, nada é gravado: tire quando a integração estiver pronta. O item como a API do DJEN devolve também serve.
+
+A página de um processo, baixada do tribunal: POST ${location.origin}/v1/contribuicoes
+Leitura errada? Diga o certo em POST ${location.origin}/v1/correcoes
 
 Para só ler, sem mandar nada: POST ${location.origin}/v1/processos
 Todas as rotas, com cada campo descrito: ${location.origin}/docs/cliente
@@ -35,7 +39,7 @@ O código vale como senha: guarde no servidor do software, nunca no navegador ne
 // Os quatro acessos que resolvem quase tudo (D-235): cada um já vem com o resto escolhido.
 const TIPOS_DE_ACESSO = {
   consulta: {aba: "visoes", nome: "Cliente que consulta", para: "pessoa ou IA que lê fichas e pede captura"},
-  software: {aba: "visoes", nome: "Software que contribui", para: "manda o que baixou e recebe a ficha na hora"},
+  software: {aba: "visoes", nome: "Software que contribui", para: "manda publicações e páginas e recebe a ficha na hora"},
   robo: {aba: "agentes", nome: "Robô de captura", para: "atende os pedidos da fila", pode: ["capturar"]},
   equipe: {aba: "agentes", nome: "IA da equipe", para: "ajuda você no dia a dia; quem decide é você", pode: ["operar", "enviar", "ler"], sugestao: "operador"},
 };

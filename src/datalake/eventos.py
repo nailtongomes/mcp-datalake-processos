@@ -331,8 +331,18 @@ GRUPOS = {
     "outros": "Documentos, contatos e buscas",
 }
 _ORDEM = {g: i for i, g in enumerate(GRUPOS)}
-_NOMES = {"movimentos": "andamento", "publicacoes": "publicação", "documentos": "documento"}
-_PLURAL = {"movimentos": "andamentos", "publicacoes": "publicações", "documentos": "documentos"}
+_NOMES = {
+    "movimentos": "andamento",
+    "publicacoes": "publicação",
+    "publicacoes_canceladas": "publicação cancelada",
+    "documentos": "documento",
+}
+_PLURAL = {
+    "movimentos": "andamentos",
+    "publicacoes": "publicações",
+    "publicacoes_canceladas": "publicações canceladas",
+    "documentos": "documentos",
+}
 LIDOS_NO_RESUMO = 20_000
 PRIMEIRA_CAPTURA = 3600  # segundos: as fontes de um processo novo chegam uma depois da outra
 
@@ -340,7 +350,11 @@ PRIMEIRA_CAPTURA = 3600  # segundos: as fontes de um processo novo chegam uma de
 def assunto(e: dict[str, Any]) -> str:
     d = e["detalhes"] or {}
     if e["tipo"] == "itens_novos":
-        return {"publicacoes": "publicacoes", "movimentos": "andamentos"}.get(d["lista"], "outros")
+        return {
+            "publicacoes": "publicacoes",
+            "publicacoes_canceladas": "publicacoes",
+            "movimentos": "andamentos",
+        }.get(d["lista"], "outros")
     if e["tipo"] == "campo_mudou" and d.get("campo") in ("fase", "instancia"):
         return "decisoes"
     return {
@@ -354,7 +368,7 @@ def assunto(e: dict[str, Any]) -> str:
     }.get(e["tipo"], "dados")
 
 
-def _dito(vistos: list[dict[str, Any]]) -> list[str]:
+def em_frases(vistos: list[dict[str, Any]]) -> list[str]:
     """O que aconteceu num processo, em frases curtas; do mesmo assunto, só o estado final."""
     frases: dict[tuple[int, str], str] = {}
     antes: dict[str, Any] = {}
@@ -454,7 +468,7 @@ async def resumir(
             por_alvo.setdefault(alvo, []).append(e)
     grupos: dict[str, list[dict[str, Any]]] = {g: [] for g in GRUPOS}
     for alvo, vistos in por_alvo.items():
-        if not (o_que := _dito(vistos)):
+        if not (o_que := em_frases(vistos)):
             continue
         novo = any(e["tipo"] == "processo_novo" for e in vistos)
         grupo = "processos_novos" if novo else min(map(assunto, vistos), key=_ORDEM.__getitem__)

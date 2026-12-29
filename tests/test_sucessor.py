@@ -420,6 +420,7 @@ ROTAS = {
         POST /v1/brutos  POST /v1/brutos/{fonte}/{entidade}/{tipo}
         POST /v1/brutos:lote  POST /v1/classificacoes  POST /v1/classificados:lote
         POST /v1/consultas:sql  POST /v1/contatos:lote  POST /v1/contribuicoes
+        POST /v1/publicacoes  POST /v1/correcoes
         POST /v1/curadoria/hoje:visto  POST /v1/descobertas:lote  POST /v1/entidades:frescor
         POST /v1/entidades/{entidade}/arquivos  POST /v1/envios  POST /v1/processos
         POST /v1/propostas  POST /v1/referencias/{bruto_id}  POST /v1/sinais
@@ -456,6 +457,7 @@ ROTAS = {
         POST /v1/reanalises/em-espera  POST /v1/grupos/{grupo_id}/reprocessar
         POST /v1/grupos/{grupo_id}/manter
         POST /v1/grupos/{grupo_id}/descartar  POST /v1/brutos/{bruto_id}/descartar
+        POST /v1/correcoes:decidir
         PUT /v1/modelo  POST /v1/trabalhos  POST /v1/trabalhos/{nome}/respostas
     """,
     "sem_volta": """

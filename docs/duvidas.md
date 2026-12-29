@@ -102,6 +102,12 @@ já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 
 **Há muita ficha velha. Peço tudo?** Não: em **Hoje**, **pedir as mais importantes** leva 500 por vez, primeiro as que têm audiência e as que andaram há pouco.
 
+**Um software disse que a leitura está errada. O que faço?** Em **Hoje**, clique em **ver e decidir** e leia o texto. Aceitar corrige só aquela publicação e vira exemplo de
+treino. Recusar não muda nada. A aceita se desfaz na ficha.
+
+**Quero treinar um modelo com o que já foi respondido.** `GET /v1/treino?alvo=ato`, com um código da equipe, traz texto, resposta e quem respondeu. O arquivo tem dados de
+pessoas: não o ponha em lugar público.
+
 **Um cliente parou de receber dados.** Pode estar travado por ler demais. **Hoje** avisa, e em **Acessos** você clica em **Liberar**.
 
 ## Servidor

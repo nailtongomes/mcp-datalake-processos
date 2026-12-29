@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import __version__, estados, prazos
+from . import __version__, atos, estados, prazos
 from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, FONTE_USUARIO
 from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
@@ -279,6 +279,7 @@ def andamentos(
     pagina = pagina[:limite]
     if lista == "publicacoes":
         for i in pagina:
+            i["ato"] = atos.de(i)
             if achado := prazos.achar(i.get("texto")):
                 i["prazos"] = achado
     return {

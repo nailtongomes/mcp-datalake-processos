@@ -33,13 +33,12 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22).
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
-- Publicação é reconhecida por data e texto (D-123).
+- Publicação é reconhecida por data e texto, e o ato tem um nome só para todos os tribunais. A cancelada não vale e fica à parte (D-123, D-306, D-307).
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
 - Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-147, D-242, D-280, D-288).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
-- Marca de gratuidade na capa e gratuidade concedida são campos diferentes (D-153).
-- Dinheiro vai para uma seção só, com a origem, sem somar (D-33).
+- Marca de gratuidade na capa e gratuidade concedida são campos diferentes. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-153).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem (D-24, D-65, D-152).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
 - DataJud completa e não substitui (D-135).
@@ -86,7 +85,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Contribuição de software
 
-- O software do cliente manda o que baixou e recebe a ficha na hora. Tudo fica guardado, com cota por usuário e por software (D-232).
+- O software do cliente manda o que baixou e recebe a ficha na hora. Tudo fica guardado, com cota por usuário e por software. Pode ensaiar sem gravar (D-232, D-310).
+- As publicações do dia têm rota própria: cada uma volta classificada, com a ficha objetiva, e pode pedir a captura junto (D-308, D-309, D-310).
+- O software sugere a correção, e o curador decide. O que foi respondido sai pronto para treinar um modelo fora daqui (D-311, D-312).
 - As fontes do curador, da descoberta e do anexo são reservadas (D-233).
 
 ## Parsers e biblioteca
@@ -119,8 +120,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - 200 só com dado; o 404 diz o que há a fazer (D-67). A ficha responde `ETag` (D-112).
 - Análise em massa lê o resumo, e exporta em tabela, linhas ou fichas (D-28, D-30, D-34, D-60).
 - Filtros iguais em toda parte; o que não existe é erro, também para a equipe. Processo com duas etiquetas conta em cada uma (D-70, D-126, D-285).
-- Retrato da pessoa: números da base por polo, tribunal e desfecho (D-59).
-- Busca de palavras nos textos, no próprio SQLite (D-158).
+- Retrato da pessoa: números da base por polo, tribunal e desfecho. Busca de palavras nos textos, no próprio SQLite (D-59, D-158).
 - Do PDF, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
 - A planilha do trabalho leva o link da cópia integral e da inicial. Acesso e prazo são do armazenamento (D-266).
 - A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista continua com

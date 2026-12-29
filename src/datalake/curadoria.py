@@ -22,6 +22,7 @@ from . import (
     conhecimento,
     consultas,
     controles,
+    correcoes,
     pausas,
     propostas,
     regras,
@@ -798,6 +799,30 @@ async def hoje(
                 list((await conn.execute(abertas.limit(EXEMPLOS))).scalars()),
                 "casos_para_ia",
                 {"por": "sugestao"},
+                decide="curador",
+            )
+        )
+
+    corrigir, exemplos = await correcoes.abertas(conn)
+    if corrigir:
+        itens.append(
+            _item(
+                "correcoes",
+                2,
+                "Correções que um software mandou sobre a leitura de publicações",
+                corrigir,
+                [{"entidade": i["numero"], **i} for i in exemplos],
+                "resolver_conflitos",
+                {
+                    "itens": [
+                        {
+                            "entidade": exemplos[0]["numero"],
+                            "campo": "publicacao:{publicacao}:{campo}".format(**exemplos[0]),
+                            "valor": exemplos[0]["certo"],
+                        }
+                    ],
+                    "valor_novo": True,
+                },
                 decide="curador",
             )
         )

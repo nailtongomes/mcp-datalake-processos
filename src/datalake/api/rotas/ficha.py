@@ -13,6 +13,7 @@ from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, ligacoe
 from ...chaves import normalizar_entidade, numero_errado
 from ...entender import Dia
 from ...ficha import ficha_markdown
+from ...objetiva import ficha_objetiva
 from ...pipeline import NaoEncontrado
 from ...simples import ficha_simples
 from ...sintese import sintese
@@ -140,12 +141,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
-        formato: Literal["json", "simples", "md", "sintese", "modelo"] = Query(
+        formato: Literal["json", "simples", "objetiva", "md", "sintese", "modelo"] = Query(
             "json",
             description="sintese: meia página em texto, situação, últimos fatos e o que falta, com "
             "a fonte de cada linha (D-137); simples: o valor direto em cada campo, com as fontes à "
-            "parte; md: ficha objetiva em Markdown, para pessoas e agentes de IA; modelo: no JSON "
-            "Schema que o cliente cadastrou em /v1/modelo (D-105)",
+            "parte; objetiva: em JSON, situação, o que vem a seguir e histórico curto, sem o texto "
+            "das publicações (D-309); md: ficha objetiva em Markdown, para pessoas e agentes de "
+            "IA; modelo: no JSON Schema que o cliente cadastrou em /v1/modelo (D-105)",
         ),
         cliente: str | None = Query(
             None, pattern=TEXTO_CURTO, description="ia e curador, com formato=modelo"
@@ -203,7 +205,11 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if (vista := nota["confianca"]["ultima_captura"]) is not None:
             instante = datetime.fromtimestamp(vista, UTC).isoformat(timespec="seconds")
             cabecalhos["X-Datalake-Ultima-Captura"] = instante
-        dados: Any = ficha_simples(nota) if formato == "simples" else nota
+        dados: Any = nota
+        if formato == "simples":
+            dados = ficha_simples(nota)
+        elif formato == "objetiva":
+            dados = ficha_objetiva(nota)
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])
             cabecalhos["X-Datalake-Avisos"] = str(len(avisos))

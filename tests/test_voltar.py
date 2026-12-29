@@ -59,7 +59,7 @@ def _copiar(banco: Path, tabela: str, troca_: dict[str, Any]) -> str:
 def test_volta_com_o_que_chegou_depois(settings: Settings, novo: Path) -> None:
     antes = retrato(novo)
     plano = planejar_volta(settings)
-    assert (plano.versao, plano.de, plano.para) == ("0.51.0", "0039", "0036")
+    assert (plano.versao, plano.de, plano.para) == ("0.51.0", "0040", "0036")
     guardado = voltar(settings, plano)
     assert current_revision(settings) == "0036" and backup.verificar(novo)["brutos"] == 45
     with contextlib.closing(sqlite3.connect(novo)) as conn:
@@ -74,10 +74,10 @@ def test_volta_com_o_que_chegou_depois(settings: Settings, novo: Path) -> None:
 
 
 def test_versao_que_nao_mudou_o_banco(settings: Settings, novo: Path) -> None:
-    subiu(novo, "9.9.0", banco="0039")
+    subiu(novo, "9.9.0", banco="0040")
     antes = retrato(novo)
     plano = planejar_volta(settings)
-    assert plano == Volta("9.9.0", "0039", "0039", {}) and not plano.muda
+    assert plano == Volta("9.9.0", "0040", "0040", {}) and not plano.muda
     assert voltar(settings, plano) is None and retrato(novo) == antes
     assert planejar_volta(settings, "v0.54.0").para == "0037", "de antes de a auditoria anotar"
 
@@ -107,7 +107,7 @@ def test_volta_de_todas_as_revisoes_que_ainda_se_usam(settings: Settings, novo: 
     ("pedida", "motivo"),
     [
         ("0.3.0", "não sei em que formato a versão 0.3.0"),
-        ("0099", "o banco está na 0039, e a 0099 não vem antes dela"),
+        ("0099", "o banco está na 0040, e a 0099 não vem antes dela"),
     ],
 )
 def test_pedido_que_nao_da(settings: Settings, novo: Path, pedida: str, motivo: str) -> None:
@@ -151,18 +151,18 @@ def test_sem_espaco_nao_apaga_o_banco_guardado(
     monkeypatch.setattr(shutil, "disk_usage", lambda _: Disco(1, 1, 0))
     with pytest.raises(BackupInvalido, match="esta versão continua podendo subir"):
         voltar(settings, plano)
-    assert troca.guardados(novo) == guardados and current_revision(settings) == "0039"
+    assert troca.guardados(novo) == guardados and current_revision(settings) == "0040"
 
 
 def test_com_o_servico_no_ar_recusa(settings: Settings, novo: Path) -> None:
-    subiu(novo, "9.9.0", banco="0039")
+    subiu(novo, "9.9.0", banco="0040")
     with contextlib.closing(sqlite3.connect(novo)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("SELECT count(*) FROM brutos").fetchone()
         for pedida in (None, "0036"):
             with pytest.raises(BackupInvalido, match="o serviço está no ar"):
                 voltar(settings, planejar_volta(settings, pedida))
-    assert current_revision(settings) == "0039"
+    assert current_revision(settings) == "0040"
 
 
 def test_devolve_o_script_que_a_versao_nova_aposentou(settings: Settings, novo: Path) -> None:
@@ -197,7 +197,7 @@ def test_pelo_terminal(
         m.setattr(shutil, "disk_usage", lambda _: Disco(1, 1, 0))
         assert cli.main(["voltar", "--conferir"]) == cli.NAO_CABE
         assert cli.main(["voltar", "--sim"]) == cli.NAO_CABE
-    assert current_revision(do_terminal) == "0039"
+    assert current_revision(do_terminal) == "0040"
     capsys.readouterr()
     assert cli.main(["voltar", "--sim"]) == 0
     saida = capsys.readouterr()

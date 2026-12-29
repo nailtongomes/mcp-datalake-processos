@@ -89,6 +89,7 @@ Object.assign(OPERACAO, {
       : `<span class="chip">${esc(e.script ? `${e.script} v${e.versao}` : e.numero ? `${e.cliente}: ${e.numero}` : e.dias_restantes != null ? `${e.nome || e.cliente}: ${e.dias_restantes} dia(s)` : e.sistema ? `${e.sistema}: ${e.detalhe || `${e.pedidos} pedido(s)`}` : e.fonte ? [e.fonte, e.tipo, e.nota].filter((v) => v != null).join(" · ") : Object.values(e).filter((v) => v != null).join(" · "))}</span>`;
     const acao = (i) => i.tipo === "conflitos" ? '<button class="mini" data-conflitos="1">ver e decidir</button>'
       : ["releituras", "sem_captura", "fichas_pararam"].includes(i.tipo) ? '<button class="mini" data-releituras="1">ver o que sai</button>'
+      : i.tipo === "correcoes" ? '<button class="mini" data-correcoes="1">ver e decidir</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
@@ -145,6 +146,7 @@ Object.assign(OPERACAO, {
         if (b.dataset.troca) await verProposta(+b.dataset.troca);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
+        if (b.dataset.correcoes) await correcoesEmLote();
         if (b.dataset.velhas) {
           const s = await enviar("/v1/pedidos:lote", {velhas: 500, simular: true});
           if (!s.criados) return alert("Nada a pedir: as que estão velhas já têm pedido em aberto ou foram tentadas há pouco.");

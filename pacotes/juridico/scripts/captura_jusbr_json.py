@@ -47,6 +47,8 @@ Quando o processo foi migrado (o PJe passou para o eproc), a tramitação que fi
 (v15) Resposta do PDPJ sem órgão julgador ou sem partes não perde mais a capa: a classe e o resto
 valem, e o que a origem não trouxe aparece em "O que falta".
 
+(v16) Item do DJEN que o diário cancelou leva ``cancelada``, e a capa não sai dele.
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -60,7 +62,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 15
+VERSAO = 16
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -380,6 +382,17 @@ def _completar(atual, outra):
     return atual
 
 
+def _cancelada(i):
+    """O diário tirou a publicação do ar. Só aparece quando é verdade: o que a leu antes do
+    cancelamento não o desfaz ao chegar de novo."""
+    dia = str(i.get("data_cancelamento") or "")[:10]
+    motivo = " ".join(str(i.get("motivo_cancelamento") or "").split())[:500]
+    if i.get("ativo") is not False and not dia and not motivo:
+        return {}
+    em = dia if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia) else None
+    return {"cancelada": {"em": em, "motivo": motivo or None}}
+
+
 def _publicacoes(numero, itens, tribunal=None):
     unicas = {}
     nomes_adv = _nomes_de_advogado(p for p in itens or [] if isinstance(p, dict))
@@ -420,6 +433,7 @@ def _publicacoes(numero, itens, tribunal=None):
                     key=lambda a: a["nome"],
                 ),
                 "link": _ou_nada(p.get("link")),
+                **_cancelada(p),
             }
         else:
             pub = {
@@ -1001,7 +1015,8 @@ def extrai(item):
             raise ValueError(f"esperava publicações de um processo, vieram {len(numeros)}")
         numero = numeros.pop() if numeros else None
         fragmentos += _fragmento("djen", "publicacao", _publicacoes(numero, itens))
-        i = max(itens, key=lambda x: _data(x.get("data_disponibilizacao")) or "")
+        itens = [x for x in itens if not _cancelada(x)]
+        i = max(itens, key=lambda x: _data(x.get("data_disponibilizacao")) or "", default={})
         if (
             isinstance(d, dict)
             and "items" in d

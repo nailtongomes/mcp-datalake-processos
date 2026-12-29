@@ -124,8 +124,8 @@ async def _um(
     }, (entrada, p.chave.fonte, p.chave.entidade, r)
 
 
-def _ficha(nome: str, regs: dict[str, Registro], c: dict[str, Any]) -> dict[str, Any]:
-    """A ficha que o cliente leria, sem endereço de arquivo que não está na base."""
+def _nota(nome: str, regs: dict[str, Registro], c: dict[str, Any]) -> dict[str, Any]:
+    """O mesmo que ``consultas.nota_entidade``, do que ainda não foi gravado."""
     listas = c.get("listas", {})
     movimentos, publicacoes = listas.get("movimentos", []), listas.get("publicacoes", [])
     nota: dict[str, Any] = {
@@ -137,6 +137,11 @@ def _ficha(nome: str, regs: dict[str, Registro], c: dict[str, Any]) -> dict[str,
         "ligados": ligacoes.lidos(nome, c),
     }
     nota["falta"] = faltas.da_ficha(nota)
+    return nota
+
+
+def _ficha(nota: dict[str, Any]) -> dict[str, Any]:
+    """A ficha que o cliente leria, sem endereço de arquivo que não está na base."""
     ficha = ficha_simples(nota)
     for a in ficha["arquivos"]:
         a.pop("baixar", None)
@@ -172,11 +177,11 @@ def _juntar(
     return regs
 
 
-async def _prever(
+async def notas_previstas(
     conn: AsyncConnection | None, bib: Biblioteca, nome: str, lidos: list[Lido]
-) -> dict[str, Any]:
-    """Junta o que a amostra traz ao que a base já tem deste processo, como a publicação faria.
-    Sem ``conn``, só com a amostra: quem não lê a base não a vê por aqui."""
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """A nota do processo antes e depois do que chegou, sem gravar (D-310). Sem ``conn``, só com o
+    que chegou: quem não lê a base não a vê por aqui."""
     regs: dict[str, Registro] = {}
     decisoes: dict[str, Any] = {}
     notas: list[dict[str, Any]] = []
@@ -185,11 +190,21 @@ async def _prever(
         decisoes = await conhecimento.resolucoes_de(conn, nome)
         notas = await conhecimento.anotacoes_atuais(conn, nome)
 
-    def ficha(r: dict[str, Registro]) -> dict[str, Any]:
-        return _cheia(_ficha(nome, r, consolidar(list(r.values()), bib, decisoes, notas)))
+    def nota(r: dict[str, Registro]) -> dict[str, Any]:
+        return _nota(nome, r, consolidar(list(r.values()), bib, decisoes, notas))
 
-    antes = await asyncio.to_thread(ficha, regs) if regs else {}
-    depois = await asyncio.to_thread(ficha, _juntar(regs, bib, nome, lidos))
+    antes = await asyncio.to_thread(nota, regs) if regs else None
+    return antes, await asyncio.to_thread(nota, _juntar(regs, bib, nome, lidos))
+
+
+async def _prever(
+    conn: AsyncConnection | None, bib: Biblioteca, nome: str, lidos: list[Lido]
+) -> dict[str, Any]:
+    """Junta o que a amostra traz ao que a base já tem deste processo, como a publicação faria.
+    Sem ``conn``, só com a amostra: quem não lê a base não a vê por aqui."""
+    era, fica = await notas_previstas(conn, bib, nome, lidos)
+    antes = _cheia(_ficha(era)) if era else {}
+    depois = _cheia(_ficha(fica))
     a, d = antes.get("dados", {}), depois.get("dados", {})
     return {
         "numero": nome,
@@ -251,14 +266,19 @@ async def ler_pagina(
     return p, r
 
 
-def so_do_que_veio(bib: Biblioteca, nome: str, lidos: list[Lido]) -> dict[str, Any] | None:
-    """A ficha só do que chegou nesta chamada. Não recebe conexão: em segredo de justiça, não há
-    como mostrar o que outro mandou (D-233)."""
+def nota_do_que_veio(bib: Biblioteca, nome: str, lidos: list[Lido]) -> dict[str, Any] | None:
+    """O processo só pelo que chegou nesta chamada. Não recebe conexão: em segredo de justiça,
+    não há como mostrar o que outro mandou (D-233)."""
     regs = _juntar({}, bib, nome, lidos)
     if not regs:
         return None
     # O que falta num processo em segredo não se resolve pedindo (D-114).
-    return {**_ficha(nome, regs, consolidar(list(regs.values()), bib)), "falta": []}
+    return {**_nota(nome, regs, consolidar(list(regs.values()), bib)), "falta": []}
+
+
+def so_do_que_veio(bib: Biblioteca, nome: str, lidos: list[Lido]) -> dict[str, Any] | None:
+    nota = nota_do_que_veio(bib, nome, lidos)
+    return None if nota is None else _ficha(nota)
 
 
 def resumo(teste: dict[str, Any]) -> dict[str, Any]:
