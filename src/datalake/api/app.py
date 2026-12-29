@@ -32,6 +32,7 @@ from .. import (
     remoto,
     sinais,
     telemetria,
+    troca,
     trocas,
     uso,
 )
@@ -130,6 +131,7 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
             resultado = await descartar_corpos(servicos.db)
             log.info("retenção: %s", resultado)
             await servicos.arquivar_parados()
+            troca.apagar_vencidos(servicos.settings)
         except Exception:
             espera = UMA_HORA
             log.exception("falha na manutenção")

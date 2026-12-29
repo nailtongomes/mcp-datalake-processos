@@ -149,12 +149,11 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Banco e desempenho
 
-- SQLite em WAL, gravações em fila, esquema só por migração inteira (D-02, D-03, D-225).
+- SQLite em WAL, gravações em fila, esquema só por migração inteira, que declara o que apaga (D-02, D-03, D-225, D-296).
 - O corpo antigo vai para o arquivo frio, e versões velhas podem ser podadas (D-05, D-26, D-68, D-69).
 - JSON grande fica compactado, a ficha após 14 dias parada, e no fim da linha; o que se conta tem índice, conferido por teste (D-47, D-189, D-210, D-222, D-269).
 - Quem espera resposta passa na frente do trabalho de fundo, que grava em lotes (D-180, D-200, D-208, D-231).
-- Leitura pesada vai uma de cada vez (D-190, D-198).
-- Sugestão de desempenho vem com a medida (D-222, D-237).
+- Leitura pesada vai uma de cada vez (D-190, D-198). Sugestão de desempenho vem com a medida (D-222, D-237).
 
 ## Segurança e operação
 
@@ -178,7 +177,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
-- O Python e o SQLite da imagem são os do uv, e o CI confere a versão do SQLite (D-271). Dá para ensaiar a troca antes (D-202).
+- Versão que muda o banco muda uma cópia, confere e troca. Perdeu dado, não sobe, e o banco fica como estava. O script espera enquanto anda (D-294, D-295).
+- O Python e o SQLite da imagem são os do uv, conferidos no CI (D-271). Dá para ensaiar a troca antes (D-202).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
 ## Desenvolvimento

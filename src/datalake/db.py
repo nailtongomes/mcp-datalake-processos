@@ -308,13 +308,22 @@ def alembic_config(settings: Settings) -> Any:
     return cfg
 
 
-def migrate(settings: Settings, revision: str = "head") -> None:
-    """Aplica as migrations (síncrono: chame antes de subir o loop ou via ``to_thread``)."""
+def migrate(
+    settings: Settings, revision: str = "head", avulsa: Callable[[], int] | None = None
+) -> None:
+    """Aplica as migrations (síncrono: chame antes de subir o loop ou via ``to_thread``).
+
+    ``avulsa``: o arquivo é uma cópia que se joga fora se algo falhar (D-294). Sem diário nem espera
+    pelo disco, e a função é chamada enquanto o SQLite trabalha."""
     from alembic import command
 
     engine = make_sync_engine(settings)
     try:
         with engine.begin() as conn:
+            if avulsa:
+                conn.exec_driver_sql("PRAGMA journal_mode=OFF")
+                conn.exec_driver_sql("PRAGMA synchronous=OFF")
+                cast(Any, conn.connection.driver_connection).set_progress_handler(avulsa, 100_000)
             if settings.is_sqlite:
                 # O driver grava cada CREATE e DROP na hora. Sem isto, cair no meio deixava a
                 # migração pela metade, e o serviço não subia mais (D-225).

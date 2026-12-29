@@ -11,6 +11,7 @@ revision = "0026"
 down_revision = "0025"
 branch_labels = None
 depends_on = None
+apaga = ()  # só a tabela provisória
 
 CAMPOS = ("classe", "orgao_julgador", "data_distribuicao", "valor_causa")
 TIPOS = {"capa": "capa", "movimentos": "movimentacao", "peticao_inicial": "peticao-inicial"}

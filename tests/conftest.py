@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.tools.base import Tool
 from sqlalchemy.engine import make_url
 
-from datalake import db
+from datalake import db, troca
 from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.db import migrate
@@ -51,17 +51,18 @@ def banco_pronto(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(autouse=True)
 def _migrar_por_copia(banco_pronto: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Banco novo nasce da cópia; o que já existe passa pelas migrations de verdade. Quem testa
-    migration chama ``datalake.db.migrate``, que não muda aqui."""
+    migration chama ``datalake.db.migrate`` ou ``datalake.troca``, que não mudam aqui."""
+    atualizar = troca.atualizar
 
-    def migrar(settings: Settings) -> None:
+    def migrar(settings: Settings, **kw: Any) -> str | None:
         caminho = make_url(settings.database_url).database if settings.is_sqlite else None
         if not caminho or caminho == ":memory:" or Path(caminho).exists():
-            migrate(settings)
-            return
+            return atualizar(settings, **kw)
         Path(caminho).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(banco_pronto, caminho)
+        return None
 
-    monkeypatch.setattr("datalake.servicos.migrate", migrar)
+    monkeypatch.setattr("datalake.servicos.troca.atualizar", migrar)
 
 
 @pytest.fixture(scope="session", autouse=True)

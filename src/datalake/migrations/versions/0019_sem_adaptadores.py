@@ -7,6 +7,7 @@ revision = "0019"
 down_revision = "0018"
 branch_labels = None
 depends_on = None
+apaga = ("adaptadores",)  # sem uso desde a D-165
 
 
 def upgrade() -> None:

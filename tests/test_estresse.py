@@ -19,6 +19,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +121,7 @@ class Servico:
             self.processo.wait(30)
 
     def ler(self, sql: str) -> list[Any]:
-        with sqlite3.connect(f"file:{self.banco}?mode=ro", uri=True, timeout=30) as conn:
+        with closing(sqlite3.connect(f"file:{self.banco}?mode=ro", uri=True, timeout=30)) as conn:
             return conn.execute(sql).fetchall()
 
     def conferir(self) -> None:

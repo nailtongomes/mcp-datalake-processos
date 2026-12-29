@@ -108,6 +108,9 @@ já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 /opt/datalake/deploy/atualizar.sh
 ```
 
+**Uma atualização pode estragar o banco?** Não. A versão que muda o banco muda uma cópia e confere antes de trocar. Se algo sumiu, ela não sobe,
+diz o motivo e o banco fica como estava. Com 100 mil processos, o serviço para por uns 10 segundos.
+
 **Há “scripts parados”. O que são?** Parsers guardados aqui que a versão nova já traz. Não atrapalham, e saem sozinhos um dia depois de a versão subir. O arquivo fica guardado em `arquivados`.
 
 **Algo quebrou.** Siga a tabela **Errei, e agora?** do [manual do sucessor](sucessor.md#errei-e-agora).

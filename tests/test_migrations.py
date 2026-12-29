@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import inspect
+import re
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, event, func, select, text
 
 from datalake.config import Settings
@@ -214,3 +218,68 @@ def test_cair_no_meio_da_migracao_nao_deixa_metade(settings: Settings, de: str) 
     finally:
         event.remove(Engine, "before_cursor_execute", cair)
     assert comando > 5 and current_revision(settings) == head_revision(settings)
+
+
+# --- Migração que apaga dados tem de dizer (D-296) ----------------------------------------------
+
+APAGA = re.compile(
+    r"drop_table|drop_column|DROP (TABLE|COLUMN)|DELETE FROM|REPLACE INTO|SET \w+ = (NULL|'')", re.I
+)
+VERSOES = Path(__file__).parents[1] / "docs" / "versoes.md"
+
+
+def _migracoes() -> list[Any]:
+    """Da primeira para a última."""
+    pasta = ScriptDirectory.from_config(alembic_config(Settings(tokens=[])))
+    return list(reversed(list(pasta.walk_revisions())))
+
+
+def _sobe(modulo: Any) -> str:
+    """O código da ida: o ``downgrade`` apaga por natureza."""
+    inteiro = inspect.getsource(modulo)
+    return inteiro.replace(inspect.getsource(modulo.downgrade), "")
+
+
+def test_migracao_que_apaga_diz_o_que_apaga() -> None:
+    """``apaga`` lista ``tabela`` ou ``tabela.coluna``; vazia, diz que alguém olhou e nada se perde.
+    Sem ela a subida recusaria a própria versão, na base de quem atualiza."""
+    calados = [
+        m.revision
+        for m in _migracoes()
+        if APAGA.search(_sobe(m.module)) and not hasattr(m.module, "apaga")
+    ]
+    assert calados == [], "declare ``apaga`` ao lado de ``depends_on`` (docs/desenvolver.md)"
+    declaradas = {m.revision for m in _migracoes() if hasattr(m.module, "apaga")}
+    assert {"0016", "0019", "0024", "0025", "0026", "0032"} <= declaradas
+
+
+@pytest.mark.parametrize(
+    "linha",
+    [
+        'op.drop_table("brutos")',
+        'op.drop_column("brutos", "motor")',
+        'op.execute("DELETE FROM brutos WHERE id = 1")',
+        'op.execute("UPDATE brutos SET capturado_em = NULL")',
+        'op.execute("DROP TABLE brutos")',
+        "op.execute(\"UPDATE entidades SET regras_sha = ''\")",
+    ],
+)
+def test_a_busca_por_quem_apaga_acha(linha: str) -> None:
+    assert APAGA.search(linha)
+    assert not APAGA.search('op.add_column("brutos", sa.Column("visto_em", sa.Float))')
+
+
+def test_as_notas_dizem_se_a_versao_mexe_no_banco() -> None:
+    """Quem atualiza lê ali se o serviço vai parar para mudar o banco, e por quanto tempo."""
+    secoes = re.split(r"^## (?=\d)", VERSOES.read_text(encoding="utf-8"), flags=re.M)[1:]
+    ditas = [m[1] for s in secoes if (m := re.search(r"^\*\*Banco:\*\* (.+)$", s, re.M))]
+    assert re.search(r"^\*\*Banco:\*\* ", secoes[0], re.M), (
+        "falta a linha **Banco:** na versão nova"
+    )
+    mudancas = [(m[1], d) for d in ditas if (m := re.match(r"muda, até a (\d{4})\b", d))]
+    migracoes = _migracoes()
+    ate, texto = mudancas[0]
+    assert ate == migracoes[-1].revision, "há migração que as notas não contam"
+    ja_ditas = mudancas[1][0] if len(mudancas) > 1 else "0036"
+    apagam = [m for m in migracoes if m.revision > ja_ditas and getattr(m.module, "apaga", ())]
+    assert not apagam or "apaga" in texto, "a migração apaga dados, e as notas não dizem quais"

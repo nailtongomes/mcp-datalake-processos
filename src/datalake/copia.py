@@ -29,6 +29,7 @@ import httpx
 from . import backup
 from .compactado import abrir
 from .config import DIA, Settings
+from .troca import perdas_da_ficha
 from .verificacao import smoke
 
 MB = 1024 * 1024
@@ -71,21 +72,15 @@ def comparar(antes: Path, depois: Path) -> Diferenca:
         if nome != ficha:
             d.perdidos[ficha] = ["a ficha inteira"]
             continue
-        campos, agora = velha.get("campos", {}), nova.get("campos", {})
-        perdidos = [c for c in campos if c not in agora]
-        menores = []
-        for lista, itens in velha.get("listas", {}).items():
-            restam = len(nova.get("listas", {}).get(lista, []))
-            if itens and not restam:
-                perdidos.append(lista)
-            elif restam < len(itens):
-                menores.append(f"{lista}: {len(itens)} -> {restam}")
+        perdidos, menores = perdas_da_ficha(velha, nova)
         if perdidos:
             d.perdidos[ficha] = perdidos
         if menores:
             d.menores[ficha] = menores
+        agora = nova.get("campos", {})
         d.valores += any(
-            c in agora and v.get("valor") != agora[c].get("valor") for c, v in campos.items()
+            c in agora and v.get("valor") != agora[c].get("valor")
+            for c, v in velha.get("campos", {}).items()
         )
     return d
 

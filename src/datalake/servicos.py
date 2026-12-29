@@ -14,13 +14,13 @@ from sqlalchemy import insert, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import atualizacao, propostas, regras, releitura, sobreposicao
+from . import atualizacao, propostas, regras, releitura, sobreposicao, troca
 from .backup import BackupInvalido
 from .biblioteca import DEFEITO, LIXO, Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import reconsolidar
 from .consulta_sql import ConsultaSql
-from .db import COMO_VOLTAR, Database, com_defeito, migrate
+from .db import COMO_VOLTAR, Database, com_defeito
 from .executor import Executor
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
@@ -115,7 +115,7 @@ class Servicos:
             raise
 
     async def _iniciar(self) -> dict[str, Any]:
-        await asyncio.to_thread(migrate, self.settings)
+        await asyncio.to_thread(troca.atualizar, self.settings)
         await self.recuperar_publicacao()
         await self.travas.carregar()
         async with self.db.escrita() as conn:

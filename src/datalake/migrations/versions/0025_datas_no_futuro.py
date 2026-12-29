@@ -12,6 +12,7 @@ revision = "0025"
 down_revision = "0024"
 branch_labels = None
 depends_on = None
+apaga = ("brutos.capturado_em", "entidades.regras_sha")  # a data errada, e o que refaz a ficha
 
 FOLGA = 600
 
