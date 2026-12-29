@@ -18,6 +18,8 @@ v2 (schema publicacao.v3): `id` com a data, `partes` com o polo, texto sem `<sty
 sem o miolo acima de 50 mil caracteres, OAB com letra no fim, resposta vazia reconhecida; lista
 ou comunicação solta ficam com `captura_jusbr_json`.
 v3: advogado listado também em `destinatarios` não vira parte.
+v4 (schema publicacao.v4): publicação cancelada pelo diário leva `cancelada`, e a capa não
+sai dela.
 """
 
 import hashlib
@@ -27,7 +29,7 @@ import re
 import unicodedata
 
 TIPO = "captura"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 PRIORIDADE = 1
@@ -188,12 +190,25 @@ def _publicacoes(numero, itens):
             "link": link
             if isinstance(link, str) and link.startswith(("http://", "https://"))
             else None,
+            **_cancelada(i),
         }
     pubs = sorted(unicas.values(), key=lambda p: (p["data_disponibilizacao"] or "", p["id"]))
     return {"numero_processo": numero, "publicacoes": pubs} if pubs else None
 
 
+def _cancelada(i):
+    """O diário tirou a publicação do ar. Só aparece quando é verdade: o que a leu antes do
+    cancelamento não o desfaz ao chegar de novo."""
+    dia = str(i.get("data_cancelamento") or "")[:10]
+    motivo = " ".join(str(i.get("motivo_cancelamento") or "").split())[:500]
+    if i.get("ativo") is not False and not dia and not motivo:
+        return {}
+    em = dia if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia) else None
+    return {"cancelada": {"em": em, "motivo": motivo or None}}
+
+
 def _capa(numero, itens):
+    itens = [i for i in itens if not _cancelada(i)]
     ordenados = sorted(
         itens,
         key=lambda x: (_data(x.get("data_disponibilizacao")) or "", str(x.get("id"))),

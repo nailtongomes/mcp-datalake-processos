@@ -12,6 +12,8 @@ duas publicações; no mesmo dia, uma só); sai o conteúdo de ``<style>`` e ``<
 acima de 50 mil caracteres perde o miolo, com marca; ``partes`` traz o polo dos destinatários.
 v9: item com menos de 10 caracteres de texto (o DJEN às vezes devolve só ``h``) sai, em vez de
 derrubar o lote; advogado listado também em ``destinatarios`` não vira parte.
+v10 (schema publicacao.v4): publicação cancelada pelo diário leva ``cancelada``; o
+id do DJEN é opcional.
 """
 
 import hashlib
@@ -21,7 +23,7 @@ import re
 import unicodedata
 
 TIPO = "publicacao"
-VERSAO = 9
+VERSAO = 10
 FORMATOS = ("json",)
 MOTORES = ("djen",)
 
@@ -120,6 +122,17 @@ def _oab(adv):
     return texto if _OAB.fullmatch(texto) else None
 
 
+def _cancelada(i):
+    """O diário tirou a publicação do ar. Só aparece quando é verdade: o que a leu antes do
+    cancelamento não o desfaz ao chegar de novo."""
+    dia = str(i.get("data_cancelamento") or "")[:10]
+    motivo = " ".join(str(i.get("motivo_cancelamento") or "").split())[:500]
+    if i.get("ativo") is not False and not dia and not motivo:
+        return {}
+    em = dia if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia) else None
+    return {"cancelada": {"em": em, "motivo": motivo or None}}
+
+
 def extrai(item):
     dados = json.loads(item)
     if _vazia(dados):
@@ -130,7 +143,7 @@ def extrai(item):
         raise ValueError(f"esperava um processo, vieram {len(numeros)}")
     publicacoes = []
     nomes_adv = _nomes_de_advogado(itens)
-    for i in sorted(itens, key=lambda x: (x.get("data_disponibilizacao") or "", str(x["id"]))):
+    for i in sorted(itens, key=lambda x: (x.get("data_disponibilizacao") or "", str(x.get("id")))):
         advogados = [
             {"nome": a["advogado"]["nome"], "oab": _oab(a["advogado"])}
             for a in i.get("destinatarioadvogados") or []
@@ -142,7 +155,7 @@ def extrai(item):
         publicacoes.append(
             {
                 "id": _id(i["data_disponibilizacao"], texto),
-                "id_origem": str(i["id"]),
+                "id_origem": str(i["id"]) if i.get("id") is not None else None,
                 "data_disponibilizacao": i["data_disponibilizacao"],
                 "tribunal": i["siglaTribunal"],
                 "orgao": i.get("nomeOrgao"),
@@ -154,6 +167,7 @@ def extrai(item):
                 "partes": _partes(i.get("destinatarios") or [], nomes_adv),
                 "advogados": sorted(advogados, key=lambda a: a["nome"]),
                 "link": i.get("link"),
+                **_cancelada(i),
             }
         )
     if not publicacoes:

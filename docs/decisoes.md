@@ -3413,3 +3413,57 @@ Substitui em D-66 o prazo que apagava eventos, e em D-05 e D-68 o corpo apagado 
 - **A cópia da principal** continua diária, e fica pequena. **A da auxiliar** só se refaz quando ela muda, uma só, conferida. Fora do servidor, cifrada como a outra, segue só
   o que mudou desde o último envio, e `restaurar-remoto` junta tudo.
 - Retirar um processo a pedido apaga também de lá (D-276).
+
+**D-306. A publicação que o diário cancelou não vale, e a ficha diz isso.**
+Completa D-123. O parser jogava fora a marca do DJEN, e uma sentença cancelada contava como sentença.
+
+- Ela sai de tudo o que se conclui: indicadores, prazos, audiências, intimações e a capa que ela trazia. Fica à parte, com a data e o motivo.
+- O cancelamento que chega depois vale para a que já estava na ficha. A mesma publicação vinda de outra fonte sem a marca não a traz de volta.
+- Quem acompanha o processo recebe “publicação cancelada” no aviso e no que mudou.
+
+**D-307. O ato de cada publicação tem o mesmo nome para todos os tribunais.**
+Completa D-123.
+
+- São dez: sentença, acórdão, decisão, despacho, ato ordinatório, certidão, edital, pauta de julgamento, distribuição e outro.
+- Vale o que o tribunal disse. Se ele não disse (“Intimação”, “Outros”), vale o título do texto, e, sem título, o que o texto faz. `de` conta qual dos três, e o trecho vai junto.
+- Na dúvida é `outro`. É calculado ao ler: melhorar a regra não exige refazer as fichas.
+
+**D-308. O software de gestão tem uma rota para as publicações do dia.**
+Completa D-232. Ele já recebeu a publicação, não quer que ela seja baixada de novo, e precisa saber o que ela é e como ficou o processo.
+
+- `POST /v1/publicacoes`, até 100 por chamada: o item do DJEN como veio, a página inteira, ou só número, data e texto do banco dele. O código dele volta na resposta e não
+  é guardado.
+- Cada publicação volta com nova ou repetida, ato, prazo e para quem, audiência e resultado, com o trecho. Cada processo, com o que mudou e a ficha objetiva.
+- **A página do DJEN com vários processos** é separada por processo, aqui e em `/v1/contribuicoes`. Antes, o que não era do número informado ficava de fora.
+- Usa a mesma permissão, cota, etiqueta e desfazer da contribuição. `usuario` é opcional: a rotina do dia não é de ninguém, e conta só o limite do software.
+- Medido: uma publicação, de 30 a 175 ms; cem, de cem processos, 3,5 segundos e 187 KB.
+
+**D-309. A ficha objetiva cabe numa tela e não repete o texto.**
+Completa D-137.
+
+- Traz onde o processo está, o que vem a seguir (prazos e audiências), o histórico em até 12 linhas, resultados, partes, processos ligados, o que falta e se dá para confiar.
+- Cerca de 2 KB; a maior das amostras, menos de 4. Sai também em `GET /v1/entidades/{numero}?formato=objetiva`.
+- O prazo é o que está escrito, e só dos últimos 60 dias. O vencimento continua sendo conta de quem advoga (D-157).
+
+**D-310. O software pode ensaiar, e pedir a captura na mesma chamada.**
+Substitui em D-232 a recusa de analisar sem gravar: o dono pediu, para testar a integração.
+
+- `ensaiar: true` responde igual e não grava. A cota conta. Processo fora da carteira vem só com o que foi mandado, e o aviso diz: o ensaio não serve para descobrir o que a base tem.
+- `pedir_captura: true`, desligado por padrão, pede a capa e os andamentos do processo que só tem publicação. Segue a permissão e o limite do dia de quem pede (D-104), e não
+  insiste no que já não deu.
+
+**D-311. O software corrige a leitura de uma publicação, e o curador decide.**
+Completa D-125 e D-169.
+
+- `POST /v1/correcoes`: “isto não é sentença, é despacho”, ou “o texto não diz improcedente”. A ficha não muda na hora. A sugestão aparece em **Hoje**, com o texto ao lado.
+- Aceita, vale só naquela publicação, no lugar da regra, e sobrevive à releitura. Tem volta. Recusada, sai da fila. O software vê as duas respostas.
+- Só o que a regra lê e só valor que ela conhece. O trecho, se vier, precisa estar no texto. Prazo não se corrige por aqui.
+
+**D-312. O serviço entrega exemplos para treinar, com quem deu cada resposta.**
+Completa D-152: o treino e o modelo continuam fora.
+
+- `GET /v1/treino?alvo=ato`: texto, resposta e quem respondeu (curador, tribunal, IA ou regra). Só para a equipe.
+- **A regra fica de fora, se ninguém a pedir.** O modelo treinado com ela aprende a imitar a expressão regular, com os erros dela.
+- “Tribunal” é o tipo que ele declarou e o resultado que lançou no andamento, quando há uma decisão só publicada até 20 dias depois.
+- **Um processo em cada cinco é de teste,** sempre o mesmo, e texto repetido sai uma vez. Senão o modelo seria medido no que já viu.
+- Segredo de justiça e processo na base auxiliar ficam de fora. Os textos têm nomes de pessoas: o arquivo não vai para lugar público.

@@ -172,6 +172,12 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
             f"{_fontes(p)}"
             for p in reversed(publicacoes[-PUBLICACOES:])
         ]
+    if canceladas := listas.get("publicacoes_canceladas"):
+        linhas += ["", "## Publicações que o diário cancelou (não valem)", ""]
+        linhas += [
+            f"- {_dia(p.get('data_disponibilizacao'))}: “{_texto(p.get('texto'))}”{_fontes(p)}"
+            for p in reversed(canceladas[-PUBLICACOES:])
+        ]
     if indicadores := {n: i for n, i in inds.items() if n != "fase"}:
         achados = sorted(indicadores.items(), key=lambda i: str(i[1].get("data") or ""))
         linhas += ["", "## Sinais achados no texto", ""]

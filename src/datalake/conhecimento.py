@@ -14,10 +14,18 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import audiencias, conferencia, prazos
+from . import audiencias, conferencia, correcoes, prazos
 from .biblioteca import Biblioteca
 from .classificacao import INDICADOR, campos_aceitos, valores_de_indicador
-from .consolidacao import Registro, comparavel, consolidar, resumo, texto_busca, ultimo_evento
+from .consolidacao import (
+    DA_PUBLICACAO,
+    Registro,
+    comparavel,
+    consolidar,
+    resumo,
+    texto_busca,
+    ultimo_evento,
+)
 from .db import Database, inserir
 from .erros import Conflito
 from .schema import (
@@ -293,6 +301,19 @@ async def _enderecos(conn: AsyncConnection, entidade: str, consolidado: dict[str
         )
 
 
+def resumo_com_agenda(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
+    """O resumo com as intimações e as audiências: é dele que sai o que mudou (D-66)."""
+    res = resumo(consolidado, bib)
+    movimentos, publicacoes = (
+        consolidado["listas"].get(k, []) for k in ("movimentos", "publicacoes")
+    )
+    if intimacoes := prazos.intimacoes(publicacoes):
+        res["intimacoes"] = intimacoes
+    # Sempre presente: a ficha que ainda não tinha a agenda não gera aviso de audiência antiga.
+    res["audiencias"] = audiencias.montar(movimentos, publicacoes)
+    return res
+
+
 async def atualizar_entidade(
     conn: AsyncConnection,
     entidade: str,
@@ -346,13 +367,7 @@ async def atualizar_entidade(
     await gravar_vinculos(conn, entidade, consolidado)
     await ligacoes.gravar(conn, entidade, consolidado)
     await textos.indexar(conn, entidade, consolidado, registros)
-    res = resumo(consolidado, bib)
-    if intimacoes := prazos.intimacoes(consolidado["listas"].get("publicacoes", [])):
-        res["intimacoes"] = intimacoes
-    # Sempre presente: a ficha que ainda não tinha a agenda não gera aviso de audiência antiga.
-    res["audiencias"] = audiencias.montar(
-        consolidado["listas"].get("movimentos", []), consolidado["listas"].get("publicacoes", [])
-    )
+    res = resumo_com_agenda(consolidado, bib)
     if conferida := conferencia.conferir(registros):
         res["conferencia"] = conferida
     res["inicial"] = inicial.situacao(((r.tipo, r.dados) for r in registros), consolidado["listas"])
@@ -595,6 +610,9 @@ async def resolver(
 ) -> dict[str, Any]:
     """Fixa o valor de um campo. Guarda os valores que as fontes traziam na hora: se aparecer
     um valor novo depois, o conflito volta para a fila em vez de ficar escondido."""
+    if campo.startswith(DA_PUBLICACAO):
+        vistos = [await correcoes.conferir(conn, bib, entidade, campo, valor)]
+        return await _fixar(conn, bib, entidade, campo, valor, vistos, autor, motivo)
     registros = await registros_atuais(conn, entidade)
     atual = consolidar(registros, bib)
     info = atual["campos"].get(campo)
@@ -612,6 +630,19 @@ async def resolver(
         if info
         else []
     )
+    return await _fixar(conn, bib, entidade, campo, valor, vistos, autor, motivo)
+
+
+async def _fixar(
+    conn: AsyncConnection,
+    bib: Biblioteca,
+    entidade: str,
+    campo: str,
+    valor: Any,
+    vistos: list[str],
+    autor: str,
+    motivo: str | None,
+) -> dict[str, Any]:
     valores = {
         "valor": valor,
         "valores_vistos": vistos,
@@ -623,6 +654,7 @@ async def resolver(
     await conn.execute(
         stmt.on_conflict_do_update(index_elements=["entidade", "campo"], set_=valores)
     )
+    await correcoes.decididas(conn, entidade, campo, valor, autor)
     await atualizar_entidade(conn, entidade, bib)
     return {"entidade": entidade, "campo": campo, "valor": valor}
 
@@ -633,6 +665,7 @@ async def desfazer_resolucao(
     await conn.execute(
         delete(resolucoes).where(resolucoes.c.entidade == entidade, resolucoes.c.campo == campo)
     )
+    await correcoes.reabrir(conn, entidade, campo)
     await atualizar_entidade(conn, entidade, bib)
 
 

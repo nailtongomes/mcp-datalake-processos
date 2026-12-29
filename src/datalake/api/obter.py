@@ -102,7 +102,8 @@ def registrar(
     servicos: Servicos,
     solicitar: Callable[[Identidade, str, Pedida], Awaitable[dict[str, Any]]],
     auditar: Callable[..., Awaitable[None]],
-) -> None:
+) -> Callable[[str, Obter, Identidade], Awaitable[dict[str, Any]]]:
+    """Devolve ``um``: o mesmo pedido de um processo, para quem o faz junto com outra coisa."""
     db = servicos.db  # a biblioteca é trocada ao vivo: sempre servicos.biblioteca
 
     def prazo(peca: str, corpo: Obter) -> float:
@@ -198,7 +199,10 @@ def registrar(
         async with db.leitura() as conn:
             return await leitura.resumos(conn, [nome], ident.escopo)
 
-    async def um(texto: str, corpo: Obter, ident: Identidade, pecas: list[str]) -> dict[str, Any]:
+    async def um(
+        texto: str, corpo: Obter, ident: Identidade, pecas: list[str] | None = None
+    ) -> dict[str, Any]:
+        pecas = pecas or corpo.pecas_do_catalogo(servicos.biblioteca.pecas)
         nome = normalizar_entidade(texto)
         if motivo := cnj_invalido(nome):
             return {"numero": texto[:60], "situacao": "invalido", "motivo": motivo}
@@ -361,3 +365,5 @@ def registrar(
             raise NaoEncontrado("regra não encontrada")
         await auditar(servicos, ident, "parar_de_atualizar", alvo)
         return {"removido": codigo, "alvo": alvo}
+
+    return um

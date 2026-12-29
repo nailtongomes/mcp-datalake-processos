@@ -34,6 +34,7 @@ from .schema import (
     brutos,
     contatos,
     controles,
+    correcoes,
     entidades,
     etiquetas,
     etiquetas_retiradas,
@@ -54,7 +55,7 @@ _LENDO = (estados.RECEBIDO, estados.CLASSIFICANDO)
 # O que é do processo e não sai junto com as capturas nem com a ficha.
 _DELE = (
     *(etiquetas, etiquetas_retiradas, anotacoes, resolucoes, contatos, pedidos, respostas),
-    *(sinais, acompanhamentos, controles, releituras, ligacoes_decididas, leituras),
+    *(sinais, acompanhamentos, controles, releituras, ligacoes_decididas, leituras, correcoes),
 )
 
 

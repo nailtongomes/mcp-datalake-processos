@@ -18,7 +18,7 @@ from ...ficha import ficha_markdown
 from .. import consumo
 from ..auth import Identidade
 from ..entradas import ListaIn
-from .apoio import Contexto, auditar, conferir_abertura
+from .apoio import Contexto, auditar, conferir_abertura, em_jsonl
 from .filtros import FiltroQuery, e_numero, lista_param, sem_vazios, serializar
 
 
@@ -53,27 +53,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             servicos.db, filtro, lista, depois_de, limite_entidades, ident.escopo
         )
         await auditar(servicos, ident, "itens", lista, {"filtro": sem_vazios(filtro)})
-
-        async def corpo() -> AsyncIterator[bytes]:
-            z = analises.Gzip() if gzip else None
-            bloco: list[str] = []
-            async for item in fluxo:
-                bloco.append(json.dumps(item, ensure_ascii=False))
-                if len(bloco) >= 2000:
-                    dados = ("\n".join(bloco) + "\n").encode()
-                    yield z.parte(dados) if z else dados
-                    bloco = []
-            dados = ("\n".join(bloco) + "\n").encode() if bloco else b""
-            yield (z.parte(dados) + z.fim()) if z else dados
-
-        nome = f"{lista}-{_recorte(filtro)}-{time.strftime('%Y%m%d')}.jsonl"
-        return StreamingResponse(
-            corpo(),
-            media_type="application/gzip" if gzip else "application/x-ndjson",
-            headers={
-                "Content-Disposition": f'attachment; filename="{nome}{".gz" if gzip else ""}"'
-            },
-        )
+        return em_jsonl(fluxo, f"{lista}-{_recorte(filtro)}", gzip)
 
     @app.get("/v1/analises/fichas", tags=["análises"], response_model=None)
     async def exportar_fichas(

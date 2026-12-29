@@ -98,7 +98,15 @@ SOLICITAR_COMPARTILHADO = frozenset(
 
 # O software do cliente que manda dados e desfaz o que mandou (D-232).
 CONTRIBUIR_COMPARTILHADO = frozenset(
-    {"contribuir", "listar_contribuicoes", "ver_contribuicao", "desfazer_contribuicao"}
+    {
+        "contribuir",
+        "receber_publicacoes",
+        "corrigir_publicacao",
+        "listar_correcoes",
+        "listar_contribuicoes",
+        "ver_contribuicao",
+        "desfazer_contribuicao",
+    }
 )
 
 # O que cada permissão de um agente da equipe abre (D-176). Rota nova não entra sozinha, e nenhuma

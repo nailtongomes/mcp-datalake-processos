@@ -1,0 +1,66 @@
+[
+  {
+    "id": 930000001,
+    "data_disponibilizacao": "2026-11-24",
+    "siglaTribunal": "TJRN",
+    "tipoComunicacao": "Intimação",
+    "nomeOrgao": "9ª Vara Cível da Comarca de Exemplo",
+    "texto": "DESPACHO. Intime-se a parte autora para, no prazo de 10 dias, juntar a planilha atualizada da dívida.",
+    "numero_processo": "10000033320208200001",
+    "link": "https://pje.exemplo.jus.br/documento/930000001",
+    "tipoDocumento": "Despacho",
+    "nomeClasse": "CUMPRIMENTO DE SENTENÇA",
+    "codigoClasse": "156",
+    "ativo": true,
+    "motivo_cancelamento": null,
+    "data_cancelamento": null,
+    "numeroprocessocommascara": "1000003-33.2020.8.20.0001",
+    "destinatarios": [
+      {
+        "nome": "EMPRESA EXEMPLO LTDA.",
+        "polo": "A"
+      }
+    ],
+    "destinatarioadvogados": [
+      {
+        "advogado": {
+          "nome": "CICLANO ADVOGADO",
+          "numero_oab": "0002",
+          "uf_oab": "RN"
+        }
+      }
+    ]
+  },
+  {
+    "id": 930000002,
+    "data_disponibilizacao": "2026-11-25",
+    "siglaTribunal": "TJRN",
+    "tipoComunicacao": "Intimação",
+    "nomeOrgao": "3ª Vara Cível da Comarca de Outra",
+    "texto": "SENTENÇA. Julgo improcedente o pedido. Intimem-se as partes para recorrer no prazo de 15 dias.",
+    "numero_processo": "10000033320208200001",
+    "link": "https://pje.exemplo.jus.br/documento/930000002",
+    "tipoDocumento": "Sentença",
+    "nomeClasse": "MONITÓRIA",
+    "codigoClasse": "156",
+    "ativo": false,
+    "motivo_cancelamento": "Publicação feita no processo errado",
+    "data_cancelamento": "2026-11-26T09:12:00",
+    "numeroprocessocommascara": "1000003-33.2020.8.20.0001",
+    "destinatarios": [
+      {
+        "nome": "PESSOA DE OUTRO PROCESSO",
+        "polo": "P"
+      }
+    ],
+    "destinatarioadvogados": [
+      {
+        "advogado": {
+          "nome": "CICLANO ADVOGADO",
+          "numero_oab": "0002",
+          "uf_oab": "RN"
+        }
+      }
+    ]
+  }
+]

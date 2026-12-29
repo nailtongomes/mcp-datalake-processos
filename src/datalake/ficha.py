@@ -14,9 +14,9 @@ import json
 import time
 from typing import Any
 
-from . import conferencia, inicial, tramitacao
+from . import atos, conferencia, inicial, tramitacao
 from .chaves import FONTE_DESCOBERTA
-from .consolidacao import normalizar
+from .consolidacao import CANCELADAS, normalizar
 from .entender import reais
 from .higiene import SUSPEITOS
 
@@ -456,11 +456,13 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             "",
         ]
         for p in publicacoes[::-1][:PUBLICACOES]:
+            ato = atos.de(p)["tipo"]
             titulo = " · ".join(
                 str(x)
                 for x in (
                     p.get("data_disponibilizacao") or "sem data",
                     p.get("tipo_comunicacao"),
+                    None if ato == "outro" else atos.ATOS[ato],
                     p.get("orgao"),
                 )
                 if x
@@ -472,6 +474,16 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
             if suspeito(inteiro):
                 texto = f"{MARCA_SUSPEITO} {texto}"
             linhas += [f"### {_celula(titulo)}", "", f"> {texto}", ""]
+
+    if canceladas := listas.get(CANCELADAS):
+        linhas += [f"## Publicações canceladas pelo diário ({len(canceladas)}): não valem", ""]
+        for p in canceladas[::-1][:PUBLICACOES]:
+            dita = p.get("cancelada") or {}
+            motivo = f": {_celula(dita['motivo'])}" if dita.get("motivo") else ""
+            linhas.append(
+                f"- {_data(p.get('data_disponibilizacao'))} · {_celula(p.get('orgao'))}{motivo}"
+            )
+        linhas.append("")
 
     if documentos := listas.get("documentos"):
         # O mesmo documento juntado duas vezes no mesmo dia (espelho do 2º grau, html + html)

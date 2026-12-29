@@ -218,6 +218,36 @@ def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
     assert pagina.locator("#lista tr.linha").count() == linhas - 1, ditas
 
 
+def corrigir_a_leitura(pagina: Any, aba: Any, api: Api) -> None:
+    """O software manda as publicações e aponta uma leitura errada; o curador aceita em Hoje, a
+    ficha muda, e ele desfaz ali mesmo (D-306, D-308, D-311)."""
+    acesso = {"cliente": "gestor", "acesso": "geral", "contribuir": True}
+    TOKENS["software"] = api("POST", "/v1/compartilhamentos", "curador", acesso)["token"]
+    numero = _cnj("0800003", "2024.8.20.0001")
+    texto = "SENTENÇA. Ante o exposto, JULGO PROCEDENTE o pedido. Publique-se."
+    outra = {"data": "2026-03-04", "texto": "DESPACHO. Republicado por erro.", "cancelada": True}
+    lista = [{"numero": numero, "data": "2026-03-02", "texto": texto}, {"numero": numero, **outra}]
+    r = api("POST", "/v1/publicacoes", "software", {"publicacoes": lista})
+    lida = r["publicacoes"][0]
+    assert lida["ato"]["tipo"] == "sentenca" and lida["nova"], r
+    correcao = {"numero": numero, "publicacao": lida["id"], "campo": "ato", "certo": "decisao"}
+    api("POST", "/v1/correcoes", "software", {"correcoes": [correcao]})
+    aba("hoje")
+    pagina.click("[data-correcoes]")
+    pagina.check("#detalhe .coSel")
+    pagina.click('#detalhe [data-corrigir="aceitar"]')
+    pagina.wait_for_selector("#detalhe >> text=Nenhuma correção esperando")
+    pagina.evaluate("numero => abrir(numero)", numero)
+    pagina.wait_for_selector("#detalhe >> text=Publicações canceladas (1)")
+    publicacao = pagina.locator("#detalhe details:has(> .texto)", has_text="JULGO").first
+    publicacao.locator("summary").click()
+    assert "corrigido: ato = decisão" in publicacao.inner_text(), publicacao.inner_text()[:900]
+    publicacao.locator("[data-desfazer]").click()
+    pagina.wait_for_timeout(1500)
+    assert not pagina.locator('#detalhe [data-desfazer^="publicacao:"]').count()
+    pagina.click("#fechar")
+
+
 def aprender(pagina: Any, aba: Any) -> None:
     """Como fazer: cada botão leva a uma tela que existe, e o pedido da IA se copia (D-277)."""
     aba("como")
@@ -309,6 +339,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aprender(pagina, aba)
         foto("16-como-fazer")
         cair_e_voltar(pagina)
+        corrigir_a_leitura(pagina, aba, Api(url))
         aba("trabalhos")
         pagina.click("[data-trabalho] >> nth=0")
         pagina.wait_for_selector("#detalhe [data-planilha]")

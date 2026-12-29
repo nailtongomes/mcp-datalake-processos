@@ -95,7 +95,20 @@ class Texto(BaseModel):
     texto: str | None = None
 
 
+class AtoDaPublicacao(BaseModel):
+    tipo: str = Field(
+        description="sentenca, acordao, decisao, despacho, ato_ordinatorio, certidao, edital, "
+        "pauta, distribuicao ou outro"
+    )
+    de: Literal["tribunal", "titulo", "texto", "curador"] = Field(
+        description="quem disse: o tribunal no próprio campo, o título do texto, o que o texto "
+        "decide, ou a correção aceita pela equipe"
+    )
+
+
 class Publicacao(Texto):
+    id: str | None = None
+    ato: AtoDaPublicacao | None = None
     orgao: str | None = None
     link: str | None = None
 
@@ -139,7 +152,7 @@ class Intimacoes(BaseModel):
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
 
 
-class Audiencia(BaseModel):
+class AudienciaCurta(BaseModel):
     data: str
     hora: str | None = None
     situacao: Literal["marcada", "remarcada", "cancelada", "realizada", "nao_realizada"]
@@ -149,6 +162,10 @@ class Audiencia(BaseModel):
     link: str | None = None
     era: str | None = Field(default=None, description="a data anterior, se foi remarcada")
     para: str | None = Field(default=None, description="remarcada: a data nova")
+    trecho: str | None = None
+
+
+class Audiencia(AudienciaCurta):
     origem: Literal["andamento", "publicacao"]
     dito_em: str = Field(description="quando a fonte informou")
     trecho: str
@@ -256,6 +273,7 @@ class Discordancia(BaseModel):
 class Totais(BaseModel):
     andamentos: int
     publicacoes: int
+    publicacoes_canceladas: int = Field(default=0, description="o diário retirou: não valem")
     documentos: int
 
 
@@ -559,6 +577,174 @@ class Contribuicao(BaseModel):
     itens: list[ItemContribuido]
 
 
+class AtoLido(AtoDaPublicacao):
+    trecho: str | None = None
+
+
+class IndicadorLido(BaseModel):
+    valor: Any
+    montante: float | None = Field(default=None, description="em reais, quando há")
+    trecho: str | None = None
+
+
+class PublicacaoLida(BaseModel):
+    item: int = Field(description="a posição no que você mandou, a partir de 0")
+    codigo: str | int | None = Field(description="o do seu sistema, como veio")
+    numero: str | None
+    id: str | None = Field(description="desta publicação no Datalake: é o da correção")
+    situacao: Literal["na_ficha", "guardada", "lendo", "recusada"]
+    motivo: str | None = None
+    dica: str | None = Field(default=None, description="o que fazer")
+    nova: bool | None = Field(
+        default=None, description="falso: a base já a tinha; nulo: não se diz (segredo, ensaio)"
+    )
+    cancelada: bool = Field(default=False, description="o diário a retirou: prazo não vale")
+    ato: AtoLido | None = None
+    prazos: list[Prazo] = Field(default=[], description="como está escrito; sem vencimento")
+    audiencias: list[AudienciaCurta] = []
+    indicadores: dict[str, IndicadorLido] = Field(
+        default={}, description="desfecho, liminar, trânsito em julgado e outros resultados"
+    )
+
+
+class UltimoFato(BaseModel):
+    data: str | None = None
+    tipo: Literal["andamento", "publicacao"]
+    o_que: str | None = None
+
+
+class SituacaoAtual(BaseModel):
+    fase: str | None = None
+    desfecho: str | None = None
+    sistema: str | None = None
+    instancia: str | None = None
+    certeza: Literal["confirmada", "provavel"] | None = None
+    ultimo: UltimoFato | None = None
+
+
+class PrazoAberto(Prazo):
+    publicado_em: str | None
+
+
+class ASeguir(BaseModel):
+    prazos: list[PrazoAberto] = Field(description="publicados nos últimos 60 dias")
+    audiencias: list[AudienciaCurta] = Field(description="marcadas, de hoje em diante")
+
+
+class Fato(BaseModel):
+    data: str
+    o_que: str
+    trecho: str | None = None
+
+
+class IndicadorDaFicha(BaseModel):
+    valor: Any
+    montante: float | None = None
+    data: str | None = None
+
+
+class LigadoCurto(BaseModel):
+    numero: str
+    relacao: str | None = None
+    certeza: str | None = None
+
+
+class TotaisDaFicha(Totais):
+    partes: int
+
+
+class ConfiancaCurta(BaseModel):
+    situacao: str
+    motivos: list[str] = []
+
+
+class FichaObjetiva(BaseModel):
+    """O processo numa tela, sem o texto das publicações. A inteira: /v1/entidades/{numero}."""
+
+    numero: str
+    tribunal: str | None = None
+    classe: str | None = None
+    orgao_julgador: str | None = None
+    comarca: str | None = None
+    valor_causa: float | None = None
+    distribuido_em: str | None = None
+    situacao: SituacaoAtual
+    a_seguir: ASeguir
+    historico: list[Fato] = Field(description="até 12, do mais novo para o mais antigo")
+    indicadores: dict[str, IndicadorDaFicha]
+    partes: list[Parte] = Field(description="as 10 primeiras; quantas são está em totais")
+    ligados: list[LigadoCurto]
+    totais: TotaisDaFicha
+    falta: list[str] = Field(description="códigos do que a base ainda não tem")
+    discordam: list[str] = Field(description="campos em que as fontes dizem coisas diferentes")
+    confianca: ConfiancaCurta | None
+
+
+class CapturaPedida(BaseModel):
+    situacao: Literal[
+        "nao_precisa", "seria_pedida", "pronto", "capturando", "em_analise", "nao_deu"
+    ]
+    motivo: str | None = None
+
+
+class ProcessoDaPublicacao(BaseModel):
+    numero: str
+    em_segredo: bool = Field(description="a ficha traz só o que veio nesta chamada")
+    na_carteira: bool
+    mudou: list[str] | None = Field(
+        description="em frases, o que esta chamada mudou na ficha; nulo: não se diz"
+    )
+    aviso: str | None = None
+    ficha: FichaObjetiva | None = Field(description="nula: nada foi lido deste processo ainda")
+    captura: CapturaPedida | None = Field(default=None, description="só com pedir_captura")
+
+
+class PublicacoesRecebidas(BaseModel):
+    contribuicao: str | None = Field(
+        description="guarde para desfazer; nulo: ensaio, ou nada novo foi gravado"
+    )
+    ensaio: bool
+    contagem: dict[str, int] = Field(description="publicações por situação")
+    publicacoes: list[PublicacaoLida]
+    processos: list[ProcessoDaPublicacao]
+
+
+class CorrecaoRecebida(BaseModel):
+    item: int
+    numero: str
+    publicacao: str
+    campo: str
+    id: int | None
+    situacao: Literal["aberta", "ja_e_assim", "invalida"] = Field(
+        description="aberta: espera a equipe; ja_e_assim: a leitura já dizia isso"
+    )
+    dito: Any = Field(description="o que a leitura diz hoje; false: não achou")
+    dica: str | None
+
+
+class CorrecoesRecebidas(BaseModel):
+    itens: list[CorrecaoRecebida]
+
+
+class Correcao(BaseModel):
+    id: int
+    numero: str
+    publicacao: str
+    campo: str
+    dito: Any
+    certo: Any
+    trecho: str | None
+    usuario: str | None
+    criado_em: float
+    estado: Literal["aberta", "aceita", "recusada"]
+    decidido_em: float | None
+
+
+class Correcoes(BaseModel):
+    itens: list[Correcao]
+    proximo: int | None = Field(description="mande em depois_de; nulo: acabou")
+
+
 class ContagemDaContribuicao(BaseModel):
     capturas: int
     processos: int
@@ -618,6 +804,9 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "parar_de_vigiar": VigiaEncerrada,
     "o_que_falta": Faltas,
     "contribuir": Contribuicao,
+    "receber_publicacoes": PublicacoesRecebidas,
+    "corrigir_publicacao": CorrecoesRecebidas,
+    "listar_correcoes": Correcoes,
     "listar_contribuicoes": Contribuicoes,
     "desfazer_contribuicao": ContribuicaoDesfeita,
 }

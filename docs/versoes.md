@@ -2,6 +2,46 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.58.0 • Publicações do dia
+
+Decisões: D-306 a D-312.
+
+### Para o software de gestão
+
+- **Uma rota para as publicações que ele já recebeu:** `POST /v1/publicacoes`, até 100 por chamada, com o item do DJEN ou só número, data e texto. Nada é baixado de novo.
+- **Cada publicação volta classificada:** nova ou repetida, ato, prazo e para quem, audiência e resultado, com o trecho.
+- **Cada processo volta com o que mudou e uma ficha objetiva:** situação, o que vem a seguir e histórico, sem repetir o texto.
+- **`ensaiar`** responde igual e não grava, para testar a integração. **`pedir_captura`** pede o que falta do processo que só tem publicação.
+- **A leitura errou?** O software sugere a correção, e você decide em **Hoje**.
+- O passo a passo está no [README](../README.md#as-publicações-do-dia).
+
+### Publicações
+
+- **A cancelada pelo diário não vale mais.** Antes, uma sentença cancelada contava na ficha. As que já estão na base são relidas
+  sozinhas depois de atualizar.
+- **O ato tem o mesmo nome para todos os tribunais.**
+- **Página do DJEN com vários processos** é separada por processo, em vez de perder os outros.
+
+### Para treinar um modelo
+
+- `GET /v1/treino` entrega texto, resposta e quem respondeu, com processos de treino e de teste separados. O treino acontece fora daqui.
+
+### Muda para o cliente
+
+- Entram `POST /v1/publicacoes`, `POST` e `GET /v1/correcoes`, e `formato=objetiva` na ficha. Nada do que existia mudou.
+
+### Atualização
+
+**Banco:** muda, até a 0040. Entra uma tabela vazia, a das correções; nada sai. Leva o tempo de copiar o banco.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.57.0 • Reciclagem
 
 Decisões: D-303 a D-305.

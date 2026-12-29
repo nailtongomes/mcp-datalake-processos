@@ -346,6 +346,9 @@ def test_contribuir_nao_abre_mais_nada(cliente: Cliente) -> None:
                 so_dele.add(rota.name)
     assert so_dele == {
         "contribuir",
+        "receber_publicacoes",
+        "corrigir_publicacao",
+        "listar_correcoes",
         "listar_contribuicoes",
         "ver_contribuicao",
         "desfazer_contribuicao",

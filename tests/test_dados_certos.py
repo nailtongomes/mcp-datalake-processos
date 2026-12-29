@@ -85,7 +85,9 @@ def test_a_base_que_ja_existe_ganha_a_data_certa(cliente: Cliente) -> None:
     assert banco
     with sqlite3.connect(banco) as conn:
         capa, andamentos = (i for (i,) in conn.execute("SELECT id FROM brutos ORDER BY id"))
-        conn.executescript("DROP TABLE guardados; DROP TABLE leituras; DROP TABLE tamanhos")
+        conn.executescript(
+            "DROP TABLE correcoes; DROP TABLE guardados; DROP TABLE leituras; DROP TABLE tamanhos"
+        )
         conn.execute("DROP INDEX ix_limpos_bruto")
         conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")
         # Repetida, sem se saber de quando era a repetição: fica como estava.

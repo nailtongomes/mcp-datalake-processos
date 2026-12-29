@@ -63,8 +63,8 @@ def test_mudou_e_voltou_nao_e_novidade() -> None:
         detalhes = {"campo": "classe", "antes": antes, "depois": depois}
         return {"tipo": "campo_mudou", "detalhes": detalhes, "quando": 1.0}
 
-    assert eventos._dito([e("A", "B"), e("B", "A")]) == []
-    assert eventos._dito([e("A", "B"), e("B", "C")]) == ["classe: A -> C"]
+    assert eventos.em_frases([e("A", "B"), e("B", "A")]) == []
+    assert eventos.em_frases([e("A", "B"), e("B", "C")]) == ["classe: A -> C"]
 
 
 def test_cliente_ve_so_a_carteira(cliente: Cliente) -> None:

@@ -45,6 +45,8 @@ Para um sistema de gestão ou um ERP que já baixa páginas do tribunal ou publi
 obteve e recebe, **na mesma resposta**, a ficha do processo com tudo o que a base sabe. O que ele manda fica guardado e melhora a
 ficha para as próximas consultas.
 
+**Só tem publicações?** Vá direto para [as publicações do dia](#as-publicações-do-dia), com o mesmo acesso.
+
 **1. Crie o acesso.** No painel, em **Clientes › Acessos**, dê um nome ao software, escolha **Software que contribui**
 e crie. Copie o código: ele aparece uma vez só. Um software que já é cliente ganha a permissão na lista de tokens, em **contribui**,
 sem trocar o código. Guarde o código no servidor do software, nunca no navegador nem no aplicativo.
@@ -87,6 +89,39 @@ esse acesso sai marcado. Veja as [boas práticas de etiquetas](docs/etiquetas.md
 **4. Acompanhe.** O processo entra na carteira do software: dali em diante, leia sem mandar nada em `POST /v1/processos` e cadastre
 um [webhook](docs/cliente.md#ser-avisado-quando-algo-muda) para saber quando muda.
 
+### As publicações do dia
+
+O software já recebeu as publicações do DJEN e quer saber o que cada uma é e como ficou o processo. Nada é baixado de novo. Mande até 100 por chamada:
+
+```bash
+curl -X POST "$URL/v1/publicacoes" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "ensaiar": true,
+    "publicacoes": [
+      {"numero": "0801234-12.2024.8.20.0001", "data": "2026-12-28", "orgao": "3ª Vara Cível de Natal",
+       "texto": "SENTENÇA. Ante o exposto, JULGO PROCEDENTE o pedido...", "codigo": "pub-991"}
+    ]}'
+```
+
+Guardou o item do DJEN inteiro? Mande-o no lugar desses campos, ou a página toda (`items`), mesmo com vários processos. `codigo` é o seu: volta na resposta.
+
+| Em cada publicação | |
+|---|---|
+| `nova` | `false` se a base já tinha esta |
+| `ato` | `tipo` (sentença, decisão, despacho…) e `de`: se o tribunal disse, ou se saiu do título ou do texto |
+| `prazos`, `audiencias`, `indicadores` | O que está escrito, para quem, e o trecho. O vencimento é por sua conta |
+| `id` | Guarde: é com ele que se corrige |
+
+Em cada processo, `mudou` traz frases prontas para o advogado, e `ficha`, a situação, o que vem a seguir e o histórico, sem repetir o texto.
+
+- **Teste primeiro.** Com `"ensaiar": true`, a resposta é a mesma e nada é gravado. Deu certo? Tire a linha.
+- **Processo que só tem a publicação:** `"pedir_captura": true` pede ao tribunal a capa e os andamentos. O acesso precisa poder pedir.
+- **Publicação cancelada:** mande com `"cancelada": true`. Ela deixa de valer na ficha.
+- **A leitura errou?** `POST /v1/correcoes` com `{"correcoes": [{"numero", "publicacao": "o id", "campo": "ato", "certo": "despacho"}]}`. A equipe decide, e
+  a resposta aparece em `GET /v1/correcoes`.
+- `usuario` só é preciso quando a chamada é de uma pessoa. Na rotina do dia, deixe de fora.
+- Só quer a ficha? `GET /v1/entidades/{numero}?formato=objetiva`.
+
 O que vale sempre:
 
 - **Cota:** 90 itens por minuto para cada `usuario`, 900 para o software inteiro e 2 GB por dia. Passou, a resposta é 429 com `Retry-After`, e nada
@@ -101,7 +136,7 @@ O que vale sempre:
   Um texto possível: “Os dados de processos que você consulta ou anexa são guardados em uma base compartilhada de informações
   processuais, usada para completar e atualizar as fichas. O seu nome, CPF e e-mail não são enviados.”
 
-Todos os campos estão em `/docs/cliente`, na sua instância. As regras: [D-232 e D-233](docs/decisoes.md).
+Todos os campos estão em `/docs/cliente`, na sua instância. As regras: [D-232, D-233 e D-308 a D-311](docs/decisoes.md).
 
 ## O painel (`/ui`)
 

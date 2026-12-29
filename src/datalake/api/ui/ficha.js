@@ -37,6 +37,35 @@ async function conflitosEmLote(depois) {
   };
 }
 
+const COM_ACENTO = {sentenca: "sentença", acordao: "acórdão", decisao: "decisão", certidao: "certidão", distribuicao: "distribuição"};
+const oQueDiz = (v) => v === false ? "não diz" : v === true ? "sim" : COM_ACENTO[v] || fmt(String(v).replaceAll("_", " "));
+
+// O software disse que a leitura de uma publicação está errada (D-311): aceitar muda a ficha e ensina o modelo.
+async function correcoesEmLote(depois) {
+  const r = await api("/v1/correcoes?estado=aberta&limite=50" + (depois ? "&depois_de=" + depois : ""));
+  const curador = eu.papel === "curador";
+  det(`<div class="cartao"><h2>Correções dos softwares</h2>
+    <p class="apagado">Cada uma diz que a leitura de uma publicação está errada. Leia o texto antes: aceitar muda a ficha e vira exemplo de treino.</p>
+    ${r.itens.map((c) => `<div class="grupo"><label class="opcao"><input type="checkbox" class="coSel" value="${c.id}" ${curador ? "" : "disabled"}> <b>${esc(c.campo.replaceAll("_", " "))}</b>: ${esc(oQueDiz(c.dito))} → <b>${esc(oQueDiz(c.certo))}</b></label>
+      <div class="alt"><button class="mini" data-abrir="${esc(c.numero)}">${esc(c.numero)}</button> <span class="apagado">${esc([c.data, c.orgao, c.cliente].filter(Boolean).join(" · "))}</span></div>
+      ${c.trecho ? `<p>O software apontou: “${esc(c.trecho)}”</p>` : ""}<p class="apagado">${c.texto == null ? "A publicação saiu da ficha." : esc(c.texto)}</p></div>`).join("") || '<p class="apagado">Nenhuma correção esperando.</p>'}
+    ${curador && r.itens.length ? '<p><button class="primario" data-corrigir="aceitar">Aceitar as marcadas</button> <button data-corrigir="recusar">Recusar as marcadas</button></p>' : ""}
+    ${r.proximo ? '<button class="mini" id="coMais">próximas</button>' : ""}</div>`);
+  document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
+  if ($("coMais")) $("coMais").onclick = () => correcoesEmLote(r.proximo).catch(erro);
+  document.querySelectorAll("[data-corrigir]").forEach((b) => b.onclick = async () => {
+    erro();
+    const ids = [...document.querySelectorAll(".coSel:checked")].map((x) => +x.value);
+    if (!ids.length) return erro("Marque ao menos uma correção.");
+    b.disabled = true;
+    try {
+      const f = await enviar("/v1/correcoes:decidir", {ids, acao: b.dataset.corrigir});
+      if (f.erros.length) alert(`${f.decididas.length} aceitas. Ficaram de fora:\n` + f.erros.map((e) => e.motivo).join("\n"));
+      await OPERACAO.hoje(); await correcoesEmLote();
+    } catch (e) { erro(e); b.disabled = false; }
+  });
+}
+
 // Parser novo leria menos do que a ficha tem (D-149): o curador vê o que sai e decide uma vez.
 async function fichasEmEspera(depois = 0) {
   const r = await api("/v1/reanalises/em-espera?limite=50&depois_de=" + depois);
@@ -209,7 +238,8 @@ function desenhar(nota) {
       <div>${a.id_interno ? "id " + esc(a.id_interno) : ""} ${a.url && /^https?:\/\//i.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.url)}</a>` : esc(a.url || "")}</div></div>`).join("");
   const marcos = (c.marcos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data).slice(0, 10))}</div><div><span class="chip">${esc(m.marco)}</span> ${esc(m.descricao)}</div></div>`).join("");
   const movs = (listas.movimentos || []).slice().reverse().map((m) => `<div class="campo"><div class="apagado">${esc(quando(m.data_hora))} ${esc(m.grau || "")}${m.documento ? " · doc. " + esc(m.documento) : ""}</div><div>${m.marco ? `<span class="chip">${esc(m.marco)}</span> ` : ""}${esc(m.descricao)}</div></div>`).join("");
-  const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
+  const pubs = (listas.publicacoes || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · ${esc(p.tipo_comunicacao || "publicação")} <span class="apagado">${esc(p.fontes.join(", "))}</span></summary>${Object.entries(p.corrigido || {}).map(([c, v]) => `<div class="alt">corrigido: ${esc(c.replaceAll("_", " "))} = <b>${esc(oQueDiz(v.valor))}</b> <button class="mini so-admin" data-desfazer="publicacao:${esc(p.id)}:${esc(c)}">desfazer</button></div>`).join("")}<div class="texto">${esc(p.texto)}</div></details>`).join("");
+  const canceladas = (listas.publicacoes_canceladas || []).slice().reverse().map((p) => `<details><summary>${esc(p.data_disponibilizacao || "sem data")} · cancelada${p.cancelada.em ? " em " + esc(p.cancelada.em) : ""}${p.cancelada.motivo ? ": " + esc(p.cancelada.motivo) : ""}</summary><div class="texto">${esc(p.texto)}</div></details>`).join("");
   const docs = (listas.documentos || []).slice().reverse().map((d) => `<div class="campo"><div class="apagado">${esc(quando(d.data_juntada).slice(0, 10))}</div><div>${esc(d.tipo)} <span class="apagado">${esc(d.nome)}${(d.arquivos || []).map(a => " · " + esc(a.escopo) + (a.paginas ? " (" + esc(a.paginas) + " pág.)" : "")).join("")}${d.tem_texto === false ? " · sem texto (OCR)" : ""}${d.ids ? " · ids " + esc(Object.entries(d.ids).map(([k, v]) => k + " " + v).join(", ")) : ""}</span></div></div>`).join("");
   const regs = nota.registros.map((r) => `<details data-chave="${esc(r.chave)}"><summary><b>${esc(r.chave)}</b> v${r.versao} <span class="apagado">${esc(r.script.nome)}@${r.script.versao} · bruto #${r.bruto.id}${r.bruto.corpo_disponivel ? "" : " (corpo descartado)"}</span>
       <button class="mini so-curador" data-tirar="${r.bruto.id}">tirar este arquivo</button> ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
@@ -243,6 +273,7 @@ function desenhar(nota) {
     ${inds ? `<div class="cartao"><h3>Indicadores (fato, data e evidência)</h3>${inds}</div>` : ""}
     ${marcos ? `<div class="cartao"><h3>Marcos (${c.marcos.length} de ${(listas.movimentos || []).length} andamentos)</h3>${marcos}</div>` : ""}
     ${pubs ? `<div class="cartao"><h3>Publicações (${listas.publicacoes.length})</h3>${pubs}</div>` : ""}
+    ${canceladas ? `<div class="cartao"><h3>Publicações canceladas (${listas.publicacoes_canceladas.length})</h3><p class="apagado">O diário as retirou: não contam em prazo, audiência nem indicador.</p>${canceladas}</div>` : ""}
     ${docs ? `<div class="cartao"><h3>Documentos (${listas.documentos.length})</h3><details><summary class="apagado">índice completo</summary>${docs}</details></div>` : ""}
     ${movs ? `<div class="cartao"><h3>Andamentos (${listas.movimentos.length})</h3><details><summary class="apagado">todos, inclusive o ruído</summary>${movs}</details></div>` : ""}
     <div class="cartao"><h3>Registros por fonte (última versão de cada)</h3>${regs}</div>`;

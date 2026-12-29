@@ -11,6 +11,9 @@ import re
 from typing import Any
 from urllib.parse import quote
 
+from . import atos
+from .consolidacao import CANCELADAS
+
 ANDAMENTOS = 20
 PUBLICACOES = 5
 DOCUMENTOS = 20
@@ -67,7 +70,11 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
             _so(m, data="data_hora", texto="descricao") for m in reversed(movimentos[-ANDAMENTOS:])
         ],
         "publicacoes": [
-            _so(p, data="data_disponibilizacao", orgao="orgao", texto="texto", link="link")
+            {
+                **_so(p, id="id", data="data_disponibilizacao", orgao="orgao", texto="texto"),
+                **_so(p, link="link"),
+                "ato": atos.de(p),
+            }
             for p in reversed(publicacoes[-PUBLICACOES:])
         ],
         # O prazo como está escrito na publicação; o vencimento não é calculado (D-157).
@@ -97,6 +104,7 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "totais": {
             "andamentos": len(movimentos),
             "publicacoes": len(publicacoes),
+            "publicacoes_canceladas": len(listas.get(CANCELADAS, [])),
             "documentos": len(documentos),
         },
         "anotacoes": {k: v[0]["valor"] for k, v in (c.get("anotacoes") or {}).items() if v},

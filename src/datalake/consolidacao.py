@@ -25,10 +25,11 @@ Comparação tolerante: sem acento, sem caixa, sem pontuação; números arredon
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
@@ -637,6 +638,9 @@ def _indicadores(
     if cfg is None:
         return {}
     achados: dict[str, list[dict[str, Any]]] = {}
+    ordem_de = {
+        (r.indicador, True if r.valor is None else r.valor): r.ordem for r in reversed(cfg.regras)
+    }
     for nome_lista, (campo_texto, campo_data) in cfg.listas.items():
         for item in listas.get(nome_lista, []):
             texto = item.get(campo_texto)
@@ -652,7 +656,20 @@ def _indicadores(
                 forma = _sem_citacoes(forma, leitura)
                 inicio = _dispositivo(forma, leitura)
                 tipo = sem_acento(str(item.get(leitura.tipo or "") or ""))
-            feitos: set[str] = set()
+            corrigido = item.get("corrigido") or {}
+            feitos = set(corrigido)  # a correção aceita vale no lugar da regra (D-311)
+            for nome, certo in corrigido.items():
+                if nome != "ato" and certo["valor"] is not False:
+                    achados.setdefault(nome, []).append(
+                        {
+                            "valor": certo["valor"],
+                            "data": _data(item.get(campo_data)),
+                            "evidencia": certo["trecho"] or " ".join(texto.split())[:180],
+                            "lista": nome_lista,
+                            "_ordem": ordem_de.get((nome, certo["valor"]), 0),
+                            "_inferido": False,
+                        }
+                    )
             for regra in cfg.regras:
                 if regra.indicador in feitos or (regra.em and nome_lista not in regra.em):
                     continue
@@ -715,6 +732,36 @@ def _indicadores(
             info["montantes"] = [{"data": d or None, "montante": v} for d, v in list(vistos)[:10]]
         saida[nome] = info
     return saida
+
+
+def marca_da_publicacao(publicacao: dict[str, Any], unico: tuple[str, ...]) -> str:
+    """A mesma publicação por outra fonte pode ter outro id: a data e o texto não mudam."""
+    return hashlib.sha256((identidade(publicacao, unico) or "").encode()).hexdigest()[:32]
+
+
+def _corrigir_publicacoes(
+    publicacoes: list[dict[str, Any]], resolucoes: dict[str, dict[str, Any]], bib: Biblioteca
+) -> None:
+    """Põe em cada publicação o que o curador aceitou como certo (D-311)."""
+    decididas = [(c.split(":"), r) for c, r in resolucoes.items() if c.startswith(DA_PUBLICACAO)]
+    if not decididas:
+        return
+    colecao = bib.schemas["publicacao"].colecao
+    assert colecao is not None
+    for p in publicacoes:
+        marca = marca_da_publicacao(p, colecao.unico)
+        for (_, pid, campo), r in decididas:
+            if p.get("id") == pid or marca in r["valores_vistos"]:
+                certo = {"valor": r["valor"], "trecho": r.get("motivo")}
+                p.setdefault("corrigido", {})[campo] = certo
+
+
+def indicadores_da_publicacao(
+    publicacao: dict[str, Any], bib: Biblioteca, numero: str
+) -> dict[str, dict[str, Any]]:
+    """O que as regras leem numa publicação sozinha, com o trecho de cada uma (D-308)."""
+    listas = {"publicacoes": [publicacao]}
+    return _indicadores(listas, bib.indicadores, {re.sub(r"\D", "", numero)})
 
 
 _SEGUNDO_GRAU = {"G2", "SUP"}
@@ -1156,6 +1203,42 @@ def consolidar(
     return ficha
 
 
+CANCELADAS = "publicacoes_canceladas"
+# Resolução sobre o que uma publicação diz (D-311): ``publicacao:<id>:<ato ou indicador>``.
+DA_PUBLICACAO = "publicacao:"
+
+
+def _sem_canceladas(
+    registros: list[Registro], bib: Biblioteca
+) -> tuple[list[Registro], list[dict[str, Any]]]:
+    """Tira das coleções o item que a fonte cancelou (D-306). Basta uma dizer: a que o leu antes
+    do cancelamento não o devolve. O cancelado fica à parte, para ninguém achar que sumiu."""
+    fora: dict[str, dict[str, Any]] = {}
+    for r in registros:
+        s = bib.schemas.get(r.tipo)
+        if s is None or s.colecao is None or not isinstance(r.dados, dict):
+            continue
+        for item in r.dados.get(s.colecao.campo) or []:
+            if isinstance(item, dict) and item.get("cancelada"):
+                visto = fora.setdefault(str(item.get(s.colecao.id)), {**item, "fontes": []})
+                visto["fontes"] = sorted({*visto["fontes"], r.fonte})
+                visto.pop("partes", None)
+    if not fora:
+        return registros, []
+    vivos = []
+    for r in registros:
+        s = bib.schemas.get(r.tipo)
+        if s is not None and s.colecao is not None and isinstance(r.dados, dict):
+            c = s.colecao
+            itens = r.dados.get(c.campo) or []
+            ficam = [i for i in itens if not isinstance(i, dict) or str(i.get(c.id)) not in fora]
+            if len(ficam) < len(itens):
+                r = replace(r, dados={**r.dados, c.campo: ficam})
+        vivos.append(r)
+    ordem = sorted(fora.values(), key=lambda i: str(i.get("data_disponibilizacao") or ""))
+    return vivos, ordem
+
+
 def _consolidar(
     registros: list[Registro],
     bib: Biblioteca,
@@ -1163,12 +1246,14 @@ def _consolidar(
     anotacoes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     resolucoes = resolucoes or {}
+    registros, canceladas = _sem_canceladas(registros, bib)
     ordem = _Ordem(bib.prioridade_fontes)
     # O que uma IA de fora leu entra depois das fontes, por regra própria (D-152).
     todos, classificados = registros, classificacao.dos_registros(registros, bib)
     registros = [r for r in registros if r.tipo not in classificacao.tipos(bib)]
     ordenados = sorted(registros, key=ordem)
     listas, complementadas = _juntar_listas(ordenados, bib)
+    _corrigir_publicacoes(listas.get("publicacoes", []), resolucoes, bib)
     if bib.provisorias:
         # O nome lido da publicação não tira o que a descoberta sabe (o CNPJ, por exemplo).
         listas |= _sem_provisorias(
@@ -1457,7 +1542,7 @@ def _consolidar(
         "fontes": fontes,
         "campos": campos,
         "conflitos": conflitos,
-        "listas": listas,
+        "listas": {**listas, **({CANCELADAS: canceladas} if canceladas else {})},
         "marcos": marcos,
         "indicadores": indicadores,
         "anotacoes": notas,
