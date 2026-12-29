@@ -130,9 +130,13 @@ async def _linhas(conn: AsyncConnection, tabela: str, nome: str) -> list[dict[st
     ]
 
 
-async def _empacotar(conn: AsyncConnection, nome: str) -> str:
+async def _empacotar(conn: AsyncConnection, nome: str) -> str | None:
+    """Nada, se ele já está na auxiliar: o que resta aqui tomaria o lugar da cópia boa."""
     q = text("SELECT consolidado FROM entidades WHERE entidade = :e")
-    ficha = compactado.abrir(await conn.scalar(q, {"e": nome}))
+    crua = await conn.scalar(q, {"e": nome})
+    if crua is None or compactado.e_marca(crua):
+        return None
+    ficha = compactado.abrir(crua)
     linhas = {t: await _linhas(conn, t, nome) for t in TABELAS}
     return json.dumps({"consolidado": ficha, **linhas}, ensure_ascii=False)
 
@@ -142,19 +146,21 @@ async def _guardar(db: Database, nomes: Sequence[str], desde: float) -> int:
     aux = db.auxiliar
 
     async def ler(conn: AsyncConnection) -> dict[str, str]:
-        return {n: await _empacotar(conn, n) for n in nomes}
+        lidos = {n: await _empacotar(conn, n) for n in nomes}
+        return {n: t for n, t in lidos.items() if t is not None}
 
     async def trocar(conn: AsyncConnection) -> int:
         feitos = 0
         for nome in await _parados(conn, desde, len(nomes), nomes):
             # O que está no banco agora contra o que a auxiliar devolve do disco.
-            if await _empacotar(conn, nome) != aux.texto(nome):
+            if nome in (aux.em_leitura or ()) or await _empacotar(conn, nome) != aux.texto(nome):
                 continue
             await _remover(conn, nome)
             feitos += 1
         return feitos
 
-    pacotes = await db.num_passo(ler, fundo=True)
+    if not (pacotes := await db.num_passo(ler, fundo=True)):
+        return 0
     indices = {n: textos.colunas(json.loads(t)) for n, t in pacotes.items()}
     await asyncio.to_thread(aux.guardar, pacotes, indices)
     feitos: int = await db.gravar_num_passo(trocar, fundo=True)
@@ -361,11 +367,15 @@ async def rodar(db: Database, agora: float) -> dict[str, int]:
     """Traz de volta quem passou a ser usado e guarda quem parou, uma leva por vez (D-303)."""
     feito = {"processos_guardados": 0, "processos_que_voltaram": 0}
     if db.auxiliar.caminho is not None:
-        try:
-            await _rodar(db, agora, feito)
-        except (AuxiliarFora, sqlite3.Error, OSError) as exc:  # o resto da manutenção segue
-            db.auxiliar.defeito = str(exc)
-            log.error("base auxiliar: %s", exc)
+        async with db.auxiliar.vez:  # a do dia e a do painel podem vir juntas
+            db.auxiliar.em_leitura = set()
+            try:
+                await _rodar(db, agora, feito)
+            except (AuxiliarFora, sqlite3.Error, OSError) as exc:  # o resto da manutenção segue
+                db.auxiliar.defeito = str(exc)
+                log.error("base auxiliar: %s", exc)
+            finally:
+                db.auxiliar.em_leitura = None
     return feito
 
 

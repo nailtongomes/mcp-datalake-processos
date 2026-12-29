@@ -3388,6 +3388,8 @@ Completa D-210 e D-301. Muitos processos e poucos em uso: o banco crescia com o 
 - **Quem vai:** 180 dias sem ninguém abrir nem nada chegar, sem acompanhamento, pedido aberto, pendência, referência nem trabalho (`DATALAKE_AUXILIAR_DIAS`; 0 desliga).
   Antes de 180 dias contando leituras, ninguém vai: não se sabe o que está parado.
 - **Copia, confere e só então remove,** de 20 em 20, no fundo. Se cair no meio, sobra uma cópia repetida, nunca um buraco. Quem foi lido ou mudou no meio fica.
+- **Uma rodada por vez, e cada leitura vê um retrato só do banco.** A manutenção do dia e a do painel juntas gravavam uma cópia vazia por cima da boa. A prova de queda
+  pegou isso no CI, antes de publicar.
 - **Procurar dentro dos textos** olha a principal e diz quando há processos de fora. `antigos=true` olha os dois.
 - **Sem o arquivo, o resto funciona.** Só o processo que está lá responde 503, com o motivo, e **Hoje** avisa. O serviço repõe o arquivo pela cópia ao subir.
 - **O índice que faltava:** apagar uma captura varria a tabela toda para conferir quem a citava. Com ele, guardar um processo foi de 18,7 para 5,1 ms.

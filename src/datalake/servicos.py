@@ -143,9 +143,10 @@ class Servicos:
     async def trazer(self, nome: str, cliente: str | None) -> None:
         """Alguém abriu um processo que estava na base auxiliar: ele volta para o banco, refeito com
         as regras de agora (D-304). Só para quem o enxerga."""
+        nome = normalizar_entidade(nome)
+        self.db.auxiliar.lendo(nome)
         if not self.db.auxiliar.tem:
             return
-        nome = normalizar_entidade(nome)
 
         async def procurar(conn: AsyncConnection) -> bool:
             esta = await guardados.esta(conn, nome)

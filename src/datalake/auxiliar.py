@@ -11,6 +11,7 @@ cópia repetida, e nunca um buraco.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import lzma
 import os
@@ -74,6 +75,13 @@ class Auxiliar:
         self.faltam = 0  # guardados sem cópia aqui, na última conferência
         self.defeito: str | None = None  # da última leitura
         self.erro_da_copia: str | None = None
+        self.vez = asyncio.Lock()  # uma rodada de guardar por vez
+        self.em_leitura: set[str] | None = None  # abertos durante a leva: não vão nela
+
+    def lendo(self, entidade: str) -> None:
+        """A leitura só chega ao banco no minuto seguinte (D-301): a leva não espera por ela."""
+        if self.em_leitura is not None:
+            self.em_leitura.add(entidade)
 
     @property
     def existe(self) -> bool:

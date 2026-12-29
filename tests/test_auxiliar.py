@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import shutil
@@ -222,6 +223,47 @@ def test_cair_entre_a_copia_e_a_remocao_so_repete(
     assert linhas(settings, *FICA, *SAI) == antes and na_auxiliar(settings) == []
     assert base.servicos.db.auxiliar.sem_copia([A, CNJ]) == []  # copiou e não removeu
     assert rodar(base)["processos_guardados"] == 2
+
+
+def test_duas_manutencoes_juntas_nao_estragam_a_copia(base: Cliente, settings: Settings) -> None:
+    """A segunda lia o que já tinha ido, e a cópia vazia tomava o lugar da boa."""
+    db = base.servicos.db
+    base.http.portal.call(guardados.rodar, db, time.time())  # type: ignore[union-attr]
+    assert na_auxiliar(settings) == [A, CNJ]
+    boas = {n: db.auxiliar.texto(n) for n in (A, CNJ)}
+    # A lista da segunda foi feita antes de a primeira terminar.
+    velho = time.time() - 180 * DIA
+    base.http.portal.call(guardados._guardar, db, [A, CNJ], velho)  # type: ignore[union-attr]
+    assert {n: db.auxiliar.texto(n) for n in (A, CNJ)} == boas
+
+
+def test_as_rodadas_vao_uma_de_cada_vez(base: Cliente, settings: Settings) -> None:
+    async def juntas() -> list[dict[str, int]]:
+        agora = time.time()
+        return list(
+            await asyncio.gather(
+                guardados.rodar(base.servicos.db, agora), guardados.rodar(base.servicos.db, agora)
+            )
+        )
+
+    feitas = base.http.portal.call(juntas)  # type: ignore[union-attr]
+    assert sorted(f["processos_guardados"] for f in feitas) == [0, 2]
+    ficha = base.get(f"/v1/entidades/{A}").json()
+    assert ficha["consolidado"]["campos"] and ficha["registros"]
+
+
+def test_quem_abre_no_meio_da_leva_nao_perde_o_processo(
+    base: Cliente, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leitura só chega ao banco no minuto seguinte: até lá, a leva não o leva embora."""
+    copiar = Auxiliar.guardar
+
+    def abrir_no_meio(aux: Auxiliar, *args: Any) -> None:
+        copiar(aux, *args)
+        aux.lendo(A)
+
+    monkeypatch.setattr(Auxiliar, "guardar", abrir_no_meio)
+    assert rodar(base)["processos_guardados"] == 1 and na_auxiliar(settings) == [CNJ]
 
 
 def test_o_que_muda_durante_a_copia_fica_no_banco(

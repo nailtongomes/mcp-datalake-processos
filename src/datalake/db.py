@@ -258,6 +258,9 @@ class Database:
         def rodar() -> T:
             with motor.connect() as conn:
                 conn.info.update(self._info)
+                # Um retrato só do começo ao fim: sem isto cada consulta via o banco de um instante,
+                # e o processo que ia para a auxiliar no meio saía pela metade (D-303).
+                conn.exec_driver_sql("BEGIN")
                 return _direto(conn, ler)
 
         if fundo:

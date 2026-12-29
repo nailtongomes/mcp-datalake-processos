@@ -35,12 +35,16 @@ def marca(entidade: str) -> bytes:
     return MARCA + entidade.encode()
 
 
+def e_marca(valor: Any) -> bool:
+    return isinstance(valor, bytes) and valor.startswith(MARCA)
+
+
 def abrir(valor: Any, guardada: Callable[[str], str] | None = None) -> Any:
     """``guardada`` busca na base auxiliar. Sem ela, a ficha que está lá aparece vazia: é o caso de
     quem compara dois arquivos de banco, onde a marca não muda."""
     if not isinstance(valor, bytes):
         return valor
-    if valor.startswith(MARCA):
+    if e_marca(valor):
         return guardada(valor[1:].decode()) if guardada else "{}"
     return zlib.decompress(valor).decode()
 
