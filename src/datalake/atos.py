@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .consolidacao import sem_acento
+from .acentos import sem_acento
 
 ATOS = {
     "sentenca": "sentença",
@@ -79,7 +79,7 @@ _FAZ = tuple(
 )
 
 
-def _normal(texto: Any) -> str:
+def plano(texto: Any) -> str:
     return sem_acento(" ".join(str(texto or "").split())).lower()
 
 
@@ -92,11 +92,11 @@ def _pedaco(texto: str, inicio: int, fim: int) -> str:
 
 
 def _o_que_faz(texto: str, so: tuple[str, ...] | None = None) -> tuple[str, str] | None:
-    plano = sem_acento(texto).lower()
-    if len(plano) != len(texto):  # raro: o acento solto muda o tamanho; o trecho sai sem acento
-        texto = plano
+    simples = sem_acento(texto).lower()
+    if len(simples) != len(texto):  # raro: o acento solto muda o tamanho; o trecho sai sem acento
+        texto = simples
     for nome, padrao in _FAZ:
-        if (so is None or nome in so) and (m := padrao.search(plano)):
+        if (so is None or nome in so) and (m := padrao.search(simples)):
             return nome, _pedaco(texto, m.start(), m.end())
     return None
 
@@ -112,11 +112,11 @@ def classificar(publicacao: dict[str, Any]) -> dict[str, Any]:
     curador aceitou vem na própria publicação e vale antes de tudo (D-311)."""
     if (certo := (publicacao.get("corrigido") or {}).get("ato")) and certo["valor"] in ATOS:
         return {"tipo": certo["valor"], "de": CURADOR, "trecho": certo["trecho"]}
-    dito = _normal(publicacao.get("tipo_documento"))
+    dito = plano(publicacao.get("tipo_documento"))
     for nome, padrao in _DITO:
         if re.search(padrao, dito):
             return {"tipo": nome, "de": TRIBUNAL, "trecho": None}
-    meio = _normal(publicacao.get("tipo_comunicacao"))
+    meio = plano(publicacao.get("tipo_comunicacao"))
     for nome in ("edital", "distribuicao"):
         if re.search(dict(_DITO)[nome], meio):
             return {"tipo": nome, "de": TRIBUNAL, "trecho": None}
@@ -125,7 +125,7 @@ def classificar(publicacao: dict[str, Any]) -> dict[str, Any]:
     corpo = inteiro if len(inteiro) <= _COMECO + _FIM else inteiro[:_COMECO] + " " + inteiro[-_FIM:]
     ambos = bool(_AMBOS.match(dito))
     if not ambos and (m := _TITULO.search(corpo[:_COMECO])):
-        titulo = _normal(m["t"])
+        titulo = plano(m["t"])
         visto = next((n for n, p in _DITO if re.search(p, titulo)), None)
         if visto:
             return {"tipo": visto, "de": TITULO, "trecho": _pedaco(corpo, m.start(), m.end())}

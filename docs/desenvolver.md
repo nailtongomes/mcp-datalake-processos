@@ -146,8 +146,8 @@ São dados reais e o repositório é público: leia os casos inteiros antes do c
 ### Coletores: buscar os dados (D-121)
 
 Scripts que consultam uma fonte e rodam na sua máquina, com o seu `.env`. O serviço guarda, mostra e
-entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo
-para API privada, em `src/datalake/api/coletores/`.
+entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `datajud`, `djen` e um modelo para API privada. Um job
+com as fontes escolhidas, e como a IA melhora um coletor: [examples/coleta](../examples/coleta/README.md) (D-317, D-318).
 
 - O coletor só captura e escreve JSON. `datalake.py capturar` roda tudo o que falta, com o `.env`, e entrega; `coletar`
   faz uma consulta avulsa, também no Jupyter (D-134, D-267).

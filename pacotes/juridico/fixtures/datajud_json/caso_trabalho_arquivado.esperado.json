@@ -74,7 +74,7 @@
           {
             "id": "me0de2c053bbe2a62",
             "data_hora": "2026-03-15T11:55:59",
-            "descricao": "Mandado",
+            "descricao": "Mandado recebido pelo oficial de justiça",
             "grau": "G1"
           },
           {
@@ -86,7 +86,7 @@
           {
             "id": "m9cdf2ab33e0dc654",
             "data_hora": "2026-03-26T14:34:42",
-            "descricao": "Mandado (entregue ao destinatário)",
+            "descricao": "Mandado devolvido (entregue ao destinatário)",
             "grau": "G1"
           },
           {
@@ -134,7 +134,7 @@
           {
             "id": "m54d820066f7dc90f",
             "data_hora": "2026-06-07T10:54:20",
-            "descricao": "Sem efeito suspensivo",
+            "descricao": "Recebido o recurso interposto (sem efeito suspensivo)",
             "grau": "G1"
           },
           {
@@ -176,7 +176,7 @@
           {
             "id": "m1b54982437ed3e9b",
             "data_hora": "2026-10-26T15:26:11",
-            "descricao": "Convenção das Partes",
+            "descricao": "Suspensão do processo: convenção das partes",
             "grau": "G1"
           },
           {

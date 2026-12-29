@@ -2,6 +2,59 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.59.0 • Quem atua, e coletores que melhoram
+
+Decisões: D-313 a D-318.
+
+### Coletores
+
+- **A sua IA melhora e já usa:** ela salva a versão nova, roda com `coletar apicnj@4`, e o que veio mostra a você se ficou melhor. Os outros robôs seguem na aprovada.
+- **Um job só para todas as fontes:** baixa os coletores do Datalake, consulta as fontes que você escolheu em variáveis de ambiente e entrega um processo por vez.
+  O passo a passo está em [examples/coleta](../examples/coleta/README.md).
+- Continuam reservados: só a equipe os vê.
+
+### Advogados
+
+- **Buscar pela OAB acha mais processos.** A OAB que falta vem do diário, e o CPF do advogado a leva aos outros processos dele. Nas amostras, de 40 advogados, os que têm OAB foram de 6 para 28.
+- O CPF do advogado não aparece em lugar nenhum, nem para a equipe.
+- `advogado_ativo` na tabela e na contagem mostra quem propõe muitas ações.
+
+### Magistrados
+
+- **A ficha lista quem decide,** com quantos despachos, decisões e sentenças, e diz à parte quem sentenciou.
+
+### Citação
+
+- **Diz como se sabe:** realizada, deduzida (houve defesa ou procedência), ordenada ou frustrada.
+
+### DataJud
+
+- **Fica abaixo de toda outra fonte,** e o coletor dele é o último da fila.
+- **A liminar negada não parece mais concedida.** O nome do andamento sai do código do CNJ, e o que vinha sem nome aparece.
+
+### O parser que está só na sua produção
+
+- O da API do CNJ (`captura_apicnj_json`) precisa passar a trazer o `cpf` de cada advogado e o `magistrado` de cada andamento. Peça à sua IA que proponha:
+  os campos já existem em `capa` e `movimentacao`.
+
+### Muda para o cliente
+
+- Em `citacao`, o valor `registrada` saiu. No lugar vêm `realizada`, `deduzida`, `ordenada` ou `frustrada`.
+- Na ficha simples entra `magistrados`, e na objetiva, `magistrado`.
+- Advogado sem OAB tem chave `adv:…` em `/v1/pessoas`.
+
+### Atualização
+
+**Banco:** muda, até a 0041. Entra uma tabela de uma linha; nada sai. Leva o tempo de copiar o banco. As fichas se refazem sozinhas depois.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.58.0 • Publicações do dia
 
 Decisões: D-306 a D-312.

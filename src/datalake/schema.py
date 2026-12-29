@@ -1008,3 +1008,10 @@ tamanhos = Table(
     Column("banco", Integer, nullable=False),  # bytes em uso, sem o espaço livre do arquivo
     Column("processos", Integer, nullable=False),
 )
+# O sal do código que fica no lugar do CPF do advogado (D-315). Um por base, criado no primeiro uso.
+sais = Table(
+    "sais",
+    metadata,
+    Column("nome", String(20), primary_key=True),
+    Column("valor", String(64), nullable=False),
+)

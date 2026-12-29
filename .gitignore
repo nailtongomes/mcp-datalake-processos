@@ -225,5 +225,6 @@ __marimo__/
 # datalake
 data/
 .env
+coleta.env
 # amostras reais (dados de processos): nunca no repositório
 amostras/

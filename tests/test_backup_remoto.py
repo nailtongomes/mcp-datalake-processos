@@ -206,7 +206,7 @@ def test_envia_testa_e_restaura_num_servidor_novo(
     tudo = b"".join(balde.objetos.values())
     assert b"SQLite" not in tudo and b"captura antiga" not in tudo and b"VERSAO" not in tudo
     teste = remoto.testar(s)
-    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0040"
+    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0041"
 
     novo = s.model_copy(
         update={
@@ -244,7 +244,7 @@ def test_a_base_auxiliar_vai_e_volta(s: Settings, balde: Balde, tmp_path: Path) 
     threading.Event().wait(1.1)
     remoto.enviar(s)
     assert len(balde.nomes("auxiliar-")) == antes + 1
-    assert remoto.testar(s)["revisao"] == "0040"
+    assert remoto.testar(s)["revisao"] == "0041"
 
     novo = s.model_copy(
         update={

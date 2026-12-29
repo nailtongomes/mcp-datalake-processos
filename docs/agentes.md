@@ -53,6 +53,11 @@ Resposta longa vem em partes: repita a chamada com a `parte` que o fim dela indi
 que já está respondido. Com terminal e muitos processos, siga [o passo a passo](../examples/trabalho/README.md): os textos vêm para a pasta,
 e você escreve as respostas num arquivo. Copie a frase que comprova. O processo não diz? Valor nulo, sem deduzir.
 
+## Melhorar um coletor
+
+`coletores(nome="…")` traz o código em uso. Teste na sua máquina e devolva com `salvar_coletor`, com a saída em `amostra`. A versão nova
+já serve a você: `datalake.py coletar NOME@VERSAO NUMERO --enviar`. Para os outros, vale quando o curador aprovar. Veja [o passo a passo](../examples/coleta/README.md).
+
 ## Consertar um parser
 
 Para o que o serviço recebeu e não entendeu. Para ler páginas suas no seu computador ou no Jupyter, sem mandar nada, e devolver a

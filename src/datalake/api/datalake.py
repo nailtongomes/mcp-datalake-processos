@@ -1710,6 +1710,7 @@ def _quem_sou(http: httpx.Client, base: str, token: str) -> dict[str, Any] | Non
 OUTROS = {  # dos programas ao lado; ``--help`` depois do nome mostra o resto
     "capturar": "roda aqui o que falta capturar e entrega",
     "coletar": "uma consulta: coletar djen --oab RN1234",
+    "consultar": "cada processo em cada fonte escolhida: serve para um job",
     "trabalho": "a lista e as perguntas de um cliente, até a planilha",
     "parsers": "ler, comparar e melhorar parser sem gravar nada",
 }

@@ -18,9 +18,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import classificacao, medicao, regras
+from .acentos import sem_acento
 from .biblioteca import Biblioteca
 from .compactado import em_texto
-from .consolidacao import Registro, normalizar, sem_acento
+from .consolidacao import Registro, normalizar
 from .executor import Executor
 from .schema import entidades, limpos, regras_indicadores
 

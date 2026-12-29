@@ -21,6 +21,7 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | **Quem vai assumir o serviço**, ou cuidar dele por uns dias | [Manual do sucessor](docs/sucessor.md) |
 | **Agente de IA da equipe**: pega tarefas, conserta parser, investiga ficha | [Guia do agente](docs/agentes.md) |
 | **Quem lê páginas no próprio computador**: Jupyter ou terminal, com os parsers daqui | [Parsers na sua máquina](examples/parsers/README.md) |
+| **Quem quer um job que consulta as fontes** e envia tudo ao Datalake | [Coleta das fontes](examples/coleta/README.md) |
 | **Quem responde perguntas de clientes** sobre uma lista de processos, até a planilha | [Trabalho para um cliente](examples/trabalho/README.md) |
 | **Quem desenvolve**: muda o código, escreve parser ou integra um robô | [Guia de quem desenvolve](docs/desenvolver.md) |
 

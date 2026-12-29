@@ -188,7 +188,8 @@ grande demais volta 422 pedindo para mandar em partes.
 
 O resto (classificar, consolidar a ficha, guardar o que não tem script, refazer depois) é do
 serviço (D-40). Robô novo pode ser só um coletor: `datalake.py capturar` pega o
-que falta, entrega e guarda no disco o que ainda não foi (D-267).
+que falta, entrega e guarda no disco o que ainda não foi (D-267). Para um job que consulta as
+fontes escolhidas e envia um a um, veja [examples/coleta](../examples/coleta/README.md).
 
 ## Pedidos aos robôs (D-35) e PDF fora da API (D-36)
 
@@ -278,7 +279,8 @@ curl "$URL/v1/pessoas/oab:RN12345/processos" -H "$AUTH_IA"
 ```
 
 Pessoas e advogados só se juntam entre processos por **chave forte**: CPF ou CNPJ com dígito
-verificador válido, ou OAB com UF. Nome sozinho não junta ninguém. Os mesmos
+verificador válido, ou OAB com UF. Nome sozinho não junta ninguém. Advogado sem OAB tem a chave
+`adv:…`, um código no lugar do CPF dele, que o serviço não mostra (D-315). Os mesmos
 filtros (`documento`, `oab`, `polo`) valem na lista, na tabela, na contagem, na etiquetagem em
 bloco e nos pedidos. Token de cliente só vê pessoas dentro da carteira dele.
 
@@ -294,6 +296,8 @@ curl "$URL/v1/listas/cliente-x-2026-12/consultar?dias=30" -H "$AUTH"
 curl "$URL/v1/analises/tabela?etiqueta=cliente-x-2026-12&parte=banco%20x|empresa%20y" -H "$AUTH" -o analise.csv
 # 4. quantos processos (e quanto em causa) por desfecho e tribunal
 curl "$URL/v1/analises/contagem?etiqueta=cliente-x-2026-12&por=desfecho,tribunal" -H "$AUTH"
+#    e quem propõe muitas ações (também: magistrado, magistrado_sentenca)
+curl "$URL/v1/analises/contagem?etiqueta=cliente-x-2026-12&por=advogado_ativo" -H "$AUTH"
 # 5. analisar fora: andamentos em formato longo -> DuckDB -> anotações de volta
 curl "$URL/v1/analises/itens?lista=movimentos&etiqueta=cliente-x-2026-12" -H "$AUTH" -o movs.jsonl.gz
 duckdb -c "COPY (SELECT * FROM read_json_auto('movs.jsonl.gz')) TO 'movs.parquet'"

@@ -1,0 +1,124 @@
+[
+ {
+  "numeroProcesso": "08000017720248200001",
+  "siglaTribunal": "TJRN",
+  "nivelSigilo": 0,
+  "tramitacoes": [
+   {
+    "grau": {
+     "sigla": "G1"
+    },
+    "instancia": "PRIMEIRO_GRAU",
+    "classe": [
+     {
+      "codigo": 7,
+      "descricao": "Procedimento Comum Cível"
+     }
+    ],
+    "assunto": [
+     {
+      "descricao": "Indenização por Dano Moral"
+     }
+    ],
+    "dataHoraAjuizamento": "2024-01-05T10:00:00",
+    "valorAcao": 1000.0,
+    "distribuicao": [
+     {
+      "orgaoJulgador": [
+       {
+        "nome": "1ª Vara Cível de Exemplo"
+       }
+      ]
+     }
+    ],
+    "partes": [
+     {
+      "polo": "ATIVO",
+      "nome": "FULANA DE TAL",
+      "documentosPrincipais": [],
+      "representantes": [
+       {
+        "tipoRepresentacao": "ADVOGADO",
+        "nome": "BELTRANA ADVOGADA DE EXEMPLO",
+        "cadastroReceitaFederal": [
+         {
+          "numero": 1244,
+          "tipo": "CPF"
+         }
+        ]
+       },
+       {
+        "tipoRepresentacao": "ADVOGADO",
+        "nome": "CPF ERRADO ADVOGADO",
+        "cadastroReceitaFederal": [
+         {
+          "numero": 11111111112,
+          "tipo": "CPF"
+         }
+        ]
+       },
+       {
+        "tipoRepresentacao": "PROCURADOR",
+        "nome": "PROCURADORIA DE EXEMPLO",
+        "cadastroReceitaFederal": [
+         {
+          "numero": 52998224725,
+          "tipo": "CPF"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "polo": "PASSIVO",
+      "nome": "EMPRESA EXEMPLO S.A.",
+      "documentosPrincipais": []
+     }
+    ],
+    "movimentos": [
+     {
+      "dataHora": "2024-01-05T10:00:00",
+      "descricao": "Conclusos para despacho",
+      "tipo": {
+       "nome": "Conclusão"
+      },
+      "magistrado": {
+       "nome": "JUÍZA DE EXEMPLO",
+       "CPF": "52998224725"
+      }
+     },
+     {
+      "dataHora": "2024-01-08T11:00:00",
+      "descricao": "Proferido despacho de mero expediente",
+      "tipo": {
+       "nome": "Mero expediente"
+      },
+      "magistrado": {
+       "nome": "JUÍZA DE EXEMPLO",
+       "CPF": "52998224725"
+      }
+     },
+     {
+      "dataHora": "2024-06-10T09:00:00",
+      "descricao": "Julgado procedente o pedido",
+      "tipo": {
+       "nome": "Procedência"
+      },
+      "magistrado": {
+       "nome": "JUIZ SUBSTITUTO DE EXEMPLO",
+       "CPF": "52998224725"
+      }
+     },
+     {
+      "dataHora": "2024-06-11T09:00:00",
+      "descricao": "Expedição de Certidão.",
+      "tipo": {
+       "nome": "Expedição de documento"
+      },
+      "magistrado": null
+     }
+    ]
+   }
+  ]
+ }
+]

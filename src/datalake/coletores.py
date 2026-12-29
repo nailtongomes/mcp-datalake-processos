@@ -537,9 +537,10 @@ async def que_atendem(conn: AsyncConnection) -> list[dict[str, Any]]:
 
 
 def escolher(
-    disponiveis: list[dict[str, Any]], peca: str, sistemas: set[str]
+    disponiveis: list[dict[str, Any]], peca: str, sistemas: set[str], complementares: set[str]
 ) -> dict[str, Any] | None:
-    """O mais específico para o sistema do pedido; depois o seu, depois o padrão."""
+    """O da fonte que só completa (o DataJud) fica por último (D-313). Antes dele, o mais
+    específico para o sistema do pedido; depois o seu, depois o padrão."""
     servem = [
         c
         for c in disponiveis
@@ -547,7 +548,12 @@ def escolher(
     ]
     return min(
         servem,
-        key=lambda c: (not c["sistemas"], c["origem"] == "padrao", c["nome"]),
+        key=lambda c: (
+            c["fonte"] in complementares,
+            not c["sistemas"],
+            c["origem"] == "padrao",
+            c["nome"],
+        ),
         default=None,
     )
 

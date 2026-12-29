@@ -316,6 +316,15 @@ class PeticaoInicial(BaseModel):
     )
 
 
+class Magistrado(BaseModel):
+    nome: str
+    grau: str | None = Field(default=None, description="G1, G2, JE, TR: os graus não se misturam")
+    vezes: int = Field(description="em quantos atos; o mesmo ato em duas fontes conta uma vez")
+    atos: dict[str, int] = Field(default={}, description="despacho, decisao, sentenca")
+    ultimo: str | None = None
+    fontes: list[str] = []
+
+
 class FichaSimples(BaseModel):
     numero: str
     dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
@@ -326,6 +335,9 @@ class FichaSimples(BaseModel):
         default=None, description="se a petição inicial está na base, e como"
     )
     partes: list[Parte]
+    magistrados: list[Magistrado] = Field(
+        default=[], description="quem decide no processo, do que mais aparece ao que menos aparece"
+    )
     indicadores: dict[str, dict[str, Any]]
     andamentos: list[Texto] = Field(description="os 20 mais novos; todos em /andamentos")
     publicacoes: list[Publicacao] = Field(description="as 5 mais novas")
@@ -666,6 +678,7 @@ class FichaObjetiva(BaseModel):
     classe: str | None = None
     orgao_julgador: str | None = None
     comarca: str | None = None
+    magistrado: str | None = Field(default=None, description="quem mais decide no processo")
     valor_causa: float | None = None
     distribuido_em: str | None = None
     situacao: SituacaoAtual

@@ -1029,10 +1029,16 @@ TABELA: list[str] = []
 
 @prova("Nenhuma leitura ficou bem mais lenta que na versão anterior", contra=True)
 def velocidade(pasta: Path) -> str:
-    """As duas versões no ar ao mesmo tempo, medidas uma de cada vez e em vezes alternadas."""
+    """As duas versões no ar ao mesmo tempo, medidas uma de cada vez e em vezes alternadas.
+
+    Primeiro com as duas refazendo todas as fichas (D-298), e depois em repouso: só a versão que
+    muda regras refaz, e medida assim perderia para a outra parada.
+    """
     velha, nova = Anterior.servico(pasta / "v", True), Anterior.servico(pasta / "n", False)
-    velha.subir()
-    nova.subir()
+    for s in (velha, nova):
+        with closing(sqlite3.connect(s.banco)) as c, c:
+            c.execute("UPDATE entidades SET regras_sha = 'outra'")
+        s.subir()
     try:
         esvaziar(nova)
         esvaziar(velha)
@@ -1069,19 +1075,31 @@ def velocidade(pasta: Path) -> str:
             "|---|---:|---:|---:|---:|",
         ]
         lentas = []
-        for nome, (papel, rota) in ROTAS.items():
-            for n in LEITORES:
-                v, a = comparar(rota, papel, n, 0.4)
-                if a < v * LENTO:  # confirma com mais tempo antes de reprovar
-                    v, a = comparar(rota, papel, n, 2)
-                if a < v * LENTO:
-                    lentas.append(f"{nome} com {n}: de {v:.0f} para {a:.0f} por segundo")
-                TABELA.append(f"| {nome} | {n} | {v:.0f}/s | {a:.0f}/s | {a / v - 1:+.0%} |")
+
+        def refazendo(s: Servico) -> bool:
+            return bool(s.ler("SELECT 1 FROM entidades WHERE regras_sha = 'outra' LIMIT 1"))
+
+        def medidas() -> Iterator[tuple[str, str, str, int]]:
+            papel, rota = ROTAS["ficha"]
+            yield "ficha, refazendo as outras", papel, rota, 1
+            exigir(refazendo(velha) and refazendo(nova), "acabou de refazer antes de eu medir")
+            fim = time.monotonic() + 90
+            while refazendo(velha) or refazendo(nova):
+                exigir(time.monotonic() < fim, "não acabou de refazer as fichas")
+                time.sleep(0.2)
+            for nome, (papel, rota) in ROTAS.items():
+                yield from ((nome, papel, rota, n) for n in LEITORES)
+
+        for nome, papel, rota, n in medidas():
+            v, a = comparar(rota, papel, n, 0.4)
+            if a < v * LENTO:  # confirma com mais tempo antes de reprovar
+                v, a = comparar(rota, papel, n, 2)
+            if a < v * LENTO:
+                lentas.append(f"{nome} com {n}: de {v:.0f} para {a:.0f} por segundo")
+            TABELA.append(f"| {nome} | {n} | {v:.0f}/s | {a:.0f}/s | {a / v - 1:+.0%} |")
         exigir(not lentas, "; ".join(lentas))
         nova.conferir()
-        return (
-            f"{len(ROTAS) * len(LEITORES)} medidas; nenhuma abaixo de metade da {Anterior.rotulo}"
-        )
+        return f"{len(TABELA) - 2} medidas; nenhuma abaixo de metade da {Anterior.rotulo}"
     finally:
         velha.parar()
         nova.parar()

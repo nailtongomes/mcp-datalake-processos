@@ -50,9 +50,9 @@ def _pub(data: str, texto: str) -> Registro:
 def test_indicadores_do_pdpj_com_evidencia_e_alvo() -> None:
     c = consolidar(_registros(), BIB)
     ind = c["indicadores"]
-    assert ind["citacao"]["valor"] == "registrada"
-    assert ind["citacao"]["data"] == "2025-02-20T10:00:00"
-    assert ind["citacao"]["evidencia"] == "Expedida/certificada a citação eletrônica"
+    assert ind["citacao"]["valor"] == "deduzida"
+    assert ind["citacao"]["data"] == "2025-04-02T11:00:00"
+    assert "Juntada de Petição de contestação" in ind["citacao"]["evidencia"]
     assert ind["prazo_decorrido"]["alvos"] == ["BANCO EXEMPLO S.A"]
     assert ind["peticao_de"]["alvos"] == ["FINANCEIRA FICTICIA S A"]
     assert ind["contestacao"]["valor"] is True
@@ -161,6 +161,9 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
     assert lista["a_consultar"] == 1 and lista["amostras"]["sem_dados"] == [CNJ_NOVO]
     faltam = cliente.get("/v1/listas/cliente-x-2026-12/consultar", "ia").text
     assert faltam == f"{CNJ_NOVO}\n"
+    # Quem só captura pergunta o mesmo, sem poder ler a base (D-318).
+    assert cliente.get("/v1/listas/cliente-x-2026-12/consultar", "robo").text == faltam
+    assert cliente.get("/v1/listas/cliente-x-2026-12/consultar", "leitor_a").status_code == 403
     tudo = cliente.get("/v1/listas/cliente-x-2026-12/consultar?dias=0&formato=json", "ia").json()
     assert tudo["a_consultar"] == 3
 
@@ -175,7 +178,7 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
     pdpj = linhas[CNJ]
     assert pdpj["valor_causa"] == "15000,50"
     assert (pdpj["parte_polo"], pdpj["prazo_decorrido_parte"]) == ("passivo", "sim")
-    assert pdpj["citacao"] == "registrada" and pdpj["revelia_decretada"] == "nao"
+    assert pdpj["citacao"] == "deduzida" and pdpj["revelia_decretada"] == "nao"
     assert pdpj["etiquetas"] == "cliente-x-2026-12"
     assert linhas[CNJ_V2]["transito_em_julgado"] == "sim"
 
@@ -185,11 +188,18 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
         "ia",
     )
     assert [json.loads(x) for x in r.text.splitlines()] == [
+        # Sem andamento de citação, quem prova é o que só acontece depois dela (D-314).
+        {
+            "entidade": CNJ_V2,
+            "citacao_evidencia": "Julgado procedente o pedido",
+            "qtd_movimentos": 8,
+        },
         {
             "entidade": CNJ,
-            "citacao_evidencia": "Expedida/certificada a citação eletrônica",
+            "citacao_evidencia": "PETIÇÃO PROTOCOLADA JUNTADA - Juntada de Petição de contestação "
+            "- FINANCEIRA FICTICIA S A (XX0000 - CICLANO ADVOGADO)",
             "qtd_movimentos": 8,
-        }
+        },
     ]
     assert cliente.get("/v1/analises/tabela?campos=nada_parte", "ia").status_code == 422
     # Leitor tira a tabela da carteira dele (D-64): aqui nada foi liberado a ele.
@@ -199,8 +209,8 @@ def test_relacao_de_casos_tabela_e_etiquetas_em_bloco(cliente: Cliente) -> None:
     cont = cliente.get("/v1/analises/contagem?por=tribunal,citacao", "ia").json()
     assert cont["total"] == 2
     assert {(g["tribunal"], g["citacao"]) for g in cont["grupos"]} == {
-        ("TJXX", "registrada"),
-        ("TJRN", ""),
+        ("TJXX", "deduzida"),
+        ("TJRN", "deduzida"),
     }
     assert cont["valor_causa"] == 25000.5
 

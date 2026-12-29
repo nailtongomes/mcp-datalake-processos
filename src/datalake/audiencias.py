@@ -10,7 +10,7 @@ import re
 from datetime import date
 from typing import Any
 
-from .consolidacao import sem_acento
+from .acentos import sem_acento
 from .prazos import frase
 
 GUARDADAS = 6  # por processo, as de data mais distante no futuro primeiro

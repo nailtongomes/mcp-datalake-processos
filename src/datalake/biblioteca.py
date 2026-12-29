@@ -61,6 +61,13 @@ nomeia (``prazo decorrido de BANCO X``), para a consulta perguntar "foi a minha 
 grupo ``valor`` captura uma quantia (``R$ 1.234,56``), que vira ``montante`` (D-33).
 Lista com ``"apoio": true`` só completa: vale para a regra que a cita em ``em``, quando nenhuma
 outra lista trouxe o indicador, e não conta como último movimento (D-280).
+``apos`` amarra a regra ao item anterior da lista: ``{"padrao": "expedicao de aviso de recebimento",
+"documento": "^citacao$"}`` só aceita o aviso entregue se o último expedido antes dele acompanha um
+documento desse tipo (D-314).
+``conclui`` diz o que prova um fato: ``{"citacao": {"feito": "realizada", "deduzido": "deduzida",
+"de": {"contestacao": [], "desfecho": ["procedente"]}}}``. O valor ``feito`` vale mesmo com
+notícia mais nova; sem ele, os indicadores de ``de`` (com um dos valores, ou qualquer um) bastam
+para o ``deduzido``, com a evidência deles (D-314).
 ``encerra`` diz que marcos encerram um indicador de estado: ``{"arquivamento":
 ["desarquivamento"]}`` (D-147).
 
@@ -237,6 +244,17 @@ class RegraIndicador:
     ordem: int
     trecho: str | None = None  # "dispositivo": só na parte que decide (D-124)
     ignorar_tipo: re.Pattern[str] | None = None  # tipo do documento em que a regra não vale
+    # (texto, tipo): vale se o último item antes deste que casa com o texto leva a documento do tipo
+    apos: tuple[re.Pattern[str], re.Pattern[str]] | None = None
+
+
+@dataclass(frozen=True)
+class Conclusao:
+    """O que prova que o fato aconteceu, mesmo com notícia mais nova ou sem andamento (D-314)."""
+
+    feito: str
+    deduzido: str
+    de: tuple[tuple[str, tuple[str, ...]], ...]  # indicador -> valores que servem; vazio: todos
 
 
 @dataclass(frozen=True)
@@ -263,6 +281,7 @@ class Indicadores:
     declaradas: tuple[dict[str, Any], ...] = ()
     encerra: dict[str, tuple[str, ...]] = field(default_factory=dict)  # indicador -> marcos
     apoio: frozenset[str] = frozenset()  # listas que só completam (D-280)
+    conclui: dict[str, Conclusao] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -860,6 +879,7 @@ CAMPOS_REGRA = {
     "em",
     "trecho",
     "ignorar_tipo",
+    "apos",
 }
 
 
@@ -935,6 +955,24 @@ def _ler_fase(config: Path, dados: Any, bib: Biblioteca) -> Fase:
     return Fase(campos["indicador"], campos["inicial"], tuple(regras))
 
 
+def _ler_conclui(config: Path, dados: Any, regras: list[RegraIndicador]) -> dict[str, Conclusao]:
+    nomes = {r.indicador for r in regras}
+    if not isinstance(dados, dict):
+        raise BibliotecaInvalida(f"{config}: indicadores.conclui deve ser um objeto")
+    saida = {}
+    for nome, c in dados.items():
+        onde = f"indicadores.conclui.{nome}"
+        campos = _textos(config, onde, c, ("feito", "deduzido"))
+        de = c.get("de")
+        if not isinstance(de, dict) or not all(_lista_de_textos(v) for v in de.values()):
+            raise BibliotecaInvalida(f"{config}: {onde}.de: indicador -> [valores]")
+        if fora := {nome, *de} - nomes:
+            raise BibliotecaInvalida(f"{config}: {onde}: {sorted(fora)[0]} não tem regra")
+        valores = tuple((k, tuple(v)) for k, v in de.items())
+        saida[nome] = Conclusao(campos["feito"], campos["deduzido"], valores)
+    return saida
+
+
 def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
     if not isinstance(dados, dict):
         raise BibliotecaInvalida(f"{config}: indicadores deve ser um objeto")
@@ -981,9 +1019,18 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         if trecho not in (None, "dispositivo"):
             raise BibliotecaInvalida(f'{config}: {onde}: trecho só aceita "dispositivo"')
         tipo = _regex(config, onde, r["ignorar_tipo"]) if r.get("ignorar_tipo") else None
+        apos = None
+        if r.get("apos") is not None:
+            textos = _textos(config, f"{onde}.apos", r["apos"], ("padrao", "documento"))
+            apos = (
+                _regex(config, onde, textos["padrao"]),
+                _regex(config, onde, textos["documento"]),
+            )
         if extra := set(r) - CAMPOS_REGRA:
             raise BibliotecaInvalida(f"{config}: {onde}: campo desconhecido: {sorted(extra)[0]}")
-        regras.append(RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i, trecho, tipo))
+        regras.append(
+            RegraIndicador(nome, valor, padrao, ignorar, tuple(em), i, trecho, tipo, apos)
+        )
     for nome in escolha:
         if nome not in {r.indicador for r in regras}:
             raise BibliotecaInvalida(f"{config}: indicadores.escolha: {nome} não tem regra")
@@ -996,6 +1043,7 @@ def _ler_indicadores(config: Path, dados: Any) -> Indicadores:
         declaradas=tuple(regras_cfg),
         encerra={nome: tuple(e) for nome, e in encerra.items()},
         apoio=frozenset(n for n, r in listas_cfg.items() if r.get("apoio")),
+        conclui=_ler_conclui(config, dados.get("conclui", {}), regras),
     )
 
 
