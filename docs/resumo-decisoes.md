@@ -98,7 +98,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Correção pode chegar pela API: testada isolada, comparada com o que há, também onde falta dado, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83, D-290).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
-- Parser novo relê as fichas sozinho e não tira nada sem o curador (D-39, D-149).
+- Parser novo relê as fichas sozinho e não tira nada sem o curador. Parser ou regra que piora uma amostra delas para antes de gravar, e o resto corre com o serviço no ar (D-39, D-149, D-298).
 - Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente do que está em uso. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284, D-287).
 - Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
 - A melhoria volta como proposta: código, motivo e contagem, nunca os arquivos. O que foi medido fora não conta para aprovar (D-263).
@@ -177,7 +177,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
-- Versão que muda o banco muda uma cópia, confere e troca. Perdeu dado, não sobe, e o banco fica como estava. O script espera enquanto anda (D-294, D-295).
+- Versão que muda o banco muda uma cópia, confere e troca. Perdeu dado, não sobe, e o banco fica como estava. O script espera enquanto anda. Voltar leva junto o que chegou depois (D-294, D-295, D-297).
 - O Python e o SQLite da imagem são os do uv, conferidos no CI (D-271). Dá para ensaiar a troca antes (D-202).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 

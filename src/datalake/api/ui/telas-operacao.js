@@ -88,7 +88,7 @@ Object.assign(OPERACAO, {
       : e.entidade && /^\d{7}-/.test(e.entidade) ? processo(e.entidade)
       : `<span class="chip">${esc(e.script ? `${e.script} v${e.versao}` : e.numero ? `${e.cliente}: ${e.numero}` : e.dias_restantes != null ? `${e.nome || e.cliente}: ${e.dias_restantes} dia(s)` : e.sistema ? `${e.sistema}: ${e.detalhe || `${e.pedidos} pedido(s)`}` : e.fonte ? [e.fonte, e.tipo, e.nota].filter((v) => v != null).join(" · ") : Object.values(e).filter((v) => v != null).join(" · "))}</span>`;
     const acao = (i) => i.tipo === "conflitos" ? '<button class="mini" data-conflitos="1">ver e decidir</button>'
-      : i.tipo === "releituras" || i.tipo === "sem_captura" ? '<button class="mini" data-releituras="1">ver o que sai</button>'
+      : ["releituras", "sem_captura", "fichas_pararam"].includes(i.tipo) ? '<button class="mini" data-releituras="1">ver o que sai</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
@@ -103,7 +103,7 @@ Object.assign(OPERACAO, {
     const raia = (titulo, dica, itens, topo = "", vazio = "Nada por aqui.") => `<section class="raia" style="padding:0"><h3>${titulo} <span class="cont">${itens.length}</span></h3><p class="apagado">${dica}</p>${topo}${itens.map(cartao).join("") || `<p class="apagado">${vazio}</p>`}</section>`;
     const v = h.atualizacao, dev = h.desenvolvimento, hora = new Date().getHours(), total = h.movimento.reduce((t, n) => t + n, 0), pico = Math.max(1, ...h.movimento);
     op(`${v ? `<div class="cartao" id="avisoVersao"><b>${esc(v.texto)}</b>${v.exemplos.length ? `<div class="alt">${v.exemplos.map(exemplo).join(" ")}</div>` : ""}
-        <div class="alt">${v.em_espera || v.sem_captura ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
+        <div class="alt">${v.em_espera || v.sem_captura || v.parada ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
       <div class="estado"><h2>${meus.length ? `${meus.length} ${meus.length === 1 ? "assunto espera" : "assuntos esperam"} você` : "Nada espera você"}</h2><p>${esc(h.eficiencia.frase)}</p>
         <button class="mini" data-atualizar="1">atualizar</button> <button class="mini" data-ir="como">como fazer</button></div>
       <ul class="sinais" aria-label="Seis sinais do serviço">${h.eficiencia.sinais.map((s) => `<li title="Meta: ${esc(s.meta)}"><b>${bola(s.situacao)}${esc(s.pergunta)}</b><span>${esc(s.texto)}</span>${s.codigo === "atualidade" && s.situacao !== "verde" && s.situacao !== "sem_dados" ? '<button class="mini" data-velhas="1">pedir as mais importantes</button>' : ""}</li>`).join("")}</ul>

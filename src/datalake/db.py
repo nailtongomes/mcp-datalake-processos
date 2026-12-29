@@ -309,12 +309,16 @@ def alembic_config(settings: Settings) -> Any:
 
 
 def migrate(
-    settings: Settings, revision: str = "head", avulsa: Callable[[], int] | None = None
+    settings: Settings,
+    revision: str = "head",
+    avulsa: Callable[[], int] | None = None,
+    descer: bool = False,
 ) -> None:
     """Aplica as migrations (síncrono: chame antes de subir o loop ou via ``to_thread``).
 
     ``avulsa``: o arquivo é uma cópia que se joga fora se algo falhar (D-294). Sem diário nem espera
-    pelo disco, e a função é chamada enquanto o SQLite trabalha."""
+    pelo disco, e a função é chamada enquanto o SQLite trabalha. ``descer``: desfaz até a
+    ``revision``, para a versão anterior abrir o banco (D-297)."""
     from alembic import command
 
     engine = make_sync_engine(settings)
@@ -330,7 +334,7 @@ def migrate(
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
             cfg = alembic_config(settings)
             cfg.attributes["connection"] = conn
-            command.upgrade(cfg, revision)
+            (command.downgrade if descer else command.upgrade)(cfg, revision)
             if settings.is_sqlite:
                 # Tabela refeita perde as estatísticas, e sem elas o SQLite escolhe índice errado.
                 conn.exec_driver_sql("PRAGMA optimize=0x10002")

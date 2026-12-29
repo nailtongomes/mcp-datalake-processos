@@ -154,7 +154,7 @@ def _no_ar(processo: subprocess.Popen[bytes], url: str) -> bool:
     return False
 
 
-def _releitura(url: str, token: str, segundos: float) -> tuple[bool, str | None]:
+def _releitura(url: str, token: str, segundos: float) -> tuple[bool, dict[str, Any] | None]:
     """Espera a fila e a releitura das fichas (D-149). Diz se acabou e o aviso da versão."""
     fim = time.monotonic() + segundos
     with httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=60) as http:
@@ -163,9 +163,9 @@ def _releitura(url: str, token: str, segundos: float) -> tuple[bool, str | None]
             hoje = http.get(f"{url}/v1/curadoria/hoje").raise_for_status().json()
             aviso = hoje.get("atualizacao")
             if not fila and not (aviso and aviso["relendo"]):
-                return True, aviso and aviso["texto"]
+                return True, aviso
             if time.monotonic() > fim:
-                return False, aviso and aviso["texto"]
+                return False, aviso
             time.sleep(1)
 
 
@@ -244,9 +244,10 @@ def ensaiar(
             print(f"  veja   a releitura não acabou em {minutos:g} min; o resto não foi conferido")
         if erros := registro.read_text(errors="replace").count("Traceback"):
             print(f"  FALHOU {erros} erro(s) no registro do serviço")
+        parou = bool(aviso and aviso["parada"])
         if aviso:
-            print(f"  {aviso}")
-        pode = bool(d.fichas) and not (falhas or d.perdidos or erros)
+            print(f"  {'FALHOU ' if parou else ''}{aviso['texto']}")
+        pode = bool(d.fichas) and not (falhas or d.perdidos or erros or parou)
         print("Pode atualizar." if pode else "Não atualize ainda.")
         if ficar:
             print(f"No ar em {url}, com o código de curador {token}\nCtrl+C encerra e apaga.")

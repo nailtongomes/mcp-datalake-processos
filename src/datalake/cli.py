@@ -357,7 +357,7 @@ def _backup(args: argparse.Namespace) -> int:
     return 0
 
 
-def _confirmado(args: argparse.Namespace, efeito: str) -> bool:
+def _confirmado(args: argparse.Namespace, efeito: str, palavra: str = "RESTAURAR") -> bool:
     """Trocar o banco pede a palavra digitada; sem terminal, ``--sim`` (D-255)."""
     print(efeito, file=sys.stderr)
     if args.sim:
@@ -365,8 +365,8 @@ def _confirmado(args: argparse.Namespace, efeito: str) -> bool:
     if not sys.stdin.isatty():
         print("Nada mudou. Se é isso mesmo, repita com --sim", file=sys.stderr)
         return False
-    print("Para continuar, digite RESTAURAR: ", end="", file=sys.stderr, flush=True)
-    if sys.stdin.readline().strip() == "RESTAURAR":
+    print(f"Para continuar, digite {palavra}: ", end="", file=sys.stderr, flush=True)
+    if sys.stdin.readline().strip() == palavra:
         return True
     print("Nada mudou.", file=sys.stderr)
     return False
@@ -410,6 +410,45 @@ def _restaurar(args: argparse.Namespace) -> int:
         print(f"backup inválido: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(resultado, ensure_ascii=False))
+    return 0
+
+
+def _voltar(args: argparse.Namespace) -> int:
+    """Com ``--conferir``, responde ao ``deploy/voltar.sh`` como o ``migrate`` e nada muda."""
+    from . import troca
+    from .backup import BackupInvalido
+
+    s = get_settings()
+    try:
+        plano = troca.planejar_volta(s, args.versao)
+        banco = troca.arquivo(s)
+        assert banco is not None
+        rotulo = f"versão {plano.versao}" if plano.versao else f"revisão {plano.para}"
+        precisa, ha = (n / troca.MB for n in troca.espaco(banco))
+        efeito = f"Voltar para a {rotulo}: o banco não muda, e nada se perde."
+        if plano.muda:
+            usados = [f"{nome} ({n})" for nome, n in plano.sai.items() if n]
+            efeito = (
+                f"Voltar para a {rotulo}: o banco vai da {plano.de} para a {plano.para}, numa "
+                f"cópia. Precisa de {precisa:.0f} MB livres, e há {ha:.0f} MB. As capturas, as "
+                "fichas e as decisões de agora vão junto.\n"
+                "Ela não guarda, e sai (tabela ou coluna, e em quantas linhas): "
+                f"{', '.join(usados) or 'nada que esteja em uso'}. O banco de agora fica guardado "
+                "ao lado por uma semana."
+            )
+        if args.conferir:
+            print(efeito, file=sys.stderr)
+            print("muda" if plano.muda else "em-dia")
+            return NAO_CABE if plano.muda and ha < precisa else 0
+        if not _confirmado(args, efeito, "VOLTAR"):
+            return 2
+        guardado = troca.voltar(s, plano)
+    except BackupInvalido as exc:
+        print(exc, file=sys.stderr)
+        return NAO_CABE
+    print(
+        f"pronto para a {rotulo}" + (f"; o banco de agora está em {guardado}" if guardado else "")
+    )
     return 0
 
 
@@ -666,6 +705,13 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("arquivo", nargs="?", help="sem isto, a última cópia boa")
     rs.add_argument("--sim", action="store_true", help="não pergunta: para roteiros")
     rs.set_defaults(func=_restaurar)
+    vo = sub.add_parser(
+        "voltar", help="põe o banco no formato da versão anterior, com o que chegou depois (D-297)"
+    )
+    vo.add_argument("versao", nargs="?", help="0.54.0 ou a revisão 0037; sem isto, a de antes")
+    vo.add_argument("--sim", action="store_true", help="não pergunta: para roteiros")
+    vo.add_argument("--conferir", action="store_true", help="só diz o que faria (serviço no ar)")
+    vo.set_defaults(func=_voltar)
     en = sub.add_parser("ensaiar", help="sobe esta versão sobre uma cópia do último backup (D-202)")
     en.add_argument("arquivo", nargs="?", type=Path, help="outro backup que não o mais novo")
     en.add_argument("--porta", type=int, default=8090)

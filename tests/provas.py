@@ -719,6 +719,61 @@ def atualizacao_interrompida(pasta: Path) -> str:
     return f"5 quedas durante a subida; as {total} fichas continuam lá"
 
 
+@prova(
+    "Voltar à versão anterior dias depois leva junto o que chegou, e ela abre e serve tudo",
+    contra=True,
+)
+def voltar(pasta: Path) -> str:
+    antiga = Anterior.servico(pasta / "a", anterior=True)
+    antiga.subir()  # anota na auditoria que esteve no ar, como na VPS
+    antiga.parar()
+    s = Servico(antiga.pasta)
+    s.subir()
+    try:
+        esvaziar(s)
+        prazo = time.monotonic() + 120
+        while (chamar(s, "ia", "GET", "/v1/curadoria/hoje").json()["atualizacao"] or {}).get(
+            "relendo"
+        ):
+            exigir(time.monotonic() < prazo, "as fichas não acabaram de ser refeitas")
+            time.sleep(0.5)
+        depois = [_numero(n) for n in range(800_000, 800_030)]
+        for i in range(800_000, 800_030):
+            corpo = _captura(i) | {"etiquetas": "cliente_z"}
+            chamar(s, "robo", "POST", "/v1/brutos", json=corpo).raise_for_status()
+        esvaziar(s)
+        chamar(s, "ia", "GET", f"/v1/entidades/{depois[0]}").raise_for_status()
+    finally:
+        s.parar()
+    conta = "SELECT (SELECT count(*) FROM brutos), (SELECT count(*) FROM entidades)"
+    antes, inicio = s.ler(conta), time.monotonic()
+    feito = subprocess.run(
+        [*s.comando("voltar"), Anterior.rotulo, "--sim"],
+        env=s.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    durou = time.monotonic() - inicio
+    exigir(feito.returncode == 0, f"não voltou: {feito.stdout}{feito.stderr}")
+    exigir(f"versão {Anterior.rotulo[1:]}" in feito.stdout, f"voltou para outra: {feito.stdout}")
+    antiga.subir()
+    try:
+        esvaziar(antiga)
+        exigir(antiga.ler(conta) == antes, f"havia {antes} e ficou {antiga.ler(conta)}")
+        for n in depois:
+            chamar(antiga, "ia", "GET", f"/v1/entidades/{n}").raise_for_status()
+        achadas = chamar(antiga, "ia", "GET", "/v1/entidades?etiqueta=cliente_z&limite=50").json()
+        exigir(len(achadas["itens"]) == len(depois), "faltam os que chegaram depois")
+        antiga.conferir()
+    finally:
+        antiga.parar()
+    return (
+        f"{antes[0][1]} fichas e {antes[0][0]} capturas na {Anterior.rotulo} depois de voltar, com "
+        f"as {len(depois)} que chegaram na versão nova; {durou:.1f} s parado"
+    )
+
+
 @contextmanager
 def pico_de_disco(pasta: Path) -> Iterator[list[int]]:
     """Quanto a mais o disco chegou a ter ocupado."""
@@ -802,10 +857,25 @@ def atualizacao_grande(pasta: Path) -> str:
         s.conferir()
     finally:
         s.parar()
+    # E o caminho de volta (D-297): o banco de agora, no formato de antes, com o que chegou depois.
+    with closing(sqlite3.connect(s.banco)) as conn, conn:
+        conn.execute("UPDATE etiquetas SET autor = 'depois' WHERE rowid % 2")
+    conta = "SELECT (SELECT count(*) FROM brutos), (SELECT count(*) FROM entidades)"
+    agora_ha, inicio = s.ler(conta), time.monotonic()
+    comando = [*s.comando("voltar"), de, "--sim"]
+    volta = subprocess.run(comando, env=s.env, capture_output=True, text=True, check=False)
+    voltou = time.monotonic() - inicio
+    exigir(volta.returncode == 0, f"não voltou: {volta.stdout}{volta.stderr}"[-1500:])
+    exigir(voltou < DEMORA, f"{voltou:.0f} s para voltar")
+    exigir(s.ler(conta) == agora_ha, "a volta perdeu linhas")
+    exigir(troca.pendente(agora) == (de, para), "o banco não ficou no formato de antes")
+    depois = s.ler("SELECT count(*) FROM etiquetas WHERE autor = 'depois'")[0][0]
+    exigir(depois, "o que mudou depois de atualizar não veio junto")
     return (
         f"{d.fichas} fichas iguais, da {de} para a {para}: {tamanho / 1e9:.1f} GB em {durou:.0f} s "
         f"com o serviço parado, e {pico[0] / 1e9:.1f} GB a mais de disco (o previsto era até "
-        f"{precisa / 1e9:.1f} GB). Três quedas no meio não tocaram no banco"
+        f"{precisa / 1e9:.1f} GB). Três quedas no meio não tocaram no banco. "
+        f"A volta levou {voltou:.0f} s e trouxe tudo"
     )
 
 

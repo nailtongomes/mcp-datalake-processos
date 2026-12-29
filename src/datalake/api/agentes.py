@@ -25,6 +25,7 @@ from .. import (
     faltas,
     leitura,
     relacoes,
+    releitura,
 )
 from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
 from ..entender import Dia, em_ordem
@@ -449,9 +450,10 @@ def registrar(
         )
         parados = [x["script"] for x in bib.locais if x["situacao"] == "ignorado"]
 
-        relendo = servicos.relendo
+        relendo, faltam = servicos.relendo, servicos.faltam
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
+            parada = await releitura.parada(conn, bib)
             fila = await curadoria.hoje(
                 conn,
                 atual,
@@ -463,9 +465,11 @@ def registrar(
                 configuracao=a_avisar(servicos.settings, app.state.medidor.endereco_errado),
                 travados=servicos.travas.travados(),
                 webhooks=await servicos.webhooks.parados(conn),
+                parada=parada,
             )
             decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])
-            return {**fila, "atualizacao": await atualizacao.aviso(conn, relendo, decisoes)}
+            aviso = await atualizacao.aviso(conn, relendo, decisoes, faltam=faltam, parada=parada)
+            return {**fila, "atualizacao": aviso}
 
         return await db.num_passo(ler)
 

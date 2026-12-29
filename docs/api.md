@@ -113,7 +113,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/intimacoes` | leitor, ia | Publicações com prazo escrito, para quem é e o trecho (D-157) |
 | `GET /v1/qualidade/conferencia?fonte=&etiqueta=&depois_de=` | ia | Processos em que uma fonte veio cortada perto de outra (D-171) |
 | `GET` · `PUT /v1/controles` · `DELETE .../{fonte}` | ia · trocar, aceitar e tirar: curador | O processo de controle de cada fonte (D-172) |
-| `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo` · `{"acao": "aceitar"\|"manter", "motivo", "entidades"?}` (D-149) |
+| `GET` · `POST /v1/reanalises/em-espera` | ia · curador | Fichas que o parser novo leria com menos dados: o que sairia, com `inicio` e `proximo`; `parada`, se a amostra piorou e nada foi refeito · `{"acao": "aceitar"\|"manter"\|"continuar", "motivo", "entidades"?}` (D-149, D-298) |
 | `GET /v1/curadoria/hoje` · `POST .../hoje:visto` | ia · curador | O que espera uma decisão, na ordem do que mais atrasa o cliente. Depois de uma troca de versão, `atualizacao` resume o que mudou nas fichas; `:visto` tira o resumo (D-191). `para` diz quem pega cada item, e `desenvolvimento`, se vale chamar a IA que programa (D-245) |
 | `GET /v1/auditoria/resumo?dias=7` | curador | O que cada acesso fez: ações e capturas entregues, do mais recente para o mais antigo, e o que foi apagado de vez em `sem_volta` (D-245, D-254) |
 | `POST /v1/auditoria/{numero}/desfazer` | curador | Desfaz uma ação de etiqueta, visão ou descarte, até 30 dias depois, e libera o número de um processo retirado. As que podem trazem `tem_volta: true` na auditoria (D-253) |

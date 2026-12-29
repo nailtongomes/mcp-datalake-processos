@@ -3306,3 +3306,36 @@ Completa D-174 e D-199.
 - Cada versão tem uma linha **Banco:** nas notas: não muda, ou até que revisão, o que apaga e quanto demora. Um teste recusa migração fora das notas.
 - O CI atualiza uma base de 100 mil processos montada pela versão anterior, derruba a mudança em cada etapa e compara todas as fichas. Se a versão
   nova não muda o banco, ensaia a mudança mais pesada que já houve. As medidas saem no resumo do job.
+
+## Voltar sem perder e refazer em etapas (0.55.0)
+
+**D-297. Voltar à versão anterior leva junto o que chegou depois.**
+Muda D-44 e D-295, em que a volta era o backup. O problema que se nota dias depois custava as capturas e as decisões desses dias.
+
+- `deploy/voltar.sh 0.54.0` confere com o serviço no ar, pergunta, para, volta e sobe a versão pedida. Não deu certo, a de agora sobe de novo.
+- O banco de **agora** é copiado, a cópia é desfeita até o formato da versão pedida pelas mesmas migrações, conferida como em D-294 e posta no lugar. Quem
+  faz isso é a imagem nova: a anterior não sabe o que mudou. A maioria das versões não muda o banco, e então só a imagem troca.
+- Antes de perguntar, diz o que a versão anterior não guarda, por tabela ou coluna e em quantas linhas. Fora disso, sumiu uma linha, não volta.
+- O banco de agora fica guardado ao lado, e o de antes da atualização também: se o defeito for da própria migração, só ele está limpo. Por isso a falta de
+  espaço aqui é recusa, e não motivo para apagar.
+- A versão anota na auditoria em que formato deixa o banco, e é para lá que se volta. As fichas que ela leu são relidas pelo parser da anterior, e o script
+  local que ela aposentou sozinha (D-293) volta para o lugar.
+- O `atualizar.sh` que falha depois de mudar o banco usa o mesmo caminho. O backup ficou para quando ele não serve.
+- A versão deixada fica recusada: o `atualizar.sh` só traz a próxima. O registro guarda as imagens das 5 últimas versões, e é até onde dá para voltar.
+- O CI volta a cada PR para a versão publicada, com o código dela, e confere que ela abre e serve o que chegou depois.
+- Medido com 100 mil processos (4 GB), desfazendo a mudança mais pesada que já houve: 36 segundos. O caminho comum é bem mais curto.
+
+**D-298. A versão nova refaz uma amostra das fichas antes de mexer na base, e para se piorarem.**
+Completa D-149. Até aqui, regra nova refazia todas as fichas antes de o serviço ficar no ar, sem olhar o resultado. Com 100 mil processos eram uns 36
+minutos parado, e uma regra ruim só aparecia depois.
+
+- **Amostra:** até 200 fichas, da base toda e não só das recentes, montadas sem gravar. Vale para as regras e para os parsers, uma vez cada.
+- **Pior** é perder um campo, um indicador que valia ou um item de lista. Mais de 5% delas, e ao menos 3, param tudo antes da primeira gravação.
+- **Hoje** diz quantas perderiam, o quê, e dá exemplos. O curador segue ou deixa como está até a próxima versão, que testa de novo. Reiniciar não repete a
+  amostra nem insiste. Seguir não é aceitar: a perda por parser continua esperando ficha por ficha (D-149).
+- O que chega depois da atualização já é lido do jeito novo. Só o que existia espera.
+- **O resto corre com o serviço no ar**, em segundo plano, e o aviso diz quantas faltam. Regra trocada no painel espera a decisão, para não passar por cima.
+- Ficha que dá erro ao ser refeita fica como estava, e as outras seguem. Antes, o serviço não subia.
+- O estado é a auditoria: nenhuma tabela nova. O ensaio (D-202) reprova a versão que pararia.
+- Medido no serviço de verdade, com 10 mil processos e 3 mil fichas a refazer: pronto em 5 segundos, e não em 62. As fichas saem a 79 por segundo, e não a
+  46, porque a conferência do mínimo deixou de validar a ficha inteira. Enquanto refaz, uma leitura vai de 7 para 16 ms, e um envio, de 7 para 20.

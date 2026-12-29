@@ -255,7 +255,7 @@ class AutomaticaIn(BaseModel):
 
 
 class ReleituraIn(BaseModel):
-    acao: Literal["aceitar", "manter"]
+    acao: Literal["aceitar", "manter", "continuar"]
     motivo: str = Field(min_length=3, max_length=500)
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(
         default_factory=list, max_length=500, description="vazio: todas as que esperam"

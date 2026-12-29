@@ -328,7 +328,12 @@ class Schema:
 
     def sem_minimo(self, dados: Any) -> bool:
         """Falta o mínimo que o tipo pede para valer como inteiro (o ``anyOf`` do schema)."""
-        return any(map(_do_minimo, self.validador.iter_errors(dados)))
+        return any(map(_do_minimo, self._so_minimo.iter_errors(dados)))
+
+    @functools.cached_property
+    def _so_minimo(self) -> Draft202012Validator:
+        """Sem olhar campo por campo: era um terço do tempo de refazer uma ficha (D-298)."""
+        return Draft202012Validator({k: v for k, v in self.documento.items() if k != "properties"})
 
     def erros(self, dados: Any, limite: int = 5, minimo: bool = True) -> list[str]:
         """``minimo=False`` aceita o dado incompleto, mas não o errado nem o que só diz de que
