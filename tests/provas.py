@@ -45,7 +45,7 @@ from datalake.copia import comparar
 
 from . import base_grande
 from .compatibilidade import avisadas, quebras
-from .conftest import RAIZ, TOKENS
+from .conftest import RAIZ, TOKENS, cabecalho
 from .test_descoberta import _capa
 from .test_esteira import CNJ, HTML
 from .test_estresse import Servico, _cadastrar_clientes, _captura, _numero
@@ -282,7 +282,7 @@ def queda(pasta: Path) -> str:
         return f"{len(aceitas)} capturas aceitas, 0 perdidas"
 
 
-@prova("Pasta com 2 mil arquivos: bate no limite por minuto, cai no meio, continua e nada repete")
+@prova("Pasta com 2 mil arquivos: passa do limite por minuto, cai no meio, continua e nada repete")
 def pasta_grande(pasta: Path) -> str:
     programa = "import sys; from datalake.api.datalake import main; sys.exit(main(sys.argv[1:]))"
     arquivos, raiz = 2_000, pasta / "acervo"
@@ -314,7 +314,7 @@ def pasta_grande(pasta: Path) -> str:
         exigir(0 < foram < arquivos, f"não caiu no meio: {foram} de {arquivos}")
         texto = (p := rodar("enviar", "--confirmado")).communicate(timeout=300)[0]
         exigir(p.returncode == 0, texto[-500:])
-        exigir("limite do serviço por minuto" in texto, "não bateu no limite")
+        exigir("passou do limite por minuto" in texto, "não bateu no limite")
         tudo_virou_ficha(s, {_numero(i) for i in range(arquivos)})
         [(linhas, chaves)] = s.ler("SELECT count(*), count(DISTINCT chave) FROM brutos")
         exigir(linhas == chaves == arquivos, f"{linhas} capturas de {chaves} processos")
@@ -482,16 +482,56 @@ def freio(pasta: Path) -> str:
         )
         exigir(errados[401] <= 50 and errados[429] >= 150, f"códigos errados: {dict(errados)}")
         exigir(chamar(s, "ia", "GET", "/v1/quem-sou").status_code == 200, "barrou quem é de casa")
-        uso = juntos(20, lambda _: chamar(s, "leitor_a", "GET", "/v1/carteira"), 260)
+        uso = juntos(20, lambda _: chamar(s, "leitor_a", "GET", "/v1/carteira"), 230)
         contas = Counter(r.status_code for r in uso)
-        exigir(
-            contas[200] == 199 and contas[429] == 61,
-            f"limite de 200 com 1 já usada: {dict(contas)}",
+        lentas = sum("X-Datalake-Lento" in r.headers for r in uso)
+        exigir(contas == {200: 230}, f"passar do limite não é erro (D-299): {dict(contas)}")
+        exigir(lentas == 31, f"limite de 200 com 1 já usada: {lentas} lentas")
+        return f"{errados[429]} de 200 chutes barrados; 230 chamadas atendidas, 31 devagar"
+
+
+@prova("um cliente com 30 conexões sem parar não deixa os outros lentos")
+def abusivo(pasta: Path) -> str:
+    with no_ar(pasta, limite_por_minuto="120") as s:
+        carteira = "/v1/entidades?limite=50"
+
+        def medir(vezes: int) -> list[float]:
+            tempos = []
+            with httpx.Client(base_url=s.url, headers=cabecalho("leitor_b"), timeout=30) as http:
+                for _ in range(vezes):
+                    inicio = time.perf_counter()
+                    exigir(http.get(carteira).status_code == 200, "o vizinho não foi atendido")
+                    tempos.append((time.perf_counter() - inicio) * 1000)
+                    time.sleep(0.1)
+            return sorted(tempos)
+
+        medir(5)
+        sozinho = medir(25)
+        parar = threading.Event()
+        respostas: list[httpx.Response] = []
+
+        def abusar() -> None:
+            with httpx.Client(base_url=s.url, headers=cabecalho("leitor_a"), timeout=60) as http:
+                while not parar.is_set():
+                    respostas.append(http.get(carteira))
+
+        conexoes = [threading.Thread(target=abusar) for _ in range(30)]
+        for c in conexoes:
+            c.start()
+        junto = medir(60)
+        parar.set()
+        for c in conexoes:
+            c.join(60)
+        contas = Counter(r.status_code for r in respostas)
+        lentas = sum("X-Datalake-Lento" in r.headers for r in respostas)
+        antes, meio, pior = sozinho[12], junto[30], junto[56]
+        exigir(set(contas) == {200}, f"o abusivo só fica lento: {dict(contas)}")
+        exigir(lentas > 0, "o abusivo não ficou lento")
+        exigir(meio < 3 * antes + 30, f"vizinho: de {antes:.0f} para {meio:.0f} ms")
+        exigir(pior < 500, f"vizinho no pior momento: {pior:.0f} ms")
+        return (
+            f"vizinho {antes:.0f} ms sozinho, {meio:.0f} junto; {lentas} de {len(respostas)} lentas"
         )
-        exigir(
-            all("Retry-After" in r.headers for r in uso if r.status_code == 429), "sem Retry-After"
-        )
-        return f"{errados[429]} de 200 chutes barrados; 199 de 260 chamadas atendidas"
 
 
 @prova("400 conexões que começam um envio e param não prendem o serviço")
@@ -646,6 +686,11 @@ class Anterior:
             ["git", "archive", rotulo, "src", "pacotes"], cwd=RAIZ, check=True, capture_output=True
         )
         subprocess.run(["tar", "x", "-C", str(cls.codigo)], input=arquivo.stdout, check=True)
+        # O número é o do pacote instalado, que aqui é o da nova: sem isto, ela se anotaria errado.
+        dela = cls.codigo / "src" / f"datalake-{rotulo[1:]}.dist-info"
+        dela.mkdir()
+        dados = f"Metadata-Version: 2.1\nName: datalake\nVersion: {rotulo[1:]}\n"
+        (dela / "METADATA").write_text(dados, encoding="utf-8")
         with base_grande.montar(cls.base, PROCESSOS, env=cls.env()):
             pass
 

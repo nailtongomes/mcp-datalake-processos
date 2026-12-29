@@ -1,4 +1,4 @@
-"""Limites por cliente e por endereço (D-246) e a trava de quem copia a base (D-247)."""
+"""Limites por endereço (D-246), a conta por cliente e a trava de quem copia a base (D-247)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from datalake.api.porteiro import Porteiro
 from datalake.config import Settings
 from datalake.schema import envios
 from datalake.servicos import Servicos
-from datalake.travas import INSISTIR, NUMERO
+from datalake.travas import NUMERO
 
 from .conftest import TOKENS, Cliente, cabecalho, fixture_texto
 from .test_autonomia import _cnj
@@ -56,7 +56,7 @@ def curto(settings: Settings) -> Iterator[Cliente]:
         yield c
 
 
-def _mcp(c: Cliente, h: dict[str, str], nome: str, **args: Any) -> str:
+def _partes(c: Cliente, h: dict[str, str], nome: str, **args: Any) -> list[str]:
     corpo = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -66,8 +66,15 @@ def _mcp(c: Cliente, h: dict[str, str], nome: str, **args: Any) -> str:
     aceita = {"Accept": "application/json, text/event-stream"}
     r = c.http.post("/mcp", headers={**h, **aceita}, json=corpo)
     assert r.status_code == 200, r.text
-    texto: str = r.json()["result"]["content"][0]["text"]
-    return texto
+    return [str(x["text"]) for x in r.json()["result"]["content"]]
+
+
+def _mcp(c: Cliente, h: dict[str, str], nome: str, **args: Any) -> str:
+    return _partes(c, h, nome, **args)[0]
+
+
+def _mcp_todo(c: Cliente, h: dict[str, str], nome: str, **args: Any) -> str:
+    return "\n".join(_partes(c, h, nome, **args))
 
 
 # --- Quem copia a base ----------------------------------------------------------------------------
@@ -193,7 +200,11 @@ def test_contribuir_so_para_abrir_a_ficha_dos_outros_conta(curto: Cliente) -> No
 # --- Limites --------------------------------------------------------------------------------------
 
 
-def test_limite_soma_os_acessos_do_cliente_e_o_que_foi_negado(settings: Settings) -> None:
+def test_limite_soma_os_acessos_do_cliente_e_o_que_foi_negado(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("datalake.ritmo.COMECO", 0.02)
+    monkeypatch.setattr("datalake.ritmo.MAIOR", 0.02)
     for c in _servico(settings, limite_por_minuto=4):
         um, dois = (headers(emitir(c, "dividido")) for _ in range(2))
         c.servicos.travas.por_dia = 0
@@ -201,35 +212,16 @@ def test_limite_soma_os_acessos_do_cliente_e_o_que_foi_negado(settings: Settings
         assert c.http.get("/v1/auditoria", headers=um).status_code == 403
         assert "next_action" not in _mcp(c, dois, "buscar_processos")  # uma ferramenta, uma chamada
         assert c.http.get("/v1/entidades", headers=dois).status_code == 200
-        r = c.http.get("/v1/entidades", headers=um)
+        r = c.http.get("/v1/entidades", headers=um)  # a quinta: atendida, só que devagar (D-299)
+        assert r.status_code == 200 and float(r.headers["x-datalake-lento"]) > 0
+        assert "mais de 4 chamadas por minuto" in r.headers["x-datalake-aviso"]
+        assert "Aviso do Datalake: respondendo devagar" in _mcp_todo(c, dois, "buscar_processos")
+        for _ in range(6):
+            assert c.http.get("/v1/entidades", headers=dois).status_code == 200
+        r = c.http.get("/v1/entidades", headers=um)  # três vezes o limite
         assert r.status_code == 429 and "somando todos os acessos" in r.json()["detail"]
         assert 1 <= int(r.headers["retry-after"]) <= 61
         assert c.get("/v1/entidades", "leitor_b").status_code == 200, "o vizinho não sente"
-
-
-def test_so_conta_como_insistencia_quem_ignora_o_429(settings: Settings) -> None:
-    for c in _servico(settings, limite_por_minuto=3):
-        for _ in range(6):  # quem erra a conta por pouco
-            c.get("/v1/entidades", "leitor_a")
-        assert "a" not in c.servicos.travas._minutos
-        c.get("/v1/entidades", "leitor_a")
-        assert len(c.servicos.travas._minutos["a"]) == 1
-
-
-def test_insistir_acima_do_limite_por_meia_hora_trava(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for c in _servico(settings):
-        agora = time.time()
-        chamar = c.http.portal.call  # type: ignore[union-attr]
-        for minuto in range(INSISTIR):
-            assert c.servicos.travas.mensagem("a") is None
-            monkeypatch.setattr("datalake.travas.time.time", lambda m=agora + minuto * 60: m)
-            for _ in range(50):  # no mesmo minuto, conta uma vez
-                chamar(c.servicos.travas.insistiu, "a")
-            chamar(c.servicos.travas.insistiu, "b") if minuto < 5 else None
-        assert "30 minutos" in (c.servicos.travas.mensagem("a") or "")
-        assert c.servicos.travas.mensagem("b") is None, "um pico não é insistência"
 
 
 def test_sem_codigo_o_limite_e_baixo_e_nao_atinge_quem_tem(settings: Settings) -> None:
@@ -247,7 +239,8 @@ def test_sem_codigo_o_limite_e_baixo_e_nao_atinge_quem_tem(settings: Settings) -
 def test_endereco_de_fora_tem_o_limite_certo_e_a_rede_ipv6_conta_junta(settings: Settings) -> None:
     c = Servicos(settings)
     app = create_app(settings.model_copy(update={"sem_codigo_por_minuto": 2}), c, tarefas=False)
-    p = Porteiro(app, app.state.settings, app.state.autenticador, app.state.medidor, c.travas)
+    estado = app.state
+    p = Porteiro(app, estado.settings, estado.autenticador, estado.medidor, c.travas, c.ritmo)
     for ips in (["8.8.8.8"] * 3, [f"2a00:1450:1:2::{i}" for i in (1, 2, 3)]):
         p._sem_codigo({"path": "/"}, ips[0])
         p._sem_codigo({"path": "/"}, ips[1])

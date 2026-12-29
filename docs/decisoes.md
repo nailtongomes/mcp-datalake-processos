@@ -3339,3 +3339,43 @@ minutos parado, e uma regra ruim só aparecia depois.
 - O estado é a auditoria: nenhuma tabela nova. O ensaio (D-202) reprova a versão que pararia.
 - Medido no serviço de verdade, com 10 mil processos e 3 mil fichas a refazer: pronto em 5 segundos, e não em 62. As fichas saem a 79 por segundo, e não a
   46, porque a conferência do mínimo deixou de validar a ficha inteira. Enquanto refaz, uma leitura vai de 7 para 16 ms, e um envio, de 7 para 20.
+
+## Devagar, em vez de bloqueado (0.56.0)
+
+**D-299. Quem passa do limite fica lento, e quem importa mais passa na frente.**
+Muda, em D-246, o 429 de quem passa do limite por minuto, e, em D-247, a trava por insistência, que saiu.
+
+- **Faixa lenta:** acima do limite, cada chamada espera de 0,25 a 5 segundos, mais quanto mais passou, e o minuto seguinte começa normal. Três minutos acima na
+  mesma hora, e toda chamada espera 1 segundo até haver 10 minutos dentro do limite. A resposta é a mesma, com o motivo no cabeçalho.
+- **Quem espera guarda o lugar** entre as oito chamadas do cliente. É isso que o segura, e não só o atraso: abrir mais conexões não adianta.
+- **429 só no triplo do limite**, ou com 100 na fila: a espera também ocupa memória. O curador continua sem limite.
+- **Fila de trabalho:** duas chamadas por vez, e a próxima é do painel, depois dos clientes, e por último da IA, dos robôs e de quem está lento. No mesmo grupo, uma de
+  cada um. A cada quatro seguidas entra uma do grupo de trás, para ninguém parar de vez.
+- **A chamada que passa de 30 ms devolve a vez** e segue ao lado: consulta pesada, download e espera longa não seguram quem só abre uma ficha.
+- A trava de quem copia a base (D-247) não mudou.
+- Medido com 10 mil processos: enquanto um cliente usa 30 conexões, a ficha do vizinho leva 40 ms, e não 121 (sozinho, 9). O abusivo é atendido de 5% a 10% menos. O CI
+  repete a conta a cada PR e reprova se o vizinho ficar lento.
+
+**D-300. O programa mal configurado recebe o motivo e o conserto, e o curador vê.**
+Completa D-248.
+
+- **Dois sinais:** o mesmo erro 30 vezes seguidas na mesma rota, e o mesmo endereço pedido 200 vezes em uma hora sem a resposta mudar. Acertar zera o primeiro.
+  Perguntar por muitos números que a base não tem é uso normal, e o 304 também.
+- **Quem chama** lê no cabeçalho, em `GET /v1/quem-sou` e no fim da resposta do MCP. Só aparece quando há o que dizer.
+- **O curador** vê em **Hoje**, e em **Operação › Saúde** cada um como normal, lento ou travado, com o botão de voltar ao normal. A IA vê que há, sem saber de quem.
+- Tudo na memória: reiniciar zera, como nas outras contas (D-246).
+
+**D-301. De cada ficha se guarda o último dia em que alguém a abriu.**
+Completa D-241. Sem isso não dá para saber o que está parado, e a base cresce com o que ninguém usa.
+
+- Conta abrir a ficha, os andamentos, os arquivos ou o caso, pela API, pelo MCP e pelo painel. Aparecer em lista, em busca ou em exportação não conta.
+- Só o dia, e não quem nem quantas vezes. Uma gravação por ficha e por dia, juntas, uma vez por minuto.
+- Fica em tabela própria: na `entidades`, cada leitura regravaria a ficha inteira.
+- Nada é apagado nem movido por causa disso. É a medida para a próxima decisão.
+
+**D-302. O serviço mede a base todo dia e diz quando o disco enche.**
+Completa D-223.
+
+- Uma linha por dia: quanto está em uso, sem o espaço livre do arquivo, e quantos processos há. Com uma semana, **Saúde** mostra o ritmo por mês e a previsão.
+- A conta usa os últimos 90 dias e inclui as cópias de segurança do mesmo disco, que crescem junto.
+- Faltando 90 dias, vira aviso em **Hoje**; faltando 15, é grave.

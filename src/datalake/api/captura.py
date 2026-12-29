@@ -111,6 +111,7 @@ class Servico:
         self.base = f"{partes.scheme}://{partes.netloc}"
         self.http = http or httpx.Client(timeout=120, follow_redirects=False)
         self.headers = {"Authorization": f"Bearer {token}"}
+        self.lento = False
 
     def chamar(self, metodo: str, rota: str, **kw: Any) -> httpx.Response:
         """Insiste em queda de rede, 429 e 5xx; outro erro volta para quem chamou."""
@@ -127,6 +128,9 @@ class Servico:
                     raise Parar(f"o Datalake recusou o token ({r.status_code}): {porque}")
                 if r.status_code == 429 and detalhe and "retry-after" not in r.headers:
                     raise Parar(detalhe)  # limite do dia: esperar segundos não adianta
+                if not self.lento and "x-datalake-lento" in r.headers:
+                    self.lento = True
+                    avisar("  passou do limite por minuto: o serviço responde devagar, sem perder")
                 if r.status_code != 429 and r.status_code < 500:
                     return r
                 motivo = str(r.status_code)

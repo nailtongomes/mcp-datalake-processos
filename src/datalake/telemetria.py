@@ -15,6 +15,7 @@ import re
 import shutil
 import time
 from collections import Counter, defaultdict, deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,7 @@ from . import (
     __version__,
     backup,
     contatos,
+    crescimento,
     eficiencia,
     estados,
     memoria,
@@ -89,7 +91,7 @@ def mascarar(texto: str, limite: int = 120) -> str:
     return _DIGITOS.sub("9", texto)[:limite]
 
 
-# Alertas de consumo (D-55): só observação; o teto 429 é opcional.
+# Alertas de consumo (D-55): só observação; o limite é opcional.
 MEMORIA_AVISO, MEMORIA_CRITICA = 80, 92  # % do limite do contêiner, sem o cache de arquivos
 DISCO_CRITICO = 1024**3  # abaixo de 1 GB livre, a próxima falha é por espaço
 PICO_ALERTA = 600  # requisições por minuto de um token
@@ -296,6 +298,8 @@ async def que_muda_devagar(conn: AsyncConnection, agora: float) -> dict[str, Any
     return {
         "atualidade": await atualidade(conn, agora),
         "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
+        "leituras": await crescimento.em_uso(conn),
+        "tamanhos": await crescimento.historico(conn),
     }
 
 
@@ -571,7 +575,7 @@ async def coletar(
         },
         "tokens_vencendo_14d": tokens_vencendo or 0,
         "sinais_abertos": sinais_abertos,
-        "infra": _infra(settings),
+        "infra": _infra(settings, devagar["tamanhos"]) | {"leituras": devagar["leituras"]},
         "http": medidor.retrato() if medidor else None,
         "limite_por_minuto": settings.limite_por_minuto,
     }
@@ -665,7 +669,7 @@ def _linha_descoberta(d: dict[str, Any]) -> str:
     )
 
 
-def _infra(settings: Settings) -> dict[str, Any]:
+def _infra(settings: Settings, medidas: Sequence[tuple[str, int, int]] = ()) -> dict[str, Any]:
     banco = settings.arquivo_banco
     tamanho = None
     if banco is not None and banco.exists():
@@ -678,13 +682,20 @@ def _infra(settings: Settings) -> dict[str, Any]:
         disco = {"livre_pct": round(100 * uso.free / uso.total, 1), "livre_bytes": uso.free}
     except OSError:
         pass
+    copia = backup.ultimo(settings)
     return {
         "banco_bytes": tamanho,
+        "crescimento": crescimento.prever(
+            medidas,
+            disco.get("livre_bytes"),
+            copia["bytes"] if copia else 0,
+            settings.backup_manter,
+        ),
         "disco": disco,
         "memoria": memoria.medir(),
         "backup": {
             "ativo": settings.backup_diario,
-            "ultimo": backup.ultimo(settings),
+            "ultimo": copia,
             "remoto": remoto.situacao(settings),
         },
     }
@@ -711,6 +722,24 @@ def _disco(infra: dict[str, Any]) -> dict[str, Any] | None:
         "Sem espaço, o serviço para de receber capturas (507). Apague backups antigos "
         "(BACKUP_MANTER), reduza DATALAKE_RETENCAO_BRUTO_SECONDS ou aumente o disco.",
         {"livre_pct": livre, "livre_bytes": livres},
+        None,
+    )
+
+
+def _disco_enche(infra: dict[str, Any]) -> dict[str, Any] | None:
+    """No ritmo dos últimos meses, quando falta espaço (D-302)."""
+    c = infra.get("crescimento") or {}
+    dias = c.get("dias_ate_encher")
+    if dias is None or dias > crescimento.AVISAR:
+        return None
+    por_mes = c["por_mes_bytes"] / 1024**2
+    return _m(
+        "disco_enche",
+        "alta" if dias <= crescimento.URGENTE else "media",
+        f"Neste ritmo, o disco enche em {dias} dia(s)",
+        f"A base cresce {por_mes:.0f} MB por mês, fora as cópias de segurança. Aumente o disco, ou "
+        "reduza DATALAKE_BACKUP_MANTER e DATALAKE_RETENCAO_BRUTO_SECONDS.",
+        c,
         None,
     )
 
@@ -967,7 +996,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                     f"Uso alto com token {p['papel']} (pico de {p['pico_minuto']} por minuto)",
                     "Ver GET /v1/telemetria/consumo (token ia): qual token e de onde. Robô em "
                     "laço, agente sem cache ou token vazado."
-                    + (f" Teto atual: {limite}/min." if limite else ""),
+                    + (f" Acima de {limite} por minuto, fica devagar." if limite else ""),
                     {k: p[k] for k in ("papel", "pico_minuto", "barrados", "n")},
                     "/v1/telemetria/consumo",
                 )
@@ -1077,7 +1106,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 None,
             )
         )
-    saida += [aviso for aviso in (_disco(infra), _memoria(infra)) if aviso]
+    saida += [aviso for aviso in (_disco(infra), _disco_enche(infra), _memoria(infra)) if aviso]
 
     ordem = {g: i for i, g in enumerate(GRAVIDADES)}
     saida.sort(key=lambda m: ordem[m["gravidade"]])

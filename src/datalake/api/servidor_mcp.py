@@ -206,6 +206,7 @@ def cnj_no_caminho(numero: str) -> str:
 
 
 _guia: ContextVar[str | None] = ContextVar("guia", default=None)
+_avisos: ContextVar[tuple[str, ...]] = ContextVar("avisos", default=())  # D-299, D-300
 
 
 def _instrucoes() -> str:
@@ -315,6 +316,9 @@ class _Servidor(MCPServer[Any]):
         try:
             r = await self._chamar(name, arguments, context)
             erro = bool(getattr(r, "is_error", False))
+            if (avisos := _avisos.get()) and isinstance(r, CallToolResult):
+                texto = "Aviso do Datalake: " + "; ".join(avisos)
+                r.content.append(TextContent(type="text", text=texto))
             return r
         finally:
             if contar := uso.NO_MCP.get():
@@ -1920,6 +1924,7 @@ class _Protegido:
             de_agente = DE_AGENTE.set(ident.agente is not None)
             antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
             contar = uso.NO_MCP.set(partial(self.contador.contar, ident, uso.MCP))
+            avisos = _avisos.set(tuple(scope.get("datalake.avisos", ())))
             validade = ident.aviso_validade
             permitido = ident.agente.permissoes if ident.agente else None
             texto = _guia.set(
@@ -1932,6 +1937,7 @@ class _Protegido:
                 DE_AGENTE.reset(de_agente)
                 VISIVEIS.reset(antes)
                 _guia.reset(texto)
+                _avisos.reset(avisos)
                 uso.NO_MCP.reset(contar)
             return
         await self.app(scope, receive, send)

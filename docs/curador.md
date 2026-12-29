@@ -7,8 +7,7 @@ Para quem mantém a base: o que olhar por dia, como atender os clientes e como c
 
 Abra **Hoje**. Há três filas, cada uma na ordem do que mais atrasa o cliente, e cada item abre a tela que o resolve:
 **Você decide**; **Peça à sua IA**, com um botão que copia o pedido pronto; e **IA de desenvolvimento**, que diz se vale chamar
-agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A IA conecta em `/mcp`; para corrigir parser, em
-`/mcp?perfil=parsers`.
+agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfil=parsers`.
 
 | Item | O que é | O que fazer |
 |---|---|---|
@@ -22,7 +21,8 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
-| Cliente travado | Tirou processos demais da base, ou ignorou o 429 por meia hora | Liberar, se for alarme falso ([como](#cliente-travado-d-247)) |
+| Cliente travado | Tirou processos demais da base | Liberar, se for alarme falso ([como](#cliente-travado-d-247)) |
+| Programa fora do ritmo | Passa do limite toda hora, ou repete a mesma chamada à toa | Avisar quem cuida dele: o motivo e o conserto estão em **Operação › Saúde** (D-299, D-300) |
 | Cliente sem receber o aviso | O mensageiro recusou o endereço ou o token | Ler o motivo e corrigir em **Integração** |
 | Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou aceitar com `DATALAKE_AVISOS_ACEITOS` |
 
@@ -46,7 +46,7 @@ processo a ele; o serviço diz quantos e pede o seu sim (D-252). Errou? **Audito
 
 ### Cliente travado (D-247)
 
-Quem tira da base mais de 3.000 processos diferentes em 24 horas, ou ignora o 429 por meia hora, é travado e recebe o motivo. O que já
+Quem tira da base mais de 3.000 processos diferentes em 24 horas é travado e recebe o motivo. Quem só chama demais fica lento e volta sozinho. O que já
 é da carteira dele não conta. Em **Clientes › Acessos**, **Liberar** recomeça a conta e **Não travar mais este cliente** serve para quem lê a
 base em lote por combinação com você. Não reconhece o uso? Deixe travado e revogue o código. Os [limites](api.md#limites) mudam no `.env`.
 

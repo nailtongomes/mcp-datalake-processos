@@ -168,7 +168,7 @@ Object.assign(OPERACAO, {
     const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
     op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc({ok: "tudo certo", atencao: "atenção", critico: "crítico"}[t.estado] || t.estado)}</span>
         <button class="mini" data-op="saude">atualizar</button></div>
-      ${memoriaHtml(t.infra.memoria)}
+      ${memoriaHtml(t.infra.memoria)}${tamanhoHtml(t.infra)}
       <h3>Processo de controle por fonte</h3>
       <p class="apagado">Um processo que você conhece, recapturado todo dia. Se ele deixar de sair como sempre, a página da fonte pode ter mudado.</p>
       ${controles.map((c) => `<div class="grupo${c.problemas.length ? " gravidade-alta" : ""}"><b>${esc(c.fonte)}</b> <span class="chip ${c.problemas.length ? "conflito" : c.situacao === "ok" ? "confirmado" : ""}">${esc(CONTROLE[c.situacao])}</span> <a href="#" data-processo="${esc(c.numero)}">${esc(c.numero)}</a>
@@ -202,9 +202,10 @@ Object.assign(OPERACAO, {
         <div class="rola"><table><thead><tr><th>Quem</th><th>Chamadas</th><th>Com erro</th><th>Mais usados</th></tr></thead><tbody>${u.acessos.map((a) =>
           `<tr><td>${esc(a.nome || a.quem)}${a.nome ? `<br><span class="apagado">${esc(a.quem)}</span>` : ""}</td><td>${a.n}</td><td>${a.erros}</td><td class="apagado">${a.mais_usados.map((i) => `${esc(i.nome)} (${i.n})`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
         <details><summary>${nunca.length} que ninguém chamou</summary><p class="apagado">${nunca.map(esc).join("<br>")}</p></details></div>
-        <div class="cartao"><h3>Consumo por token desde ${esc(quando(c.desde))} </h3><p class="apagado">Teto de ${c.limite_por_minuto || "sem limite"} por minuto, somando os acessos de um mesmo cliente. Barrados: as que passaram dele ou não couberam na fila.</p>
-        <table><thead><tr><th>Quem</th><th>Token</th><th>Requisições</th><th>Pico/min</th><th>Barrados</th><th>IPs</th></tr></thead><tbody>${c.tokens.map((t) =>
-          `<tr><td>${esc(t.quem)}</td><td class="apagado">${esc(t.token)}</td><td>${t.n}</td><td>${t.pico_minuto}</td><td>${t.barrados ? `<span class="chip conflito">${t.barrados}</span>` : 0}</td><td class="apagado">${Object.keys(t.ips).map(esc).join(", ")}</td></tr>`).join("")}</tbody></table>
+        <div class="cartao"><h3>Ritmo de cada um desde ${esc(quando(c.desde))}</h3><p class="apagado">${c.limite_por_minuto ? `Limite de ${fmt(c.limite_por_minuto)} chamadas por minuto, somando os acessos de um mesmo cliente. Quem passa é atendido devagar e volta ao normal sozinho; acima de três vezes o limite, é recusado.` : "Sem limite por minuto."}</p>
+        <div class="rola"><table><thead><tr><th>Quem</th><th>Situação</th><th>Chamadas</th><th>Pico/min</th><th>Atrasadas</th><th>Recusadas</th></tr></thead><tbody>${c.clientes.map((x) =>
+          `<tr><td>${esc(x.quem)}</td><td><span class="chip ${x.situacao === "normal" ? "" : "conflito"}">${esc(x.situacao)}</span></td><td>${fmt(x.chamadas)}</td><td>${fmt(x.pico_minuto)}</td><td>${fmt(x.atrasadas)}</td><td>${fmt(x.recusadas)}</td></tr>${x.avisos.length ? `<tr><td colspan="6" class="apagado">${x.avisos.map(esc).join("<br>")} <button class="mini so-curador" data-normal="${esc(x.conta)}">voltar ao normal</button></td></tr>` : ""}`).join("") || `<tr><td colspan="6" class="apagado">ninguém chamou ainda</td></tr>`}</tbody></table></div>
+        <details><summary>Endereços de cada acesso</summary><table>${c.tokens.map((t) => `<tr><td>${esc(t.quem)}</td><td class="apagado">${esc(t.token)}</td><td class="apagado">${Object.keys(t.ips).map(esc).join(", ")}</td></tr>`).join("")}</table></details>
         ${Object.keys(c.falhas_autenticacao).length ? `<p class="apagado">tokens inválidos por IP: ${Object.entries(c.falhas_autenticacao).map(([ip, n]) => `${esc(ip)} ${n}`).join(" · ")}</p>` : ""}</div>`;
     } catch (e) { /* só ia/curador */ }
     let config = "";
@@ -214,6 +215,10 @@ Object.assign(OPERACAO, {
         `<div class="aviso ${esc(a.nivel)}"><b>${esc(a.codigo)}</b> ${esc(a.mensagem)}</div>`).join("") || `<p class="apagado">nada a apontar</p>`}</div>`;
     } catch (e) { /* só curador */ }
     det(`${config}<div class="cartao"><h3>Retrato</h3><details><summary>ver JSON</summary>${json(retrato)}</details></div>${consumo}`);
+    $("detalhe").onclick = (ev) => {
+      const conta = ev.target.dataset.normal;
+      if (conta) enviar("/v1/travas/" + encodeURIComponent(conta), {acao: "liberar"}, "PUT").then(() => trocar("saude")).catch(erro);
+    };
   },
 
   // Os problemas anotados por clientes, agentes e equipe (D-216), uma página por vez.

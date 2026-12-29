@@ -1,4 +1,4 @@
-"""Trava de quem tira a base em lote ou insiste acima do limite (D-247).
+"""Trava de quem tira a base em lote (D-247). Insistir acima do limite só deixa lento (D-299).
 
 A conta é por cliente, somando todos os acessos dele, e fica na memória: reiniciar o serviço a
 recomeça. A trava fica no banco e só o curador a tira.
@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections import deque
 from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
@@ -21,12 +20,11 @@ from .schema import auditoria, travas
 
 log = logging.getLogger(__name__)
 
-EXTRACAO, INSISTENCIA = "extracao", "insistencia"
+EXTRACAO = "extracao"
 ACOES = ("liberar", "desligar", "ligar")
 # Com ou sem pontuação.
 NUMERO = re.compile(rb"(?<!\d)\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}(?!\d)")
-DIA, HORA = 86_400, 60  # segundos; minutos
-INSISTIR = 30  # minutos acima do limite, dentro de uma hora
+DIA = 86_400
 
 
 class Travado(Exception):
@@ -38,12 +36,12 @@ class Travas:
         self.db, self.por_dia = db, por_dia
         self._linhas: dict[str, dict[str, Any]] = {}
         self._lidos: dict[str, tuple[float, set[bytes]]] = {}
-        self._minutos: dict[str, deque[int]] = {}
 
     async def carregar(self) -> None:
         async with self.db.leitura() as conn:
             linhas = await conn.execute(select(travas))
-        self._linhas = {r.cliente: dict(r._mapping) for r in linhas}
+        # Insistir acima do limite travava até a 0.55.0; hoje só deixa lento (D-299).
+        self._linhas = {r.cliente: dict(r._mapping) for r in linhas if r.motivo != "insistencia"}
 
     def listar(self) -> list[dict[str, Any]]:
         return sorted(self._linhas.values(), key=lambda t: (t["desde"] is None, t["cliente"]))
@@ -93,19 +91,6 @@ class Travas:
                 raise Travado(self.mensagem(cliente))
             yield item
 
-    async def insistiu(self, cliente: str) -> None:
-        """Passou do dobro do limite: ignora o 429. Meia hora disso em uma hora não é um pico."""
-        if not self._olha(cliente):
-            return
-        minutos = self._minutos.setdefault(cliente, deque(maxlen=INSISTIR))
-        minuto = int(time.time() // 60)
-        if minutos and minutos[-1] == minuto:
-            return
-        minutos.append(minuto)
-        if len(minutos) == INSISTIR and minuto - minutos[0] < HORA:
-            texto = f"passou do dobro do limite por minuto em {INSISTIR} minutos da última hora"
-            await self._travar(cliente, INSISTENCIA, texto)
-
     async def _travar(self, cliente: str, motivo: str, detalhes: str) -> None:
         linha = {
             "cliente": cliente,
@@ -125,7 +110,6 @@ class Travas:
         """``liberar`` tira a trava e recomeça a conta; ``desligar`` também não trava mais este
         cliente; ``ligar`` volta a contar."""
         self._lidos.pop(cliente, None)
-        self._minutos.pop(cliente, None)
         vazia = {"cliente": cliente, "desde": None, "motivo": None, "detalhes": None}
         linha = {**vazia, "desligada": 1} if acao == "desligar" else None
         await self._gravar(cliente, linha, quem, f"{acao}_trava", None)

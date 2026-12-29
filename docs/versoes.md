@@ -2,6 +2,46 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.56.0 • Devagar, em vez de bloqueado
+
+Decisões: D-299 a D-302.
+
+### Um cliente não atrapalha os outros
+
+- **Quem passa do limite fica lento, e não bloqueado.** Quanto mais passa, mais espera, e volta ao normal sozinho. Só o triplo do limite é recusado.
+- **O painel passa na frente**, depois os clientes, e por último os seus agentes de IA, os robôs e quem está lento.
+- **Medido:** com um cliente usando 30 conexões sem parar, a ficha de outro abre em 40 ms. Antes, 121. O CI repete a conta a cada mudança.
+- Quem copia a base em lote continua sendo travado.
+
+### Programa mal configurado
+
+- **O serviço percebe e explica:** o mesmo erro em laço, ou a mesma ficha pedida centenas de vezes sem mudança. Quem chama recebe o motivo e como corrigir.
+- **Hoje** avisa você. Em **Operação › Saúde**, cada um aparece como normal, lento ou travado, com o botão **voltar ao normal**.
+
+### Para onde a base vai
+
+- **Saúde** mostra o tamanho, quanto cresce por mês e quando o disco enche. O ritmo aparece depois de uma semana de medida.
+- **Hoje** avisa 90 dias antes.
+- **Último dia em que cada ficha foi aberta:** começa a contar nesta versão. É o que dirá o que está parado.
+
+### Muda para o cliente
+
+- Acima de 1.200 chamadas por minuto, a resposta vem mais devagar, com `X-Datalake-Lento` e `X-Datalake-Aviso`, e não mais 429. O 429 ficou para o triplo.
+- Insistir acima do limite não trava mais o acesso.
+- `GET /v1/quem-sou` traz `avisos`.
+
+### Atualização
+
+**Banco:** muda, até a 0038. Entram duas tabelas vazias, a do último dia de cada ficha e a do tamanho por dia, e nada sai. Leva o tempo de copiar o banco.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.55.0 • Voltar sem perder e refazer em etapas
 
 Decisões: D-297 e D-298.

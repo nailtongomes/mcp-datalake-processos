@@ -25,6 +25,8 @@ from ..entradas import (
 )
 from .apoio import Contexto, auditar, conferir_abertura, conferir_etiquetas
 
+CONTA = r"^(token:)?[A-Za-z0-9._@-]{1,80}$"  # o cliente, ou o acesso da equipe
+
 
 def registrar(app: FastAPI, c: Contexto) -> None:
     servicos = c.servicos
@@ -244,17 +246,20 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.get("/v1/travas", tags=["organização"])
     async def listar_travas(_: Identidade = curador) -> dict[str, Any]:
-        """Clientes travados por tirar a base em lote ou insistir acima do limite, e os que o
-        curador mandou não travar (D-247)."""
+        """Clientes travados por tirar a base em lote, e os que o curador mandou não travar
+        (D-247)."""
         return {"travas": servicos.travas.listar()}
 
     @app.put("/v1/travas/{cliente}", tags=["organização"])
     async def decidir_trava(
         corpo: TravaIn,
-        cliente: str = Path(pattern=TEXTO_CURTO),
+        cliente: str = Path(pattern=CONTA),
         ident: Identidade = curador,
     ) -> dict[str, Any]:
-        """Alarme falso: libere, ou desligue a trava deste cliente. Vale na hora."""
+        """Alarme falso: libere, ou desligue a trava deste cliente. Vale na hora. ``liberar``
+        também tira da faixa lenta (D-299), o cliente ou o acesso da equipe (``token:...``)."""
+        if corpo.acao == "liberar":
+            servicos.ritmo.liberar(cliente)
         await servicos.travas.decidir(cliente, corpo.acao, ident.quem)
         return {"travas": servicos.travas.listar()}
 

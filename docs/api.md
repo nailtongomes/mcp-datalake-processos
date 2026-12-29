@@ -14,7 +14,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 |---|---|---|
 | `GET /v1/telemetria` | **público** | Retrato agregado + melhorias priorizadas, com disco e memória (D-223); `?falhar=true`: 503 no crítico (D-41) |
 | `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
-| `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55). Em `uso`: o que cada acesso chamou nos últimos `dias` (30), na API e no MCP, e o que ninguém chamou (D-241) |
+| `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55). Em `uso`: o que cada acesso chamou nos últimos `dias` (30), na API e no MCP, e o que ninguém chamou (D-241). Em `clientes`: quem está normal, lento ou travado, e o que repete à toa (D-299, D-300) |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão, sugestão ou situação incomum (D-42, D-216) |
 | `GET /v1/sinais?estado=&categoria=&entidade=&depois_de=&curto=` · `POST /v1/sinais/{id}/resolver` | ia | A lista de problemas, em páginas, e resolver um |
 | `POST /v1/brutos` | robo, ia | Envia um item: `chave` (ou `fonte`, `entidade`, `tipo`), `conteudo` (texto ou JSON), `origem`, `motor`, `clientes`, `etiquetas` (lista ou `"a;b"`), `metadados`, `capturado_em`, `historico`. `202` |
@@ -68,7 +68,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `GET /v1/analises/itens?lista=&<filtro>&depois_de=&gzip=true` | leitor, ia | Formato longo (uma linha por item) em `jsonl.gz`, para DuckDB/Polars |
 | `GET /v1/analises/fichas?<filtro>&formato=jsonl\|md&depois_de=&gzip=` | leitor, ia | O processo inteiro por linha (com `versao`) ou as fichas em Markdown para IA (D-60) |
 | `GET /v1/visoes` | curador | Quem lê o quê (cliente e etiqueta) |
-| `GET /v1/travas` · `PUT /v1/travas/{cliente}` | curador | Clientes travados por copiar a base ou insistir acima do limite; `{"acao": "liberar"}`, `desligar` ou `ligar` (D-247) |
+| `GET /v1/travas` · `PUT /v1/travas/{cliente}` | curador | Clientes travados por copiar a base; `{"acao": "liberar"}`, `desligar` ou `ligar`. `liberar` também tira da faixa lenta (D-247, D-299) |
 | `GET /v1/carteira` | leitor (a própria) · ia, curador (`?cliente=`) | Carteira por etiqueta: processos de cada uma, se é compartilhada (com quem, só para o admin) e se o cliente tem SQL (D-78) |
 | `PUT /v1/visoes` | curador | `{"cliente": "acme", "etiqueta": "cliente-acme", "ativa": true}`; etiqueta `*`: visão geral (D-104) |
 | `POST /v1/compartilhamentos` · `GET` · `PATCH .../{id}` · `POST .../{id}/revogar` | curador | Token de cliente numa chamada: `{"cliente", "acesso"?: "etiqueta"\|"geral", "pedidos"?: "nao"\|"revisar"\|"direto", "contribuir"?: true, "etiqueta_automatica"?, "dias"?}`; `abre_para` diz quem mais verá o que entrar (D-234); renovar mantém o segredo (D-104) |
@@ -136,15 +136,21 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 |---|---|---|
 | Sem código de acesso | 60 chamadas por minuto de cada endereço | 429. `/health` e `/ready` ficam de fora |
 | Código errado | 30 por minuto de cada endereço | 429; quem já entrou continua entrando |
-| Cliente | 1.200 por minuto, somando todos os acessos dele, na API e no MCP | 429 |
+| Cliente | 1.200 por minuto, somando todos os acessos dele, na API e no MCP | Atendido devagar: de 0,25 a 5 segundos a mais por chamada, até o minuto virar |
+| Cliente | O limite por minuto passado em 3 minutos da mesma hora | 1 segundo a mais em cada chamada, até ficar 10 minutos dentro do limite |
 | Cliente | 8 chamadas ao mesmo tempo | As outras esperam a vez, sem erro |
 | Cliente | 3.000 processos diferentes da base em 24 horas, fora os da carteira dele | 403: travado até o curador liberar |
-| Cliente | O dobro do limite por minuto, em 30 minutos de uma hora: ignora o 429 | 403: travado até o curador liberar |
+| Cliente | 3.600 por minuto, ou mais de 100 chamadas esperando a vez | 429 |
 | Software que contribui | 90 itens por minuto de cada usuário, 900 ao todo e 2 GB por dia | 429; nada daquela chamada é gravado |
-| IA, robô e agente da equipe | 1.200 por minuto de cada acesso | 429 |
+| IA, robô e agente da equipe | 1.200 por minuto de cada acesso | Igual ao cliente |
 | Curador | nenhum | |
 
-Os números mudam no `.env`; os nomes estão em `deploy/.env.example` (D-246, D-247).
+Os números mudam no `.env`; os nomes estão em `deploy/.env.example` (D-246, D-247, D-299).
+
+**Devagar não é erro.** A resposta é a mesma, com dois cabeçalhos: `X-Datalake-Lento`, os segundos a mais, e `X-Datalake-Aviso`, o motivo. O aviso vem também
+quando o programa repete 30 vezes seguidas uma chamada que dá erro, ou pede 200 vezes em uma hora o que não mudou, e diz como corrigir. Pelo MCP, ele vem no fim
+da resposta; em `GET /v1/quem-sou`, em `avisos` (D-300). Com o serviço cheio, o painel é atendido primeiro, depois os clientes, e por último a equipe e quem está
+devagar.
 
 ## Para o robô, é um POST
 

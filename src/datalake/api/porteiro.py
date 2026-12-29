@@ -1,7 +1,7 @@
 """Quem entra, quanto pode e o que leva: a primeira e a última coisa de cada requisição.
 
-Aqui ficam o limite de quem chega sem código, o de cada cliente, a vez de cada um (D-246), a conta
-do que sai da base (D-247) e o prazo e o tamanho do corpo (D-196).
+Aqui ficam o limite de quem chega sem código (D-246), o ritmo e a vez de cada um (D-299), a conta do
+que sai da base (D-247) e o prazo e o tamanho do corpo (D-196).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from starlette.requests import ClientDisconnect
 
 from .. import uso
 from ..config import Settings
+from ..ritmo import RECUSA, Ritmo, sem_acento
 from ..telemetria import Medidor
 from ..travas import NUMERO, Travado, Travas
 from ..verificacao import interno
@@ -32,6 +33,7 @@ from .auth import (
     pela_cloudflare,
     rede,
 )
+from .fila import CLIENTE, FUNDO, PAINEL, FilaDeTrabalho
 
 Escopo = MutableMapping[str, Any]
 Mensagem = MutableMapping[str, Any]
@@ -75,6 +77,20 @@ async def _escoar(receive: Receber, teto: int) -> None:
                     return
 
 
+def _com_avisos(send: Enviar, avisos: list[str], espera: float) -> Enviar:
+    """O motivo vai no cabeçalho: a resposta continua a mesma, e o programa não quebra."""
+    novos = [(b"x-datalake-aviso", sem_acento(" | ".join(avisos)).encode())] if avisos else []
+    if espera:
+        novos.append((b"x-datalake-lento", f"{espera:.2f}".encode()))
+
+    async def enviar(mensagem: Mensagem) -> None:
+        if mensagem["type"] == "http.response.start":
+            mensagem["headers"] = [*mensagem.get("headers", []), *novos]
+        await send(mensagem)
+
+    return enviar
+
+
 class Porteiro:
     def __init__(
         self,
@@ -83,10 +99,11 @@ class Porteiro:
         autenticador: Autenticador,
         medidor: Medidor,
         travas: Travas,
+        ritmo: Ritmo,
     ) -> None:
         self.app, self.settings, self.autenticador = app, settings, autenticador
-        self.medidor, self.travas = medidor, travas
-        self.anonimos, self.chamadas = PorMinuto(), PorMinuto()
+        self.medidor, self.travas, self.ritmo = medidor, travas, ritmo
+        self.anonimos, self.trabalho = PorMinuto(), FilaDeTrabalho()
         self._filas: dict[str, asyncio.Semaphore] = {}
         self._esperando: Counter[str] = Counter()
 
@@ -101,16 +118,17 @@ class Porteiro:
                 headers=ate_virar(),
             )
 
-    async def _contar(self, ident: Identidade, ip: str) -> None:
+    def _contar(self, ident: Identidade, ip: str) -> float:
+        """Quantos segundos esta chamada espera por ter passado do limite (D-299)."""
         self.medidor.consumo(ident, ip)
-        do_cliente = ident.escopo is not None
-        n = self.chamadas.somar(str(ident.cliente) if do_cliente else ident.impressao)
-        teto = self.settings.limite_por_minuto
-        if not teto or n <= teto or ident.papel == "curador":
-            return
+        if ident.papel == "curador":
+            return 0.0
+        espera = self.ritmo.chamou(ident.conta, ident.rotulo)
+        if espera is not None:
+            return espera
         self.medidor.barrado(ident)
-        if do_cliente and n > 2 * teto:  # quem espera o Retry-After não chega ao dobro
-            await self.travas.insistiu(str(ident.cliente))
+        teto = RECUSA * self.settings.limite_por_minuto
+        do_cliente = ident.escopo is not None
         de_quem = "deste cliente, somando todos os acessos dele" if do_cliente else "com este token"
         raise HTTPException(
             429,
@@ -118,11 +136,22 @@ class Porteiro:
             headers=ate_virar(),
         )
 
+    def _grupo(self, scope: Escopo, ident: Identidade | None) -> int:
+        """O painel primeiro, depois os clientes, e por último a equipe pelos programas dela e quem
+        está na faixa lenta."""
+        if ident is None:
+            return CLIENTE
+        if ident.papel in ("curador", "supervisor"):
+            return FUNDO if scope["path"] == "/mcp" else PAINEL
+        return FUNDO if ident.escopo is None or self.ritmo.lento(ident.conta) else CLIENTE
+
     async def _esperar_vez(self, ident: Identidade | None) -> asyncio.Semaphore | None:
         """Uma rajada do cliente espera na fila dele, e não na frente dos outros."""
-        if ident is None or ident.escopo is None or not self.settings.chamadas_juntas:
+        if ident is None or ident.papel == "curador" or not self.settings.chamadas_juntas:
             return None
-        cliente = str(ident.cliente)
+        cliente = ident.conta
+        if ident.escopo is None and not self.ritmo.lento(cliente):
+            return None  # o robô da equipe espera pedido novo em várias conexões, sem trabalhar
         fila = self._filas.setdefault(cliente, asyncio.Semaphore(self.settings.chamadas_juntas))
         if self._esperando[cliente] < FILA_DO_CLIENTE:
             self._esperando[cliente] += 1
@@ -135,6 +164,7 @@ class Porteiro:
             finally:
                 self._esperando[cliente] -= 1
         self.medidor.barrado(ident)
+        self.ritmo.nao_coube(cliente)
         raise HTTPException(
             429,
             f"mais de {self.settings.chamadas_juntas} chamadas deste cliente ao mesmo tempo, e a "
@@ -147,18 +177,18 @@ class Porteiro:
             return await self.app(scope, receive, send)
         com_corpo = scope["method"] not in ("GET", "HEAD", "OPTIONS")
         ident = vez = None
+        espera, ip, de_dentro = 0.0, ip_de(scope), uso.NO_MCP.get() is not None
         try:
             ident = await self.autenticador.da_chamada(scope)
             # A ferramenta do MCP já foi contada na chamada de fora, e já tem a vez.
-            if uso.NO_MCP.get() is None:
-                ip = ip_de(scope)
+            if not de_dentro:
                 if visitante := pela_cloudflare(scope):
                     veio = str((scope.get("client") or ("?",))[0])
                     self.medidor.endereco(_mesmo(visitante, veio), veio)
                 if ident is None:
                     self._sem_codigo(scope, ip)
                 else:
-                    await self._contar(ident, ip)
+                    espera = self._contar(ident, ip)
                     vez = await self._esperar_vez(ident)
             if (
                 ident is not None
@@ -180,7 +210,17 @@ class Porteiro:
                 headers={**(exc.headers or {}), **fechar},
             )(scope, receive, send)
         try:
-            await self._atender(scope, receive, send, ident, com_corpo)
+            if de_dentro or scope["path"] in SEM_LIMITE:
+                return await self._atender(scope, receive, send, ident, com_corpo)
+            if ident is not None:
+                avisos = self.ritmo.avisos(ident.conta)
+                scope["datalake.avisos"] = avisos
+                send = _com_avisos(send, avisos, espera) if avisos or espera else send
+            if espera:  # guarda o lugar na fila do cliente: é isso que o deixa lento
+                await asyncio.sleep(espera)
+            quem = ident.conta if ident else rede(ip)
+            async with self.trabalho.vez(self._grupo(scope, ident), quem):
+                await self._atender(scope, receive, send, ident, com_corpo)
         finally:
             if vez:
                 vez.release()

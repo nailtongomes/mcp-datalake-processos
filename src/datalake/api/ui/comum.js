@@ -139,7 +139,7 @@ function confianca(c) {
   return `<p>Posso confiar? <span class="chip ${cor}">${texto}</span> <span class="apagado">${esc(c.motivos.join("; "))}${c.motivos.length ? "." : ""}${idade}${c.pedido_em_aberto.length ? ` Captura já pedida: ${esc(c.pedido_em_aberto.join(", "))}.` : ""}</span></p>`;
 }
 // Onde cada item da fila do dia se resolve no painel.
-const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", formatos_parados: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", script_defeito: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude", troca_piorou: "parsers", trocas_desfeitas: "parsers", trocas_automaticas: "parsers", webhooks: "webhook", clientes_travados: "visoes"};
+const ABA_DO_ITEM = {solicitacoes: "solicitacoes", formatos: "pendencias", formatos_parados: "pendencias", fontes_piorando: "parsers", avisos: "sinais", parsers: "propostas", tokens_vencendo: "visoes", coletores: "coletores", coletor_falhando: "coletores", vigias_atrasadas: "vigias", vigias_em_analise: "vigias", roteiros: "roteiros", regras_de_indicador: "regras", scripts_locais_superados: "parsers", script_defeito: "parsers", scripts_fora_do_repositorio: "parsers", sugestoes_ia: "base", regra_da_ia: "regras", fontes_incompletas: "faltas", controles: "saude", troca_piorou: "parsers", trocas_desfeitas: "parsers", trocas_automaticas: "parsers", webhooks: "webhook", clientes_travados: "visoes", clientes_fora_do_ritmo: "saude"};
 
 // O número de Hoje e o do título da aba do navegador: só o que espera uma pessoa.
 function contarHoje(h) {
@@ -187,10 +187,18 @@ async function emPaginas(alvo, rota, desenhar, {rotulo = "próximos", pagina = n
   await por(pagina || await api(rota(null)), true);
 }
 // A memória que conta para o limite, sem o cache de arquivos (D-223).
+const gb = (n) => Math.abs(n) >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString("pt-BR", {maximumFractionDigits: 1})} GB` : `${Math.round(n / 1024 ** 2)} MB`;
 const memoriaHtml = (m) => {
   const usada = m && (m.usada_bytes ?? m.processo_bytes); if (usada == null) return "";
-  const gb = (n) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString("pt-BR", {maximumFractionDigits: 1})} GB` : `${Math.round(n / 1024 ** 2)} MB`;
   return `<p>Memória: <b>${gb(usada)}</b>${m.limite_bytes ? ` de ${gb(m.limite_bytes)} (${fmt(m.usada_pct)}%)` : '<span class="apagado">, sem limite definido para o contêiner</span>'}</p>`;
+};
+// Quanto a base ocupa, para onde vai e o quanto dela alguém usa (D-301, D-302).
+const tamanhoHtml = ({banco_bytes: arquivo, disco, crescimento: c, leituras: l}) => {
+  if (arquivo == null) return "";
+  const ritmo = c.por_mes_bytes == null ? "Uma semana de medida e aparece aqui o ritmo de crescimento."
+    : `${c.por_mes_bytes >= 0 ? "Cresce" : "Diminui"} ${gb(Math.abs(c.por_mes_bytes))} por mês, com ${fmt(c.processos_por_mes)} processos novos.${c.dias_ate_encher == null ? "" : ` Neste ritmo, o disco enche em ${c.dias_ate_encher > 1095 ? "mais de 3 anos" : fmt(c.dias_ate_encher) + " dia(s)"}.`}`;
+  return `<p>Base: <b>${gb(arquivo)}</b>${disco.livre_bytes == null ? "" : `, com ${gb(disco.livre_bytes)} livres no disco`}. ${ritmo}</p>
+    <p class="apagado">Fichas abertas por alguém: ${fmt(l.abertas_30d)} em 30 dias, ${fmt(l.abertas_180d)} em 180${l.desde ? `. Contando desde ${l.desde.split("-").reverse().join("/")}` : ""}.</p>`;
 };
 const seguindo = (rota) => (c) => rota + (c ? "&depois_de=" + encodeURIComponent(c) : "");
 const OPERACAO = {};

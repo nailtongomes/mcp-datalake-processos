@@ -52,6 +52,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def quem_sou(
         ident: Identidade = Depends(exigir("robo", "leitor", "ia", "supervisor")),
     ) -> dict[str, Any]:
+        """De quem é o acesso e o que ele pode. ``avisos``: por que está lento, ou o que o programa
+        repete sem ganhar nada (D-299, D-300)."""
+        avisos = c.servicos.ritmo.avisos(ident.conta)
         if ident.papel == "supervisor":
             return {
                 "papel": ident.papel,
@@ -71,6 +74,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "expira_em": ident.expira_em,
                 "dias_restantes": ident.dias_restantes,
                 "aviso": ident.aviso_validade,
+                "avisos": avisos,
             }
         if ident.compartilhado:
             return {
@@ -84,9 +88,15 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "expira_em": ident.expira_em,
                 "dias_restantes": ident.dias_restantes,
                 "aviso": ident.aviso_validade,
+                "avisos": avisos,
                 "travado": c.servicos.travas.mensagem(ident.cliente),
             }
-        return {"papel": ident.papel, "cliente": ident.cliente, "token": ident.impressao}
+        return {
+            "papel": ident.papel,
+            "cliente": ident.cliente,
+            "token": ident.impressao,
+            "avisos": avisos,
+        }
 
     @app.get("/v1/receitas", tags=["saúde"], response_model=None)
     async def ver_receitas(
