@@ -76,14 +76,15 @@ async def em_uso(conn: AsyncConnection) -> dict[str, Any]:
 
 
 async def medir(db: Database) -> dict[str, int]:
-    """O tamanho de hoje. Roda com a manutenção do dia; repetida, fica a última."""
+    """O tamanho de hoje, com a base auxiliar. Roda com a manutenção do dia; fica a última."""
     async with db.leitura() as conn:
         paginas, livres, tamanho = [
             (await conn.exec_driver_sql(f"PRAGMA {p}")).scalar_one()
             for p in ("page_count", "freelist_count", "page_size")
         ]
         processos = await conn.scalar(select(func.count()).select_from(entidades)) or 0
-    linha = {"banco": (paginas - livres) * tamanho, "processos": processos}
+    banco = (paginas - livres) * tamanho + int(db.auxiliar.situacao()["bytes"])
+    linha = {"banco": banco, "processos": processos}
     async with db.escrita(fundo=True) as conn:
         novo = inserir(conn, tamanhos).values(dia=hoje(), **linha)
         await conn.execute(novo.on_conflict_do_update(index_elements=["dia"], set_=linha))

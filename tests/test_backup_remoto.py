@@ -234,11 +234,13 @@ def test_a_base_auxiliar_vai_e_volta(s: Settings, balde: Balde, tmp_path: Path) 
         aux.guardar({um: PARADA}, {um: vazios})
     remoto.enviar(s)
     assert len(balde.nomes("auxiliar-")) == 1
+    time.sleep(1.1)  # o pacote leva a hora no nome, até o segundo
     remoto.enviar(s)
     assert b"brutos" not in b"".join(balde.objetos.values())
     antes = len(balde.nomes("auxiliar-"))
     with closing(Auxiliar(s.arquivo_auxiliar)) as aux:
         aux.guardar({dois: OUTRA}, {dois: vazios})
+    time.sleep(1.1)
     remoto.enviar(s)
     assert len(balde.nomes("auxiliar-")) == antes + 1
     assert remoto.testar(s)["revisao"] == "0039"
