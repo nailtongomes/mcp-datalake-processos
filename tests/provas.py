@@ -686,6 +686,11 @@ class Anterior:
             ["git", "archive", rotulo, "src", "pacotes"], cwd=RAIZ, check=True, capture_output=True
         )
         subprocess.run(["tar", "x", "-C", str(cls.codigo)], input=arquivo.stdout, check=True)
+        # O número é o do pacote instalado, que aqui é o da nova: sem isto, ela se anotaria errado.
+        dela = cls.codigo / "src" / f"datalake-{rotulo[1:]}.dist-info"
+        dela.mkdir()
+        dados = f"Metadata-Version: 2.1\nName: datalake\nVersion: {rotulo[1:]}\n"
+        (dela / "METADATA").write_text(dados, encoding="utf-8")
         with base_grande.montar(cls.base, PROCESSOS, env=cls.env()):
             pass
 
