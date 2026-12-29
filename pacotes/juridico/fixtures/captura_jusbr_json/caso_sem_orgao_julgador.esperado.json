@@ -1,0 +1,30 @@
+{
+  "fragmentos": [
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJXX",
+        "classe": "Apelação Cível",
+        "assuntos": [],
+        "comarca": null,
+        "grau": "G2",
+        "data_distribuicao": null,
+        "valor_causa": 15000.0,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "Maria Exemplo",
+            "papel": null,
+            "documento": null,
+            "tipo_documento": null,
+            "advogados": []
+          }
+        ],
+        "classe_codigo": "198",
+        "segredo_justica": false
+      }
+    }
+  ]
+}

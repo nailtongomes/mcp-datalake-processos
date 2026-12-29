@@ -218,7 +218,10 @@ async def testar_parser(
             await filho.fechar()
 
     if ref:
-        candidatos = [reanalise._candidato(await referencias.original(conn, ref))]
+        # A pergunta é se a proposta lê diferente do que se lê hoje. O parser da época só vale
+        # quando não há um em uso com esse nome: o que se aprendeu depois não é erro (D-287).
+        em_uso = bib.scripts.get(ref["script"]) or await referencias.original(conn, ref)
+        candidatos = [reanalise._candidato(em_uso)]
     antes = await executar(candidatos)
     depois = await executar([reanalise._candidato(script)])
     r = validar(bib.schemas, script.tipo, depois, entidade, entrada=texto)
@@ -230,8 +233,8 @@ async def testar_parser(
             referencia_id=ref["id"],
             valido=r.motivo is None,
             motivo=r.motivo,
-            extracao_igual=antes.get("status") == "ok"
-            and antes.get("dados") == depois.get("dados"),
+            # Se o parser em uso não lê a referência, não há leitura para piorar.
+            extracao_igual=antes.get("status") != "ok" or antes.get("dados") == depois.get("dados"),
             diff=reanalise.comparar_campos(antes.get("dados"), depois.get("dados")),
         )
     return dict(

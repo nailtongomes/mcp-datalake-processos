@@ -1,0 +1,27 @@
+[
+  {
+    "numeroProcesso": "0801234-12.2024.8.20.0001",
+    "siglaTribunal": "TJXX",
+    "nivelSigilo": 0,
+    "tramitacaoAtual": {
+      "grau": {
+        "sigla": "G2"
+      },
+      "valorAcao": 15000.0,
+      "classe": [
+        {
+          "codigo": 198,
+          "descricao": "Apelação Cível"
+        }
+      ],
+      "distribuicao": [],
+      "partes": [
+        {
+          "polo": "ATIVO",
+          "nome": "Maria Exemplo"
+        }
+      ],
+      "movimentos": []
+    }
+  }
+]

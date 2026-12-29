@@ -506,7 +506,12 @@ class ConsultaSqlIn(BaseModel):
 
 class FrescorIn(BaseModel):
     entidades: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=5000)
-    dias: float = Field(default=30, ge=0, le=3650, description="mais velha que isso: velha")
+    dias: float | None = Field(
+        default=None,
+        ge=0,
+        le=3650,
+        description="mais velha que isso: velha. Vazio: 30, ou 180 se o processo está arquivado",
+    )
 
 
 class PedidoIn(BaseModel):
@@ -565,6 +570,14 @@ class PedidosIn(BaseModel):
         default_factory=list,
         max_length=6,
         description="com numeros, etiqueta ou parciais; dados = capa e movimentos",
+    )
+    velhas: int | None = Field(
+        default=None,
+        ge=1,
+        le=2000,
+        description="pede capa e andamentos de até tantas fichas com captura velha, das mais "
+        "importantes para as menos (audiência marcada, depois as que andaram há pouco); "
+        "``restam`` diz quantas ficaram. Soma com etiqueta",
     )
     simular: bool = Field(default=False, description="conta o que seria pedido e não grava")
 

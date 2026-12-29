@@ -62,10 +62,11 @@ async function verProposta(id) {
     ${lista("segurança (não aprova nem forçando)", a.seguranca, "conflito")}${lista("bloqueios", (a.bloqueios || []).filter((b) => !(a.seguranca || []).includes(b)))}
     ${aberta && !a.isolamento && a.aprovavel ? "<p>Reenvie para avaliação isolada antes de aprovar.</p>" : ""}
     ${teste.capturas != null ? `<div class="cartao"><h3>Comparação em ${teste.capturas} capturas</h3>
-      ${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
+      ${teste.onde_falta ? `${teste.onde_falta} delas de fichas em que falta algum dado · ` : ""}${teste.ganhos != null ? `${teste.ganhos} com dado novo · ` : ""}${teste.perdas ?? "–"} com perda de dados · ${teste.trocas ?? "–"} trocas de script · ${teste.piorou} pioras</div>` : ""}
     ${deFora(a.comparacao)}
     ${teste.perde && Object.keys(teste.perde).length ? `<div class="cartao"><h3>O que este script deixa de trazer</h3><ul>${Object.entries(teste.perde).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul>
       ${(teste.exemplos?.mudou || []).filter((x) => x.perde).map((x) => `<div class="grupo"><button class="mini" data-abrir="${esc(x.entidade)}">${esc(x.entidade)}</button> ${esc(x.perde.slice(0, 8).join("; "))}</div>`).join("")}</div>` : ""}
+    ${teste.ganha && Object.keys(teste.ganha).length ? `<div class="cartao"><h3>O que este script passa a trazer</h3><ul>${Object.entries(teste.ganha).map(([campo, n]) => `<li>${esc(campo)} <span class="apagado">em ${n} captura(s)</span></li>`).join("")}</ul></div>` : ""}
     ${lista("Campos alterados", (teste.exemplos?.mudou || []).map((x) => x.entidade && x.campos ? `${x.entidade}: ${x.campos.join(", ")}` : x))}
     <div class="cartao"><h3>Avaliação completa</h3><details><summary>ver JSON</summary>${json(a)}</details></div>
     <div class="cartao"><h3>Código</h3>${codigoHtml(codigo)}</div>`);

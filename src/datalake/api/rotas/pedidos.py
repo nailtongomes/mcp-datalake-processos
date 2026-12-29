@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import select
 
-from ... import agentes_ia, conhecimento, consultas, faltas, pausas, pedidos
+from ... import acompanhar, agentes_ia, conhecimento, consultas, faltas, pausas, pedidos
 from ...analises import Filtro
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ...pipeline import NaoEncontrado
@@ -42,8 +42,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         visão dele e, quando capturados, aparecem para ele. Outro software que pedir o mesmo
         processo não gera captura nova: o pedido em aberto não duplica."""
         assert ident.escopo is not None
-        if corpo.numeros or corpo.parciais:
-            # As parciais são da base toda: pedir por elas poria processo alheio na carteira.
+        if corpo.numeros or corpo.parciais or corpo.velhas:
+            # São da base toda: pedir por elas poria processo alheio na carteira.
             raise HTTPException(403, "leitor: use itens ou etiqueta")
         if len(corpo.itens) > LEITOR_MAX_PEDIDOS:
             raise ValueError(f"leitor: até {LEITOR_MAX_PEDIDOS} pedidos por chamada")
@@ -78,7 +78,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         Leitor (D-71): até 500, prioridade até 5, para uma carteira (etiqueta de visão) sua.
 
         Atalhos (D-111): ``numeros`` ou ``parciais`` com ``pecas``; ``falta`` (D-116); ``simular``
-        só conta."""
+        só conta. ``velhas``: as fichas mais importantes com captura velha (D-292)."""
+        restam = 0
         carteira = await _carteira_do_leitor(corpo, ident) if ident.escopo is not None else None
         pecas = list(
             dict.fromkeys(
@@ -138,6 +139,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 for p in compartilhar.ATALHOS["dados"]
                 if not problema_cnj(i["numero"])
             ]
+        elif corpo.velhas:
+            if pecas or corpo.parciais or corpo.inicial or itens or recusados or carteira:
+                raise ValueError("velhas já diz as peças: use só com etiqueta")
+            async with servicos.db.leitura() as conn:
+                velhas, restam = await acompanhar.velhas(conn, corpo.velhas, corpo.etiqueta)
+            itens = [
+                pedidos.Novo(e, p, prioridade=corpo.prioridade)
+                for e in velhas
+                for p in compartilhar.ATALHOS["dados"]
+            ]
         elif corpo.etiqueta or corpo.parciais or corpo.inicial:
             if corpo.inicial:
                 if pecas or corpo.parciais or itens or recusados or carteira is not None:
@@ -164,8 +175,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if not itens:
             if recusados:
                 raise ValueError(f"nenhum pedido válido: {recusados[0]['motivo']}")
-            if corpo.parciais or corpo.falta or corpo.incompletas or corpo.inicial:
-                return {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
+            if corpo.parciais or corpo.falta or corpo.incompletas or corpo.inicial or corpo.velhas:
+                nada = {"criados": 0, "ja_abertos": 0, "recentes": 0, "ids": [], "recusados": []}
+                return nada | ({"restam": 0} if corpo.velhas else {})
             raise ValueError("nenhum pedido: informe itens ou uma etiqueta com processos")
         dia = 86_400
         async with servicos.db.escrita() as conn:
@@ -190,6 +202,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 # Conta com a regra de verdade (repetidos, recentes, rota) e desfaz.
                 await conn.rollback()
         r["recusados"] = recusados[:100]
+        if corpo.velhas:
+            r["restam"] = restam
         if corpo.simular:
             return {**{k: v for k, v in r.items() if k != "ids"}, "simulado": True}
         if r["criados"]:

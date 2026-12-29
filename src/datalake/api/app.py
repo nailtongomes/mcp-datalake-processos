@@ -129,6 +129,7 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
         try:
             resultado = await descartar_corpos(servicos.db)
             log.info("retenção: %s", resultado)
+            await servicos.arquivar_parados()
         except Exception:
             espera = UMA_HORA
             log.exception("falha na manutenção")

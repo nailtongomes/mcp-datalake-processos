@@ -28,6 +28,7 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Achar nome com erro de digitação (“Elena” por “Helena”) | Exige outro índice, e ninguém mediu o tamanho e o tempo dele numa base grande. Nome parecido também mistura pessoas | Uma busca real voltar vazia por letra trocada, e a medida com 100 mil processos estar feita | D-250 |
 | IA dentro do serviço | O motor é sempre externo: custo, chave e escolha do modelo ficam com quem usa. Aqui se decide, por regra, o que fazer com a resposta | O dono do serviço mudar essa escolha | D-152 |
 | OCR no servidor | Pesado para a VPS. O texto do PDF é lido na máquina de quem captura | A maioria das iniciais chegar só como imagem | D-160 |
+| Guardar na ficha o número do tema repetitivo que suspendeu o processo | O dono não aprovou para a 0.53.0: faltam casos para saber em que andamento e de que jeito ele vem | A lista de andamentos sem regra ou de suspensões trazer o tema em pelo menos 20 processos | D-288 |
 | Filtro “qualquer uma destas etiquetas” | Uma etiqueta que junta as outras resolve | Aparecer um caso que ela não resolva | D-45 |
 | Guardar ou entregar PDF pelo serviço | O banco, o backup e a VPS cresceriam com arquivo que o armazenamento já guarda. A ficha fica com o link | O dono do serviço mudar essa escolha | D-36, D-266 |
 | Página de entrega ao cliente, com prazo | O armazenamento já controla quem abre e até quando. Seria mais uma porta pública para cuidar | Um cliente não puder receber a planilha nem abrir o armazenamento | D-266 |

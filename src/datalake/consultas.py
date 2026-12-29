@@ -26,6 +26,7 @@ from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
 from .pipeline import carregar_corpo
 from .schema import (
+    ARQUIVADO,
     AUDIENCIA,
     CAPTURA_PARCIAL,
     COM_CONFLITO,
@@ -653,15 +654,15 @@ def filtrar_documentos(
 async def frescor(
     conn: AsyncConnection,
     nomes: list[str],
-    dias: float,
+    dias: float | None,
     agora: float,
     cliente: str | None = None,
 ) -> list[dict[str, Any]]:
     """Para cada CNJ: ``inexistente``, ``minima`` (só descoberta), ``incompleta`` (sem a capa ou
     sem os andamentos, D-155), ``velha`` (última captura há mais de ``dias``) ou ``fresca``; e se
     já há pedido em aberto (D-70). Só existência e idade. Com ``cliente``, só o que ele enxerga e
-    só os pedidos dele (D-197)."""
-    from .leitura import faltam, pedidos_abertos, ultimas_capturas
+    só os pedidos dele (D-197). Sem ``dias``, vale o prazo da ficha (D-291)."""
+    from .leitura import faltam, pedidos_abertos, prazo_dias, ultimas_capturas
 
     achadas: dict[str, Any] = {}
     capturas: dict[str, float] = {}
@@ -675,12 +676,12 @@ async def frescor(
                 entidades.c.fontes,
                 entidades.c.tipos,
                 entidades.c.ultimo_evento,
+                indexado(ARQUIVADO).label("arquivado"),
             ).where(entidades.c.entidade.in_(enxerga))
         ):
             achadas[r.entidade] = r
         capturas.update(await ultimas_capturas(conn, parte))
         abertos.update(await pedidos_abertos(conn, parte, cliente))
-    limite = agora - dias * 86_400
     saida = []
     for nome in nomes:
         e: Any = achadas.get(nome)
@@ -688,7 +689,9 @@ async def frescor(
             estado = "inexistente"
         elif list(e.fontes or []) == [FONTE_DESCOBERTA]:
             estado = "minima"
-        elif capturas.get(nome, 0) < limite:
+        elif capturas.get(nome, 0) < agora - 86_400 * (
+            prazo_dias(bool(e.arquivado)) if dias is None else dias
+        ):
             # Idade da última captura recebida (reenvio idêntico também confirma), não da
             # consolidação: regra nova reconsolida tudo sem nada ter sido capturado.
             estado = "velha"

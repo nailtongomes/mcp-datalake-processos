@@ -96,6 +96,8 @@ cliente** mostra o que ele enxerga.
 **Como respondo perguntas sobre uma lista de processos?** Com um **trabalho**: a lista e as perguntas ficam guardadas, e a próxima planilha aproveita o que
 já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 
+**Há muita ficha velha. Peço tudo?** Não: em **Hoje**, **pedir as mais importantes** leva 500 por vez, primeiro as que têm audiência e as que andaram há pouco.
+
 **Um cliente parou de receber dados.** Pode estar travado por ler demais. **Hoje** avisa, e em **Acessos** você clica em **Liberar**.
 
 ## Servidor
@@ -106,7 +108,7 @@ já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 /opt/datalake/deploy/atualizar.sh
 ```
 
-**Há “scripts parados”. O que são?** Parsers guardados aqui que a versão nova já traz. Não atrapalham. Em **Scripts › Parsers**, **Arquivar os parados** faz tudo de uma vez.
+**Há “scripts parados”. O que são?** Parsers guardados aqui que a versão nova já traz. Não atrapalham, e saem sozinhos um dia depois de a versão subir. O arquivo fica guardado em `arquivados`.
 
 **Algo quebrou.** Siga a tabela **Errei, e agora?** do [manual do sucessor](sucessor.md#errei-e-agora).
 

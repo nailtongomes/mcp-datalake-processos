@@ -3216,3 +3216,55 @@ Completa D-246. Sem o bloco `servers` no Caddyfile, todo visitante chegava com o
 
 - Só quando o endereço que chega é interno. De fora, o cabeçalho não conta: qualquer um o escreve, e a Cloudflare sobrescreve o dela.
 - **Hoje** continua avisando, agora com o endereço que chegou e o que copiar para o Caddyfile. O certo segue sendo o Caddy decidir.
+
+**D-287. A referência é comparada com o parser em uso, e não com o que leu a captura no dia.**
+Muda D-284. O conserto aprovado mudava a leitura de propósito, e toda proposta seguinte, que partia dele, aparecia como regressão contra a leitura antiga
+(issue 129).
+
+- Vale o que o parser em uso lê agora. Se ele não consegue ler o caso, a proposta não tem o que piorar.
+- Para versão que não está mais na biblioteca, vale a leitura guardada.
+
+**D-288. Capa só exige a classe, e suspensão tem as palavras que o tribunal usa.**
+Completa D-23, D-147 e D-242 (issues 127 e 128).
+
+- Sem órgão julgador ou sem partes, a capa era jogada fora inteira. Agora entra o que veio, e o que falta aparece em **O que falta**.
+- “Processo suspenso por recurso especial repetitivo” é suspensão, e não recurso. O marco e o indicador usam as mesmas palavras, e um teste confere.
+- “Suspensa a exigibilidade”, “suspensão da CNH” e pedido indeferido não contam.
+- Fica de fora guardar o número do tema repetitivo: faltam casos para saber como ele vem ([recusadas](recusadas.md)).
+
+**D-289. O serviço mostra os andamentos que nenhuma regra entende, e mede uma regra na base toda.**
+Completa D-125 e D-169.
+
+- Os andamentos saem agrupados pela forma, com o número trocado por `#`, do que aparece em mais processos ao que aparece em menos. É a lista de onde sai a
+  próxima regra, no painel, em `GET /v1/indicadores/sem-regra` e em `regras_de_indicador(sem_regra=true)`.
+- A medida ia só às duas mil últimas fichas. Agora vai a todas, até cem mil ou 45 segundos, e diz quantas leu de quantas há.
+- No MCP, o ensaio segue em 300 fichas, para o agente tentar várias vezes. Ao gravar, mede tudo.
+
+**D-290. A proposta de parser é testada também onde falta dado.**
+Completa D-82 e D-201. O teste olhava as capturas mais novas, e o defeito raro não estava nelas: a proposta que o corrigia aparecia como “nada mudou”.
+
+- Entram até 15 capturas de cada dado que falta e que o parser em questão poderia trazer. A proposta diz o que passa a vir, e em quantas.
+- Elas contam como as outras: se o parser perde dado ali, a proposta também é barrada.
+
+**D-291. Processo arquivado em definitivo vale por 180 dias, e não por 30.**
+Muda D-110, D-113 e D-155. Processo baixado quase não anda, e pedia captura todo mês.
+
+- Arquivado é a fase `Arquivado` com arquivamento `definitivo`. O provisório e a baixa do tribunal à origem seguem com 30 dias, e o desarquivamento volta a
+  contar 30 na hora.
+- Vale na ficha, na lista, na telemetria, em `entidades:frescor` sem `dias` e na regra **Manter atualizado** de uma etiqueta (D-117).
+- Quem diz o prazo recebe o que disse: `dias` na pergunta, ou a regra de um processo só.
+
+**D-292. O que está velho é pedido por ordem de importância.**
+Completa D-117. Com milhares de fichas velhas, pedir todas de uma vez entope a fila, e a que tem audiência amanhã espera junto.
+
+- Primeiro quem tem audiência marcada, depois quem andou há menos tempo, e por último o arquivado. **Manter atualizado** segue a mesma ordem.
+- `velhas=N`, em `POST /v1/pedidos:lote`, no MCP e num botão em **Hoje**, pede capa e andamentos de N fichas e diz quantas restam. Fica de fora a que já tem
+  pedido, a tentada há menos de 30 dias e o segredo de justiça.
+- É sempre um pedido de alguém. O serviço não cria essa carga sozinho.
+
+**D-293. O script local que a versão nova já traz é arquivado sozinho, um dia depois.**
+Muda D-133, em que só o curador arquivava. O parado não faz nada além de avisar.
+
+- Um dia, e não na hora: se a versão nova falhar, a anterior ainda precisa dele.
+- Só o parado. O que vale no lugar do da imagem continua sendo do curador.
+- O arquivo fica em `pacote-local/arquivados`, e a auditoria diz qual foi. Para desfazer, devolva-o a `pacote-local/scripts` e recarregue.

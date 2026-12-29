@@ -12,17 +12,18 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, estados, prazos
 from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, FONTE_USUARIO
 from .consolidacao import normalizar
 from .pedidos import EM_ABERTO
-from .schema import brutos, entidades, pedidos, solicitacoes
+from .schema import ARQUIVADO, brutos, entidades, indexado, pedidos, solicitacoes
 
 DIA = 86_400
 VELHA_DIAS = 30  # o mesmo padrão de POST /v1/entidades:frescor
+ARQUIVADA_DIAS = 180  # processo arquivado em definitivo quase não muda (D-291)
 EM_DIA, CONFERIR, RECAPTURAR = "em_dia", "conferir", "recapturar"
 # Chegam à ficha sem que o tribunal tenha sido visto: não deixam a ficha em dia (D-155).
 SEM_CAPTURA = ("peticao-inicial", "arquivo", "classificacao")
@@ -52,6 +53,38 @@ def captura_que_conta() -> tuple[Any, ...]:
         b.tipo.not_in(SEM_CAPTURA),
         b.estado.in_(estados.TRATADOS),
     )
+
+
+def fora_da_descoberta() -> tuple[Any, ...]:
+    """As fichas que são de captura: a mínima que ninguém enriqueceu fica de fora."""
+    e = entidades.c
+    return (e.minima_desde.is_(None) | e.enriquecida_em.is_not(None),)
+
+
+def em_dia_desde(agora: float) -> Any:
+    """A ficha foi vista no tribunal dentro do prazo dela (D-291)."""
+
+    def vistas(dias: int) -> Any:
+        b = brutos.c
+        return entidades.c.entidade.in_(
+            select(b.entidade).where(b.visto_em >= agora - dias * DIA, *captura_que_conta())
+        )
+
+    return or_(vistas(VELHA_DIAS), and_(indexado(ARQUIVADO), vistas(ARQUIVADA_DIAS)))
+
+
+def arquivado(indicadores: dict[str, Any]) -> bool:
+    """O mesmo que ``schema.ARQUIVADO``, na ficha já lida."""
+
+    def valor(nome: str) -> Any:
+        return (indicadores.get(nome) or {}).get("valor")
+
+    return bool(valor("fase") == "Arquivado" and valor("arquivamento") == "definitivo")
+
+
+def prazo_dias(esta_arquivado: bool) -> int:
+    """Por quantos dias a captura vale."""
+    return ARQUIVADA_DIAS if esta_arquivado else VELHA_DIAS
 
 
 async def ultimas_capturas(conn: AsyncConnection, nomes: list[str]) -> dict[str, float]:
@@ -110,11 +143,13 @@ def confianca(
     pedidos_em_aberto: list[str] | None = None,
     segredo: bool = False,
     incompleta: list[str] | None = None,
+    arquivada: bool = False,
     agora: float | None = None,
 ) -> dict[str, Any]:
     """Dá para usar esta ficha agora? ``situacao`` responde e ``motivos`` explicam.
 
-    ``recapturar``: falta dado (``incompleta``: a capa ou os andamentos) ou ele está velho.
+    ``recapturar``: falta dado (``incompleta``: a capa ou os andamentos) ou ele está velho: 30
+    dias, ou 180 quando o processo está arquivado em definitivo (``arquivada``, D-291).
     ``conferir``: há conflito entre fontes e o valor mostrado é provisório. ``restrito``: segredo
     de justiça, só se sabe o número e de onde ele veio. ``em_dia``: nada a apontar. Fala da
     captura, não do processo: andamento novo no tribunal só aparece depois de capturado."""
@@ -131,8 +166,8 @@ def confianca(
         motivos.append("só há arquivo enviado por usuário: nada foi capturado do tribunal")
     elif idade is None:
         motivos.append("nenhuma captura de tribunal nesta ficha")
-    elif idade > VELHA_DIAS:
-        motivos.append(f"a última captura tem mais de {VELHA_DIAS} dias")
+    elif idade > (prazo := prazo_dias(arquivada)):
+        motivos.append(f"a última captura tem mais de {prazo} dias")
     if incompleta and not minima and not segredo:
         verbo = "falta" if len(incompleta) == 1 and incompleta[0].startswith("a ") else "faltam"
         motivos.append(f"ficha incompleta: {verbo} {' e '.join(incompleta)}")
@@ -179,6 +214,7 @@ async def confianca_da_nota(
         pedidos_em_aberto=(await pedidos_abertos(conn, [nome], cliente)).get(nome),
         segredo=(c["campos"].get("segredo_justica") or {}).get("valor") is True,
         incompleta=faltam(nome, nota["tipos"]),
+        arquivada=arquivado(c.get("indicadores", {})),
     )
 
 
@@ -310,6 +346,7 @@ async def resumos(
                 pedidos_em_aberto=abertos.get(r.entidade),
                 segredo=campos.get("segredo_justica") is True,
                 incompleta=faltam(r.entidade, r.tipos or []),
+                arquivada=arquivado(res.get("indicadores", {})),
             ),
         }
     return saida

@@ -184,6 +184,44 @@ def test_estado_que_terminou_sai_dos_indicadores() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("texto", "suspenso"),
+    [
+        ("Cumprimento de Suspensão ou Sobrestamento", True),
+        ("Suspensão por Incidente de Resolução de Demandas Repetitivas", True),
+        ("Suspensão por Decisão do Presidente do STJ - IRDR", True),
+        ("Processo Suspenso ou Sobrestado por Recurso Especial Repetitivo", True),
+        ("Outras decisões - Suspensão por decisão judicial", True),
+        ("Suspensão/Sobrestamento", True),
+        ("Suspensão", True),
+        ("Suspenso o feito", True),
+        ("Autos suspensos por 90 dias", True),
+        ("Suspensão do Prazo - feriado", False),
+        ("Certidão - motivo: Suspensão de Prazos", False),
+        ("Recebido o recurso sem efeito suspensivo", False),
+        ("Juntada de Petição de suspensão do processo", False),
+        ("Indeferida a suspensão do processo", False),
+        ("Suspensa a liminar", False),
+        ("Revogada a suspensão do processo", False),
+        ("Levantada a suspensão ou sobrestamento dos autos", False),
+    ],
+)
+def test_marco_e_indicador_de_suspensao_concordam(texto: str, suspenso: bool) -> None:
+    """A ficha dizia "suspensão" na linha do tempo e nada nos indicadores (issue 127)."""
+    c = consolidar(_registros(INICIO, ("2024-02-01", texto)), BIB)
+    assert ("suspensao" in c["indicadores"]) == suspenso
+    assert ("suspensão" in [m["marco"] for m in c["marcos"]]) == suspenso
+    fim = ("2024-08-01", "Levantada a suspensão ou sobrestamento dos autos")
+    c = consolidar(_registros(INICIO, ("2024-02-01", texto), fim), BIB)
+    assert "suspensao" not in c["indicadores"]
+
+
+@pytest.mark.parametrize("texto", ["Encerramento da suspensão", "Revogada a suspensão"])
+def test_outras_formas_de_acabar_a_suspensao(texto: str) -> None:
+    c = consolidar(_registros(("2024-02-01", "Processo suspenso"), ("2024-08-01", texto)), BIB)
+    assert "suspensao" not in c["indicadores"]
+
+
 def test_mudanca_de_fase_vira_evento_e_a_primeira_nao() -> None:
     def res(*andamentos: tuple[str, ...]) -> dict:
         return resumo(consolidar(_registros(*andamentos), BIB), BIB)

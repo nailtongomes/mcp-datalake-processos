@@ -36,7 +36,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Publicação é reconhecida por data e texto (D-123).
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
-- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz (D-23, D-27, D-147, D-242, D-280).
+- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-147, D-242, D-280, D-288).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
 - Marca de gratuidade na capa e gratuidade concedida são campos diferentes (D-153).
 - Dinheiro vai para uma seção só, com a origem, sem somar (D-33).
@@ -44,7 +44,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
 - DataJud completa e não substitui (D-135).
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
-- A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos (D-110, D-155).
+- A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos vistos há 30 dias, ou 180 se está arquivado (D-110, D-155, D-291).
 - O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
 - Cada processo diz onde está a petição inicial, e dá para filtrar por isso (D-285).
 - Prazo e audiência são o que está escrito. O serviço não calcula vencimento. Audiência só sai da agenda quando o texto fala dela (D-157, D-170, D-282).
@@ -77,7 +77,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
-- Manter atualizado é uma regra por processo ou etiqueta (D-117). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
+- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
@@ -95,15 +95,15 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A API nunca executa código de script: lê por AST e roda em processo à parte, com limites (D-08, D-195). Processo que morre é trocado, e só o
   parser que derruba de novo, sozinho, leva a culpa (D-257).
 - Falha vira pendência agrupada por formato; parser novo a devolve à fila, e a parada há 30 dias pergunta ao curador (D-09, D-14, D-85, D-93, D-275).
-- Correção pode chegar pela API: testada isolada, comparada com o que há, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83).
+- Correção pode chegar pela API: testada isolada, comparada com o que há, também onde falta dado, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83, D-290).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
 - Parser novo relê as fichas sozinho e não tira nada sem o curador (D-39, D-149).
-- Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284).
+- Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente do que está em uso. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284, D-287).
 - Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
 - A melhoria volta como proposta: código, motivo e contagem, nunca os arquivos. O que foi medido fora não conta para aprovar (D-263).
-- Parser aprovado na produção vem ao repositório por uma pessoa. O local superado se arquiva (D-133, D-139).
-- Regra de indicador muda na produção com medida e aprovação; leitura repetida da IA vira sugestão (D-125, D-168, D-169).
+- Parser aprovado na produção vem ao repositório por uma pessoa. O local superado se arquiva sozinho, um dia depois de a versão subir (D-133, D-139, D-293).
+- Regra de indicador muda na produção com medida na base toda e aprovação. Leitura repetida da IA e andamento sem regra mostram o que falta (D-125, D-168, D-169, D-289).
 - A saúde das fontes tem nota, processo de controle, conferência entre fontes e radar (D-86, D-87, D-162, D-171, D-172).
 
 ## Trabalhos para clientes

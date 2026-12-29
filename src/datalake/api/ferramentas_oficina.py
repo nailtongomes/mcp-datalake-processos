@@ -120,9 +120,9 @@ def _nos_casos(d: dict[str, Any]) -> list[str]:
 
 def _medida(b: dict[str, Any]) -> str:
     linhas = [
-        f"Em {b['fichas']} ficha(s): {b['com_indicador_hoje']} têm o indicador hoje, "
-        f"{b['com_indicador_depois']} teriam. Ganham {b['ganham']}, perdem {b['perdem']}, "
-        f"mudam {b['mudam']}."
+        f"Em {b['fichas']} de {b['na_base']} ficha(s): "
+        f"{b['com_indicador_hoje']} têm o indicador hoje, {b['com_indicador_depois']} teriam. "
+        f"Ganham {b['ganham']}, perdem {b['perdem']}, mudam {b['mudam']}."
     ]
     for grupo, itens in b["exemplos"].items():
         for i in itens[:5]:
@@ -466,15 +466,34 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     # --- Ajustes em produção --------------------------------------------------------------
 
     @declarar(
-        servidor, "leitura", "listar_regras", "ver_regras", "sugestoes_de_regra", perfis="parsers"
+        servidor,
+        "leitura",
+        "listar_regras",
+        "ver_regras",
+        "sugestoes_de_regra",
+        "andamentos_sem_regra",
+        perfis="parsers",
     )
     async def regras_de_indicador(
-        ctx: Context, indicador: str | None = None, da_ia: bool = False
+        ctx: Context, indicador: str | None = None, da_ia: bool = False, sem_regra: bool = False
     ) -> str | CallToolResult:
         """(ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos
         textos. Sem ``indicador``, a lista; com ele, as regras em uso, as do pacote e o histórico
         com o código de cada proposta. ``da_ia=true``: o que a IA já leu do mesmo jeito em vários
-        processos e pode virar regra, com os casos."""
+        processos e pode virar regra, com os casos. ``sem_regra=true``: os andamentos mais comuns
+        que nenhuma regra entende."""
+        if sem_regra:
+            r = await ler(ctx, "/v1/indicadores/sem-regra")
+            if r.status_code != 200:
+                return erro(r)
+            d = r.json()
+            return "\n".join(
+                [
+                    f"{d['sem_regra']} de {d['andamentos']} andamentos sem regra, em "
+                    f"{d['fichas']} de {d['na_base']} ficha(s). Processos e exemplo de cada um:",
+                    *(f"- {i['processos']}: {i['exemplo']}" for i in d["itens"]),
+                ]
+            )
         if da_ia:
             r = await ler(ctx, "/v1/indicadores/sugestoes")
             return r.text if r.status_code == 200 else erro(r)
@@ -503,21 +522,22 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         texto: str | None = None,
         tipo_documento: str | None = None,
         numero: str | None = None,
-        ultimas: int = 300,
+        ultimas: int | None = None,
         gravar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Testa e propõe as regras de um indicador. As ``regras`` substituem todas
         as dele: comece pelas que regras_de_indicador mostra. Por padrão só mede, sem gravar, em
-        ``texto`` e nas ``ultimas`` fichas: quem ganha, perde ou muda, e quantos casos lidos pela
-        IA ela acerta. ``da_ia=true`` usa a regra que o serviço montou desses casos. Com
-        ``gravar=true`` e ``motivo``, vira proposta para o curador. Limite as repetições:
-        .{0,120}, nunca .*"""
+        ``texto`` e nas ``ultimas`` fichas (300; ao gravar, a base toda): quem ganha, perde ou
+        muda, e quantos casos lidos pela IA ela acerta. ``da_ia=true`` usa a regra que o serviço
+        montou desses casos. Com ``gravar=true`` e ``motivo``, vira proposta para o curador.
+        Limite as repetições: .{0,120}, nunca .*"""
         corpo: dict[str, Any] = {
             "regras": [x.model_dump(exclude_none=True) for x in regras or []],
             "da_ia": da_ia,
             "escolha": escolha,
-            "ultimas": ultimas,
         }
+        if ultimas is not None:
+            corpo["ultimas"] = ultimas
         caminho = f"/v1/indicadores/regras/{quote(indicador, safe='')}"
         if not gravar:
             corpo |= {"texto": texto, "tipo": tipo_documento, "numero": numero}

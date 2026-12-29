@@ -95,6 +95,17 @@ def test_referencia(cliente: Cliente, pacote: Path) -> None:
         _ferramenta(cliente, "ia", "consultar_script", nome=nome, versao=1, comparar_com=2)
     )
     assert len(h["versoes"]) == 2 and "+VERSAO = 2" in h["diff"]
+    # A versão em uso passou a ler mais do que a da referência: compara-se com ela (D-287).
+    mais = codigo.replace("VERSAO = 1", "VERSAO = 3") + (
+        '\n_original=extrai\ndef extrai(x):\n    return {**_original(x),"comarca":"Natal"}\n'
+    )
+    (pacote / "scripts" / f"{nome}.py").write_text(mais)
+    assert cliente.post("/v1/biblioteca/recarregar").status_code == 200
+    for texto, ok in [(mais, True), (codigo, False)]:
+        r = json.loads(
+            _ferramenta(cliente, "ia", "testar_script", nome=nome, codigo=texto, referencia_id=rid)
+        )
+        assert r["valido"] and r["extracao_igual"] == ok, r
     erro(cliente, "ia", "consultar_script", nome=nome, versao=99)
 
 

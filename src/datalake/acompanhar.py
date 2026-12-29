@@ -9,14 +9,16 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import delete, func, literal, select, update
+from sqlalchemy import case, delete, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import pedidos
 from .biblioteca import Biblioteca
 from .chaves import CNJ_FORMATADO, problema_cnj
+from .conhecimento import normalizar_etiqueta
 from .db import Database, inserir
-from .schema import acompanhamentos, entidades, etiquetas
+from .leitura import ARQUIVADA_DIAS, VELHA_DIAS, em_dia_desde, fora_da_descoberta
+from .schema import ARQUIVADO, AUDIENCIA, acompanhamentos, entidades, etiquetas, indexado
 from .schema import pedidos as fila
 
 DIA = 86_400
@@ -24,6 +26,52 @@ DIA = 86_400
 MAX_POR_VEZ = 1_000
 PRIORIDADE = -1  # depois de tudo o que alguém pediu
 AUTOR = "acompanhamento"
+
+
+def importancia(agora: float) -> list[Any]:
+    """Quem capturar primeiro (D-292): quem tem audiência marcada, depois quem andou há pouco, e por
+    último o arquivado."""
+    hoje = time.strftime("%Y-%m-%d", time.gmtime(agora))
+    e = entidades.c
+    return [
+        case((indexado(AUDIENCIA) >= hoje, 0), else_=1),
+        indexado(ARQUIVADO),
+        e.ultimo_evento.desc().nulls_last(),
+        e.entidade,
+    ]
+
+
+def _tentados(peca: str, desde: float) -> Any:
+    f = fila.c
+    return select(f.entidade).where(
+        f.peca == peca,
+        f.alvo == "",
+        f.estado.in_(pedidos.EM_ABERTO) | (f.atualizado_em >= desde),
+    )
+
+
+async def velhas(
+    conn: AsyncConnection, quantas: int, etiqueta: str | None = None, agora: float | None = None
+) -> tuple[list[str], int]:
+    """As fichas com captura velha, da mais importante à menos, e quantas ficam para depois. Fica de
+    fora a que já tem pedido, a tentada dentro do prazo e o segredo de justiça."""
+    agora = time.time() if agora is None else agora
+    e = entidades.c
+    q = select(e.entidade).where(
+        *fora_da_descoberta(),
+        e.entidade.op("GLOB")("[0-9]*-[0-9][0-9].[0-9][0-9][0-9][0-9].[0-9].*"),  # só processo
+        ~em_dia_desde(agora),
+        func.json_extract(e.resumo, "$.campos.segredo_justica").is_distinct_from(1),
+        e.entidade.not_in(_tentados("capa", agora - VELHA_DIAS * DIA)),
+    )
+    if etiqueta:
+        rotulo = normalizar_etiqueta(etiqueta)
+        q = q.where(
+            e.entidade.in_(select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == rotulo))
+        )
+    total = await conn.scalar(select(func.count()).select_from(q.subquery())) or 0
+    nomes = await conn.scalars(q.order_by(*importancia(agora)).limit(quantas))
+    return [n for n in nomes if not problema_cnj(n)], max(0, total - quantas)
 
 
 def _alvos(etiqueta: str | None, numero: str | None) -> Any:
@@ -74,7 +122,15 @@ async def previsto(
             select(func.count()).select_from(etiquetas).where(etiquetas.c.etiqueta == etiqueta)
         )
     )
-    return {"processos": n or 0, "pedidos_por_dia": round((n or 0) * pecas / dias, 1)}
+    parados = 0
+    if etiqueta and dias < ARQUIVADA_DIAS:
+        do_alvo = select(etiquetas.c.entidade).where(etiquetas.c.etiqueta == etiqueta)
+        q = select(func.count()).select_from(entidades)
+        q = q.where(entidades.c.entidade.in_(do_alvo), indexado(ARQUIVADO))
+        parados = await conn.scalar(q) or 0
+    por_dia = ((n or 0) - parados) / dias + parados / ARQUIVADA_DIAS
+    saida = {"processos": n or 0, "pedidos_por_dia": round(por_dia * pecas, 1)}
+    return {**saida, "arquivados": parados} if parados else saida
 
 
 async def listar(conn: AsyncConnection) -> list[dict[str, Any]]:
@@ -103,11 +159,17 @@ async def varrer(
     saida: dict[str, int] = {}
     restam = MAX_POR_VEZ
     for regra in regras:
-        desde = agora - regra["dias"] * DIA
+        # Na etiqueta, o arquivado espera mais. Quem pediu um processo só quer o prazo que disse.
+        prazos: list[tuple[bool | None, int]] = [(None, regra["dias"])]
+        if regra["etiqueta"] and regra["dias"] < ARQUIVADA_DIAS:
+            prazos = [(False, regra["dias"]), (True, ARQUIVADA_DIAS)]
         criados = 0
-        for peca in (p for p in regra["pecas"] if p in bib.pecas):
+        for (arquivados, dias), peca in (
+            (z, p) for z in prazos for p in regra["pecas"] if p in bib.pecas
+        ):
+            desde = agora - dias * DIA
             async with db.leitura() as conn:
-                nomes = await _a_tentar(conn, regra, peca, desde)
+                nomes = await _a_tentar(conn, regra, peca, desde, arquivados)
             for i in range(0, len(nomes), pedidos.LOTE_CONSULTA):
                 if restam <= 0:
                     break
@@ -135,22 +197,23 @@ async def varrer(
     return saida
 
 
-async def _a_tentar(conn: AsyncConnection, regra: Any, peca: str, desde: float) -> list[str]:
-    """Os processos da regra sem pedido desta peça em aberto nem tentado dentro do prazo."""
-    f = fila.c
-    tentado = select(f.entidade).where(
-        f.peca == peca,
-        f.alvo == "",
-        f.estado.in_(pedidos.EM_ABERTO) | (f.atualizado_em >= desde),
-    )
+async def _a_tentar(
+    conn: AsyncConnection, regra: Any, peca: str, desde: float, arquivados: bool | None
+) -> list[str]:
+    """Os processos da regra sem pedido desta peça em aberto nem tentado dentro do prazo, do mais
+    importante ao menos."""
     # Segredo de justiça: pedir de novo não resolve (D-114).
     restritos = select(entidades.c.entidade).where(
         func.json_extract(entidades.c.resumo, "$.campos.segredo_justica") == 1
     )
     alvos = _alvos(regra["etiqueta"], regra["entidade"]).subquery()
-    nomes = await conn.scalars(
+    q = (
         select(alvos.c.entidade)
-        .where(alvos.c.entidade.not_in(tentado), alvos.c.entidade.not_in(restritos))
-        .order_by(alvos.c.entidade)
+        .select_from(alvos.outerjoin(entidades, entidades.c.entidade == alvos.c.entidade))
+        .where(alvos.c.entidade.not_in(_tentados(peca, desde)), alvos.c.entidade.not_in(restritos))
     )
+    if arquivados is not None:
+        fechado = func.coalesce(indexado(ARQUIVADO), 0)
+        q = q.where(fechado == int(arquivados))
+    nomes = await conn.scalars(q.order_by(*importancia(time.time()), alvos.c.entidade))
     return [n for n in nomes if CNJ_FORMATADO.fullmatch(n) and not problema_cnj(n)]

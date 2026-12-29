@@ -122,6 +122,55 @@ class Servicos:
             await atualizacao.registrar(conn)
         return await self.recarregar_biblioteca()
 
+    async def arquivar_parados(self, agora: float | None = None) -> list[str]:
+        """O script local que a imagem superou já não faz nada: sai de cena sozinho, um dia depois
+        de a versão subir. Antes disso não, porque quem volta à versão anterior ainda precisa dele.
+        O arquivo fica em ``arquivados`` (D-293)."""
+        async with self.db.leitura() as conn:
+            subiu = await atualizacao.ultima(conn)
+        cedo = subiu is None or subiu.quando > (time.time() if agora is None else agora) - 86_400
+        if cedo or self.diario.exists():
+            return []
+        feitos = []
+        for x in [x for x in self.biblioteca.locais if x["situacao"] == "ignorado"]:
+            caminho = self.settings.pacote_local / "scripts" / f"{x['script']}.py"
+            try:
+                destino = self._guardar(caminho, x["versao"])
+            except OSError as exc:  # volume só de leitura: continua parado, com o aviso
+                log.warning("não deu para arquivar %s: %s", caminho.name, exc)
+                continue
+            for lista in (self.biblioteca.locais, self.biblioteca.sobreposicoes):
+                lista[:] = [
+                    y for y in lista if y["script"] != x["script"] or y["situacao"] != "ignorado"
+                ]
+            log.info("script local %s arquivado: a imagem traz %s", caminho.name, x["com"])
+            await self._auditar_arquivado("sistema", x["script"], x["versao"], x["com"], destino)
+            feitos.append(x["script"])
+        return feitos
+
+    def _guardar(self, caminho: Path, versao: int | None) -> Path:
+        pasta = self.settings.pacote_local / "arquivados"
+        pasta.mkdir(parents=True, exist_ok=True)
+        marca = f"{caminho.stem}@{versao or DEFEITO}"
+        destino = pasta / f"{marca}.py"
+        if destino.exists():
+            destino = pasta / f"{marca}-{int(time.time())}.py"
+        return caminho.rename(destino)
+
+    async def _auditar_arquivado(
+        self, quem: str, nome: str, versao: Any, com: str | None, destino: Path
+    ) -> None:
+        async with self.db.escrita() as conn:
+            await conn.execute(
+                insert(auditoria).values(
+                    quando=time.time(),
+                    quem=quem,
+                    acao="arquivar_script_local",
+                    alvo=f"{nome}@{versao}",
+                    detalhes={"passa_a_valer": com, "arquivo": destino.name},
+                )
+            )
+
     def _carregar(self) -> Biblioteca:
         bib = carregar(self.settings.pacotes, self.settings.pacote_local)
         return regras.aplicar(bib, self.trocas)
@@ -230,28 +279,13 @@ class Servicos:
             return saida
         if self.diario.exists():
             raise Conflito("reinicie para recuperar a publicação interrompida")
-        pasta = local / "arquivados"
-        pasta.mkdir(parents=True, exist_ok=True)
-        marca = f"{nome}@{versao or DEFEITO}"
-        destino = pasta / f"{marca}.py"
-        if destino.exists():
-            destino = pasta / f"{marca}-{int(time.time())}.py"
-        caminho.rename(destino)
+        destino = self._guardar(caminho, versao)
         try:
             await self.recarregar_biblioteca()
         except BaseException:
             destino.rename(caminho)
             raise
-        async with self.db.escrita() as conn:
-            await conn.execute(
-                insert(auditoria).values(
-                    quando=time.time(),
-                    quem=quem,
-                    acao="arquivar_script_local",
-                    alvo=f"{nome}@{versao}",
-                    detalhes={"passa_a_valer": saida["passa_a_valer"], "arquivo": destino.name},
-                )
-            )
+        await self._auditar_arquivado(quem, nome, versao, saida["passa_a_valer"], destino)
         return {**saida, "arquivo": str(destino)}
 
     async def fechar(self) -> None:

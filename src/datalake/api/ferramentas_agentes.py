@@ -302,7 +302,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             return texto
         return com_link(texto, com_ficha[0]) if len(com_ficha) == 1 else com_link(texto)
 
-    async def _na_base(ctx: Context, numeros: list[str], dias: float) -> str | CallToolResult:
+    async def _na_base(
+        ctx: Context, numeros: list[str], dias: float | None
+    ) -> str | CallToolResult:
         if not 1 <= len(numeros) <= 5000:
             return falha("Informe de 1 a 5000 números.", "Divida a lista.")
         r = await postar(ctx, "/v1/entidades:frescor", {"entidades": numeros, "dias": dias})
@@ -336,11 +338,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         buscar_processos(falta="valor_causa"); pedir_capturas(falta="valor_causa") pede.
         (robô, ia ou curador) Com ``numeros`` (até 5 mil), antes de pedir: quais a base não tem, só
         tem o número (minima), tem sem capa ou andamentos (incompleta), tem com captura mais velha
-        que ``dias`` (30) ou em dia, e quais já têm pedido em aberto."""
+        que ``dias`` (30; arquivado, 180) ou em dia, e quais já têm pedido em aberto."""
         if numeros is not None:
             if etiqueta:
                 return falha("etiqueta e numeros não se misturam.", "Mande um dos dois.")
-            return await _na_base(ctx, numeros, 30 if dias is None else dias)
+            return await _na_base(ctx, numeros, dias)
         if dias is not None:
             return falha("dias é só com numeros.", "Mande numeros ou tire dias.")
         r = await ler(ctx, "/v1/faltas", etiqueta=etiqueta)
@@ -906,31 +908,32 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         falta: str | None = None,
         incompletas: str | None = None,
         inicial: Literal["listada"] | None = None,
+        velhas: int | None = None,
         pecas: list[str] | None = None,
         se_mais_velho_que_dias: float | None = None,
         prioridade: int = 5,
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta``, ``parciais=true`` (faltaram páginas), ``falta`` (só o que pode trazer este
-        dado, com o código de o_que_falta), ``incompletas`` (a fonte que veio cortada, em
-        ver_operacao(visao="conferencia")) ou ``inicial`` (a petição está nos documentos, sem
-        texto); nestes três a peça já está dita. Os quatro últimos somam ``etiqueta``.
-        ``pecas``: dados (capa e andamentos, o padrão), documentos, peticao_inicial,
-        copia_integral. Por padrão só conta quantos pedidos seriam; ``aplicar=true`` grava.
-        Pedido igual em aberto não duplica; use ``se_mais_velho_que_dias`` para não
-        repetir o que é recente."""
-        if numeros and (etiqueta or parciais or falta or incompletas or inicial):
+        ``etiqueta``, ``parciais=true`` (faltaram páginas), ``falta`` (o que pode trazer este
+        dado; código de o_que_falta), ``incompletas`` (a fonte que veio cortada, em
+        ver_operacao(visao="conferencia")), ``inicial`` (a petição está nos documentos, sem
+        texto) ou ``velhas`` (até quantas, por importância). De ``falta`` em diante a
+        peça já está dita. Todos somam ``etiqueta``. ``pecas``: dados (capa e andamentos, o
+        padrão), documentos, peticao_inicial, copia_integral. Só conta;
+        ``aplicar=true`` grava. Pedido em aberto não duplica; ``se_mais_velho_que_dias`` pula
+        o recente."""
+        if numeros and (etiqueta or parciais or falta or incompletas or inicial or velhas):
             return falha(
                 "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
                 "escolhem processos, e etiqueta aqui não marca nenhum.",
                 "Repita só com numeros e aplicar. Para cadastrar processo novo já com etiqueta: "
                 "enviar_relacao(dados=[números], etiquetas=[...], aplicar=true).",
             )
-        if not (numeros or etiqueta or parciais or falta or incompletas or inicial):
+        if not (numeros or etiqueta or parciais or falta or incompletas or inicial or velhas):
             return falha(
                 "Diga o que capturar.",
-                "Informe numeros, etiqueta, falta, incompletas, inicial ou parciais=true.",
+                "Informe numeros, etiqueta, falta, incompletas, inicial, velhas ou parciais=true.",
             )
         if len(numeros or []) > 5000:
             return falha("Informe até 5000 números.", "Divida a lista.")
@@ -944,7 +947,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 "falta": falta,
                 "incompletas": incompletas,
                 "inicial": inicial,
-                "pecas": [] if falta or incompletas or inicial else pecas or ["dados"],
+                "velhas": velhas,
+                "pecas": [] if falta or incompletas or inicial or velhas else pecas or ["dados"],
                 "se_mais_velho_que_dias": se_mais_velho_que_dias,
                 "prioridade": prioridade,
                 "simular": not aplicar,
@@ -957,6 +961,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['criados']} pedido(s) {'na fila' if aplicar else 'seriam criados'}; "
             f"{d['ja_abertos']} já em aberto; {d['recentes']} pulado(s) por serem recentes."
         )
+        if d.get("restam"):
+            texto += f" Restam {d['restam']} ficha(s) velha(s) para a próxima vez."
         if d["recusados"]:
             ruins = ", ".join(f"{i['entidade']} ({i['motivo']})" for i in d["recusados"][:10])
             texto += f"\nRecusados: {ruins}"
