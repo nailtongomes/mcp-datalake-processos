@@ -1038,8 +1038,10 @@ def velocidade(pasta: Path) -> str:
     for s in (velha, nova):
         with closing(sqlite3.connect(s.banco)) as c, c:
             c.execute("UPDATE entidades SET regras_sha = 'outra'")
-        s.subir()
     try:
+        # Juntas: subindo uma depois da outra, a primeira quase acabava antes de a medida começar.
+        with ThreadPoolExecutor(2) as ao_mesmo_tempo:
+            list(ao_mesmo_tempo.map(Servico.subir, (velha, nova)))
         esvaziar(nova)
         esvaziar(velha)
         numeros = [r[0] for r in nova.ler("SELECT entidade FROM etiquetas ORDER BY 1 LIMIT 100")]
@@ -1063,11 +1065,14 @@ def velocidade(pasta: Path) -> str:
                 await asyncio.gather(*(leitor(i) for i in range(n)))
                 return feitas / (time.perf_counter() - inicio)
 
-        def comparar(rota: str, papel: str, n: int, segundos: float) -> tuple[float, float]:
-            v, a = 0.0, 0.0
-            for s in (velha, nova, nova, velha):  # o que a máquina fizer à parte pesa nas duas
-                x = asyncio.run(medir(s, rota, papel, n, segundos))
-                v, a = (v + x / 2, a) if s is velha else (v, a + x / 2)
+        def comparar(
+            rota: str, papel: str, n: int, segundos: float, voltas: int = 1
+        ) -> tuple[float, float]:
+            v, a, parte = 0.0, 0.0, 1 / (2 * voltas)
+            # O que a máquina fizer à parte pesa nas duas.
+            for s in (velha, nova, nova, velha) * voltas:
+                x = asyncio.run(medir(s, rota, papel, n, segundos)) * parte
+                v, a = (v + x, a) if s is velha else (v, a + x)
             return v, a
 
         TABELA[:] = [
@@ -1091,10 +1096,12 @@ def velocidade(pasta: Path) -> str:
                 yield from ((nome, papel, rota, n) for n in LEITORES)
 
         for nome, papel, rota, n in medidas():
-            v, a = comparar(rota, papel, n, 0.4)
-            if a < v * LENTO:  # confirma com mais tempo antes de reprovar
-                # Refazendo, a janela é curta: a que acaba antes seria medida parada.
-                v, a = comparar(rota, papel, n, 0.8 if "refazendo" in nome else 2)
+            # Refazendo, a leitura vai de 17 a 90 por segundo conforme o lote que está gravando:
+            # poucas fatias pegam sempre a mesma fase. E a janela é curta para confirmar devagar.
+            curta, longa = ((0.3, 3), (0.3, 2)) if "refazendo" in nome else ((0.4, 1), (2, 1))
+            v, a = comparar(rota, papel, n, *curta)
+            if a < v * LENTO:  # confirma antes de reprovar
+                v, a = comparar(rota, papel, n, *longa)
             if a < v * LENTO:
                 lentas.append(f"{nome} com {n}: de {v:.0f} para {a:.0f} por segundo")
             TABELA.append(f"| {nome} | {n} | {v:.0f}/s | {a:.0f}/s | {a / v - 1:+.0%} |")
