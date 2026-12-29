@@ -171,11 +171,11 @@ def _atualidade(t: dict[str, Any]) -> dict[str, Any]:
     if total:
         pct = round(100 * em_dia / total, 1)
         situacao = _maior_melhor(pct, 80, 50)
-        texto = f"{_pct(pct)} das fichas vistas no tribunal há menos de 30 dias"
+        texto = f"{_pct(pct)} das fichas com captura recente"
     return _sinal(
         "atualidade",
         "As fichas estão em dia?",
-        "80% das fichas com captura nos últimos 30 dias",
+        "80% das fichas com captura nos últimos 30 dias, ou 180 se o processo está arquivado",
         situacao,
         texto,
         em_dia_pct=pct,

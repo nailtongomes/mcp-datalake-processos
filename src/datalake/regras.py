@@ -31,8 +31,10 @@ RASCUNHO, ATIVA, SUBSTITUIDA, RECUSADA = "rascunho", "ativa", "substituida", "re
 MAX_REGRAS = 40
 MAX_PADRAO = 2_000
 MAX_REPETICAO = 6_000
-MAX_FICHAS = 2_000
+MAX_FICHAS = 100_000  # na prática a base toda: quem limita é o tempo
+SEGUNDOS = 45.0  # a resposta sai antes de o proxy desistir, dizendo quantas leu
 LOTE = 20
+LOTE_ANDAMENTOS = 200  # sem_regra: montar as regras custa o mesmo para 20 ou 200 fichas
 LENTA_SEGUNDOS = 1.0  # por ficha: acima disso a consolidação da base inteira sofreria
 EXEMPLOS = 10
 _NOME = re.compile(r"[a-z][a-z0-9_]{1,59}")
@@ -196,28 +198,20 @@ async def medir(
     definicao: dict[str, Any],
     ultimas: int,
 ) -> dict[str, Any]:
-    """O que a mudança faria nas ``ultimas`` fichas atualizadas. Não grava nada."""
+    """O que a mudança faria nas ``ultimas`` fichas atualizadas. Não grava nada. Se o tempo
+    acabar antes, ``fichas`` diz quantas leu, e ``na_base``, quantas há (D-289)."""
     listas = list(bib.indicadores_pacote["listas"])
-    colunas = [
-        func.json_extract(em_texto(entidades.c.consolidado), f"$.listas.{n}") for n in listas
-    ]
-    q = (
-        select(entidades.c.entidade, *colunas)
-        .where(entidades.c.consolidado.is_not(None))
-        .order_by(entidades.c.atualizado_em.desc(), entidades.c.entidade)
-    )
+    na_base, nomes = await _ultimas(conn, ultimas)
     grupos: dict[str, list[dict[str, Any]]] = {"ganham": [], "perdem": [], "mudam": []}
     lidas = com_antes = com_depois = 0
     gasto = pior = 0.0
     valores: Counter[str] = Counter()
-    while lidas < ultimas:
-        linhas = (await conn.execute(q.limit(min(LOTE, ultimas - lidas)).offset(lidas))).all()
-        if not linhas:
+    fim = time.monotonic() + SEGUNDOS
+    for i in range(0, len(nomes), LOTE):
+        if time.monotonic() > fim:
             break
-        fichas = [
-            (r[0], {n: json.loads(v) for n, v in zip(listas, r[1:], strict=True) if v})
-            for r in linhas
-        ]
+        linhas = await _listas(conn, nomes[i : i + LOTE], listas)
+        fichas = [(r[0], {n: v for n, v in zip(listas, r[1:], strict=True) if v}) for r in linhas]
         r = await _rodar(executor, bib, indicador, definicao, fichas)
         lidas += len(linhas)
         gasto += r["segundos"]
@@ -242,12 +236,75 @@ async def medir(
         )
     return {
         "fichas": lidas,
+        "na_base": na_base,
         "com_indicador_hoje": com_antes,
         "com_indicador_depois": com_depois,
         "valores_depois": dict(valores.most_common(20)),
         **{k: len(v) for k, v in grupos.items()},
         "exemplos": {k: v[:EXEMPLOS] for k, v in grupos.items() if v},
         "segundos": round(gasto, 3),
+    }
+
+
+async def _ultimas(conn: AsyncConnection, quantas: int) -> tuple[int, list[str]]:
+    e = entidades.c
+    na_base = await conn.scalar(select(func.count()).where(e.consolidado.is_not(None)))
+    q = select(e.entidade).where(e.consolidado.is_not(None))
+    q = q.order_by(e.atualizado_em.desc(), e.entidade).limit(quantas)
+    return na_base or 0, list(await conn.scalars(q))
+
+
+async def _listas(conn: AsyncConnection, nomes: list[str], listas: list[str]) -> Any:
+    ficha = em_texto(entidades.c.consolidado)
+    q = select(entidades.c.entidade, *(func.json_extract(ficha, f"$.listas.{n}") for n in listas))
+    q = q.where(entidades.c.entidade.in_(nomes)).order_by(
+        entidades.c.atualizado_em.desc(), entidades.c.entidade
+    )
+    return (await conn.execute(q)).all()
+
+
+async def sem_regra(
+    conn: AsyncConnection, executor: Executor, bib: Biblioteca, ultimas: int, limite: int
+) -> dict[str, Any]:
+    """Os andamentos que nenhuma regra entende, do que aparece em mais processos ao que aparece
+    em menos: é onde se acha o que falta ensinar (D-289)."""
+    if bib.marcos is None or not bib.indicadores_pacote:
+        raise RegraInvalida("esta biblioteca não tem marcos e indicadores")
+    m = bib.marcos
+    na_base, nomes = await _ultimas(conn, ultimas)
+    formas: dict[str, dict[str, Any]] = {}
+    lidas = total = sem = 0
+    fim = time.monotonic() + SEGUNDOS
+    for i in range(0, len(nomes), LOTE_ANDAMENTOS):
+        if time.monotonic() > fim:
+            break
+        linhas = await _listas(conn, nomes[i : i + LOTE_ANDAMENTOS], [m.lista])
+        r = await executor.rodar(
+            medicao.sem_regra,
+            bib.indicadores_pacote,
+            bib.trocas,
+            [p for _, p in m.regras],
+            m.lista,
+            m.texto,
+            [x[1] for x in linhas if x[1]],
+        )
+        if r["status"] != "ok":
+            raise RegraInvalida(f"a leitura falhou: {r.get('erro', r['status'])}")
+        lidas += len(linhas)
+        total += r["total"]
+        sem += r["sem_regra"]
+        for forma, g in r["formas"].items():
+            junto = formas.setdefault(forma, {"exemplo": g["exemplo"], "processos": 0, "vezes": 0})
+            junto["processos"] += g["processos"]
+            junto["vezes"] += g["vezes"]
+    ordem = sorted(formas.values(), key=lambda g: (-g["processos"], -g["vezes"], g["exemplo"]))
+    return {
+        "fichas": lidas,
+        "na_base": na_base,
+        "andamentos": total,
+        "sem_regra": sem,
+        "formas": len(formas),
+        "itens": ordem[:limite],
     }
 
 

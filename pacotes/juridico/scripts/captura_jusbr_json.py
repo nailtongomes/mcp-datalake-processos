@@ -44,6 +44,9 @@ código da fonte no Codex): vira o endereço do processo naquele sistema, com o 
 Quando o processo foi migrado (o PJe passou para o eproc), a tramitação que ficou para trás leva
 ``migrado_em`` e não dá mais a capa, mesmo que a resposta ainda a chame de atual (D-274).
 
+(v15) Resposta do PDPJ sem órgão julgador ou sem partes não perde mais a capa: a classe e o resto
+valem, e o que a origem não trouxe aparece em "O que falta".
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -57,7 +60,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 14
+VERSAO = 15
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -913,7 +916,7 @@ def _pdpj(itens):
     # No recurso o Jus.br costuma mandar 0.0: vale o da outra tramitação, que é o da causa.
     valores = [t.get("valorAcao") for t in (atual, *tramitacoes)]
     valor = next((v for v in valores if v), valores[0])
-    if classe and orgao and partes:
+    if classe:
         dp = {
             "numero_processo": numero,
             "tribunal": tribunal,
@@ -930,6 +933,9 @@ def _pdpj(itens):
             "consultado_em": lista[-1]["data_hora"] if lista else None,
         }
         capa = _capa(dp)
+        for campo in ("orgao_julgador", "partes"):  # vazio não é dado: fica em "O que falta"
+            if not capa[campo]:
+                del capa[campo]
         codigo = _texto(_ultimo(atual.get("classe")).get("codigo"))
         if re.fullmatch(r"\d{1,8}", codigo):
             capa["classe_codigo"] = codigo

@@ -2,6 +2,43 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.53.0 • O que falta ensinar e o que capturar primeiro
+
+Decisões: D-287 a D-293. Resolve as issues 127, 128 e 129, achadas em produção.
+
+### A ficha mais certa
+
+- **Capa sem órgão julgador, ou sem partes, não se perde mais.** Entra o que veio, e o resto aparece em **O que falta**.
+- **Suspensão reconhecida em mais jeitos de escrever**, como “processo suspenso por recurso especial repetitivo”.
+- **Processo arquivado em definitivo vale por 180 dias.** Os outros seguem com 30, e o que foi desarquivado também.
+
+### Capturar primeiro o que importa
+
+- **Hoje, no sinal “As fichas estão em dia?”:** o botão pede 500 fichas velhas por vez. Primeiro as que têm audiência marcada, depois as que andaram há menos
+  tempo, e por último as arquivadas. No MCP: `pedir_capturas(velhas=500)`.
+- **Manter atualizado** segue a mesma ordem, e espera 180 dias pelo arquivado quando a regra é de uma etiqueta.
+
+### Melhorar os parsers e as regras
+
+- **Andamentos sem regra:** a lista do que o serviço ainda não entende, do mais comum ao mais raro, em **Scripts › Parsers › Regras** e no MCP.
+- **Regra medida na base toda**, e não só nas duas mil últimas fichas.
+- **Proposta de parser testada também onde falta dado.** O conserto de um defeito raro mostra o que passa a trazer.
+- **Conserto aprovado não trava mais o seguinte:** a referência é comparada com o parser em uso.
+- **Script parado sai sozinho** um dia depois de a versão subir. O arquivo fica guardado.
+
+### Muda para o cliente
+
+- Nada saiu. `confianca` de processo arquivado em definitivo continua `em_dia` até 180 dias.
+- `POST /v1/entidades:frescor` sem `dias` segue a mesma conta. Com `dias`, nada muda.
+
+### Atualização
+
+As fichas são refeitas sozinhas depois de subir. Quem usa o programa local: rode `ligar` de novo.
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.52.0 • A ficha não diz mais do que sabe
 
 Decisões: D-279 a D-286. Resolve as issues 117 a 125, achadas em produção.

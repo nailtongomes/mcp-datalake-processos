@@ -92,6 +92,14 @@
         "padrao": "^(outras )?decis(ao|oes)( proferida)?$|embargos de declaracao (nao )?acolhidos|\\bliminar\\b|tutela"
       },
       {
+        "marco": "fim da suspensão",
+        "padrao": "\\b(?:levantad[oa]|levantamento|termino|fim|cessad[oa]|cessacao|encerrad[oa]|encerramento|revogad[oa]) (?:(?:d?[oa]|de|causa) )*(?:suspens|sobrestamento)|\\bdessobrest"
+      },
+      {
+        "marco": "suspensão",
+        "padrao": "^(?!.*(?:levantad|levantamento|termino|\\bfim d|encerra|cessa|dessobrest|revogad|cancelad|indefer|peticao|requerimento|pedido de|suspensao d[eo]s? prazos?)).*(?:(?:processo|autos) suspens[oa]s?\\b|suspens(?:ao d[oa]s?|[oa]s? [oa]s?) (?:processo|feito|autos|tramitacao)\\b|sobrestad|suspensao (?:(?:ou|e) )?sobrestamento|\\bsuspensao (?:por|do) (?:incidente|recurso|decisao|repercussao)|^suspensao$)"
+      },
+      {
         "marco": "recurso",
         "padrao": "apelacao|agravo|recurso (?:inominado|especial|extraordinario|ordinario|de revista)|^(?!.{0,120}\\b(?:nao|sem|prazo|nenhum)\\b.{0,60}\\brecurso\\b).{0,120}\\b(?:interposto (?:o )?recurso|recurso interposto)\\b"
       },
@@ -106,14 +114,6 @@
       {
         "marco": "audiência",
         "padrao": "audiencia"
-      },
-      {
-        "marco": "fim da suspensão",
-        "padrao": "\\b(?:levantad[oa]|levantamento|termino|fim|cessad[oa]|cessacao|encerrad[oa]) (?:(?:d?[oa]|de|causa) )*(?:suspens|sobrestamento)|\\bdessobrest"
-      },
-      {
-        "marco": "suspensão",
-        "padrao": "^suspens(?!ao de prazo)|processo suspenso|suspensao do processo|sobrestad"
       },
       {
         "marco": "desarquivamento",
@@ -442,7 +442,8 @@
       },
       {
         "indicador": "suspensao",
-        "padrao": "processo suspenso|suspensao do processo|sobrestad",
+        "padrao": "(?:processo|autos) suspens[oa]s?\\b|suspens(?:ao d[oa]s?|[oa]s? [oa]s?) (?:processo|feito|autos|tramitacao)\\b|sobrestad|suspensao\\s*(?:/|ou|e)\\s*sobrestamento|(?:^|[>-]\\s*)suspensao (?:por|do) (?:incidente|recurso|decisao|repercussao)|^suspensao$",
+        "ignorar": "levantad|levantamento|termino|\\bfim d|encerra|cessa|dessobrest|revogad|cancelad|indefer|peticao|requerimento|pedido de|suspensao d[eo]s? prazos?",
         "em": [
           "movimentos"
         ]

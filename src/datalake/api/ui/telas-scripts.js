@@ -209,12 +209,13 @@ Object.assign(OPERACAO, {
         <details><summary>O que a IA citou</summary>${s.casos.map((c) => `<div class="campo"><span class="apagado">${esc(c.entidade)}</span><span>${esc(c.trecho)}</span></div>`).join("")}</details>
         ${s.regra ? `<div class="filtros"><button class="primario" data-da-ia="${n}">Medir na base e propor</button></div>` : ""}</div>`;
     op(`<p class="apagado">O que o serviço procura nos textos para dizer desfecho, liminar, acordo. Seu agente testa e propõe pela ferramenta <code>propor_regra_de_indicador</code>; você decide aqui.</p>
+      <div class="filtros"><button id="semRegra">Ver andamentos sem regra</button></div>
       ${sugestoes.map(daIa).join("")}
       <table><thead><tr><th>Indicador</th><th>Regras</th><th>Em uso</th></tr></thead><tbody>${indicadores.map((i) => `<tr class="linha" data-indicador="${esc(i.indicador)}"><td><b>${esc(i.indicador)}</b>${i.rascunhos.length ? ` <span class="chip conflito">${i.rascunhos.length} proposta(s)</span>` : ""}${i.avisos.length ? ' <span class="chip conflito">conferir</span>' : ""}</td><td>${i.regras}</td><td>${i.origem === "producao" ? `<span class="chip">produção v${i.versao}</span>` : "pacote"}</td></tr>`).join("")}</tbody></table>`);
     const regrasHtml = (d) => d ? `<div class="rola"><table><thead><tr><th>Valor</th><th>Procura</th><th>Onde</th></tr></thead><tbody>${d.regras.map((r) => `<tr><td>${esc(r.valor ?? "sim")}</td><td><code style="overflow-wrap:anywhere">${esc(r.padrao)}</code>${r.ignorar ? `<div class="apagado">menos: <code style="overflow-wrap:anywhere">${esc(r.ignorar)}</code></div>` : ""}</td><td>${esc((r.em || ["todas"]).join(", "))}${r.trecho ? `<div class="apagado">${esc(r.trecho)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>` : "";
     const achado = (a) => a ? `<b>${esc(a.valor === true ? "sim" : a.valor)}</b> <span class="apagado">${esc(a.evidencia)}</span>` : '<span class="apagado">nada</span>';
     const nosCasos = (c) => c ? `<p>Nos processos que a IA já leu: acerta <b>${c.acertou}</b> de <b>${c.total}</b>.</p>${c.erros.map((e) => `<div class="campo"><span class="apagado">${esc(e.entidade)}</span><span>a IA leu <b>${esc(e.a_ia_leu)}</b>, a regra diria <b>${esc(e.a_regra_diria ?? "nada")}</b><br><span class="apagado">${esc(e.trecho)}</span></span></div>`).join("")}` : "";
-    const medida = (a) => a?.fichas == null ? "" : `${nosCasos(a.casos)}<p>Em ${a.fichas} ficha(s): ganham <b>${a.ganham}</b>, perdem <b>${a.perdem}</b>, mudam <b>${a.mudam}</b>.</p>${Object.entries(a.exemplos || {}).map(([g, itens]) => itens.map((i) => `<div class="campo"><span>${esc(g)}<br><span class="apagado">${esc(i.entidade)}</span></span><span>${achado(i.antes)}<br>→ ${achado(i.depois)}</span></div>`).join("")).join("")}`;
+    const medida = (a) => a?.fichas == null ? "" : `${nosCasos(a.casos)}<p>Em ${fmt(a.fichas)}${a.na_base ? ` de ${fmt(a.na_base)}` : ""} ficha(s): ganham <b>${a.ganham}</b>, perdem <b>${a.perdem}</b>, mudam <b>${a.mudam}</b>.</p>${Object.entries(a.exemplos || {}).map(([g, itens]) => itens.map((i) => `<div class="campo"><span>${esc(g)}<br><span class="apagado">${esc(i.entidade)}</span></span><span>${achado(i.antes)}<br>→ ${achado(i.depois)}</span></div>`).join("")).join("")}`;
     const ver = async (nome) => {
       const d = await api("/v1/indicadores/regras/" + encodeURIComponent(nome));
       const estado = {ativa: ["confirmado", "em uso"], rascunho: ["conflito", "esperando decisão"], substituida: ["", "já usada"], recusada: ["", "recusada"]};
@@ -227,6 +228,15 @@ Object.assign(OPERACAO, {
       const depois = async (r) => { await OPERACAO.regras(nome); contadores(); if ("fichas_refeitas" in r) $("detalhe").insertAdjacentHTML("afterbegin", `<p class="aviso">${r.fichas_refeitas == null ? "As fichas ainda estão sendo refeitas." : `${r.fichas_refeitas} ficha(s) refeita(s).`}</p>`); };
       if ($("regPacote")) $("regPacote").onclick = async () => { if (!confirm(`Voltar ${nome} às regras do pacote?`)) return; erro(); try { await depois(await enviar(`/v1/indicadores/regras/${encodeURIComponent(nome)}/voltar-ao-pacote`)); } catch (e) { erro(e); } };
       $("detalhe").onclick = async (ev) => { const b = ev.target.closest("[data-decidir]"); if (!b) return; erro(); b.disabled = true; try { await depois(await enviar(`/v1/indicadores/propostas/${b.dataset.codigo}/decidir`, {acao: b.dataset.decidir})); } catch (e) { erro(e); b.disabled = false; } };
+    };
+    $("semRegra").onclick = async (ev) => {
+      const b = ev.target; erro(); b.disabled = true; b.textContent = "Lendo a base…";
+      try {
+        const s = await api("/v1/indicadores/sem-regra?limite=100");
+        det(`<div class="cartao"><h3>Andamentos sem regra</h3><p>De ${fmt(s.andamentos)} andamentos em ${fmt(s.fichas)} de ${fmt(s.na_base)} ficha(s), <b>${fmt(s.sem_regra)}</b> nenhuma regra entende. Boa parte é rotina e pode ficar assim; o que muda o rumo do processo vale uma regra.</p>
+          <div class="rola"><table><thead><tr><th style="white-space:nowrap">Processos</th><th>Andamento</th></tr></thead><tbody>${s.itens.map((i) => `<tr><td>${fmt(i.processos)}</td><td>${esc(i.exemplo)}</td></tr>`).join("")}</tbody></table></div></div>`);
+      } catch (e) { erro(e); }
+      b.disabled = false; b.textContent = "Ver andamentos sem regra";
     };
     $("painelOp").onclick = async (ev) => {
       const b = ev.target.closest("[data-da-ia]");

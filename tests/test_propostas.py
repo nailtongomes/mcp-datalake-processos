@@ -443,3 +443,32 @@ def test_reverter_primeira_publicacao_preserva_ficha(cliente: Cliente) -> None:
     assert "novo" not in cliente.servicos.biblioteca.scripts
     assert cliente.post(ficha + "/reanalisar", json={"aplicar": False}).status_code == 200
     assert cliente.get(ficha).json()["tipos"] == ["capa"]
+
+
+def test_proposta_mostra_o_ganho_onde_falta_dado(cliente: Cliente, pacote: Path) -> None:
+    """A capa que se perdia era rara: 200 capturas novas saíam iguais, e o ganho não aparecia
+    (issue 128). Com uma captura só na amostra, a ficha em que falta a classe entra na conta."""
+    nome = "captura_jusbr_json"
+    arquivo = pacote / "scripts" / f"{nome}.py"
+    certo = arquivo.read_text(encoding="utf-8")
+    versao = cliente.servicos.biblioteca.scripts[nome].versao
+    antigo = certo.replace("    if classe:\n", "    if classe and orgao and partes:\n")
+    assert antigo != certo
+    arquivo.write_text(antigo.replace(f"VERSAO = {versao}", "VERSAO = 1"), encoding="utf-8")
+    assert cliente.post("/v1/biblioteca/recarregar").status_code == 200
+    casos = pacote / "fixtures" / nome
+    sem_orgao = json.loads((casos / "caso_sem_orgao_julgador.json").read_text(encoding="utf-8"))
+    sem_orgao[0]["tramitacaoAtual"]["movimentos"] = [
+        {"dataHora": "2024-03-15T10:00:00", "descricao": "Conclusos"}
+    ]
+    cliente.enviar(f"jusbr:{CNJ}:captura", sem_orgao)
+    cliente.processar()
+    inteiro = json.loads((casos / "caso_pdpj.json").read_text(encoding="utf-8"))
+    outro = inteiro[0]["numeroProcesso"]
+    cliente.enviar(f"jusbr:{outro}:captura", inteiro)
+    cliente.processar()
+    r = cliente.post("/v1/propostas", "ia", json={"nome": nome, "codigo": certo, "amostra": 1})
+    assert r.status_code == 201, r.text
+    teste = r.json()["backtest"]
+    assert (teste["onde_falta"], teste["ganhos"], teste["perdas"]) == (1, 1, 0), teste
+    assert teste["ganha"] == {"capa: tudo": 1}

@@ -47,14 +47,18 @@ class TesteIn(DefinicaoIn):
     lista: str = Field(default="publicacoes", max_length=40)
     tipo: str | None = Field(default=None, max_length=200, description="tipo do documento")
     numero: str | None = Field(default=None, max_length=60, description="CNJ do processo do texto")
-    ultimas: int = Field(default=300, ge=0, le=regras.MAX_FICHAS, description="fichas da base")
+    ultimas: int = Field(
+        default=300, ge=0, le=regras.MAX_FICHAS, description="fichas da base; para em 45 segundos"
+    )
 
 
 class PropostaIn(DefinicaoIn):
     motivo: str | None = Field(
         default=None, min_length=5, max_length=2000, description="obrigatório, menos com da_ia"
     )
-    ultimas: int = Field(default=300, ge=1, le=regras.MAX_FICHAS)
+    ultimas: int = Field(
+        default=regras.MAX_FICHAS, ge=1, le=regras.MAX_FICHAS, description="vazio: a base toda"
+    )
 
 
 class DecisaoIn(BaseModel):
@@ -114,6 +118,20 @@ def registrar(
         async with db.leitura() as conn:
             achadas = await aprendizado.sugestoes(conn, servicos.executor, servicos.biblioteca)
         return {"sugestoes": [{k: v for k, v in s.items() if k != "definicao"} for s in achadas]}
+
+    @app.get("/v1/indicadores/sem-regra", tags=["biblioteca"])
+    async def andamentos_sem_regra(
+        _: Identidade = ia,
+        ultimas: int = Query(regras.MAX_FICHAS, ge=1, le=regras.MAX_FICHAS),
+        limite: int = Query(50, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Os andamentos que nenhum marco nem indicador reconhece, do mais comum ao mais raro
+        (D-289). A maioria é burocracia. O que importar vira proposta de regra. Lê por até 45
+        segundos, das fichas mais novas às mais antigas: ``fichas`` de ``na_base``."""
+        async with db.leitura() as conn:
+            return await regras.sem_regra(
+                conn, servicos.executor, servicos.biblioteca, ultimas, limite
+            )
 
     @app.get("/v1/indicadores/regras", tags=["biblioteca"])
     async def listar_regras(_: Identidade = ia) -> dict[str, Any]:

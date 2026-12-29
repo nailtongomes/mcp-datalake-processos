@@ -34,6 +34,7 @@ from .conhecimento import EXTERNO, atualizar_entidade
 from .consolidacao import Registro, comparavel, consolidar, identidade
 from .db import Database
 from .executor import Executor
+from .faltas import FALTAS
 from .hashing import hash_limpo, json_canonico, sem_volateis
 from .isolamento import Isolado
 from .pipeline import (
@@ -46,7 +47,7 @@ from .pipeline import (
     fonte_do_fragmento,
     validar,
 )
-from .schema import auditoria, brutos, limpos, releituras
+from .schema import auditoria, brutos, lacunas, limpos, releituras
 
 MAX_DIFERENCAS = 20  # campos e ids listados por chave; o total vem sempre
 
@@ -669,6 +670,30 @@ def trocou_valor(antes: Any, depois: Any) -> bool:
     return antes not in (None, "", [], {}) and (antes != depois or type(antes) is not type(depois))
 
 
+POR_FALTA = 15  # capturas a mais para cada dado que falta em alguma ficha
+
+
+async def _onde_falta(conn: AsyncConnection, nome: str, vistos: set[int]) -> list[Any]:
+    """Capturas deste parser cujas fichas estão sem algum dado, algumas de cada: a falha rara não
+    aparece entre as mais novas, e o ganho da correção passava em branco (D-290)."""
+    b = brutos.c
+    saida: dict[int, Any] = {}
+    for codigo in FALTAS:
+        q = (
+            select(b.id, b.entidade, b.hash_bruto, b.tipo, b.formato, b.motor)
+            .where(
+                b.script == nome,
+                b.estado == estados.LIMPO,
+                b.corpo_descartado_em.is_(None),
+                b.entidade.in_(select(lacunas.c.entidade).where(lacunas.c.codigo == codigo)),
+            )
+            .order_by(b.id.desc())
+            .limit(POR_FALTA)
+        )
+        saida |= {r.id: r for r in await conn.execute(q) if r.id not in vistos}
+    return list(saida.values())
+
+
 async def backtest(
     db: Database,
     bib: Biblioteca,
@@ -718,11 +743,17 @@ async def backtest(
                 .limit(amostra)
             )
         ).all()
-    com_perda = trocas = valores = 0
+        faltosas = (
+            await _onde_falta(conn, candidato.nome, {b.id for b in linhas})
+            if desde is None and candidato.tipo != LIXO
+            else []
+        )
+    com_perda = com_ganho = trocas = valores = 0
     saindo: Counter[str] = Counter()  # o que sai -> em quantas capturas
+    entrando: Counter[str] = Counter()  # o que passa a vir -> em quantas capturas
     contagem: dict[str, int] = {}
     exemplos: dict[str, list[dict[str, Any]]] = {}
-    for b in linhas:
+    for b in [*linhas, *faltosas]:
         async with db.leitura() as conn:
             texto = await carregar_corpo(conn, b.hash_bruto)
         if texto is None:
@@ -755,6 +786,9 @@ async def backtest(
             if saem:
                 com_perda += 1
                 saindo.update({p.split("[")[0] for p in saem})
+            if entram := perdas_da_saida(r_cand.dados, r_base.dados, bib.schemas, b.tipo):
+                com_ganho += 1
+                entrando.update({p.split("[")[0] for p in entram})
             if diferencas["caminhos"]:
                 situacao = "mudou"
                 valores += trocou_valor(r_base.dados, r_cand.dados)
@@ -789,5 +823,8 @@ async def backtest(
         "valores_trocados": valores,
         "perdas": com_perda,
         "perde": dict(saindo.most_common()),
+        "onde_falta": len(faltosas),
+        "ganhos": com_ganho,
+        "ganha": dict(entrando.most_common()),
         "piorou": contagem.get("piorou", 0),
     }

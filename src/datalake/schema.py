@@ -225,6 +225,12 @@ COM_CONFLITO = "conflitos > 0"
 # O que as telas filtram dentro do resumo (D-222).
 AUDIENCIA = "json_extract(resumo, '$.audiencias[0].data')"  # a mais distante do processo
 TRIBUNAL = "upper(json_extract(resumo, '$.campos.tribunal'))"
+# Terminou e saiu da mesa: baixado em definitivo, e ninguém desarquivou. Só a baixa não basta: a
+# do tribunal devolve o processo à origem, e o arquivamento provisório volta a andar (D-291).
+ARQUIVADO = (
+    "(json_extract(resumo, '$.indicadores.fase.valor') IS 'Arquivado'"
+    " AND json_extract(resumo, '$.indicadores.arquivamento.valor') IS 'definitivo')"
+)
 Index("ix_entidades_com_conflito", entidades.c.entidade, sqlite_where=text(COM_CONFLITO))
 Index(
     "ix_entidades_audiencia",

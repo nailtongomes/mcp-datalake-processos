@@ -1034,7 +1034,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             + f"\nbloqueios: {a.get('bloqueios') or 'nenhum'}"
             + f"\nexemplos: {a.get('exemplos')}"
             + f"\npendências: {a.get('pendencias')}; extrações ok: {a.get('extracoes_ok')}"
-            + f"\nbacktest: {teste.get('contagem')}; perdas: {teste.get('perdas')}"
+            + f"\nbacktest: {teste.get('contagem')}; perdas: {teste.get('perdas')}; "
+            f"passa a trazer: {teste.get('ganha')}"
             + f"\ntrocas: {teste.get('trocas')}; mudanças: {teste.get('exemplos', {}).get('mudou')}"
         )
 

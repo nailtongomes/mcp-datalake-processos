@@ -60,7 +60,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
-| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta`, `parciais=true` (faltaram páginas), `falta` (só o que pode trazer este dado, com o código de o_que_falta), `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")) ou `inicial` (a petição está nos documentos, sem texto); nestes três a peça já está dita. |
+| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta`, `parciais=true` (faltaram páginas), `falta` (o que pode trazer este dado; código de o_que_falta), `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")), `inicial` (a petição está nos documentos, sem texto) ou `velhas` (até quantas, por importância). |
 | `pendencias` | lê | parsers | (ia ou supervisor) Capturas que nenhum parser entendeu, agrupadas pela forma: id do grupo, tipo, fonte, formato, quantas e o erro. |
 | `preparar_reparo` | lê | parsers | O que é preciso para consertar um parser, com amostras mascaradas. |
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |

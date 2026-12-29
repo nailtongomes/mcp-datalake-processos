@@ -315,6 +315,9 @@ curador decide), `decidida` ou `ignorada`. Copie o `trecho` como está no texto:
 não for achado, nada é desempatado nem corrigido. No MCP: `casos_para_ia` e `classificar_processos`.
 Leu e não havia o que dizer? `"sem_achados": true` tira o processo da fila até a próxima captura.
 
+Por onde começar: `GET /v1/indicadores/sem-regra` traz os andamentos que nenhuma regra entende, do mais
+comum ao mais raro.
+
 O que a IA lê do mesmo jeito em três ou mais processos aparece em `GET /v1/indicadores/sugestoes`, com
 a regra pronta e testada nesses casos. Proponha com `POST /v1/indicadores/regras/{indicador}` e
 `{"da_ia": true}`; o curador aprova, e a IA deixa de ser necessária ali (D-169).

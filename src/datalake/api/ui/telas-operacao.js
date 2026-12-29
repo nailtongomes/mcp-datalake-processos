@@ -106,7 +106,7 @@ Object.assign(OPERACAO, {
         <div class="alt">${v.em_espera || v.sem_captura ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
       <div class="estado"><h2>${meus.length ? `${meus.length} ${meus.length === 1 ? "assunto espera" : "assuntos esperam"} você` : "Nada espera você"}</h2><p>${esc(h.eficiencia.frase)}</p>
         <button class="mini" data-atualizar="1">atualizar</button> <button class="mini" data-ir="como">como fazer</button></div>
-      <ul class="sinais" aria-label="Seis sinais do serviço">${h.eficiencia.sinais.map((s) => `<li title="Meta: ${esc(s.meta)}"><b>${bola(s.situacao)}${esc(s.pergunta)}</b><span>${esc(s.texto)}</span></li>`).join("")}</ul>
+      <ul class="sinais" aria-label="Seis sinais do serviço">${h.eficiencia.sinais.map((s) => `<li title="Meta: ${esc(s.meta)}"><b>${bola(s.situacao)}${esc(s.pergunta)}</b><span>${esc(s.texto)}</span>${s.codigo === "atualidade" && s.situacao !== "verde" && s.situacao !== "sem_dados" ? '<button class="mini" data-velhas="1">pedir as mais importantes</button>' : ""}</li>`).join("")}</ul>
       <div class="raias">
         ${raia("Você decide", "Só uma pessoa resolve: aprovar, dar acesso, escolher.", meus, "", "Nada esperando a sua decisão.")}
         ${raia("Peça à sua IA", "A IA do dia a dia faz, com as ferramentas do acesso dela.", daIa, daIa.length ? '<p><button class="primario" data-pedido="ia">Copiar pedido para a IA</button></p>' : "", "Nada para ela agora.")}
@@ -145,6 +145,12 @@ Object.assign(OPERACAO, {
         if (b.dataset.troca) await verProposta(+b.dataset.troca);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
+        if (b.dataset.velhas) {
+          const s = await enviar("/v1/pedidos:lote", {velhas: 500, simular: true});
+          if (!s.criados) return alert("Nada a pedir: as que estão velhas já têm pedido em aberto ou foram tentadas há pouco.");
+          if (confirm(`Criar ${fmt(s.criados)} pedido(s), a capa e os andamentos de até 500 processos?\nPrimeiro os que têm audiência marcada e os que andaram há pouco; os arquivados, por último.${s.restam ? `\nFicam ${fmt(s.restam)} para a próxima vez.` : ""}`)) { await enviar("/v1/pedidos:lote", {velhas: 500}); await OPERACAO.hoje(); }
+          return;
+        }
         if (b.dataset.parciais) {
           const pedido = {parciais: true, pecas: ["dados"]};
           const s = await enviar("/v1/pedidos:lote", {...pedido, simular: true});

@@ -76,7 +76,7 @@ Object.assign(OPERACAO, {
       const corpo = {[/^[\d.\-\s]+$/.test(alvo) ? "numero" : "etiqueta"]: alvo, dias: Number($("mnDias").value), pecas: ["dados", ...($("mnPeticao").checked ? ["peticao_inicial"] : [])]};
       try {
         const s = await enviar("/v1/acompanhamentos", {...corpo, simular: true}, "PUT");
-        if (!confirm(`${s.processos} processo(s) a cada ${s.dias} dias: cerca de ${fmt(s.pedidos_por_dia)} pedidos por dia aos robôs. Ativar?`)) return;
+        if (!confirm(`${s.processos} processo(s) a cada ${s.dias} dias: cerca de ${fmt(s.pedidos_por_dia)} pedidos por dia aos robôs.${s.arquivados ? ` ${s.arquivados} arquivado(s) em definitivo: a cada 180 dias.` : ""} Ativar?`)) return;
         await enviar("/v1/acompanhamentos", corpo, "PUT"); trocar("manter");
       } catch (e) { erro(e); }
     };

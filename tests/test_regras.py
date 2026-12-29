@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -219,6 +220,34 @@ def test_imagem_que_mudou_a_regra_avisa_e_a_que_nao_serve_nao_derruba(settings: 
         assert d["origem"] == "pacote" and "não vale mais" in d["avisos"][0]
 
 
+def test_andamentos_que_nenhuma_regra_entende(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_descoberta import _capa
+
+    comuns = ["Distribuído por sorteio", "Declarada incompetência", "Juntada da guia nº 123/2024"]
+    for n, (cnj, textos) in enumerate({CNJ: comuns, OUTRO: comuns[1:]}.items()):
+        movs = [
+            {"dataHora": f"2024-03-1{i}T10:00:00", "descricao": t} for i, t in enumerate(textos)
+        ]
+        movs[-1]["descricao"] = f"Juntada da guia nº {n}23/2024"
+        cliente.enviar(f"jusbr:{cnj}:captura", {**_capa(cnj), "movimentos": movs})
+    cliente.processar()
+    d = cliente.get("/v1/indicadores/sem-regra", "ia").json()
+    assert (d["fichas"], d["na_base"], d["andamentos"], d["sem_regra"]) == (2, 2, 5, 4)
+    # O número da guia muda, a forma é a mesma: um item só, visto em dois processos.
+    assert d["formas"] == 2 and [i["processos"] for i in d["itens"]] == [2, 2]
+    assert {i["exemplo"][:10] for i in d["itens"]} == {"Declarada ", "Juntada da"}
+    assert "- 2: Declarada" in _ferramenta(cliente, "ia", "regras_de_indicador", sem_regra=True)
+    assert cliente.get("/v1/indicadores/sem-regra", "leitor_a").status_code == 403
+    # Sem tempo para tudo, a resposta diz quanto leu.
+    monkeypatch.setattr(regras, "SEGUNDOS", -1.0)
+    d = cliente.get("/v1/indicadores/sem-regra", "ia").json()
+    assert (d["fichas"], d["na_base"]) == (0, 2)
+    p = _propor(cliente, REGRA)
+    assert (p["avaliacao"]["fichas"], p["avaliacao"]["na_base"]) == (0, 2)
+
+
 def test_regras_pelo_mcp(cliente: Cliente) -> None:
     _publicar(cliente, CNJ, CONCERTO)
     assert "- desfecho:" in _ferramenta(cliente, "ia", "regras_de_indicador")
@@ -282,6 +311,35 @@ def test_arquivar_o_que_a_imagem_superou(cliente: Cliente) -> None:
     assert "scripts_locais_superados" not in {i["tipo"] for i in fila}
     acoes = {i["acao"] for i in cliente.get("/v1/auditoria").json()["itens"]}
     assert "arquivar_script_local" in acoes
+
+
+def test_o_parado_se_arquiva_sozinho_um_dia_depois(cliente: Cliente) -> None:
+    """A imagem nova traz o parser, e o local que ela superou não fica avisando para sempre. No
+    primeiro dia ele espera: quem volta à versão anterior ainda precisa dele."""
+    _local(cliente, "djen_publicacao_json", 1)
+    _local(cliente, "captura_jusbr_json", 99)  # mais novo que o da imagem: continua valendo
+    pasta = cliente.servicos.settings.pacote_local
+
+    def passar(dias: float) -> list[str]:
+        portal = cliente.http.portal
+        assert portal is not None
+        feitos: list[str] = portal.call(
+            cliente.servicos.arquivar_parados, time.time() + dias * 86_400
+        )
+        return feitos
+
+    assert passar(0.9) == [] and (pasta / "scripts/djen_publicacao_json.py").exists()
+    assert passar(1.1) == ["djen_publicacao_json"] and passar(1.1) == []
+    locais = cliente.get("/v1/biblioteca/locais", "ia").json()["scripts"]
+    assert [(s["script"], s["situacao"]) for s in locais] == [("captura_jusbr_json", "substitui")]
+    assert (pasta / "arquivados" / "djen_publicacao_json@1.py").exists()
+    trilha = cliente.get("/v1/auditoria?acao=arquivar_script_local").json()["itens"]
+    assert [(i["quem"], i["alvo"]) for i in trilha] == [("sistema", "djen_publicacao_json@1")]
+    # O que resta no disco é o que a biblioteca diz: recarregar não muda nada.
+    cliente.post("/v1/biblioteca/recarregar")
+    assert [s["script"] for s in cliente.get("/v1/biblioteca/locais", "ia").json()["scripts"]] == [
+        "captura_jusbr_json"
+    ]
 
 
 def test_arquivar_o_que_substitui_volta_ao_da_imagem(cliente: Cliente) -> None:
