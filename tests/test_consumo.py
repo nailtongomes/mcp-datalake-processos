@@ -59,15 +59,21 @@ def test_token_novo_no_arquivo_vale_sem_reiniciar(http: TestClient, arquivo: Pat
     assert http.get("/v1/entidades", headers=cabecalho("leitor_a")).status_code == 200
 
 
-def test_teto_por_minuto_barra_com_429_mas_nunca_o_curador(http: TestClient) -> None:
-    for _ in range(3):
-        assert http.get("/v1/entidades", headers=cabecalho("leitor_a")).status_code == 200
+def test_acima_do_limite_fica_lento_e_so_depois_recusa_mas_nunca_o_curador(
+    http: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("datalake.ritmo.COMECO", 0.02)
+    monkeypatch.setattr("datalake.ritmo.MAIOR", 0.02)
+    for n in range(1, 10):
+        r = http.get("/v1/entidades", headers=cabecalho("leitor_a"))
+        assert r.status_code == 200 and ("x-datalake-lento" in r.headers) == (n > 3)
     r = http.get("/v1/entidades", headers=cabecalho("leitor_a"))
     assert r.status_code == 429
     assert 1 <= int(r.headers["retry-after"]) <= 61  # até o minuto virar
     assert http.get("/v1/entidades", headers=cabecalho("leitor_b")).status_code == 200
-    for _ in range(5):
-        assert http.get("/v1/entidades", headers=cabecalho("curador")).status_code == 200
+    for _ in range(12):
+        r = http.get("/v1/entidades", headers=cabecalho("curador"))
+        assert r.status_code == 200 and "x-datalake-lento" not in r.headers
 
 
 def test_consumo_publico_por_papel_e_detalhe_so_para_ia(http: TestClient) -> None:

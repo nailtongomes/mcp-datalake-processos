@@ -21,10 +21,12 @@ from .biblioteca import DEFEITO, LIXO, Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
 from .conhecimento import quantas_de_outra_regra, reconsolidar
 from .consulta_sql import ConsultaSql
+from .crescimento import Leituras
 from .db import COMO_VOLTAR, Database, com_defeito
 from .executor import Executor
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
+from .ritmo import Ritmo
 from .schema import auditoria, scripts
 from .schema import propostas as tabela_propostas
 from .travas import Travas
@@ -101,6 +103,8 @@ class Servicos:
         self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
         self.webhooks = Despachante(self.db, settings)
         self.travas = Travas(self.db, settings.processos_por_dia)
+        self.ritmo = Ritmo(settings.limite_por_minuto)
+        self.leituras = Leituras()
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,

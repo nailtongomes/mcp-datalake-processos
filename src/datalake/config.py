@@ -102,8 +102,8 @@ class Settings(BaseSettings):
     # Arquivo com uma entrada por linha (mesmo formato; # comenta). Relido quando muda, sem
     # reiniciar (D-55): somado aos tokens do ambiente. Arquivo inválido mantém a lista anterior.
     tokens_arquivo: Path | None = None
-    # Teto de chamadas por minuto (D-246): de cada cliente, somando os acessos dele, e de cada
-    # token da equipe. 0 = só observar; o curador nunca é barrado.
+    # Chamadas por minuto (D-246): de cada cliente, somando os acessos dele, e de cada token da
+    # equipe. Passou, é atendido devagar; o triplo é recusado (D-299). 0 = só observar.
     limite_por_minuto: int = Field(default=1200, ge=0)
     # Chamadas do mesmo cliente atendidas ao mesmo tempo; as outras esperam a vez (D-246).
     chamadas_juntas: int = Field(default=8, ge=0)

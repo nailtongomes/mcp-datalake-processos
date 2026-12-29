@@ -27,6 +27,7 @@ from .. import (
     __version__,
     alerta,
     backup,
+    crescimento,
     pedidos,
     profundidade,
     remoto,
@@ -38,6 +39,7 @@ from .. import (
 )
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
 from ..biblioteca import BibliotecaInvalida
+from ..chaves import normalizar_entidade
 from ..config import DIA, Settings
 from ..db import com_defeito, disco_cheio
 from ..manutencao import descartar_corpos
@@ -130,6 +132,7 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
         try:
             resultado = await descartar_corpos(servicos.db)
             log.info("retenção: %s", resultado)
+            await crescimento.medir(servicos.db)
             await servicos.arquivar_parados()
             troca.apagar_vencidos(servicos.settings)
         except Exception:
@@ -183,6 +186,7 @@ def create_app(
                 lambda: obter.laco(servicos, parar),
                 lambda: trocas.laco(servicos, parar),
                 lambda: contador.laco(servicos.db, parar),
+                lambda: servicos.leituras.laco(servicos.db, parar),
             ]
             if servicos.webhooks.ligado:
                 lacos.append(lambda: servicos.webhooks.laco(parar))
@@ -282,6 +286,15 @@ def create_app(
         if ident is not None and uso.NO_MCP.get() is None:
             nome = f"{request.method} {caminho}"
             contador.contar(ident, uso.API, nome, resposta.status_code >= 400)
+        leu = request.method == "GET" and resposta.status_code in (200, 304)
+        if leu and caminho.startswith("/v1/entidades/{entidade"):
+            servicos.leituras.abriu([normalizar_entidade(request.path_params["entidade"])])
+        if ident is not None and ident.papel not in ("curador", "supervisor"):
+            endereco = f"{request.url.path}?{request.url.query}"
+            igual = resposta.headers.get("etag") or resposta.headers.get("content-length")
+            servicos.ritmo.respondeu(
+                ident.conta, f"{request.method} {caminho}", endereco, resposta.status_code, igual
+            )
         if lenta := medidor.lenta(request.method, caminho, resposta.status_code, ms):
             # Depois da resposta: quem consultou não espera mais ainda por isto.
             tarefa = asyncio.create_task(_anotar_lenta(servicos, lenta))
@@ -295,6 +308,7 @@ def create_app(
         autenticador=app.state.autenticador,
         medidor=medidor,
         travas=servicos.travas,
+        ritmo=servicos.ritmo,
     )
 
     @app.exception_handler(RequestValidationError)

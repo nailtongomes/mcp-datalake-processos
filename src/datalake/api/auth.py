@@ -284,6 +284,11 @@ class Identidade:
         return Carteira(self.cliente, self.geral)
 
     @property
+    def conta(self) -> str:
+        """De quem é o limite por minuto: do cliente, somando os acessos dele, ou do token."""
+        return str(self.cliente) if self.escopo is not None else self.impressao
+
+    @property
     def quem(self) -> str:
         """Quem pegou um pedido ou uma tarefa. Cada token é um; um agente é o nome dele."""
         return self.agente.quem if self.agente else self.impressao

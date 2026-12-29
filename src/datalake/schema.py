@@ -663,14 +663,14 @@ usos = Table(
     Column("erros", Integer, nullable=False),
 )
 
-# Cliente travado por extração em lote ou insistência, ou com a trava desligada (D-247).
+# Cliente travado por extração em lote, ou com a trava desligada (D-247).
 travas = Table(
     "travas",
     metadata,
     Column("cliente", String(80), primary_key=True),
     Column("desligada", Integer, nullable=False),  # 1: o curador disse que é uso normal
     Column("desde", Float),  # NULL: não está travado
-    Column("motivo", String(20)),  # extracao, insistencia
+    Column("motivo", String(20)),  # extracao; até a 0.55.0, também insistencia
     Column("detalhes", String(300)),
 )
 
@@ -959,4 +959,21 @@ entregas = Table(
     Column("autor", String(40), nullable=False),
     Column("criado_em", Float, nullable=False),
     Column("dados", JSONCompacto(ao_gravar=True), nullable=False),
+)
+# O último dia em que alguém abriu cada ficha (D-301). Fora de ``entidades``: marcar a leitura lá
+# regravaria a ficha inteira. Sem linha: ninguém abriu desde a 0.56.0.
+leituras = Table(
+    "leituras",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("dia", String(10), nullable=False),  # AAAA-MM-DD, em Brasília
+    sqlite_with_rowid=False,
+)
+# Quanto a base ocupava em cada dia, para prever quando o disco enche (D-302).
+tamanhos = Table(
+    "tamanhos",
+    metadata,
+    Column("dia", String(10), primary_key=True),
+    Column("banco", Integer, nullable=False),  # bytes em uso, sem o espaço livre do arquivo
+    Column("processos", Integer, nullable=False),
 )

@@ -158,15 +158,15 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Segurança e operação
 
 - Token fraco impede a subida. O curador nunca é barrado por limite (D-55, D-77).
-- O limite é por cliente, somando os acessos dele; as chamadas ao mesmo tempo esperam a vez (D-246).
+- O limite é por cliente, somando os acessos dele. Passou, fica lento e volta sozinho; o triplo é recusado. O painel vem primeiro, e a equipe por último (D-246, D-299).
 - Sem código, o limite é baixo e por endereço, e o corpo é descartado. Código errado em série tem freio (D-196, D-246).
 - O Caddy decide o endereço de quem chama. Se chega um interno, vale o que a Cloudflare disse (D-246, D-286).
-- Quem copia a base em lote é travado até o curador liberar. A própria carteira não conta (D-247).
+- Quem copia a base em lote é travado até o curador liberar; a própria carteira não conta. Programa que repete à toa recebe o motivo, e **Hoje** mostra (D-247, D-300).
 - Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
 - As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).
-- O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza (D-241).
+- O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza. De cada ficha, só o último dia em que foi aberta (D-241, D-301).
 - Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha (D-42, D-81, D-216, D-229).
-- Disco cheio é espera, e memória avisa antes de acabar (D-194, D-223).
+- Disco cheio é espera; memória e disco avisam antes de acabar (D-194, D-223, D-302).
 - Cada curador tem o nome no código, e **Hoje** mostra o que foi apagado de vez (D-254).
 - Prazo que apagaria a base impede a subida. Restaurar exige o serviço parado, mostra o que se perde e guarda o banco de antes (D-255).
 - Base que sumiu com cópia guardada impede a subida, e cópia vazia não apaga as boas. `restaurar` sem nome escolhe a última boa (D-258).

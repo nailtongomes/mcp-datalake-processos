@@ -66,7 +66,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Uso por token (impressão, nunca o token), IPs e tokens inválidos (D-55).
 
         ``uso``: o que cada acesso chamou nos últimos ``dias``, na API e no MCP, e o que ninguém
-        chamou (D-241). Fora da telemetria pública: identifica clientes e endereços.
+        chamou (D-241). ``clientes``: o ritmo de cada um desde a subida do serviço, com o que foi
+        atrasado e o que ele repete à toa (D-299). Fora da telemetria
+        pública: identifica clientes e endereços.
         """
         autenticador: Autenticador = app.state.autenticador
         ferramentas = {f.nome: f.rotas for f in FERRAMENTAS.values()}
@@ -79,8 +81,14 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         }
         async with servicos.db.leitura() as conn:
             usado = await uso.resumo(conn, app.state.uso, dias, ferramentas, rotas)
+        travados = {t["cliente"] for t in servicos.travas.travados()}
+        clientes = [
+            {**x, "situacao": "travado"} if x["conta"] in travados else x
+            for x in servicos.ritmo.listar()
+        ]
         return {
             "uso": usado,
+            "clientes": clientes,
             **medidor.consumo_detalhado(),
             "limite_por_minuto": settings.limite_por_minuto,
             "arquivo_tokens": {

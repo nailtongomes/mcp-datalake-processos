@@ -399,6 +399,7 @@ async def hoje(
     configuracao: Sequence[Aviso] = (),
     webhooks: Sequence[dict[str, Any]] = (),
     travados: Sequence[dict[str, Any]] = (),
+    fora_do_ritmo: Sequence[dict[str, Any]] = (),
     parada: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
@@ -411,8 +412,8 @@ async def hoje(
         # Formato e script com problema têm o item deles, com a ferramenta de reparo.
         if m["codigo"] in ("formato_sem_script", "script_falhando"):
             continue
-        # A memória avisa antes (D-223): quando ela acaba, o serviço já caiu.
-        if (alta := m["gravidade"] == "alta") or m["codigo"] == "memoria":
+        # A memória e o disco avisam antes (D-223, D-302): quando acabam, o serviço já parou.
+        if (alta := m["gravidade"] == "alta") or m["codigo"] in ("memoria", "disco_enche"):
             vez = 1 if alta else 3
             itens.append(_item(m["codigo"], vez, m["titulo"], 1, [], "ver_operacao", SITUACAO))
 
@@ -427,6 +428,22 @@ async def hoje(
                 if curador
                 else [],
                 None,  # só o curador, em Clientes › Acessos
+                {},
+                decide="curador",
+            )
+        )
+
+    if fora_do_ritmo:
+        itens.append(
+            _item(
+                "clientes_fora_do_ritmo",
+                3,
+                "Programas que passam do limite ou repetem a mesma chamada: avise quem cuida deles",
+                len(fora_do_ritmo),
+                [{"quem": x["quem"], "o_que": x["motivos"][0]} for x in fora_do_ritmo[:EXEMPLOS]]
+                if curador
+                else [],
+                None,  # em Operação › Saúde
                 {},
                 decide="curador",
             )

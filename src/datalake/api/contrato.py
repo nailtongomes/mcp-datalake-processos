@@ -37,6 +37,9 @@ class QuemSou(BaseModel):
     dias_restantes: int | None = None
     aviso: str | None = None
     travado: str | None = None
+    avisos: list[str] = Field(
+        default=[], description="por que está lento, ou o que o programa repete sem ganhar nada"
+    )
 
 
 class Previsao(BaseModel):

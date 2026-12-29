@@ -343,6 +343,7 @@ def registrar(
         contagem: dict[str, int] = {}
         for i in itens:
             contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
+        servicos.leituras.abriu(i["numero"] for i in itens if i["estado"] == "ok")
         # Já é JSON puro: passar pelo codificador do FastAPI dobraria o tempo de fichas grandes.
         return JSONResponse({"contagem": contagem, "itens": itens, "faltam": faltam})
 
@@ -464,6 +465,7 @@ def registrar(
                 repetidas=await aprendizado.repetidas(conn, bib),
                 configuracao=a_avisar(servicos.settings, app.state.medidor.endereco_errado),
                 travados=servicos.travas.travados(),
+                fora_do_ritmo=servicos.ritmo.a_ver(),
                 webhooks=await servicos.webhooks.parados(conn),
                 parada=parada,
             )
