@@ -10,6 +10,7 @@ encher é um atalho: cada linha tem a forma que o serviço gravou.
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import re
 import sqlite3
@@ -345,6 +346,10 @@ def multiplicar(banco: Path, n: int, avisar: Any = None) -> int:
     conn.commit()
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
+    # Com ``synchronous=OFF``, a base inteira ainda está na memória do sistema, e a primeira
+    # gravação do serviço esperaria por ela: num disco de 200 MB/s, quase 5 segundos.
+    with banco.open("rb+") as arquivo:
+        os.fsync(arquivo.fileno())
     return int(tem)
 
 
