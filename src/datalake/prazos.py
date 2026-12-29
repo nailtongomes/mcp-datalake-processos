@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .consolidacao import sem_acento
+from .acentos import sem_acento
 
 LIDAS = 40  # publicações por processo, das mais novas
 GUARDADAS = 3  # no resumo materializado, para a lista da base inteira

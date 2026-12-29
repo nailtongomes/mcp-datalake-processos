@@ -748,7 +748,7 @@ async def reservar(
         }
         if p.alvo:
             item["documento"] = _documento(ctx.get("documentos", []), p.alvo)
-        if c := coletores.escolher(disponiveis, p.peca, {sistema}):
+        if c := coletores.escolher(disponiveis, p.peca, {sistema}, bib.complementares):
             item["coletor"] = {
                 "nome": c["nome"],
                 "versao": c["versao"],
@@ -799,7 +799,7 @@ async def a_capturar(
             "prioridade": p.prioridade,
             "tentativas": p.tentativas,
         }
-        c = coletores.escolher(disponiveis, p.peca, sistemas)
+        c = coletores.escolher(disponiveis, p.peca, sistemas, bib.complementares)
         if c is None:
             chave = (p.sistema or "sem sistema", p.peca)
             grupo = sem.setdefault(

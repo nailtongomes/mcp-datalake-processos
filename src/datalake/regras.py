@@ -126,10 +126,7 @@ def conferir(bib: Biblioteca, indicador: str, definicao: dict[str, Any]) -> dict
         if regra.get("indicador", indicador) != indicador:
             raise RegraInvalida(f"regra {i}: é de outro indicador ({regra['indicador']})")
         regra = {k: v for k, v in regra.items() if k != "indicador" and v is not None}
-        for campo in ("padrao", "ignorar", "ignorar_tipo"):
-            if campo not in regra:
-                continue
-            texto = str(regra[campo])
+        for campo, texto in _expressoes(regra):
             if not texto.strip():
                 raise RegraInvalida(f"regra {i}, {campo}: vazio casaria com qualquer texto")
             if len(texto) > MAX_PADRAO:
@@ -149,12 +146,13 @@ def conferir(bib: Biblioteca, indicador: str, definicao: dict[str, Any]) -> dict
 
 
 def _do_pacote(bib: Biblioteca) -> set[str]:
-    return {
-        r[k]
-        for r in bib.indicadores_pacote.get("regras", [])
-        for k in ("padrao", "ignorar", "ignorar_tipo")
-        if k in r
-    }
+    return {t for r in bib.indicadores_pacote.get("regras", []) for _, t in _expressoes(r)}
+
+
+def _expressoes(regra: dict[str, Any]) -> list[tuple[str, str]]:
+    """Todas as expressões de uma regra, com o nome do campo."""
+    soltas = [(k, str(regra[k])) for k in ("padrao", "ignorar", "ignorar_tipo") if k in regra]
+    return soltas + [(f"apos.{k}", str(v)) for k, v in (regra.get("apos") or {}).items()]
 
 
 def do_pacote(bib: Biblioteca, indicador: str) -> dict[str, Any] | None:

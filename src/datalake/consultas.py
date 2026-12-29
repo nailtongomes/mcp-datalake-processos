@@ -94,6 +94,23 @@ def _sem_texto(dados: Any) -> Any:
     return fora
 
 
+def _sem_cpf_de_advogado(dados: Any) -> Any:
+    """O CPF do advogado só liga pessoas dentro da base (D-315)."""
+    if not isinstance(dados, dict) or not isinstance(dados.get("partes"), list):
+        return dados
+    partes = [
+        {**p, "advogados": [{k: v for k, v in a.items() if k != "cpf"} for a in p["advogados"]]}
+        if isinstance(p, dict) and p.get("advogados") and all(map(_objeto, p["advogados"]))
+        else p
+        for p in dados["partes"]
+    ]
+    return {**dados, "partes": partes}
+
+
+def _objeto(x: Any) -> bool:
+    return isinstance(x, dict)
+
+
 def _limpo(linha: Any) -> dict[str, Any]:
     return {
         "id": linha.id,
@@ -103,7 +120,7 @@ def _limpo(linha: Any) -> dict[str, Any]:
         "tipo": linha.tipo,
         "versao": linha.versao,
         "schema_versao": linha.schema_versao,
-        "dados": linha.dados,
+        "dados": _sem_cpf_de_advogado(linha.dados),
         "hash_limpo": linha.hash_limpo,
         "script": {"nome": linha.script, "versao": linha.script_versao},
         "publicado_em": linha.publicado_em,

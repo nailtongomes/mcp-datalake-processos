@@ -16,9 +16,10 @@ from typing import Any
 from sqlalchemy import ColumnElement, bindparam, delete, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from .acentos import sem_acento
 from .analises import Filtro
 from .conhecimento import registros_atuais
-from .consolidacao import normalizar, sem_acento
+from .consolidacao import normalizar
 from .schema import entidades, guardados, textos
 
 # onde -> (lista da ficha, campos do texto, campo da data)

@@ -270,6 +270,7 @@ function desenhar(nota) {
     ${anots ? `<div class="cartao"><h3>Anotações de fora</h3>${anots}</div>` : ""}
     ${acessos ? `<div class="cartao"><h3>Onde acessar</h3>${acessos}</div>` : ""}
     ${partes ? `<div class="cartao"><h3>Partes</h3>${partes}</div>` : ""}
+    ${magistradosDaFicha(c.magistrados)}
     ${inds ? `<div class="cartao"><h3>Indicadores (fato, data e evidência)</h3>${inds}</div>` : ""}
     ${marcos ? `<div class="cartao"><h3>Marcos (${c.marcos.length} de ${(listas.movimentos || []).length} andamentos)</h3>${marcos}</div>` : ""}
     ${pubs ? `<div class="cartao"><h3>Publicações (${listas.publicacoes.length})</h3>${pubs}</div>` : ""}
@@ -298,6 +299,17 @@ async function mostrarArquivos(entidade) {
       ${a.ler ? `<button class="mini" data-ler="${esc(a.ler)}">ler o texto</button>` : ""}
       <span class="apagado">${a.paginas ? esc(a.paginas) + " pág." : ""}${a.documento ? " · doc. " + esc(a.documento) : ""}${a.ler ? "" : " · texto ainda não capturado"}</span><div class="texto" hidden></div></div></div>`;
   }).join("") || '<p class="apagado">nenhum arquivo</p>'}</div>`;
+}
+
+// Quem decide no processo, do que mais aparece ao que menos aparece (D-316).
+function magistradosDaFicha(juizes) {
+  if (!(juizes || []).length) return "";
+  const nome = { sentenca: "sentença", decisao: "decisão", despacho: "despacho" };
+  const linhas = juizes.map((j) => {
+    const atos = Object.entries(j.atos).map(([ato, n]) => `${nome[ato]}: ${n}`).join(" · ");
+    return `<div class="campo"><div>${esc(j.grau || "")}</div><div>${esc(j.nome)} <span class="apagado">${esc([atos || `atos: ${j.vezes}`, `último em ${quando(j.ultimo)}`, j.fontes.join(", ")].join(" · "))}</span></div></div>`;
+  });
+  return `<div class="cartao"><h3>Magistrados</h3>${linhas.join("")}</div>`;
 }
 
 // O que sai de uma ficha, em palavras: "2 partes, 14 movimentos".

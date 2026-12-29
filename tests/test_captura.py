@@ -301,6 +301,142 @@ def test_uma_consulta_pelo_terminal(mundo: Mundo, capsys: pytest.CaptureFixture[
     assert mundo.rodar("coletar", "nao_existe", CNJ) == 2
 
 
+# --- As fontes escolhidas, uma a uma (D-317, D-318) -------------------------------------------
+
+RASCUNHO = SCRIPT.replace("Vista às partes.", "Texto do rascunho.")
+
+
+def _privada(mundo: Mundo, **extra: Any) -> None:
+    # Lê só a credencial: o diário do teste não pode parecer uma variável da API.
+    codigo = SCRIPT.replace("os.environ", "dict(os.environ)")
+    codigo = codigo.replace("falhou = False", 'falhou = False; os.environ["API_SECRETA_TOKEN"]')
+    ficha = {
+        "codigo": codigo,
+        "pecas": ["capa"],
+        "comando": "uv run api_secreta.py {numeros}",
+        "buscas": {},
+    }
+    r = _salvar(mundo.cliente, "curador", nome="api_secreta", **{**ficha, **extra})
+    assert r.status_code == 200, r.text
+
+
+def test_consultar_as_fontes_do_ambiente(
+    mundo: Mundo,
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _privada(mundo)
+    sem_env.setenv("DATALAKE_FONTES", "api_secreta, empresa_x")
+    sem_env.setenv("DATALAKE_PROCESSOS", f"{CNJ}\n{OUTRO} 123")
+    assert mundo.rodar("consultar", "--conferir") == 0
+    saida = capsys.readouterr()
+    assert saida.out == "empresa_x (privada): uv run empresa_x.py {numero} --enviar\n"
+    assert "api_secreta: fica de fora, falta no ambiente API_SECRETA_TOKEN" in saida.err
+    assert mundo.rodou == []
+
+    sem_env.setenv("API_SECRETA_TOKEN", "um-valor-qualquer")
+    assert mundo.rodar("consultar", "--por-minuto", "0") == 0
+    assert mundo.rodou == [CNJ, CNJ, OUTRO, OUTRO]  # um processo por vez, em cada fonte
+    assert mundo.lotes == 4 and len(mundo.disco("enviadas")) == 4  # entregue a cada consulta
+    assert mundo.ficha() and mundo.ficha(OUTRO)
+    saida = capsys.readouterr()
+    assert f"2/2 {OUTRO}: api_secreta 1, empresa_x 1" in saida.err
+    assert "um-valor-qualquer" not in saida.err + saida.out
+    # De novo no mesmo dia: não consulta a fonte outra vez, a não ser que se peça.
+    assert mundo.rodar("consultar") == 0 and len(mundo.rodou) == 4
+    assert mundo.rodar("consultar", "--novo", "--fontes", "empresa_x", "--processos", CNJ) == 0
+    assert len(mundo.rodou) == 5
+
+
+def test_consultar_uma_etiqueta_ou_um_arquivo(
+    mundo: Mundo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for numero in (CNJ, OUTRO):
+        captura.main(["coletar", "empresa_x", numero, "--enviar"], mundo.http)
+    corpo = {"entidades": [CNJ], "etiquetas": ["projeto_diario"]}
+    assert mundo.cliente.post("/v1/etiquetas", json=corpo).status_code == 200
+    so = ("consultar", "--fontes", "empresa_x", "--conferir")
+    assert mundo.rodar(*so, "--etiqueta", "projeto_diario") == 0
+    assert "projeto_diario: 1 de 1 para consultar" in capsys.readouterr().err
+    assert mundo.rodar(*so, "--etiqueta", "projeto_diario", "--dias", "7") == 0
+    assert "0 de 1 para consultar" in capsys.readouterr().err  # visto agora há pouco
+    assert mundo.rodar(*so, "--etiqueta", "projeto_diario", "--dias", "x") == 2
+    lista = mundo.pasta / "lista.csv"
+    lista.write_text(f"numero;nome\n{CNJ};x\n{OUTRO};y\n", encoding="utf-8")
+    assert mundo.rodar(*so, "--processos", str(lista)) == 0
+    assert "2 processo(s) em 1 fonte(s)" in capsys.readouterr().err
+    for ruim, diz in (
+        (("consultar",), "diga os processos"),
+        (("consultar", "--processos", "nada.txt"), "não tem número"),
+        (("consultar", "--processos", CNJ, "--fontes", "nenhuma"), "não há coletor nenhuma"),
+        (("consultar", "--processos", CNJ, "--fontes", "djen"), "não diz como consultar"),
+    ):
+        assert mundo.rodar(*ruim) == 2
+        assert diz in capsys.readouterr().err
+
+
+def test_fonte_que_cai_descansa_e_as_outras_seguem(
+    mundo: Mundo,
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    quebra = SCRIPT.replace('pathlib.Path("fonte-fora").exists()', "True")
+    quebra = (
+        quebra.replace("os.environ", "dict(os.environ)") + '\nos.environ["API_SECRETA_TOKEN"]\n'
+    )
+    _privada(mundo, codigo=quebra)
+    sem_env.setenv("API_SECRETA_TOKEN", "x")
+    numeros = [f"0801{n:03}-{98 - int(f'0801{n:03}202482000010') % 97:02}" for n in range(5)]
+    validos = captura._numeros(" ".join(f"{n}.2024.8.20.0001" for n in numeros)) or [CNJ, OUTRO]
+    lista = list(dict.fromkeys([*validos, CNJ, OUTRO, A]))[:5]
+    base = ("consultar", "--por-minuto", "0", "--processos", " ".join(lista), "--fontes")
+    assert mundo.rodar(*base, "api_secreta,empresa_x") == 1
+    saida = capsys.readouterr().err
+    assert saida.count("api_secreta: ") == min(len(lista), 3) + (len(lista) >= 3)
+    assert "fica para a próxima rodada" in saida
+    assert all(mundo.ficha(n) for n in lista)  # a outra fonte trouxe todos
+    # Só ela, e caída: para em vez de insistir na lista toda.
+    antes = len(mundo.rodou)
+    assert mundo.rodar(*base, "api_secreta") == 1
+    assert len(mundo.rodou) - antes == 3
+
+
+@pytest.mark.usefixtures("sem_pandas")
+def test_a_ia_testa_o_proprio_rascunho_pela_versao(
+    mundo: Mundo,
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    r = _salvar(mundo.cliente, "ia", codigo=RASCUNHO, versao_base=1)
+    assert r.json()["situacao"] == "rascunho"
+    v = r.json()["versao"]
+    # O robô não vê rascunho, nem dizendo a versão.
+    assert mundo.rodar("coletar", f"empresa_x@{v}", CNJ) == 2
+    capsys.readouterr()
+    sem_env.setenv("DATALAKE_TOKEN", TOKENS["ia"])
+    [item] = captura.coletar(f"empresa_x@{v}", CNJ, servico=mundo.servico, enviar=True)
+    assert item["coletor"] == f"empresa_x@{v}" and "rascunho" in capsys.readouterr().err
+    assert item["conteudo"]["items"][0]["texto"] == "Texto do rascunho."
+    # A captura diz a versão: é com isto que o curador decide.
+    c = mundo.cliente.get(f"/v1/coletores/empresa_x?versao={v}", "ia").json()
+    assert c["saude"]["capturas"] == 1 and c["versao_em_uso"] == 1
+    # Sem a versão, segue a que está em uso.
+    [item] = captura.coletar("empresa_x", CNJ, servico=mundo.servico)
+    assert item["coletor"] == "empresa_x@1"
+    assert mundo.rodar("consultar", "--processos", CNJ, "--fontes", f"empresa_x@{v}") == 0
+    assert mundo.rodar("coletar", "empresa_x@ultima", CNJ) == 2
+
+
+def test_os_coletores_sao_reservados(mundo: Mundo) -> None:
+    """Sem token, ou com o de um cliente, não se vê nem que o coletor existe."""
+    for rota in ("/v1/coletores", "/v1/coletores/empresa_x", "/v1/coletores/empresa_x/codigo"):
+        assert mundo.cliente.http.get(rota).status_code == 401
+        assert mundo.cliente.get(rota, "leitor_a").status_code == 403
+    aberto = mundo.cliente.http.get("/captura.py").text + mundo.cliente.http.get("/llms.txt").text
+    assert "empresa_x" not in aberto
+
+
 # --- De onde se chega nele ------------------------------------------------------------------
 
 

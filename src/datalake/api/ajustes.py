@@ -29,6 +29,9 @@ class RegraIn(BaseModel):
     ignorar_tipo: str | None = Field(
         default=None, max_length=regras.MAX_PADRAO, description="tipo de documento em que não vale"
     )
+    apos: dict[Literal["padrao", "documento"], str] | None = Field(
+        default=None, description="só depois do andamento padrao, ligado a documento desse tipo"
+    )
 
 
 class DefinicaoIn(BaseModel):

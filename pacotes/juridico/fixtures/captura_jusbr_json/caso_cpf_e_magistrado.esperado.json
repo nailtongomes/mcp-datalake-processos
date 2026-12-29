@@ -1,0 +1,92 @@
+{
+ "fragmentos": [
+  {
+   "fonte_sugerida": "pdpj",
+   "tipo": "capa",
+   "dados": {
+    "numero": "0800001-77.2024.8.20.0001",
+    "tribunal": "TJRN",
+    "classe": "Procedimento Comum Cível",
+    "assuntos": [
+     "Indenização por Dano Moral"
+    ],
+    "orgao_julgador": "1ª Vara Cível de Exemplo",
+    "comarca": null,
+    "grau": "G1",
+    "data_distribuicao": "2024-01-05",
+    "valor_causa": 1000.0,
+    "partes": [
+     {
+      "polo": "ativo",
+      "nome": "FULANA DE TAL",
+      "papel": null,
+      "documento": null,
+      "tipo_documento": null,
+      "advogados": [
+       {
+        "nome": "BELTRANA ADVOGADA DE EXEMPLO",
+        "oab": null,
+        "cpf": "00000001244"
+       },
+       {
+        "nome": "CPF ERRADO ADVOGADO",
+        "oab": null
+       }
+      ]
+     },
+     {
+      "polo": "passivo",
+      "nome": "EMPRESA EXEMPLO S.A.",
+      "papel": null,
+      "documento": null,
+      "tipo_documento": null,
+      "advogados": []
+     }
+    ],
+    "consultado_em": "2024-06-11T09:00:00",
+    "classe_codigo": "7",
+    "segredo_justica": false
+   }
+  },
+  {
+   "fonte_sugerida": "pdpj",
+   "tipo": "movimentacao",
+   "dados": {
+    "numero_processo": "0800001-77.2024.8.20.0001",
+    "movimentos": [
+     {
+      "id": "m19cbbd7e772957d6",
+      "data_hora": "2024-01-05T10:00:00",
+      "descricao": "Conclusos para despacho",
+      "tipo": "Conclusão",
+      "magistrado": "JUÍZA DE EXEMPLO",
+      "grau": "G1"
+     },
+     {
+      "id": "m337a48819241dc2c",
+      "data_hora": "2024-01-08T11:00:00",
+      "descricao": "Proferido despacho de mero expediente",
+      "tipo": "Mero expediente",
+      "magistrado": "JUÍZA DE EXEMPLO",
+      "grau": "G1"
+     },
+     {
+      "id": "m2d3c4017b29b65cd",
+      "data_hora": "2024-06-10T09:00:00",
+      "descricao": "Julgado procedente o pedido",
+      "tipo": "Procedência",
+      "magistrado": "JUIZ SUBSTITUTO DE EXEMPLO",
+      "grau": "G1"
+     },
+     {
+      "id": "m4891a0fd8692f0fe",
+      "data_hora": "2024-06-11T09:00:00",
+      "descricao": "Expedição de Certidão.",
+      "tipo": "Expedição de documento",
+      "grau": "G1"
+     }
+    ]
+   }
+  }
+ ]
+}

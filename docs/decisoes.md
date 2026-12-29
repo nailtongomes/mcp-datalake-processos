@@ -3467,3 +3467,63 @@ Completa D-152: o treino e o modelo continuam fora.
 - “Tribunal” é o tipo que ele declarou e o resultado que lançou no andamento, quando há uma decisão só publicada até 20 dias depois.
 - **Um processo em cada cinco é de teste,** sempre o mesmo, e texto repetido sai uma vez. Senão o modelo seria medido no que já viu.
 - Segredo de justiça e processo na base auxiliar ficam de fora. Os textos têm nomes de pessoas: o arquivo não vai para lugar público.
+
+## Quem atua no processo, e coletores que melhoram sozinhos (0.59.0)
+
+**D-313. O DataJud fica abaixo de toda outra fonte, e o andamento dele diz o que aconteceu.**
+Completa D-135.
+
+- Uma fonte que ninguém pôs na ordem do pacote ainda vence o DataJud. Antes, a que não estava na lista ficava depois dele.
+- O coletor dele é o último a ser escolhido: só atende o pedido se nenhum outro traz a peça.
+- O nome do andamento vem do código da tabela do CNJ, e não do texto da API. A API chama de “Antecipação de tutela” a concessão e a recusa. Andamento sem nome sai pelo código,
+  em vez de sumir.
+- O `id` do andamento não mudou: reler não cria evento.
+- A API do CNJ (`apicnj`) vale logo abaixo do Jus.br.
+
+**D-314. A citação diz como se sabe dela.**
+O valor `registrada` saiu: juntava a ordem de citar com a citação feita.
+
+- `realizada`: um andamento diz. `deduzida`: houve contestação, revelia ou procedência, e isso não acontece sem citação; `deduzido_de` diz qual. `ordenada`: mandaram citar.
+  `frustrada`: tentaram, e não deu.
+- Nesta ordem de força: a tentativa que falhou não apaga a citação feita.
+- O aviso de recebimento só conta quando o andamento anterior, do mesmo documento, era a carta de citação. No pacote, é o campo `apos` de uma regra.
+- Prazo para contestar não é contestação.
+
+**D-315. O CPF do advogado liga a OAB dele a outros processos, e não aparece.**
+Completa D-57 e D-109. A API do CNJ traz o CPF do advogado, e o DJEN, a OAB.
+
+- No mesmo processo, a OAB que falta vem da publicação com o mesmo nome. Se o nome tem duas OABs, ficam as duas.
+- Entre processos, quem junta é o CPF. O nome igual com CPF diferente continua sendo outra pessoa.
+- **O CPF não é guardado como chave.** No lugar entra um código (`adv:…`), que não se desfaz e só vale nesta base. O CPF não sai em ficha, busca, SQL, evento nem telemetria,
+  para ninguém. A captura original continua como chegou.
+- A ligação segue a carteira: quem não vê o processo que ligou as duas pontas não fica sabendo dela.
+- `advogado_ativo` entra na tabela e na contagem, para achar quem propõe muitas ações.
+- Medido nas amostras, em 18 processos: de 40 advogados, os que têm OAB foram de 6 para 28.
+
+**D-316. A ficha conta os magistrados, e diz à parte quem sentenciou.**
+
+- `magistrados` traz nome, grau, quantos atos e de que tipo, o último e as fontes. `magistrado` é o que mais aparece no grau atual; no empate, o mais recente.
+  `magistrado_sentenca` é quem assinou a sentença, mesmo que outro apareça mais.
+- Só ato conta: conclusão e publicação levam o nome do juiz e não são decisão dele. O mesmo ato em duas fontes conta uma vez.
+- Da publicação, o nome só vem da assinatura, no fim, ou do cabeçalho do eproc. O de julgado citado, da lista de distribuição, de juiz leigo e de nome de fórum não conta.
+- O nome só se junta dentro do processo. Entre processos não há chave que garanta que é a mesma pessoa.
+- Medido nas amostras: de 18 processos, os que têm juiz foram de 1 para 5 (no TJRJ, de 1 para 4 em 13). O resto depende de a fonte dizer.
+
+**D-317. A IA usa a versão que ela mesma melhorou, sem esperar.**
+Completa D-121, que continua: para os outros, o rascunho espera o curador, porque roda ao lado de credenciais.
+
+- `coletar apicnj@4` roda aquela versão, até um rascunho, na máquina de quem pediu. O robô continua sem ver rascunho.
+- A captura diz a versão. O curador decide vendo quantas o serviço entendeu, e não só o código.
+- Coletor é da equipe: sem token, ou com o de um cliente, não se vê nem que existe. Os de API privada ficam no banco, e não no repositório, que é público.
+
+**D-318. Um job consulta as fontes escolhidas, um processo por vez, e entrega na hora.**
+Completa D-134.
+
+- `uv run https://…/captura.py consultar`. O programa vem por URL, e os coletores, com o token. Coletor aprovado hoje já vale na rodada seguinte.
+- `DATALAKE_FONTES`, `DATALAKE_PROCESSOS` ou `DATALAKE_ETIQUETA`, e `DATALAKE_DIAS` dizem o que fazer. São da máquina de quem roda, e não do serviço.
+- API privada sem credencial fica de fora com aviso. Fonte que falha três vezes seguidas descansa até a próxima rodada, e as outras seguem.
+- O papel `robo` passou a ler que processos de uma etiqueta faltam consultar. Só os números: a ficha continua fechada para ele.
+
+**Medido ao atualizar.** Esta versão muda regras, então refaz as fichas em segundo plano (D-298). Lado a lado, refazendo as mesmas 600, a 0.58.0 entrega umas 59 fichas por segundo a um leitor
+e esta, umas 53; a etapa leva 12 segundos, e não 11. Terminada, a leitura é a de antes. A prova `velocidade` passou a medir as duas situações: antes comparava
+uma versão refazendo com a outra parada.

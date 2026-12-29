@@ -155,6 +155,19 @@ def _partes(partes: list[dict[str, Any]]) -> list[str]:
     return linhas
 
 
+def _magistrado(j: dict[str, Any]) -> str:
+    atos = ", ".join(f"{n} {_ATOS[ato][n > 1]}" for ato, n in j["atos"].items())
+    grau = f" ({j['grau']})" if j.get("grau") else ""
+    conta = f"{j['vezes']} ato{'s' * (j['vezes'] > 1)}" + (f": {atos}" if atos else "")
+    return f"- **{_celula(j['nome'])}**{grau}: {conta}; último em {_data(j['ultimo'])}"
+
+
+_ATOS = {
+    "sentenca": ("sentença", "sentenças"),
+    "decisao": ("decisão", "decisões"),
+    "despacho": ("despacho", "despachos"),
+}
+
 _SITUACOES = {
     "em_dia": "Sim, a captura está em dia",
     "conferir": "Em parte: confira os conflitos",
@@ -322,6 +335,9 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
 
     if partes := listas.get("partes"):
         linhas += ["## Partes", "", *_partes(partes), ""]
+
+    if juizes := c.get("magistrados"):
+        linhas += ["## Magistrados", "", *map(_magistrado, juizes), ""]
 
     if ligados := nota.get("ligados"):
         linhas += ["## Processos ligados", "", *map(linha_do_ligado, ligados), ""]

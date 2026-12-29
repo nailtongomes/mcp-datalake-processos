@@ -1,0 +1,90 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "fonte": "datajud",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Procedimento Comum Cível",
+        "classe_codigo": "7",
+        "orgao_julgador": "1ª VARA CÍVEL DE EXEMPLO",
+        "assuntos": [
+          "Prestação de Serviços"
+        ],
+        "grau": "G1",
+        "data_distribuicao": "2024-01-15",
+        "consultado_em": "2025-03-10T10:00:00"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "fonte": "datajud",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "m8c63de79d2134595",
+            "data_hora": "2024-01-15T10:15:00",
+            "descricao": "Distribuição (sorteio)",
+            "grau": "G1"
+          },
+          {
+            "id": "m3476d9da7ee572f8",
+            "data_hora": "2024-01-16T09:00:00",
+            "descricao": "Concedida a medida liminar",
+            "grau": "G1"
+          },
+          {
+            "id": "meceab1cfc6db2bda",
+            "data_hora": "2024-02-10T09:00:00",
+            "descricao": "Migrada a tramitação do processo (mudança de sistema eletrônico)",
+            "grau": "G1"
+          },
+          {
+            "id": "m63951bc5c12cd946",
+            "data_hora": "2024-02-15T09:00:00",
+            "descricao": "Mudança de Classe Processual",
+            "grau": "G1"
+          },
+          {
+            "id": "m8d0162cd4b1782ba",
+            "data_hora": "2024-03-01T09:00:00",
+            "descricao": "Suspensão do processo: tema repetitivo do STJ",
+            "grau": "G1"
+          },
+          {
+            "id": "mda4097cd77d69549",
+            "data_hora": "2024-06-01T09:00:00",
+            "descricao": "Recebido o recurso interposto (sem efeito suspensivo)",
+            "grau": "G1"
+          },
+          {
+            "id": "mc9b2fe95f7ec025c",
+            "data_hora": "2024-07-01T09:00:00",
+            "descricao": "Impugnação à execução: improcedência",
+            "grau": "G1"
+          },
+          {
+            "id": "mc4419b23dd3f03f0",
+            "data_hora": "2024-08-01T09:00:00",
+            "descricao": "Determinado o arquivamento",
+            "grau": "G1"
+          },
+          {
+            "id": "md7950adf8edfd1a2",
+            "data_hora": "2024-09-01T09:00:00",
+            "descricao": "Extinção sem resolução do mérito: desistência",
+            "grau": "G1"
+          },
+          {
+            "id": "mb3b44500f72766be",
+            "data_hora": "2024-10-01T09:00:00",
+            "descricao": "Arquivamento definitivo",
+            "grau": "G1"
+          }
+        ]
+      }
+    }
+  ]
+}

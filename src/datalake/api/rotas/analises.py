@@ -193,7 +193,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         etiqueta: str,
         dias: int = Query(30, ge=0, le=3650),
         formato: Literal["txt", "json"] = "txt",
-        _: Identidade = ia,
+        _: Identidade = c.navegador,
     ) -> PlainTextResponse | dict[str, Any]:
         """O que o robô precisa buscar: entidades da etiqueta sem dados ou com captura mais
         velha que ``dias``. Em txt, um CNJ por linha (para o n8n iterar)."""

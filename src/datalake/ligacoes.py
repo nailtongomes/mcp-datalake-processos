@@ -15,9 +15,10 @@ from typing import Any
 from sqlalchemy import delete, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from .acentos import sem_acento
 from .chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from .conhecimento import entidades_da_visao, ve_tudo
-from .consolidacao import normalizar, sem_acento
+from .consolidacao import normalizar
 from .schema import entidades, ligacoes, ligacoes_decididas
 
 MAX = 30

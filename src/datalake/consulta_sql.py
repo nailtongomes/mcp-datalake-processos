@@ -257,7 +257,8 @@ def _ddl(base: str, com_escopo: bool) -> list[str]:
         + _carteira(com_escopo, "e.entidade"),
         "CREATE TEMP VIEW partes AS SELECT v.entidade AS cnj, v.chave, v.papel, v.polo, "
         "v.nome, v.documento, v.representa, (SELECT group_concat(DISTINCT substr(o.chave, 5)) "
-        f"FROM {base}.vinculos o WHERE o.entidade = v.entidade AND o.principal = v.chave) "
+        f"FROM {base}.vinculos o WHERE o.entidade = v.entidade AND o.principal = v.chave "
+        "AND o.chave LIKE 'oab:%') "
         f"AS outras_oabs FROM {base}.vinculos v"
         + _carteira(com_escopo, "v.entidade")
         + " AND v.principal IS NULL",

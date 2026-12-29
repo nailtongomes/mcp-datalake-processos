@@ -58,6 +58,7 @@ FORA = (
     "conexoes",
     "solicitacoes",
     "correcoes",
+    "sais",
     "modelos",
     "acompanhamentos",
     "controles",

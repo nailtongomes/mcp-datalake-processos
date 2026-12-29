@@ -146,6 +146,7 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
                 "classe": campo("classe"),
                 "orgao_julgador": campo("orgao_julgador"),
                 "comarca": campo("comarca"),
+                "magistrado": campo("magistrado"),
                 "valor_causa": campo("valor_causa"),
                 "distribuido_em": campo("data_distribuicao"),
             }

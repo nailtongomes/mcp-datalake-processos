@@ -91,7 +91,8 @@ Object.assign(OPERACAO, {
     const curador = eu.papel === "curador";
     const {coletores} = await api("/v1/coletores");
     op(`<p class="apagado">Scripts que buscam dados e rodam na sua máquina, com o seu .env. Seu agente pede pela ferramenta <code>coletores</code>. O serviço não os executa.
-        Para rodar e entregar tudo o que falta: <code>uv run .datalake/datalake.py capturar</code>, na pasta que você ligou (em Agentes de IA).</p>
+        Para rodar e entregar tudo o que falta: <code>uv run .datalake/datalake.py capturar</code>, na pasta que você ligou (em Agentes de IA).
+        Para um job que consulta as fontes escolhidas: <a href="https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/coleta" target="_blank" rel="noopener">exemplo de coleta</a>. Só a equipe vê estes scripts.</p>
       <div class="filtros"><button class="primario" id="colNovo">Novo coletor</button></div>
       ${coletores.map((c) => `<div class="grupo" data-coletor="${esc(c.nome)}" style="cursor:pointer"><b>${esc(c.nome)}</b> v${c.versao} <span class="chip">${c.acesso === "publica" ? "API pública" : "API privada"}</span>${c.origem === "padrao" ? ' <span class="chip">padrão</span>' : ""}${c.rascunho ? ` <span class="chip conflito">rascunho v${c.rascunho}</span>` : ""}
         <div class="apagado">${esc(c.descricao)}</div>${c.saude ? `<div>${saudeHtml(c.saude)}</div>` : ""}</div>`).join("")}`);

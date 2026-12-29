@@ -364,7 +364,7 @@ async def atualizar_entidade(
     consolidado = consolidar(registros, bib, await resolucoes_de(conn, entidade), notas)
     await _enderecos(conn, entidade, consolidado)
     await faltas.gravar(conn, entidade, consolidado, sorted({r.tipo for r in registros}))
-    await gravar_vinculos(conn, entidade, consolidado)
+    await gravar_vinculos(conn, entidade, consolidado, registros)
     await ligacoes.gravar(conn, entidade, consolidado)
     await textos.indexar(conn, entidade, consolidado, registros)
     res = resumo_com_agenda(consolidado, bib)

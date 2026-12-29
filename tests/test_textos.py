@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 
 from datalake import ligacoes, prazos, textos
+from datalake.acentos import sem_acento
 from datalake.api import captura
-from datalake.consolidacao import sem_acento
 
 from . import carteira_sintetica as base
 from .conftest import Cliente

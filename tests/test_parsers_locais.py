@@ -280,7 +280,7 @@ def test_o_script_do_sistema_pelo_mcp(cliente: Cliente) -> None:
     assert "datalake.py parsers ler" in texto and "/tree/main/examples/parsers" in texto
     assert "captura_jusbr_json" in _ferramenta(cliente, "ia", "consultar_script", sistema="PDPJ")
     assert "Sem parser ainda" in _ferramenta(cliente, "ia", "consultar_script", sistema="projudi")
-    assert "são datajud" in _ferramenta(cliente, "ia", "consultar_script", sistema="xpto")
+    assert "são apicnj, datajud" in _ferramenta(cliente, "ia", "consultar_script", sistema="xpto")
     assert "sistema vai sozinho" in _ferramenta(
         cliente, "ia", "consultar_script", sistema="pje", nome=EPROC
     )

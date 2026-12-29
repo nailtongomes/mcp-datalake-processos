@@ -170,6 +170,7 @@ ROTAS_DO_AGENTE = {
             "responder_pedido",
             "resumo_pedidos",
             "o_que_capturar",
+            "a_consultar",
             *_ENTREGA,
             *_OFICINA,
         }

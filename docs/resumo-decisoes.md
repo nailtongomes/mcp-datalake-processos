@@ -34,14 +34,14 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
 - Publicação é reconhecida por data e texto, e o ato tem um nome só para todos os tribunais. A cancelada não vale e fica à parte (D-123, D-306, D-307).
-- Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro (D-146, D-154).
-- OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome (D-57, D-72, D-109).
+- Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro. Os magistrados vêm contados por grau, e à parte quem sentenciou (D-146, D-154, D-316).
+- OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
 - Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-147, D-242, D-280, D-288).
-- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução (D-124, D-148).
+- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada (D-124, D-148, D-314).
 - Marca de gratuidade na capa e gratuidade concedida são campos diferentes. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-153).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem (D-24, D-65, D-152).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
-- DataJud completa e não substitui (D-135).
+- DataJud completa e não substitui. Fica abaixo de toda outra fonte, listada ou não, e o coletor dele é o último da fila (D-135, D-313).
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
 - A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos vistos há 30 dias, ou 180 se está arquivado (D-110, D-155, D-291).
 - O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
@@ -78,9 +78,9 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
 - Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
-- O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267).
+- O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
-- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede (D-131, D-134, D-186, D-206, D-207, D-267).
+- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente (D-131, D-134, D-186, D-206, D-207, D-267, D-318).
 - Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
 
 ## Contribuição de software

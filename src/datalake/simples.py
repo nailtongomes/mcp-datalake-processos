@@ -62,6 +62,8 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         # Texto, só link, listada (dá para pedir) ou não localizada (D-285).
         "inicial": nota.get("inicial"),
         "partes": [_parte(p) for p in listas.get("partes", [])],
+        # Quem decide no processo, do que mais aparece ao que menos aparece (D-316).
+        "magistrados": c.get("magistrados", []),
         "indicadores": {
             nome: _so(i, valor="valor", data="data") for nome, i in c.get("indicadores", {}).items()
         },

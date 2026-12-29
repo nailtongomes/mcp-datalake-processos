@@ -1,0 +1,10 @@
+# Job de coleta: roda ao subir e de novo a cada 24 horas. Veja o README.md ao lado.
+services:
+  coleta:
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    working_dir: /coleta
+    env_file: coleta.env
+    command: sh -c 'uv run "$$DATALAKE_URL/captura.py" consultar --repetir 1440'
+    volumes:
+      - ./capturas:/coleta/capturas
+    restart: unless-stopped

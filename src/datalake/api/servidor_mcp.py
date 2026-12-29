@@ -610,7 +610,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             if i.get("indicadores"):
                 extra.append("indicadores: " + ", ".join(i["indicadores"]))
             if i.get("conflitos"):
-                extra.append(f"{i['conflitos']} conflito(s) entre fontes")
+                extra.append(f"{i['conflitos']} conflito(s)")
             if i.get("aviso_captura"):
                 extra.append(f"captura parcial: {i['aviso_captura']}")
             if i.get("etiquetas"):

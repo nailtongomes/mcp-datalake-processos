@@ -27,14 +27,13 @@ from __future__ import annotations
 
 import hashlib
 import re
-import unicodedata
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
-from . import classificacao, tramitacao
+from . import classificacao, magistrados, tramitacao
+from .acentos import DE_COMPARAR, com_posicoes, sem_acento
 from .biblioteca import (
     Biblioteca,
     Campo,
@@ -69,7 +68,7 @@ def normalizar(valor: Any) -> str:
     if isinstance(valor, int | float):
         return f"{float(valor):.2f}"
     if isinstance(valor, str):
-        return _NAO_ALNUM.sub(" ", valor.translate(_DE_COMPARAR)).strip()
+        return _NAO_ALNUM.sub(" ", valor.translate(DE_COMPARAR)).strip()
     return repr(valor)
 
 
@@ -170,14 +169,17 @@ def _data(valor: Any) -> str | None:
 
 
 class _Ordem:
-    def __init__(self, prioridade: list[str]) -> None:
+    def __init__(self, prioridade: list[str], complementares: set[str]) -> None:
         self.posicao = {f: i for i, f in enumerate(prioridade)}
+        self.complementares = complementares
 
-    def __call__(self, r: Registro) -> tuple[bool, int, str, float]:
-        # Script antes de agente externo (D-24); fonte da lista primeiro; desconhecidas depois,
-        # por nome; empate: a mais recente.
+    def __call__(self, r: Registro) -> tuple[bool, bool, int, str, float]:
+        # Script antes de agente externo (D-24); a complementar perde de todas, também da que
+        # ainda não está na lista (D-313); fonte da lista primeiro; desconhecidas depois, por
+        # nome; empate: a mais recente.
         return (
             r.externo,
+            r.fonte in self.complementares,
             next(
                 (i for f, i in self.posicao.items() if fnmatchcase(r.fonte, f)), len(self.posicao)
             ),
@@ -528,43 +530,6 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
     return saida
 
 
-class _Tabela(dict[int, str]):
-    """Tabela para ``str.translate`` que aprende cada caractere na primeira vez que o vê."""
-
-    def __init__(self, forma: Callable[[str], str]) -> None:
-        self._forma = forma
-
-    def __missing__(self, codigo: int) -> str:
-        self[codigo] = forma = self._forma(chr(codigo))
-        return forma
-
-
-def _sem_marcas(texto: str) -> str:
-    return "".join(x for x in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(x))
-
-
-def _forma_de_regra(c: str) -> str:
-    return "".join(" " if x.isspace() else x for x in _sem_marcas(c.casefold()) or " ")
-
-
-_DE_REGRA = _Tabela(_forma_de_regra)
-_DE_COMPARAR = _Tabela(lambda c: _sem_marcas(c).casefold())
-
-
-def _sem_acento(texto: str) -> tuple[str, Sequence[int]]:
-    """Minúsculo e sem acento, mas com a pontuação (``(``, ``-``) que as regras usam; devolve
-    também, para cada caractere, a posição no original (para a evidência sair como veio)."""
-    saida = texto.translate(_DE_REGRA)
-    if len(saida) == len(texto):  # cada caractere dá pelo menos um: iguais, a posição é a mesma
-        return saida, range(len(texto))
-    return saida, [i for i, c in enumerate(texto) for _ in _DE_REGRA[ord(c)]]
-
-
-def sem_acento(texto: str) -> str:
-    """Minúsculo e sem acento, pontuação preservada (para regex escritas por pessoas)."""
-    return _sem_acento(texto)[0]
-
-
 _QUANTIA = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?$|^\d+(?:,\d{1,2})?$")
 
 
@@ -621,6 +586,48 @@ def _procurar(
     )
 
 
+def _depois_do(
+    itens: list[dict[str, Any]],
+    campo_texto: str,
+    apos: tuple[re.Pattern[str], re.Pattern[str]],
+    documentos: list[dict[str, Any]],
+) -> set[int]:
+    """Quais itens vêm depois de um que casa com ``apos`` e acompanha documento do tipo pedido. O
+    aviso entregue não diz do que é: o último expedido antes dele diz."""
+    padrao, tipo = apos
+    do_tipo = {
+        str(i)
+        for d in documentos
+        if tipo.search(sem_acento(str(d.get("tipo") or "")))
+        for i in (d.get("id"), *(d.get("ids") or {}).values())
+    }
+    valendo, saida = False, set()
+    for n, item in enumerate(itens):  # a lista vem em ordem de data
+        if padrao.search(sem_acento(str(item.get(campo_texto) or ""))):
+            valendo = str(item.get("id_documento")) in do_tipo
+        elif valendo:
+            saida.add(n)
+    return saida
+
+
+def _concluir(saida: dict[str, dict[str, Any]], cfg: Indicadores) -> None:
+    """O fato que nenhum andamento diz, mas outro prova: há contestação, houve citação (D-314)."""
+    for nome, c in cfg.conclui.items():
+        if saida.get(nome, {}).get("valor") == c.feito:
+            continue
+        prova = next(
+            (
+                n
+                for n, valores in c.de
+                if (i := saida.get(n)) and (not valores or i["valor"] in valores)
+            ),
+            None,
+        )
+        if prova is not None:
+            herdado = {k: v for k, v in saida[prova].items() if k in ("data", "evidencia", "lista")}
+            saida[nome] = {"valor": c.deduzido, **herdado, "ocorrencias": 1, "deduzido_de": prova}
+
+
 def indicadores_de(
     listas: dict[str, list[dict[str, Any]]], cfg: Indicadores | None, numeros: set[str]
 ) -> dict[str, dict[str, Any]]:
@@ -642,11 +649,18 @@ def _indicadores(
         (r.indicador, True if r.valor is None else r.valor): r.ordem for r in reversed(cfg.regras)
     }
     for nome_lista, (campo_texto, campo_data) in cfg.listas.items():
-        for item in listas.get(nome_lista, []):
+        depois: dict[int, set[int]] = {
+            r.ordem: _depois_do(
+                listas.get(nome_lista, []), campo_texto, r.apos, listas.get("documentos", [])
+            )
+            for r in cfg.regras
+            if r.apos and (not r.em or nome_lista in r.em)
+        }
+        for posicao, item in enumerate(listas.get(nome_lista, [])):
             texto = item.get(campo_texto)
             if not isinstance(texto, str) or not texto:
                 continue
-            forma, origem = _sem_acento(texto)
+            forma, origem = com_posicoes(texto)
             if cfg.ruido is not None and cfg.ruido.search(forma):
                 continue
             leitura = cfg.leitura.get(nome_lista)
@@ -674,6 +688,8 @@ def _indicadores(
                 if regra.indicador in feitos or (regra.em and nome_lista not in regra.em):
                     continue
                 if nome_lista in cfg.apoio and not regra.em:
+                    continue
+                if regra.apos and posicao not in depois[regra.ordem]:
                     continue
                 if tipo and regra.ignorar_tipo is not None and regra.ignorar_tipo.search(tipo):
                     continue
@@ -707,6 +723,8 @@ def _indicadores(
         lista.sort(key=lambda a: (a["data"] or "", -a["_ordem"]), reverse=True)
         if cfg.escolha.get(nome) == "ordem":
             lista.sort(key=lambda a: a["_ordem"])
+        if conclusao := cfg.conclui.get(nome):  # o que já aconteceu não se desfaz
+            lista.sort(key=lambda a: a["valor"] != conclusao.feito)
         topo = lista[0]
         datas = sorted(a["data"] for a in lista if a["data"])
         info: dict[str, Any] = {
@@ -731,7 +749,8 @@ def _indicadores(
                 vistos.setdefault((a["data"] or "", a["montante"]), None)
             info["montantes"] = [{"data": d or None, "montante": v} for d, v in list(vistos)[:10]]
         saida[nome] = info
-    return saida
+    _concluir(saida, cfg)
+    return dict(sorted(saida.items()))
 
 
 def marca_da_publicacao(publicacao: dict[str, Any], unico: tuple[str, ...]) -> str:
@@ -1193,6 +1212,8 @@ def consolidar(
             ficha["indicadores"].setdefault(nome, info)
     if bib.marcos and bib.marcos.lista in cheias:
         ficha["marcos"] = dos_anexos["marcos"]
+    if not ficha.get("magistrados") and (juizes := dos_anexos.get("magistrados")):
+        ficha["magistrados"] = juizes
     ficha["fontes"] = sorted({*ficha["fontes"], FONTE_USUARIO})
     # O que só o anexo trouxe continua valendo a pena pedir ao tribunal.
     das_pecas = {t for p in bib.pecas.values() for t in p.tipos}
@@ -1239,6 +1260,32 @@ def _sem_canceladas(
     return vivos, ordem
 
 
+def _oab_da_publicacao(listas: dict[str, list[dict[str, Any]]]) -> None:
+    """O Jus.br traz o advogado sem OAB, e a publicação do mesmo processo a traz: nome igual, aqui
+    dentro, é a mesma pessoa (D-315). O CPF já fez o trabalho dele (juntar grafias) e não fica."""
+    ditas: dict[str, list[str]] = {}
+    for pub in listas.get("publicacoes", []):
+        for a in pub.get("advogados") or []:
+            if isinstance(a, dict) and a.get("oab") and a.get("nome"):
+                suas = ditas.setdefault(normalizar(a["nome"]), [])
+                if a["oab"] not in suas:
+                    suas.append(a["oab"])
+
+    def completo(a: Any) -> Any:
+        if not isinstance(a, dict):
+            return a
+        a = {k: v for k, v in a.items() if k != "cpf"}
+        if not a.get("oab") and (suas := ditas.get(normalizar(str(a.get("nome") or "")))):
+            a |= {"oab": suas[0], **({"oabs": suas} if len(suas) > 1 else {})}
+        return a
+
+    if partes := listas.get("partes"):
+        listas["partes"] = [
+            {**p, "advogados": [completo(a) for a in p["advogados"]]} if p.get("advogados") else p
+            for p in partes
+        ]
+
+
 def _consolidar(
     registros: list[Registro],
     bib: Biblioteca,
@@ -1247,7 +1294,7 @@ def _consolidar(
 ) -> dict[str, Any]:
     resolucoes = resolucoes or {}
     registros, canceladas = _sem_canceladas(registros, bib)
-    ordem = _Ordem(bib.prioridade_fontes)
+    ordem = _Ordem(bib.prioridade_fontes, bib.complementares)
     # O que uma IA de fora leu entra depois das fontes, por regra própria (D-152).
     todos, classificados = registros, classificacao.dos_registros(registros, bib)
     registros = [r for r in registros if r.tipo not in classificacao.tipos(bib)]
@@ -1271,6 +1318,7 @@ def _consolidar(
                 if regra.caminho == s.colecao.campo
             },
         )
+    _oab_da_publicacao(listas)
     instancias: dict[str, dict[str, Any]] = {}
     principais: dict[str, str] = {}
     graus: list[tuple[str, str]] = []  # de quando é cada capa e de que instância
@@ -1476,6 +1524,8 @@ def _consolidar(
         }
 
     _decidido_pelo_juiz(campos, indicadores, bib.decididos)
+    juizes = magistrados.montar(listas, normalizar)
+    magistrados.nos_campos(campos, juizes, (indicadores.get("desfecho") or {}).get("data"))
     # Sugestão de IA que o curador aceitou num campo que nenhuma fonte traz.
     for lido in (i for cs, _ in lidos_ia for i in cs if i["campo"] not in campos):
         if aceita := resolucoes.get(lido["campo"]):
@@ -1539,6 +1589,7 @@ def _consolidar(
         **({"instancias": instancias} if instancias else {}),
         **({"parciais": parciais} if parciais else {}),
         **({"classificacao": pareceres} if pareceres else {}),
+        **({"magistrados": lista_j} if (lista_j := magistrados.publica(juizes)) else {}),
         "fontes": fontes,
         "campos": campos,
         "conflitos": conflitos,

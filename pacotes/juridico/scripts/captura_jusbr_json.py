@@ -62,7 +62,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 16
+VERSAO = 17
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -270,6 +270,26 @@ def _advogado(a):
     return {"nome": _texto(a["nome"]), "oab": oab}
 
 
+def _cpf(valor):
+    """Só com o dígito verificador certo. O Jus.br manda como número: o zero da frente some."""
+    d = re.sub(r"\D", "", str(valor or "")).zfill(11)
+    if len(d) != 11 or d == d[0] * 11:
+        return None
+    for n in (9, 10):
+        resto = sum(int(c) * (n + 1 - i) for i, c in enumerate(d[:n])) * 10 % 11 % 10
+        if resto != int(d[n]):
+            return None
+    return d
+
+
+def _advogado_da_parte(a):
+    """O CPF só liga o advogado à OAB que a publicação traz: a ficha não o mostra."""
+    adv = _advogado(a)
+    if adv and isinstance(a, dict) and (cpf := _cpf(a.get("cpf"))):
+        adv["cpf"] = cpf
+    return adv
+
+
 def _parte(p):
     documento, tipo_doc = None, None
     if m := _DOC.match(str(p.get("documento") or "")):
@@ -277,7 +297,7 @@ def _parte(p):
         if documento:
             declarado = m.group(1) or p.get("documento_tipo")
             tipo_doc = (declarado or ("CPF" if len(documento) == 11 else "CNPJ")).lower()
-    advogados = [a for a in map(_advogado, p.get("advogados") or []) if a]
+    advogados = [a for a in map(_advogado_da_parte, p.get("advogados") or []) if a]
     return {
         "polo": _POLOS.get(str(p.get("polo") or "").upper(), "outros"),
         "nome": _texto(p.get("nome")),
@@ -339,6 +359,8 @@ def _movimentos(numero, movimentos, grau=None, segundos=False):
             mov["tipo"] = tipo
         if doc := _texto(m.get("idDocumento") or m.get("id_documento")):
             mov["id_documento"] = doc
+        if isinstance(juiz := m.get("magistrado"), dict) and len(_texto(juiz.get("nome"))) >= 3:
+            mov["magistrado"] = _texto(juiz["nome"])  # o CPF que vem junto não sai
         if grau:
             mov["grau"] = grau
         saida.append(mov)
@@ -741,7 +763,18 @@ def _parte_pdpj(p):
     docs = [d for d in p.get("documentosPrincipais") or [] if isinstance(d, dict)]
     doc = next((d for d in docs if str(d.get("tipo") or "").upper() in ("CPF", "CNPJ")), {})
     advogados = [
-        {"nome": r.get("nome"), "oab": r.get("oab") or r.get("inscricoesOAB") or r.get("oabs")}
+        {
+            "nome": r.get("nome"),
+            "oab": r.get("oab") or r.get("inscricoesOAB") or r.get("oabs"),
+            "cpf": next(
+                (
+                    c.get("numero")
+                    for c in r.get("cadastroReceitaFederal") or []
+                    if isinstance(c, dict) and c.get("tipo") == "CPF"
+                ),
+                None,
+            ),
+        }
         for r in p.get("representantes") or []
         if isinstance(r, dict) and str(r.get("tipoRepresentacao") or "ADVOGADO") == "ADVOGADO"
     ]

@@ -6,6 +6,7 @@
   "prioridade_fontes": [
     "curador",
     "jusbr",
+    "apicnj",
     "pdpj",
     "tjrn-pje-1g",
     "pje-1g",
@@ -164,6 +165,20 @@
     "escolha": {
       "desfecho": "ordem"
     },
+    "conclui": {
+      "citacao": {
+        "feito": "realizada",
+        "deduzido": "deduzida",
+        "de": {
+          "contestacao": [],
+          "revelia_decretada": [],
+          "desfecho": [
+            "procedente",
+            "procedente em parte"
+          ]
+        }
+      }
+    },
     "encerra": {
       "arquivamento": [
         "desarquivamento",
@@ -178,15 +193,36 @@
       {
         "indicador": "citacao",
         "valor": "frustrada",
-        "padrao": "ausencia de confirmacao de cit|citacao negativ|nao cumprimento de citacao|citacao frustrad",
+        "padrao": "\\b(?:ausencia|falta) de (?:confirmacao|leitura) d[ea] citac|\\bleitura de citacao (?:ausente|nao realizada)|\\bcitacao (?:eletronica |postal |pessoal |por edital )?(?:negativ|frustrad|nao (?:realizad|efetivad|cumprid|confirmad|lid))|\\bnao (?:confirmad|realizad|efetivad|cumprid)[oa] (?:a )?citacao|\\bnao cumprimento de citacao|\\bnao (?:foi |fora )?citad[oa]\\b|\\bmandado de citacao .{0,40}\\bnao (?:cumprid|entregue)",
         "em": [
           "movimentos"
         ]
       },
       {
         "indicador": "citacao",
-        "valor": "registrada",
-        "padrao": "citac(ao|oes)|citad[oa]\\b|\\bcitar\\b|carta precatoria",
+        "valor": "realizada",
+        "padrao": "\\b(?:confirmad|efetivad|realizad|efetuad|cumprid)a a citacao\\b|\\bcitacao (?:eletronica |postal |pessoal |por edital )?(?:confirmad|efetivad|realizad|efetuad|cumprid|lid|positiv)|\\bleitura d[ea] citacao (?:realizada|confirmada|efetuada)|\\bcitacao (?:em secretaria|por comparecimento espontaneo)|\\bcomparecimento espontaneo d[oa]s? (?:re|reu|reus|requerid|executad|demandad)|^citad[oa](?:\\(a\\))? |\\b(?:reu|re|requerid[oa]|executad[oa]|demandad[oa]) (?:foi )?(?:devidamente |regularmente )?citad[oa]\\b|\\bmandado de citacao .{0,40}\\bcumprido\\b",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "citacao",
+        "valor": "realizada",
+        "padrao": "\\bentregue \\(e-?carta\\)|\\baviso de recebimento .{0,30}\\bentregue\\b",
+        "em": [
+          "movimentos"
+        ],
+        "ignorar": "\\bnao entregue\\b",
+        "apos": {
+          "padrao": "\\bexpedicao de aviso de recebimento\\b",
+          "documento": "^citacao$"
+        }
+      },
+      {
+        "indicador": "citacao",
+        "valor": "ordenada",
+        "padrao": "\\bcitac(?:ao|oes)\\b|\\bcitad[oa]s?\\b|\\bcitar\\b|\\bcitem?-se\\b|\\bcarta precatoria\\b",
         "em": [
           "movimentos"
         ]
@@ -199,6 +235,7 @@
       {
         "indicador": "contestacao",
         "padrao": "contestac(ao|oes)|peticao de defesa|excecao de pre.?executividade|embargos (a|de) (execucao|monitoria)|reconvencao",
+        "ignorar": "\\b(?:prazo|sem|ausencia de|falta de|apresentar|oferecer|aguard\\w+|certid\\w+ de nao|para) (?:de |d[ao] |para |a |apresentacao d[ae] |oferecimento d[ae] |apresentar |oferecer )?contestac|\\bnao (?:apresent|oferec|houve)\\w* (?:a )?contestac",
         "em": [
           "movimentos"
         ]

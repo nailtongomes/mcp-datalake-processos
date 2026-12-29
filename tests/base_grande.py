@@ -24,8 +24,8 @@ from typing import Any
 
 import httpx
 
+from datalake.acentos import sem_acento
 from datalake.compactado import abrir, compactar
-from datalake.consolidacao import sem_acento
 
 from .carteira_sintetica import (
     PERFIS,

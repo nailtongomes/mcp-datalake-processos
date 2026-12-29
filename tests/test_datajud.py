@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import FIXTURES, Cliente
+from .conftest import FIXTURES, Cliente, cabecalho
 
 NUMERO = "1000003-05.2020.8.20.0001"
 RESPOSTA = json.loads((FIXTURES / "datajud_json/caso_dois_graus.json").read_text(encoding="utf-8"))
@@ -132,3 +132,61 @@ def test_sigilo_vira_segredo_de_justica(cliente: Cliente) -> None:
     cliente.enviar(CHAVE, sigiloso)
     cliente.processar()
     assert _nota(cliente)["consolidado"]["campos"]["segredo_justica"]["valor"] is True
+
+
+# --- Abaixo de toda fonte, e com o nome certo (D-313) -------------------------------------------
+
+
+def test_fonte_que_ninguem_listou_vence_o_datajud(cliente: Cliente) -> None:
+    """Uma fonte nova, fora da ordem do pacote, ainda sabe mais que o DataJud."""
+    cliente.enviar(CHAVE, RESPOSTA)
+    cliente.processar()
+    assert _nota(cliente)["consolidado"]["campos"]["classe"]["valor"] == "Recurso Inominado Cível"
+    cliente.enviar(f"fonte-nova:{NUMERO}:captura", {**JUSBR, "grau": "G1"})
+    cliente.processar()
+    c = _nota(cliente)["consolidado"]
+    esperado = {
+        "classe": "Procedimento Comum Cível",
+        "orgao_julgador": "1ª Vara Cível de Natal",
+        "grau": "G1",
+    }
+    assert {k: (c["campos"][k]["valor"], c["campos"][k]["fonte"]) for k in esperado} == {
+        k: (v, "fonte-nova") for k, v in esperado.items()
+    }
+
+
+def test_o_coletor_do_datajud_e_o_ultimo_da_fila(cliente: Cliente) -> None:
+    ficha = {
+        "codigo": "print(1)\n",
+        "descricao": "API privada de exemplo",
+        "acesso": "privada",
+        "fonte": "z-api",
+        "pecas": ["movimentos"],
+        "comando": "uv run z_api.py {numero}",
+    }
+    r = cliente.http.put("/v1/coletores/z_api", json=ficha, headers=cabecalho("curador"))
+    assert r.status_code == 200, r.text
+    _pedir(cliente, "movimentos")
+    [grupo] = cliente.get("/v1/pedidos/a-capturar", "robo").json()["grupos"]
+    assert grupo["coletor"]["nome"] == "z_api"
+
+
+@pytest.mark.parametrize(
+    ("codigo", "nome", "esperado"),
+    [
+        (785, "Antecipação de Tutela", "indeferida"),
+        (332, "Antecipação de tutela", "deferida"),
+        (None, "Mero expediente", None),
+    ],
+)
+def test_nome_do_andamento_diz_o_que_o_codigo_diz(
+    cliente: Cliente, codigo: int | None, nome: str, esperado: str | None
+) -> None:
+    corpo = copy.deepcopy(RESPOSTA)
+    fonte = corpo["hits"][0]["_source"]
+    fonte["movimentos"] = [{"codigo": codigo, "nome": nome, "dataHora": "2026-03-01T10:00:00.000Z"}]
+    corpo["hits"] = corpo["hits"][:1]
+    cliente.enviar(CHAVE, corpo)
+    cliente.processar()
+    liminar = _nota(cliente)["consolidado"]["indicadores"].get("liminar")
+    assert (liminar or {}).get("valor") == esperado

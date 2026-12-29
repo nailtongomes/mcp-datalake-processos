@@ -1,0 +1,120 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "fonte": "datajud",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Procedimento do Juizado Especial Cível",
+        "classe_codigo": "436",
+        "orgao_julgador": "1ª VARA CÍVEL DE EXEMPLO",
+        "assuntos": [
+          "Prestação de Serviços"
+        ],
+        "grau": "JE",
+        "data_distribuicao": "2024-01-15",
+        "consultado_em": "2025-03-10T10:00:00"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "fonte": "datajud",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "m46bc2630459b55bb",
+            "data_hora": "2024-01-15T10:15:00",
+            "descricao": "Distribuição (sorteio)",
+            "grau": "JE"
+          },
+          {
+            "id": "mda345ec1e2605079",
+            "data_hora": "2024-01-16T09:00:00",
+            "descricao": "Não concedida a antecipação de tutela",
+            "grau": "JE"
+          },
+          {
+            "id": "mf72ee470934ed208",
+            "data_hora": "2024-01-16T09:00:00",
+            "descricao": "Concedida a gratuidade da justiça",
+            "grau": "JE"
+          },
+          {
+            "id": "m942ec929402e64e7",
+            "data_hora": "2024-01-20T09:00:00",
+            "descricao": "Determinada a citação",
+            "grau": "JE"
+          },
+          {
+            "id": "m9b258d72bf964b87",
+            "data_hora": "2024-01-21T09:00:00",
+            "descricao": "Expedida/certificada a citação eletrônica",
+            "grau": "JE"
+          },
+          {
+            "id": "mb3192c73eb08ff0f",
+            "data_hora": "2024-02-01T09:00:00",
+            "descricao": "Ausência de confirmação de citação eletrônica",
+            "grau": "JE"
+          },
+          {
+            "id": "m8fd603ab4f8547e4",
+            "data_hora": "2024-02-20T09:00:00",
+            "descricao": "Mandado devolvido (não entregue ao destinatário)",
+            "grau": "JE"
+          },
+          {
+            "id": "m566395783d150bce",
+            "data_hora": "2024-03-01T09:00:00",
+            "descricao": "Confirmada a citação eletrônica",
+            "grau": "JE"
+          },
+          {
+            "id": "md7feb6a62ebff37c",
+            "data_hora": "2024-03-02T09:00:00",
+            "descricao": "Confirmada a intimação eletrônica",
+            "grau": "JE"
+          },
+          {
+            "id": "m4f3acdc874db7b3e",
+            "data_hora": "2024-03-20T00:10:00",
+            "descricao": "Decurso de Prazo",
+            "grau": "JE"
+          },
+          {
+            "id": "m77d9643df4004c1d",
+            "data_hora": "2024-03-21T09:00:00",
+            "descricao": "Conclusão para julgamento",
+            "grau": "JE"
+          },
+          {
+            "id": "m987b6fd70e3dd24a",
+            "data_hora": "2024-03-22T09:00:00",
+            "descricao": "Cancelada a conclusão",
+            "grau": "JE"
+          },
+          {
+            "id": "m4df76c8cde16ad5c",
+            "data_hora": "2024-03-25T09:00:00",
+            "descricao": "Conclusão para julgamento",
+            "grau": "JE"
+          },
+          {
+            "id": "m0010f69fcf5fbb6f",
+            "data_hora": "2024-04-10T09:00:00",
+            "descricao": "Procedência em Parte",
+            "grau": "JE"
+          },
+          {
+            "id": "m64343edf1de9aa1a",
+            "data_hora": "2024-04-11T09:00:00",
+            "descricao": "Movimento 99999 da tabela do CNJ (sem nome na origem)",
+            "grau": "JE"
+          }
+        ]
+      }
+    }
+  ]
+}

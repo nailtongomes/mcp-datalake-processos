@@ -206,7 +206,7 @@ def test_regra_invalida_e_recusada(regra: dict[str, object]) -> None:
 
 
 def test_schema_com_regra_invalida_nao_carrega(cliente: Cliente, pacote: Path) -> None:
-    caminho = pacote / "schemas" / "capa.v4.json"
+    caminho = pacote / "schemas" / "capa.v5.json"
     doc = json.loads(caminho.read_text(encoding="utf-8"))
     doc["x-plausivel"]["valor_causa"] = {"numero": "muito"}
     caminho.write_text(json.dumps(doc), encoding="utf-8")
@@ -362,7 +362,7 @@ def test_reanalise_nao_mexe_em_chave_sem_corpo_e_sugere_recaptura(
 def test_reanalise_descarta_captura_que_agora_e_lixo(cliente: Cliente, pacote: Path) -> None:
     """Regra nova de plausibilidade: a captura ruim antiga sai da ficha na reanálise."""
     _script(pacote, 1, corrigido=True)
-    caminho = pacote / "schemas" / "capa.v4.json"
+    caminho = pacote / "schemas" / "capa.v5.json"
     original = caminho.read_text(encoding="utf-8")
     sem_regra = json.loads(original)
     del sem_regra["x-plausivel"]["partes[].nome"]

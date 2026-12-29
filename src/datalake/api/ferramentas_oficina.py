@@ -27,6 +27,9 @@ class Regra(BaseModel):
     em: list[str] | None = Field(default=None, description="movimentos, publicacoes")
     trecho: Literal["dispositivo"] | None = Field(default=None, description="só onde decide")
     ignorar_tipo: str | None = Field(default=None, description="tipo de documento em que não vale")
+    apos: dict[str, str] | None = Field(
+        default=None, description="{padrao, documento}: só depois desse andamento"
+    )
 
 
 class Captura(BaseModel):
@@ -298,7 +301,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if r.status_code != 200:
             return erro(r)
         d = r.json()
-        fim = "" if d["situacao"] == "aprovado" else " Em rascunho: falta o curador aprovar."
+        fim = (
+            ""
+            if d["situacao"] == "aprovado"
+            else " Em rascunho: falta o curador aprovar. Enquanto isso, você já pode usá-la na sua "
+            f"máquina: datalake.py coletar {d['nome']}@{d['versao']} NUMERO --enviar. O que ela "
+            "trouxer mostra ao curador se está melhor."
+        )
         if d["status"] == "sem_mudanca":
             texto = f"{d['nome']} v{d['versao']} já estava salvo assim.{fim}"
         else:

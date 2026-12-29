@@ -15,7 +15,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from . import classificacao
-from .consolidacao import _sem_acento, sem_acento
+from .acentos import com_posicoes, sem_acento
 from .entender import dinheiro
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ class Texto:
     @property
     def forma(self) -> tuple[str, Sequence[int]]:
         if self._forma is None:
-            self._forma = _sem_acento(self.original)
+            self._forma = com_posicoes(self.original)
         return self._forma
 
     def trecho(self, ini: int, fim: int) -> dict[str, Any]:

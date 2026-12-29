@@ -1,0 +1,84 @@
+# Consultar as fontes e enviar ao Datalake
+
+O Datalake guarda os scripts que sabem consultar cada fonte: DataJud, DJEN e as suas, como a API do CNJ e a do Jus.br. Ele não os executa: rodam numa máquina
+sua, com as suas credenciais. Os da API privada ficam só no seu banco, e quem não é da equipe não vê nem que existem.
+
+## Um job com as fontes escolhidas
+
+Não há nada para instalar além do [uv](https://docs.astral.sh/uv/). O programa vem pela URL do seu Datalake, e baixa de lá os scripts **em uso**. Melhorou um script e aprovou? O job da próxima noite já roda o novo.
+
+Copie [`coleta.env.exemplo`](coleta.env.exemplo) para `coleta.env` e preencha.
+
+Veja o que ele faria, sem consultar nada:
+
+```bash
+uv run --env-file coleta.env https://SEU-DATALAKE/captura.py consultar --conferir
+```
+
+Rode:
+
+```bash
+uv run --env-file coleta.env https://SEU-DATALAKE/captura.py consultar
+```
+
+| Variável | O que diz |
+|---|---|
+| `DATALAKE_URL`, `DATALAKE_TOKEN` | o endereço e o token. Basta o papel `robo`, ou um agente com a permissão de atender pedidos |
+| `DATALAKE_FONTES` | os coletores, na ordem: `djen,apicnj,jusbr,datajud`. Vazio: todos os que consultam por número |
+| `DATALAKE_PROCESSOS` | os números, ou o caminho de um arquivo com eles |
+| `DATALAKE_ETIQUETA` | em vez dos números, os processos desta etiqueta |
+| `DATALAKE_DIAS` | da etiqueta, só o que não foi visto nestes dias |
+| as da sua API | as que o script lê. Sem nenhuma delas, a fonte fica de fora, com aviso |
+
+O que esperar:
+
+- **Um por um.** Cada processo passa em cada fonte, e o que chega é entregue antes da consulta seguinte. Se cair no meio, o que já veio está no Datalake.
+- **Rodar de novo é seguro.** A mesma consulta nas 12 horas seguintes sai do disco (`capturas/`), e captura igual não duplica. Para consultar outra vez, `--novo`.
+- **Fonte fora do ar** descansa depois de 3 falhas seguidas, e as outras continuam. O comando termina com erro, para o agendador avisar.
+- **Ritmo:** até 60 consultas por minuto em cada fonte. Mude com `--por-minuto`.
+
+Todo dia, às 2h17, no `crontab`:
+
+```text
+17 2 * * * cd /opt/coleta && uv run --env-file coleta.env https://SEU-DATALAKE/captura.py consultar >> coleta.log 2>&1
+```
+
+Ou num contêiner, com [`compose.yaml`](compose.yaml), que repete a cada 24 horas:
+
+```bash
+docker compose up -d
+```
+
+O DJEN só responde a acesso a partir do Brasil.
+
+## Pedir à sua IA um script melhor
+
+Ligue a IA ao MCP do Datalake com um acesso que tenha a permissão de propor. Um pedido que funciona:
+
+> Pegue no Datalake o coletor `apicnj`, rode com este processo e veja o que a API devolve e o script não traz. Melhore, teste e devolva com `salvar_coletor`, com a saída em `amostra`.
+
+O caminho dela:
+
+1. `coletores(nome="apicnj")` traz o código em uso, as versões e o roteiro. Para uma API nova, começa de `modelo_privado`.
+2. Ela roda na sua máquina, e a credencial vem do ambiente. Código com senha dentro é recusado.
+3. `salvar_coletor` guarda a versão nova como rascunho.
+4. Ela já pode usar o rascunho, dizendo a versão. Os outros robôs seguem na versão aprovada:
+
+```bash
+uv run .datalake/datalake.py coletar apicnj@4 0801234-12.2024.8.20.0001 --enviar
+```
+
+5. Em **Scripts > Coletores**, você vê o que mudou no código e quantas capturas daquela versão o Datalake entendeu. Aprova ou recusa. As cinco últimas ficam
+   guardadas, para voltar.
+
+A aprovação existe porque o script roda ao lado das suas credenciais, inclusive no job da noite.
+
+## O que um coletor precisa fazer
+
+Receber números de processo e escrever uma linha em JSON por captura:
+
+```json
+{"fonte": "apicnj", "entidade": "0801234-12.2024.8.20.0001", "tipo": "captura", "conteudo": {}}
+```
+
+Em `conteudo` vai a resposta como veio: quem a entende é o parser. No Datalake, o campo **comando** diz como rodar: `uv run apicnj.py {numero}`, ou `{numeros}` para vários de uma vez.

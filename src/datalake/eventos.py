@@ -179,6 +179,7 @@ async def pessoas_do_processo(conn: AsyncConnection, entidade: str) -> set[tuple
             vinculos.c.entidade == entidade,
             vinculos.c.chave.is_not(None),
             vinculos.c.papel != "busca",
+            vinculos.c.chave.not_like("adv:%"),  # o código do CPF liga, e não é notícia (D-315)
         )
     )
     return {(r.chave, r.papel) for r in linhas}

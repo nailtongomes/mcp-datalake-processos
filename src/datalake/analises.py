@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import difflib
 import io
+import itertools
 import json
 import re
 import time
@@ -28,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
 from . import entender, faltas, inicial, volta
+from .acentos import sem_acento
 from .biblioteca import Biblioteca
 from .chaves import (
     CNJ_FORMATADO,
@@ -46,10 +48,11 @@ from .conhecimento import (
     separar_etiquetas,
     ve_tudo,
 )
-from .consolidacao import comparavel, normalizar, sem_acento
+from .consolidacao import comparavel, normalizar
 from .db import Database
 from .leitura import ultimas_capturas
-from .pessoas import POLOS, entidades_com
+from .magistrados import SENTENCA
+from .pessoas import POLOS, advogados_do_polo, entidades_com
 from .schema import (
     CAPTURA_PARCIAL,
     COM_CONFLITO,
@@ -224,7 +227,9 @@ class Filtro:
             consulta = consulta.where(so_os(CAPTURA_PARCIAL))
         for chave in self.chaves_pessoa():
             consulta = consulta.where(
-                entidades.c.entidade.in_(entidades_com(chave=chave, polo=self.polo))
+                entidades.c.entidade.in_(
+                    entidades_com(chave=chave, polo=self.polo, cliente=cliente)
+                )
             )
         consulta = self._recortes(consulta)
         if cliente is not None and not ve_tudo(cliente):
@@ -483,6 +488,7 @@ _FIXAS = (
     "fontes",
     "etiquetas",
     "etiqueta",  # ao contar, cada etiqueta do processo (D-126)
+    "advogado_ativo",  # ao contar, cada advogado do autor (D-315)
 )
 _SUFIXOS = ("_data", "_evidencia", "_ocorrencias", "_alvos", "_parte", "_montante")
 _CAMPOS_PADRAO = (
@@ -522,7 +528,8 @@ class Colunas:
         }
         self.com_alvo = {r.indicador for r in regras if "alvo" in r.padrao.groupindex}
         self.campos = {c for s in bib.schemas.values() for c in s.campos} | {
-            t.campo for t in bib.transicoes
+            *(t.campo for t in bib.transicoes),
+            SENTENCA,
         }
         self.listas = {"marcos"} | {n for s in bib.schemas.values() for n in s.listas}
         self.parte = None
@@ -572,7 +579,13 @@ class Colunas:
     def _casa(self, nome: Any) -> bool:
         return bool(self.parte and nome and self.parte.search(normalizar(str(nome))))
 
-    def linha(self, entidade: str, res: dict[str, Any], rotulos: list[str]) -> dict[str, Any]:
+    def linha(
+        self,
+        entidade: str,
+        res: dict[str, Any],
+        rotulos: list[str],
+        advogados: Iterable[str] = (),
+    ) -> dict[str, Any]:
         campos = res.get("campos", {})
         partes = res.get("partes", [])
         inds = res.get("indicadores", {})
@@ -616,6 +629,8 @@ class Colunas:
                 v = "; ".join(res.get("fontes", []))
             elif nome in ("etiquetas", "etiqueta"):
                 v = "; ".join(rotulos)
+            elif nome == "advogado_ativo":
+                v = "; ".join(advogados)
             elif nome in self.indicadores:
                 info = inds.get(nome)
                 booleano = nome in self.booleanos
@@ -696,12 +711,20 @@ async def linhas(
 
         async def ler(conn: AsyncConnection, consulta: Select[Any] = consulta) -> Any:
             lote = (await conn.execute(consulta)).all()
-            rotulos = await _rotulos(conn, [r.entidade for r in lote], cliente)
-            return lote, rotulos
+            nomes = [r.entidade for r in lote]
+            advogados = (
+                await advogados_do_polo(conn, nomes, "ativo", cliente)
+                if "advogado_ativo" in colunas.nomes
+                else {}
+            )
+            return lote, await _rotulos(conn, nomes, cliente), advogados
 
-        lote, rotulos = await db.num_passo(ler)
+        lote, rotulos, advogados = await db.num_passo(ler)
         for r in lote:
-            yield colunas.linha(r.entidade, r.resumo or {}, rotulos.get(r.entidade, []))
+            nome = r.entidade
+            yield colunas.linha(
+                nome, r.resumo or {}, rotulos.get(nome, []), advogados.get(nome, ())
+            )
         entregues += len(lote)
         if len(lote) < tamanho:
             return
@@ -832,13 +855,17 @@ async def contar_sql(
     return [grupos[k] for k in ordem]
 
 
+_VARIOS = ("etiqueta", "advogado_ativo")
+
+
 def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, Any]]:
     """Contagem agrupada (e soma do valor da causa), maior grupo primeiro."""
     grupos: dict[tuple[Any, ...], dict[str, Any]] = {}
     for item in itens:
-        rotulos = str(item.get("etiqueta") or "").split("; ") if "etiqueta" in por else [""]
-        for rotulo in rotulos:
-            chave = tuple(rotulo if p == "etiqueta" else _celula(item.get(p), ",") for p in por)
+        # Etiqueta e advogado: um processo com dois conta nos dois grupos.
+        varios = [[(p, x) for x in str(item.get(p) or "").split("; ")] for p in _VARIOS if p in por]
+        for escolha in map(dict, itertools.product(*varios)):
+            chave = tuple(escolha[p] if p in escolha else _celula(item.get(p), ",") for p in por)
             g = grupos.setdefault(chave, {**dict(zip(por, chave, strict=True)), "entidades": 0})
             g["entidades"] += 1
             valor = item.get("valor_causa")

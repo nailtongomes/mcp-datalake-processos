@@ -12,8 +12,9 @@ import time
 from dataclasses import replace
 from typing import Any
 
+from .acentos import sem_acento
 from .biblioteca import trocar_regras
-from .consolidacao import indicadores_de, normalizar, sem_acento
+from .consolidacao import indicadores_de, normalizar
 
 _MOSTRAR = ("valor", "data", "evidencia", "lista", "montante", "alvo")
 
@@ -129,4 +130,11 @@ def sem_regra(
 
 
 def _so(cfg: Any, indicador: str) -> Any:
-    return replace(cfg, regras=tuple(r for r in cfg.regras if r.indicador == indicador))
+    """As regras do indicador e as dos que servem de prova para ele (D-314)."""
+    c = cfg.conclui.get(indicador)
+    servem = {indicador, *(n for n, _ in (c.de if c else ()))}
+    return replace(
+        cfg,
+        regras=tuple(r for r in cfg.regras if r.indicador in servem),
+        conclui={indicador: c} if c else {},
+    )

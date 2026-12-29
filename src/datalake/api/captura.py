@@ -9,6 +9,17 @@
     uv run .datalake/datalake.py capturar --repetir 60    # de novo a cada 60 minutos
     uv run .datalake/datalake.py coletar djen --oab RN1234 --desde 2026-01-01   # uma consulta
     uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
+    uv run .datalake/datalake.py consultar                # as fontes escolhidas, uma a uma
+
+``consultar`` serve para um job, sem pasta ligada nem nada instalado além do uv. O que fazer vem
+do ambiente: DATALAKE_FONTES (coletores, na ordem: ``djen,apicnj``; vazio são todos),
+DATALAKE_PROCESSOS (números ou um arquivo com eles) ou DATALAKE_ETIQUETA (os processos dela), e
+DATALAKE_DIAS: da etiqueta, só o que não foi visto nestes dias.
+
+    uv run https://SEU-DATALAKE/captura.py consultar --conferir   # o que faria, sem consultar
+    uv run https://SEU-DATALAKE/captura.py consultar
+
+Para testar um rascunho antes de o curador aprovar, diga a versão: ``coletar apicnj@4 NUMERO``.
 
 No Jupyter, na pasta ligada:
 
@@ -62,6 +73,7 @@ VALIDADE = 12 * 3_600  # no Jupyter, a mesma consulta reaproveita o que está no
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
 TEXTO_MAX = 3_000_000  # caracteres por PDF: o corpo que o serviço aceita
 BUSCAS = ("oab", "nome", "cpf", "cnpj")
+DESISTIR = 3  # falhas seguidas de uma fonte: ela descansa até a próxima rodada
 IMAGEM = 25  # menos letras que isto por página, em média: é digitalizado
 
 Item = dict[str, Any]
@@ -624,7 +636,7 @@ def _numeros(texto: str) -> list[str]:
     return list(dict.fromkeys(n for m in CNJ.finditer(texto) if (n := _valido(m))))
 
 
-# --- Jupyter --------------------------------------------------------------------------------
+# --- Uma consulta ---------------------------------------------------------------------------
 
 
 def _preencher(modelo: str, valores: dict[str, str | None]) -> list[str]:
@@ -661,6 +673,36 @@ def _comandos(
     return [_preencher(modelo, {"numero": n}) for n in numeros]
 
 
+def _preparar_coletor(servico: Servico, pasta: Path, nome: str) -> dict[str, Any]:
+    """O coletor em uso, ou ``nome@versao``, com o script já no disco."""
+    puro, _, versao = nome.partition("@")
+    if versao and not versao.isdigit():
+        raise Parar(f"{nome}: a versão é um número, como em {puro}@4")
+    rota = f"/v1/coletores/{quote(puro, safe='')}"
+    c: dict[str, Any] = servico.ler(rota, **({"versao": int(versao)} if versao else {}))
+    if c["situacao"] == "rascunho":
+        avisar(f"{puro} v{c['versao']} é rascunho: ninguém o reviu, e ele roda com o seu ambiente")
+    return {**c, "script": _baixar_script(servico, pasta, c)}
+
+
+def _consultar(
+    c: dict[str, Any], partes: list[str], ritmo: Ritmo, *, pesa: int, novo: bool, pasta: Path
+) -> tuple[list[Item], str | None]:
+    """Uma linha de comando. A mesma, nas 12 horas seguintes, sai do disco."""
+    resumo = hashlib.sha256(json.dumps([c["nome"], c["versao"], partes]).encode()).hexdigest()[:16]
+    guardado = pasta / "notebook" / f"{c['nome']}-{resumo}.json"
+    if not novo and guardado.exists() and time.time() - guardado.stat().st_mtime < VALIDADE:
+        return json.loads(guardado.read_text(encoding="utf-8")), None
+    argumentos = _argumentos(shlex.join(partes), c, c["script"])
+    if argumentos is None:
+        raise Parar(f"não sei rodar: {shlex.join(partes)}")
+    ritmo.esperar(c["nome"], pesa)
+    itens, erro = _rodar(argumentos, c)
+    if erro is None:
+        _gravar(guardado, itens)
+    return itens, erro
+
+
 def _coletar(
     nome: str,
     numeros: Iterable[str] | str | None = None,
@@ -682,23 +724,12 @@ def _coletar(
     lista = _numeros(" ".join([numeros] if isinstance(numeros, str) else numeros or []))
     if numeros is not None and not lista:
         raise ValueError("nenhum número de processo válido")
-    c = servico.ler(f"/v1/coletores/{quote(nome, safe='')}")
-    script = _baixar_script(servico, pasta, c)
+    c = _preparar_coletor(servico, pasta, nome)
     ritmo = Ritmo(por_minuto)
 
     def fazer(partes: list[str]) -> tuple[list[Item], str | None]:
-        resumo = hashlib.sha256(json.dumps([nome, c["versao"], partes]).encode()).hexdigest()[:16]
-        guardado = pasta / "notebook" / f"{nome}-{resumo}.json"
-        if not novo and guardado.exists() and time.time() - guardado.stat().st_mtime < VALIDADE:
-            return json.loads(guardado.read_text(encoding="utf-8")), None
-        argumentos = _argumentos(shlex.join(partes), c, script)
-        if argumentos is None:
-            raise Parar(f"não sei rodar: {shlex.join(partes)}")
-        ritmo.esperar(nome, sum(n in lista for n in partes) or 1)
-        itens, erro = _rodar(argumentos, c)
-        if erro is None:
-            _gravar(guardado, itens)
-        return itens, erro
+        pesa = sum(n in lista for n in partes) or 1
+        return _consultar(c, partes, ritmo, pesa=pesa, novo=novo, pasta=pasta)
 
     todos: list[Item] = []
     with ThreadPoolExecutor(max_workers=paralelo) as fila:
@@ -711,14 +742,117 @@ def _coletar(
     return todos
 
 
+# --- Consultar as fontes escolhidas ---------------------------------------------------------
+
+
+def _por_numero(c: dict[str, Any]) -> bool:
+    modelo = c.get("comando") or ""
+    return "{numero" in modelo and "{alvo}" not in modelo
+
+
+def _fontes(servico: Servico, ditas: str) -> list[dict[str, Any]]:
+    """Os coletores escolhidos, na ordem. A API privada sem credencial no ambiente fica de fora."""
+    todos = {c["nome"]: c for c in servico.ler("/v1/coletores")["coletores"]}
+    nomes = [n for n in re.split(r"[\s,;]+", ditas) if n]
+    if desconhecidas := [n for n in nomes if n.partition("@")[0] not in todos]:
+        servem = ", ".join(n for n, c in todos.items() if _por_numero(c))
+        raise Parar(f"não há coletor {', '.join(desconhecidas)}. Os que servem: {servem}")
+    escolhidas = []
+    for nome in nomes or [n for n, c in todos.items() if _por_numero(c)]:
+        c = todos[nome.partition("@")[0]]
+        if not _por_numero(c) and "@" not in nome:
+            avisar(f"{nome}: fica de fora, não diz como consultar por número (campo comando)")
+            continue
+        faltam = [v for v in c["variaveis"] if not os.environ.get(v)]
+        if c["acesso"] == "privada" and faltam and len(faltam) == len(c["variaveis"]):
+            avisar(f"{nome}: fica de fora, falta no ambiente {', '.join(faltam)}")
+            continue
+        escolhidas.append({**c, "pedido": nome})
+    if not escolhidas:
+        raise Parar("nenhuma fonte para consultar")
+    return escolhidas
+
+
+def _processos(servico: Servico, ditos: str, etiqueta: str, dias: int) -> list[str]:
+    if ditos:
+        nomeia = len(ditos) < 500 and "\n" not in ditos and Path(ditos).is_file()
+        texto = Path(ditos).read_text(encoding="utf-8-sig") if nomeia else ditos
+        if not (numeros := _numeros(texto)):
+            raise Parar("DATALAKE_PROCESSOS não tem número de processo válido, nem é um arquivo")
+        return numeros
+    if not etiqueta:
+        raise Parar(
+            "diga os processos: DATALAKE_PROCESSOS (números ou arquivo) ou DATALAKE_ETIQUETA"
+        )
+    rota = f"/v1/listas/{quote(etiqueta, safe='')}/consultar"
+    d = servico.ler(rota, dias=dias, formato="json")
+    avisar(f"{etiqueta}: {d['a_consultar']} de {d['total']} para consultar")
+    return [n for i in d["entidades"] for n in _numeros(i["entidade"])]
+
+
+def consultar(
+    servico: Servico,
+    *,
+    fontes: str = "",
+    processos: str = "",
+    etiqueta: str = "",
+    dias: int = 0,
+    conferir: bool = False,
+    por_minuto: int = 60,
+    novo: bool = False,
+    pasta: Path = PASTA,
+) -> int:
+    """Cada processo em cada fonte, um por vez. O que chega é entregue antes da consulta seguinte:
+    se cair no meio, o que já veio está no Datalake."""
+    escolhidas = _fontes(servico, fontes)
+    numeros = _processos(servico, processos, etiqueta, dias)
+    avisar(f"{len(numeros)} processo(s) em {len(escolhidas)} fonte(s)")
+    if conferir:
+        for c in escolhidas:
+            print(f"{c['pedido']} ({c['acesso']}): {c['comando']}")
+        return 0
+    _preparar(pasta)
+    prontas = [_preparar_coletor(servico, pasta, c["pedido"]) for c in escolhidas]
+    _entregar_pendentes(servico, pasta)
+    ritmo, falhas, total = Ritmo(por_minuto), Counter[str](), Counter[str]()
+    for i, numero in enumerate(numeros, 1):
+        resumo = []
+        for c in prontas:
+            nome = c["nome"]
+            if falhas[nome] >= DESISTIR:
+                continue
+            itens: list[Item] = []
+            for partes in _comandos(c, [numero], {}, None):
+                novos, erro = _consultar(c, partes, ritmo, pesa=1, novo=novo, pasta=pasta)
+                itens += novos
+                falhas[nome] = falhas[nome] + 1 if erro else 0
+                if erro:
+                    total["falhas"] += 1
+                    avisar(f"  {numero}, {nome}: {erro}")
+                    if falhas[nome] == DESISTIR:
+                        avisar(f"  {nome}: {DESISTIR} falhas seguidas, fica para a próxima rodada")
+            if itens:
+                total += _entregar_arquivo(servico, pasta, _guardar(pasta, itens, nome))
+            resumo.append(f"{nome} {len(itens)}")
+        avisar(f"{i}/{len(numeros)} {numero}: {', '.join(resumo) or 'nenhuma fonte respondendo'}")
+        if all(falhas[c["nome"]] >= DESISTIR for c in prontas):
+            break
+    avisar("; ".join(f"{k}: {v}" for k, v in sorted(total.items())) or "nada veio")
+    return int(bool(total["falhas"]))
+
+
+# --- Jupyter --------------------------------------------------------------------------------
+
+
 def coletar(nome: str, numeros: Iterable[str] | str | None = None, **opcoes: Any) -> Any:
     """Roda um coletor do Datalake aqui e devolve um DataFrame, uma linha por captura.
 
     ``numeros``, ou uma busca: ``oab="RN1234"``, ``nome="..."``, ``cpf=...``, ``cnpj=...``, com
-    ``desde="2026-01-01"``. Nada é enviado sem ``enviar=True`` (ou ``entregar(df)`` depois). O
-    resultado fica no disco: repetir a mesma consulta nas 12 horas seguintes não consulta a fonte
-    outra vez, a não ser com ``novo=True``. ``paralelo=3`` e ``por_minuto=60`` são o ritmo. Uma
-    publicação do DJEN por linha: ``pd.json_normalize(df.conteudo.str["items"].explode())``.
+    ``desde="2026-01-01"``. ``"apicnj@4"`` roda aquela versão, até um rascunho. Nada é enviado sem
+    ``enviar=True`` (ou ``entregar(df)`` depois). O resultado fica no disco: repetir a mesma
+    consulta nas 12 horas seguintes não consulta a fonte outra vez, a não ser com ``novo=True``.
+    ``paralelo=3`` e ``por_minuto=60`` são o ritmo. Uma publicação do DJEN por linha:
+    ``pd.json_normalize(df.conteudo.str["items"].explode())``.
     """
     return _tabela(_coletar(nome, numeros, **opcoes))
 
@@ -749,6 +883,14 @@ def entregar(dados: Any, *, pasta: Path = PASTA, servico: Servico | None = None)
 # --- Linha de comando -----------------------------------------------------------------------
 
 
+NO_AMBIENTE = {
+    "fontes": "coletores, na ordem, separados por vírgula",
+    "processos": "números, ou um arquivo com eles",
+    "etiqueta": "os processos dela",
+    "dias": "da etiqueta, só o que não foi visto nestes dias",
+}
+
+
 def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
     parser.add_argument("--url", help="padrão: DATALAKE_URL")
     parser.add_argument("--pasta", type=Path, default=PASTA, help="onde guardar (capturas)")
@@ -762,23 +904,29 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
         parser.add_argument("--enviar", action="store_true", help="grava; sem isto, só mostra")
         return
     parser.add_argument("--conferir", action="store_true", help="só mostra o que faria")
-    parser.add_argument("--paralelo", type=int, default=3, choices=range(1, 17), metavar="1-16")
     parser.add_argument("--por-minuto", type=int, default=60, help="por fonte; 0: sem limite")
+    parser.add_argument("--repetir", type=int, metavar="MINUTOS", help="de novo a cada N minutos")
+    if acao == "consultar":
+        for nome, diz in NO_AMBIENTE.items():
+            parser.add_argument(f"--{nome}", help=f"{diz}; padrão: DATALAKE_{nome.upper()}")
+        parser.add_argument("--novo", action="store_true", help="consulta mesmo que já esteja aqui")
+        return
+    parser.add_argument("--paralelo", type=int, default=3, choices=range(1, 17), metavar="1-16")
     parser.add_argument("--sistema", help="só os pedidos deste sistema")
     parser.add_argument("--peca", help="só esta peça: movimentos, publicacoes...")
     parser.add_argument("--so", metavar="COLETOR", help="só este script")
     parser.add_argument("--insistir", action="store_true", help="repete o que não deu resultado")
-    parser.add_argument("--repetir", type=int, metavar="MINUTOS", help="de novo a cada N minutos")
 
 
 def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     fazer: Callable[[], int]
+    ditos: dict[str, Any]
     servico = Servico(args.url, http=http)
     if EXECUTOR[0] == "uv" and not getattr(args, "conferir", False) and not shutil.which("uv"):
         raise Parar("não achei o uv: https://docs.astral.sh/uv/getting-started/installation/")
     if "coletor" in args:
-        ditos = ("pasta", "desde", "novo", "enviar", *(b for b in BUSCAS if getattr(args, b)))
-        extra = {k: getattr(args, k) for k in ditos}
+        mais = ("pasta", "desde", "novo", "enviar", *(b for b in BUSCAS if getattr(args, b)))
+        extra = {k: getattr(args, k) for k in mais}
         try:
             itens = _coletar(args.coletor, args.numeros or None, servico=servico, **extra)
         except ValueError as exc:
@@ -787,8 +935,21 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
             print(json.dumps(item, ensure_ascii=False))
         avisar(f"{len(itens)} captura(s)" + ("" if args.enviar else "; para gravar, --enviar"))
         return 0
-    nomes = ("pasta", "paralelo", "por_minuto", "sistema", "peca", "so", "conferir", "insistir")
-    fazer = lambda: capturar(servico, **{k: getattr(args, k) for k in nomes})  # noqa: E731
+    nomes = ["pasta", "por_minuto", "conferir"]
+    if "fontes" in args:
+        ditos = {
+            k: getattr(args, k) or os.environ.get(f"DATALAKE_{k.upper()}", "") for k in NO_AMBIENTE
+        }
+        ditos |= {k: getattr(args, k) for k in nomes} | {"novo": bool(args.novo or args.repetir)}
+        if not str(ditos["dias"] or "0").isdigit():
+            raise Parar("DATALAKE_DIAS é um número de dias")
+        ditos["dias"] = int(ditos["dias"] or 0)
+        fazer = lambda: consultar(servico, **ditos)  # noqa: E731
+    else:
+        ditos = {
+            k: getattr(args, k) for k in (*nomes, "paralelo", "sistema", "peca", "so", "insistir")
+        }
+        fazer = lambda: capturar(servico, **ditos)  # noqa: E731
     if not args.repetir:
         return fazer()
     while True:
@@ -819,6 +980,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     acoes = parser.add_subparsers(dest="acao", required=True)
     opcoes(acoes.add_parser("capturar", help="tudo o que falta (padrão)"), "capturar")
     opcoes(acoes.add_parser("coletar", help="uma consulta em uma fonte"), "coletar")
+    opcoes(acoes.add_parser("consultar", help="cada processo em cada fonte escolhida"), "consultar")
     return rodar(parser.parse_args(argv), http)
 
 

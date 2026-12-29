@@ -147,6 +147,8 @@ def chave_pessoa(texto: str) -> str | None:
     if not valor:
         tipo, valor = "", tipo
     tipo = tipo.lower()
+    if tipo == "adv" and re.fullmatch(r"[0-9a-f]{20}", valor):
+        return f"adv:{valor}"  # advogado sem OAB conhecida, pelo código que a base deu (D-315)
     if tipo in ("", "cpf", "cnpj", "documento") and (doc := documento_forte(valor)):
         return doc if tipo in ("", "documento") or doc.startswith(tipo) else None
     if tipo in ("", "oab") and (oab := normalizar_oab(valor)):

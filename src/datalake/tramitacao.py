@@ -29,12 +29,13 @@ NOMES = {
     "jusbr": "Jus.br (PDPJ)",
     "djen": "DJEN",
     "datajud": "DataJud",
+    "apicnj": "API do CNJ",
     "esaj": "e-SAJ",
     "projudi": "Projudi",
     "portal": "portal próprio",
 }
 APELIDOS = {"pdpj": "jusbr", "cnj": "jusbr", "saj": "esaj", "pjetr": "pje", "comunica": "djen"}
-_JUNTAM = {"jusbr", "djen", "datajud"}  # mostram processos de todos os sistemas
+_JUNTAM = {"jusbr", "djen", "datajud", "apicnj"}  # mostram processos de todos os sistemas
 _SO_AQUI = {"dcp": "DCP", "tucujuris": "Tucujuris", "jpethemis": "JPe Themis"}
 _NO_CATALOGO = {"dcp": "portal"}  # o DCP do TJRJ se consulta pelo portal
 

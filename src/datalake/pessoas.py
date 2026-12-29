@@ -14,23 +14,31 @@ Advogado com inscrição em mais de uma UF é um só (D-109): a ficha já juntou
 índice guarda a suplementar como apelido da principal (``principal``). Qualquer uma acha a mesma
 pessoa, e as listas mostram um registro.
 
+O CPF do advogado serve para ligar, não para mostrar (D-315). Ele nunca vai para cá: vira um código
+(``adv:`` e um resumo com o sal desta base), que é apelido da OAB no processo em que a publicação
+a trouxe. Nos outros processos do mesmo CPF, a OAB acha o advogado pelo código.
+
 Escopo (LGPD): o leitor só vê vínculos de processos da carteira dele. Buscar um CPF com token
 de cliente nunca revela processo de outro cliente, nem que ele existe.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import time
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Select, delete, func, insert, or_, select
+from sqlalchemy import Select, and_, delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .chaves import chave_pessoa, documento_forte, normalizar_oab
 from .conhecimento import entidades_da_visao, ve_tudo
-from .consolidacao import normalizar
-from .schema import entidades, vinculos
+from .consolidacao import Registro, normalizar
+from .db import inserir
+from .schema import entidades, sais, vinculos
 
 POLOS = ("ativo", "passivo", "outros")
 PAPEIS = ("parte", "advogado", "busca")
@@ -42,7 +50,39 @@ def _curto(valor: Any, n: int = 300) -> str | None:
     return texto[:n] or None
 
 
-def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, Any]]:
+def cpf_por_advogado(registros: Iterable[Registro]) -> dict[str, str]:
+    """Nome do advogado -> CPF, pelo que as capas do processo trazem. Dois CPFs com o mesmo nome no
+    mesmo processo: ninguém sabe qual é qual, e o nome fica de fora."""
+    achados: dict[str, set[str]] = {}
+    for r in registros:
+        for p in (r.dados.get("partes") if isinstance(r.dados, dict) else None) or []:
+            for a in (p.get("advogados") if isinstance(p, dict) else None) or []:
+                if isinstance(a, dict) and (cpf := documento_forte(a.get("cpf"))):
+                    achados.setdefault(normalizar(str(a.get("nome") or "")), set()).add(cpf)
+    return {nome: next(iter(cpfs)) for nome, cpfs in achados.items() if nome and len(cpfs) == 1}
+
+
+async def codigos_de_advogado(
+    conn: AsyncConnection, registros: Iterable[Registro]
+) -> dict[str, str]:
+    """Nome -> ``adv:`` mais o código do CPF. O sal nasce no primeiro uso e fica na base."""
+    if not (cpfs := cpf_por_advogado(registros)):
+        return {}
+    ler = select(sais.c.valor).where(sais.c.nome == "advogado")
+    if (sal := await conn.scalar(ler)) is None:
+        novo = inserir(conn, sais).values(nome="advogado", valor=secrets.token_hex(32))
+        await conn.execute(novo.on_conflict_do_nothing())
+        sal = await conn.scalar(ler)
+    chave = str(sal).encode()
+    return {
+        nome: "adv:" + hmac.new(chave, cpf.encode(), hashlib.sha256).hexdigest()[:20]
+        for nome, cpf in cpfs.items()
+    }
+
+
+def vinculos_de(
+    entidade: str, consolidado: dict[str, Any], codigos: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
     """Linhas de ``vinculos`` de um processo, sem repetir (mesma pessoa no mesmo papel)."""
     linhas: dict[tuple[Any, ...], dict[str, Any]] = {}
 
@@ -69,6 +109,8 @@ def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, An
         for a in p.get("advogados") or []:
             validas = map(normalizar_oab, [a.get("oab"), *a.get("oabs", [])])
             chaves: list[str | None] = [f"oab:{o}" for o in dict.fromkeys(validas) if o]
+            if codigo := (codigos or {}).get(normalizar(str(a.get("nome") or ""))):
+                chaves.append(codigo)
             chaves = chaves or [None]
             for inscricao in chaves:
                 acrescentar(
@@ -91,9 +133,17 @@ def vinculos_de(entidade: str, consolidado: dict[str, Any]) -> list[dict[str, An
     return list(linhas.values())
 
 
-async def gravar(conn: AsyncConnection, entidade: str, consolidado: dict[str, Any] | None) -> None:
+async def gravar(
+    conn: AsyncConnection,
+    entidade: str,
+    consolidado: dict[str, Any] | None,
+    registros: Iterable[Registro] = (),
+) -> None:
     await conn.execute(delete(vinculos).where(vinculos.c.entidade == entidade))
-    if consolidado is not None and (linhas := vinculos_de(entidade, consolidado)):
+    if consolidado is None:
+        return
+    codigos = await codigos_de_advogado(conn, registros)
+    if linhas := vinculos_de(entidade, consolidado, codigos):
         await conn.execute(insert(vinculos), linhas)
 
 
@@ -104,11 +154,28 @@ def _no_escopo[S: Select[*tuple[Any, ...]]](consulta: S, cliente: str | None) ->
 
 
 def entidades_com(
-    chave: str | None = None, nome: str | None = None, polo: str | None = None
+    chave: str | None = None,
+    nome: str | None = None,
+    polo: str | None = None,
+    cliente: str | None = None,
 ) -> Select[Any]:
-    """Subconsulta para o filtro da base (``documento``, ``oab``, ``polo``): usa o índice."""
+    """Subconsulta para o filtro da base (``documento``, ``oab``, ``polo``): usa o índice. A OAB
+    acha também os processos do mesmo advogado em que ela não veio (D-315)."""
     consulta = select(vinculos.c.entidade)
-    if chave:
+    if chave and chave.startswith("oab:"):
+        v, o = vinculos.alias("v"), vinculos.alias("o")
+        codigos = (
+            select(v.c.chave)
+            .join(o, and_(o.c.entidade == v.c.entidade, o.c.chave == chave))
+            .where(
+                v.c.principal == func.coalesce(o.c.principal, o.c.chave),
+                v.c.chave.startswith("adv:"),
+            )
+        )
+        if cliente is not None and not ve_tudo(cliente):
+            codigos = codigos.where(o.c.entidade.in_(entidades_da_visao(cliente)))
+        consulta = consulta.where(or_(vinculos.c.chave == chave, vinculos.c.chave.in_(codigos)))
+    elif chave:
         consulta = consulta.where(vinculos.c.chave == chave)
     if nome:
         consulta = consulta.where(vinculos.c.nome_norm == normalizar(nome))
@@ -120,13 +187,14 @@ def entidades_com(
 async def _mesmas(
     conn: AsyncConnection, chaves: Iterable[str], cliente: str | None
 ) -> dict[str, list[str]]:
-    """Para cada OAB, todas as do mesmo advogado, a principal primeiro (D-109).
+    """Para cada OAB, todas as do mesmo advogado, a principal primeiro (D-109), e no fim o código
+    do CPF dele, que acha os processos sem OAB (D-315).
 
     Só vale o que a própria ficha juntou, e só nos processos que ``cliente`` enxerga: a
     ligação feita num processo de outra carteira não aparece aqui. Chave sem par fica de fora."""
     vistas: set[str] = set()
     vizinhas: dict[str, set[str]] = {}
-    novas = {c for c in chaves if c.startswith("oab:")}
+    novas = {c for c in chaves if c.startswith(("oab:", "adv:"))}
     while novas:
         lista = sorted(novas)
         vistas |= novas
@@ -172,7 +240,7 @@ async def _mesmas(
             for outra in vizinhas[fila.pop()] - grupo:
                 grupo.add(outra)
                 fila.append(outra)
-        ordem = sorted(grupo, key=lambda c: (-usos.get(c, 0), c))
+        ordem = sorted(grupo, key=lambda c: (c.startswith("adv:"), -usos.get(c, 0), c))
         saida.update(dict.fromkeys(ordem, ordem))
     return saida
 
@@ -183,7 +251,15 @@ async def chaves_da_pessoa(conn: AsyncConnection, chave: str, cliente: str | Non
 
 
 def _oabs(chaves: list[str]) -> dict[str, list[str]]:
-    return {"oabs": [c.removeprefix("oab:") for c in chaves]} if len(chaves) > 1 else {}
+    oabs = [c.removeprefix("oab:") for c in chaves if c.startswith("oab:")]
+    return {"oabs": oabs} if len(oabs) > 1 else {}
+
+
+def _nome_do_advogado(nomes: dict[str, int], chaves: list[str]) -> str | None:
+    """O mais usado; entre grafias do mesmo CPF, a mais completa."""
+    if any(c.startswith("adv:") for c in chaves):
+        return max(nomes, key=lambda n: (len(n.split()), nomes[n], n)) if nomes else None
+    return max(nomes, key=lambda n: (nomes[n], n)) if nomes else None
 
 
 async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict[str, Any] | None:
@@ -230,7 +306,7 @@ async def pessoa(conn: AsyncConnection, chave: str, cliente: str | None) -> dict
         "tipo": tipo,
         "valor": valor,
         **_oabs(chaves),
-        "nome": max(nomes, key=lambda n: (nomes[n], n)) if nomes else None,
+        "nome": _nome_do_advogado(nomes, chaves),
         "nomes": dict(sorted(nomes.items(), key=lambda kv: -kv[1])),
         "papeis": papeis,
         "processos": total,
@@ -396,6 +472,49 @@ async def buscar(
     return {"itens": itens, "proximo": proximo}
 
 
+async def advogados_do_polo(
+    conn: AsyncConnection, nomes: list[str], polo: str, cliente: str | None
+) -> dict[str, list[str]]:
+    """Os advogados de um lado em cada processo, um texto por pessoa: ``NOME (OAB RN12345)``. Quem
+    não tem OAB conhecida leva o código dele, para dois de mesmo nome não virarem um."""
+    v = vinculos.c
+    linhas: list[Any] = []
+    for i in range(0, len(nomes), LOTE_CHAVES):
+        q = select(v.entidade, v.chave, v.nome).where(
+            v.entidade.in_(nomes[i : i + LOTE_CHAVES]),
+            v.papel == "advogado",
+            v.polo == polo,
+            v.principal.is_(None),
+        )
+        linhas += (await conn.execute(q)).all()
+    mesmas = await _mesmas(conn, {r.chave for r in linhas if r.chave}, cliente)
+    todas = sorted({c for r in linhas if r.chave for c in mesmas.get(r.chave, [r.chave])})
+    escritos: dict[str, dict[str, int]] = {}
+    for i in range(0, len(todas), LOTE_CHAVES):
+        q = (
+            select(v.chave, v.nome, func.count().label("n"))
+            .where(v.chave.in_(todas[i : i + LOTE_CHAVES]), v.nome.is_not(None))
+            .group_by(v.chave, v.nome)
+        )
+        for r in await conn.execute(_no_escopo(q, cliente)):
+            escritos.setdefault(r.chave, {})[r.nome] = r.n
+    saida: dict[str, list[str]] = {}
+    for r in linhas:
+        texto = r.nome or ""
+        if r.chave:
+            chaves = mesmas.get(r.chave, [r.chave])
+            nomes_: dict[str, int] = {}
+            for c in chaves:
+                for nome, n in escritos.get(c, {}).items():
+                    nomes_[nome] = nomes_.get(nome, 0) + n
+            # Sempre pela grafia mais completa: o mesmo advogado é um grupo só.
+            nome = max(nomes_, key=lambda n: (len(n.split()), nomes_[n], n), default=texto)
+            texto = f"{nome} ({chaves[0].replace('oab:', 'OAB ')})"
+        if texto and texto not in saida.setdefault(r.entidade, []):
+            saida[r.entidade].append(texto)
+    return {e: sorted(a) for e, a in saida.items()}
+
+
 async def contagem(conn: AsyncConnection) -> dict[str, int]:
     """Agregado para a telemetria (D-41): só números, nenhum nome ou documento."""
     por_tipo = dict(
@@ -422,6 +541,7 @@ async def contagem(conn: AsyncConnection) -> dict[str, int]:
         "pessoas_cpf": int(por_tipo.get("cpf", 0)),
         "pessoas_cnpj": int(por_tipo.get("cnpj", 0)),
         "advogados_oab": int(por_tipo.get("oab", 0)),
+        "advogados_sem_oab": int(por_tipo.get("adv", 0)),
         "vinculos_parte": int(partes[0] or 0),
         "vinculos_parte_com_chave": int(partes[1] or 0),
     }
@@ -562,7 +682,7 @@ async def perfil(
 
     tipo = chave.partition(":")[0]
     total = int(soma[0] or 0)
-    papel_principal = "advogado" if tipo == "oab" else "parte"
+    papel_principal = "advogado" if tipo in ("oab", "adv") else "parte"
     contexto: dict[str, Any] = {}
     if papel_principal == "parte":
         contexto["contrapartes"] = await ao_redor("parte", mesmo_polo=False)
