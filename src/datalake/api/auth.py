@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
 from ..agentes_ia import CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
+from ..chaves import parse_chave
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
 from ..conhecimento import GERAL, Carteira
@@ -617,6 +619,17 @@ def token_de(scope: Any) -> str:
     return token.strip() if esquema.lower() == "bearer" else ""
 
 
+def _processo(request: Request) -> str | None:
+    """O processo de que a rota trata: se estiver na base auxiliar, volta para o banco (D-304)."""
+    if nome := request.path_params.get("entidade") or request.query_params.get("entidade"):
+        return str(nome)
+    chave = request.path_params.get("chave")
+    if chave and request.scope["route"].path.startswith("/v1/chaves/"):
+        with contextlib.suppress(ValueError):  # chave mal escrita: quem diz é a rota
+            return parse_chave(chave).entidade
+    return None
+
+
 def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
     """Dependência FastAPI. O curador passa em tudo."""
 
@@ -652,6 +665,8 @@ def exigir(*papeis: str) -> Callable[[Request], Awaitable[Identidade]]:
             raise HTTPException(403, f"o papel {ident.papel} não pode fazer isto")
         if request.method == "GET" and request.query_params:
             _recusar_desconhecidos(request)
+        if alvo := _processo(request):
+            await request.app.state.servicos.trazer(alvo, ident.escopo)
         return ident
 
     dependencia.__dict__["perfis_autorizados"] = autorizados

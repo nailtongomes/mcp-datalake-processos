@@ -23,6 +23,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
+from .auxiliar import Auxiliar, AuxiliarFora
 from .config import Settings
 from .db import COMO_VOLTAR, ESPERA_SEGUNDOS
 
@@ -137,6 +138,8 @@ def verificar(arquivo: Path, andamento: Callable[[], int] | None = None) -> dict
         except sqlite3.DatabaseError:
             revisao = None
         brutos = conn.execute("SELECT count(*) FROM brutos").fetchone()[0] if revisao else 0
+        if revisao and revisao[0] >= "0039":  # a base toda parada também tem dado (D-303)
+            brutos += conn.execute("SELECT count(*) FROM guardados").fetchone()[0]
     finally:
         conn.close()
     return {"revisao": revisao[0] if revisao else None, "brutos": brutos}
@@ -245,8 +248,22 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
         "bytes_aberto": aberto_bytes,
         "segundos": round(time.time() - inicio, 2),
         "apagados": apagados,
+        "auxiliar": copiar_auxiliar(settings),
         **info,
     }
+
+
+def copiar_auxiliar(settings: Settings) -> dict[str, Any]:
+    """A base auxiliar tem cópia própria, refeita só quando ela muda (D-305). O que der errado aqui
+    não desfaz o backup do banco, que já está pronto."""
+    auxiliar = Auxiliar(settings.arquivo_auxiliar)
+    try:
+        return {"feita": auxiliar.copiar(), "erro": None}
+    except (sqlite3.Error, OSError, AuxiliarFora) as exc:
+        log.error("backup da base auxiliar: %s", exc)
+        return {"feita": None, "erro": str(exc)}
+    finally:
+        auxiliar.close()
 
 
 def parado(banco: Path) -> None:

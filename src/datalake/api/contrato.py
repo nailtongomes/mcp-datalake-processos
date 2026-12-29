@@ -196,6 +196,10 @@ class AchadosNosTextos(BaseModel):
     )
     itens: list[ProcessoAchado]
     proximo: int | None = Field(description="mande em inicio; nulo: acabou")
+    antigos_fora: bool = Field(
+        default=False,
+        description="há processos parados há muito tempo que a busca não olhou: repita com antigos",
+    )
 
 
 class LigadoLido(BaseModel):

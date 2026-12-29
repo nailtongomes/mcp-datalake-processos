@@ -61,6 +61,15 @@ def _fichas(banco: Path) -> Iterator[tuple[str, dict[str, Any]]]:
             yield nome, json.loads(abrir(texto)) or {}
 
 
+def _so_o_que_esta_no_banco(banco: Path) -> None:
+    """Os processos da base auxiliar ficam fora do ensaio: a versão nova não mexe neles, e copiar
+    a auxiliar inteira só gastaria disco."""
+    with contextlib.closing(sqlite3.connect(banco)) as c, c:
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name = 'guardados'").fetchone():
+            c.execute("DELETE FROM entidades WHERE entidade IN (SELECT entidade FROM guardados)")
+            c.execute("DELETE FROM guardados")
+
+
 def comparar(antes: Path, depois: Path) -> Diferenca:
     """As duas bases lado a lado, em ordem: nenhuma das duas cabe inteira na memória."""
     d, novas = Diferenca(), _fichas(depois)
@@ -138,6 +147,7 @@ def _ambiente(s: Settings, pasta: Path, porta: int, token: str) -> dict[str, str
         "BACKUP_DIARIO": "false",
         # A releitura alcança as capturas antigas, e nada novo vai para a pasta delas.
         "RETENCAO_BRUTO_SECONDS": 3650 * DIA,
+        "AUXILIAR_DIAS": 0,
     }
     if s.arquivo_frio and s.arquivo_frio.is_dir():
         nossas["ARQUIVO_FRIO"] = s.arquivo_frio.resolve()
@@ -199,6 +209,7 @@ def ensaiar(
         print(f"Ensaio com {rotulo} ({tamanho / MB:.0f} MB). A produção continua como está.")
         antes, banco = pasta / "antes.db", pasta / "datalake.db"
         _copiar(origem, antes)
+        _so_o_que_esta_no_banco(antes)
         shutil.copy2(antes, banco)
         if s.pacote_local.is_dir():
             shutil.copytree(s.pacote_local, pasta / "pacote-local")

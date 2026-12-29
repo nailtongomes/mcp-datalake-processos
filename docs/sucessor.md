@@ -65,6 +65,7 @@ Respire: quase tudo tem volta. **Não tente consertar por cima.** Ache a linha d
 | A versão nova quebrou | O `atualizar.sh` volta sozinho. Notou depois, até dias depois? [Volte a versão](curador.md#atualizar), sem perder o que chegou |
 | A versão nova não sobe e diz que perderia dado | O banco não foi tocado. Rode o comando que ela mostra, para voltar à versão de antes, e mande a mensagem à IA de desenvolvimento |
 | O serviço não sobe, e o log diz que a base sumiu ou está com defeito | Rode o [`restaurar`](curador.md#restaurar) sem nome de arquivo: ele escolhe a última cópia boa e pergunta antes |
+| **Hoje** diz que a base auxiliar não abre | O resto funciona. Reinicie: o serviço repõe o arquivo pela cópia. Não resolveu? Rode `restaurar-remoto`, se houver cópia fora |
 | **Hoje** diz que há arquivo de parser com defeito | O resto funciona. Em **Scripts › Parsers**, arquive o arquivo ou peça a correção à IA de desenvolvimento |
 | Perdi o servidor | Servidor novo, o `.env` guardado e a [cópia de fora](curador.md#backup-fora-da-vps-d-138) |
 

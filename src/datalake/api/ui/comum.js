@@ -193,12 +193,13 @@ const memoriaHtml = (m) => {
   return `<p>Memória: <b>${gb(usada)}</b>${m.limite_bytes ? ` de ${gb(m.limite_bytes)} (${fmt(m.usada_pct)}%)` : '<span class="apagado">, sem limite definido para o contêiner</span>'}</p>`;
 };
 // Quanto a base ocupa, para onde vai e o quanto dela alguém usa (D-301, D-302).
-const tamanhoHtml = ({banco_bytes: arquivo, disco, crescimento: c, leituras: l}) => {
+const tamanhoHtml = ({banco_bytes: arquivo, disco, crescimento: c, leituras: l, auxiliar: a}) => {
   if (arquivo == null) return "";
   const ritmo = c.por_mes_bytes == null ? "Uma semana de medida e aparece aqui o ritmo de crescimento."
     : `${c.por_mes_bytes >= 0 ? "Cresce" : "Diminui"} ${gb(Math.abs(c.por_mes_bytes))} por mês, com ${fmt(c.processos_por_mes)} processos novos.${c.dias_ate_encher == null ? "" : ` Neste ritmo, o disco enche em ${c.dias_ate_encher > 1095 ? "mais de 3 anos" : fmt(c.dias_ate_encher) + " dia(s)"}.`}`;
   return `<p>Base: <b>${gb(arquivo)}</b>${disco.livre_bytes == null ? "" : `, com ${gb(disco.livre_bytes)} livres no disco`}. ${ritmo}</p>
-    <p class="apagado">Fichas abertas por alguém: ${fmt(l.abertas_30d)} em 30 dias, ${fmt(l.abertas_180d)} em 180${l.desde ? `. Contando desde ${l.desde.split("-").reverse().join("/")}` : ""}.</p>`;
+    <p class="apagado">Fichas abertas por alguém: ${fmt(l.abertas_30d)} em 30 dias, ${fmt(l.abertas_180d)} em 180${l.desde ? `. Contando desde ${l.desde.split("-").reverse().join("/")}` : ""}.</p>${a?.processos ? `
+    <p class="apagado">Na base auxiliar, por estarem parados: ${fmt(a.processos)} processos, em ${gb(a.bytes)}. Abrir um deles o traz de volta.</p>` : ""}`;
 };
 const seguindo = (rota) => (c) => rota + (c ? "&depois_de=" + encodeURIComponent(c) : "");
 const OPERACAO = {};

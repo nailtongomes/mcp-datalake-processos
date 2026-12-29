@@ -375,6 +375,68 @@ def backup(pasta: Path) -> str:
         return f"restaurado com {total} fichas"
 
 
+@prova("Queda no meio da ida para a base auxiliar, 4 vezes: toda ficha volta igual, sem buraco")
+def reciclagem(pasta: Path) -> str:
+    """D-303: copia, confere e só então remove. O kill -9 cai em qualquer ponto disso."""
+    contas = ("brutos", "limpos", "eventos", "lacunas", "textos")
+
+    def ler(sql: str) -> list[Any]:
+        with closing(sqlite3.connect(s.banco, timeout=30)) as conn:
+            return conn.execute(sql).fetchall()
+
+    def guardar() -> None:
+        with suppress(httpx.TransportError):  # a queda corta esta chamada
+            chamar(s, "curador", "POST", "/v1/manutencao")
+
+    with base_grande.montar(pasta, 500) as s:
+        nomes = [n for (n,) in ler("SELECT entidade FROM entidades ORDER BY entidade")]
+        de = {t: ler(f"SELECT count(*) FROM {t}") for t in contas}
+
+        def fichas() -> dict[str, Any]:
+            lidas = {}
+            for n in nomes:
+                r = chamar(s, "curador", "GET", f"/v1/entidades/{n}")
+                exigir(r.status_code == 200, f"{n} respondeu {r.status_code}: {r.text[:200]}")
+                lidas[n] = r.json()["consolidado"]
+            return lidas
+
+        antes = fichas()
+        s.parar()
+        with closing(sqlite3.connect(s.banco)) as conn, conn:
+            for coluna in ("recebido_em", "ultimo_recebimento", "visto_em", "processado_em"):
+                conn.execute(f"UPDATE brutos SET {coluna} = {coluna} - 400 * 86400")
+            conn.execute("UPDATE etiquetas SET criado_em = 1")
+            conn.execute("DELETE FROM leituras")
+            conn.execute("DELETE FROM acompanhamentos")
+            conn.execute("INSERT INTO tamanhos VALUES ('2024-01-01', 1, 1)")
+        quantos = "SELECT count(*) FROM guardados"
+        for _ in range(4):
+            [(havia,)] = ler(quantos)
+            with closing(sqlite3.connect(s.banco)) as conn, conn:
+                # Uma leva por semana: sem isto, a rodada seguinte não teria o que fazer.
+                conn.execute("UPDATE guardados SET desde = desde - 8 * 86400")
+            s.subir()
+            with ThreadPoolExecutor(1) as ex:
+                ida = ex.submit(guardar)
+                fim = time.monotonic() + 30
+                while ler(quantos)[0][0] < havia + 60:
+                    exigir(time.monotonic() < fim, "a ida para a auxiliar não andou")
+                    time.sleep(0.002)
+                s.parar(signal.SIGKILL)
+                ida.result()
+        [(no_meio,)] = ler(quantos)
+        exigir(no_meio < len(nomes), "tudo já tinha ido: a queda não caiu no meio")
+        s.subir()
+        depois = fichas()
+        [(restam,)] = ler(quantos)
+        exigir(restam == 0, f"{restam} processos não voltaram ao serem abertos")
+        mudou = [n for n in nomes if antes[n] != depois[n]]
+        exigir(not mudou, f"{len(mudou)} fichas voltaram diferentes: {mudou[:3]}")
+        para = {t: ler(f"SELECT count(*) FROM {t}") for t in contas}
+        exigir(de == para, f"linhas antes {de} e depois {para}")
+        return f"{no_meio} de {len(nomes)} tinham ido quando caiu, e todos voltaram iguais"
+
+
 @prova("Disco cheio: recusa clara, leitura de pé, e a fila retoma sozinha")
 def disco(pasta: Path) -> str:
     raiz = [] if os.geteuid() == 0 else ["sudo", "-n"]

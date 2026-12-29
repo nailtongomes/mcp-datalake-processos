@@ -169,6 +169,7 @@ async def retirar(
         usados = set(
             (await conn.execute(select(b.hash_bruto).where(b.hash_bruto.in_(corpos)))).scalars()
         )
+    await asyncio.to_thread(db.auxiliar.esquecer, nome)
     if base := db.settings.arquivo_frio:
         await asyncio.to_thread(_apagar_frios, Path(str(base)), set(corpos) - usados)
     return saida

@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Path, Query, Response
 
-from ... import analises, conhecimento, trabalhos
+from ... import analises, conhecimento, guardados, trabalhos
 from ...pipeline import NaoEncontrado
 from ..auth import Identidade
 from ..entradas import RespostasIn, TrabalhoIn
@@ -18,6 +18,14 @@ Nome = Annotated[str, Path(pattern=trabalhos.NOME)]
 
 def registrar(app: FastAPI, c: Contexto) -> None:
     servicos, ia = c.servicos, c.ia
+
+    async def abrir(nome: str) -> None:
+        """Reaproveitar um trabalho antigo traz de volta os processos dele que estavam na base
+        auxiliar (D-304)."""
+        if servicos.db.auxiliar.tem:
+            async with servicos.db.leitura() as conn:
+                nomes = await analises.entidades_da_etiqueta(conn, trabalhos.etiqueta(nome))
+            await guardados.trazer(servicos.db, nomes)
 
     async def achar(conn: Any, nome: str) -> dict[str, Any]:
         try:
@@ -47,6 +55,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         numeros, invalidos = analises.ler_lista(corpo.processos, corpo.texto)
         rotulo = trabalhos.etiqueta(corpo.nome)
         await conferir_etiquetas(servicos, ident, [rotulo])
+        await guardados.trazer(servicos.db, numeros)
         async with servicos.db.escrita() as conn:
             if numeros and corpo.avisar_clientes:
                 await conferir_abertura(conn, [rotulo], numeros)
@@ -63,6 +72,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/trabalhos/{nome}", tags=["trabalhos"])
     async def ver_trabalho(nome: Nome, _: Identidade = ia) -> dict[str, Any]:
         """Quanto está capturado, respondido e aproveitado, o próximo passo e as entregas."""
+        await abrir(nome)
         async with servicos.db.leitura() as conn:
             await achar(conn, nome)
             return await trabalhos.ver(conn, nome)
@@ -77,6 +87,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """``respostas``: as perguntas que já dá para responder, com a ``marca`` que volta junto e
         as respostas anteriores. A pergunta que usa outra aparece depois que a outra é
         respondida: chame até ``itens`` vir vazio. ``capturas``: o que buscar no tribunal."""
+        await abrir(nome)
         async with servicos.db.leitura() as conn:
             trabalho = await achar(conn, nome)
             linhas = await trabalhos.estado(conn, trabalho)
@@ -91,6 +102,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         """Grava o que a sua IA ou o seu script leu. A resposta fica para os próximos trabalhos e
         não aparece a cliente nenhum, salvo a da pergunta com ``na_ficha``."""
+        await abrir(nome)
         async with servicos.db.escrita() as conn:
             trabalho = await achar(conn, nome)
             r = await trabalhos.responder(
@@ -113,6 +125,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> Response | dict[str, Any]:
         """Uma linha por processo. Em ``json`` vêm também o que comprova cada resposta e o que
         mudou desde a última entrega."""
+        await abrir(nome)
         async with servicos.db.leitura() as conn:
             trabalho = await achar(conn, nome)
             ultima = await trabalhos.entrega(conn, nome, entrega)
@@ -141,6 +154,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     async def entregar_trabalho(nome: Nome, ident: Identidade = ia) -> dict[str, Any]:
         """Guarda a planilha de agora como entregue e diz o que mudou desde a anterior. Repetir
         sem mudança devolve a mesma entrega."""
+        await abrir(nome)
         async with servicos.db.escrita() as conn:
             trabalho = await achar(conn, nome)
             r = await trabalhos.entregar(conn, servicos.biblioteca, trabalho, ident.impressao)

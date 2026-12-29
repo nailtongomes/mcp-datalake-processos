@@ -150,7 +150,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Banco e desempenho
 
 - SQLite em WAL, gravações em fila, esquema só por migração inteira, que declara o que apaga (D-02, D-03, D-225, D-296).
-- O corpo antigo vai para o arquivo frio, e versões velhas podem ser podadas (D-05, D-26, D-68, D-69).
+- Nada se apaga por idade: o corpo antigo vai para o arquivo frio, o evento de 2 anos e o processo parado há 180 dias, para a base auxiliar, e voltam sozinhos ao uso. Versões velhas podem ser podadas (D-05, D-26, D-68, D-69, D-303, D-304, D-305).
 - JSON grande fica compactado, a ficha após 14 dias parada, e no fim da linha; o que se conta tem índice, conferido por teste (D-47, D-189, D-210, D-222, D-269).
 - Quem espera resposta passa na frente do trabalho de fundo, que grava em lotes (D-180, D-200, D-208, D-231).
 - Leitura pesada vai uma de cada vez (D-190, D-198). Sugestão de desempenho vem com a medida (D-222, D-237).
@@ -175,7 +175,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O dono é avisado pelo mensageiro do que parou, uma vez por dia cada, se der o endereço (D-260).
 - Queda curta não vira erro: o Caddy segura a chamada, o painel e o programa do cliente tentam de novo. Gravação nunca se repete sozinha (D-261).
 - Ação grande sem volta guarda antes uma cópia do banco, à parte das diárias (D-255).
-- Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada (D-43, D-138, D-211, D-230).
+- Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada. A da base auxiliar só se refaz quando ela muda (D-43, D-138, D-211, D-230, D-305).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
 - Versão que muda o banco muda uma cópia, confere e troca. Perdeu dado, não sobe, e o banco fica como estava. O script espera enquanto anda. Voltar leva junto o que chegou depois (D-294, D-295, D-297).
 - O Python e o SQLite da imagem são os do uv, conferidos no CI (D-271). Dá para ensaiar a troca antes (D-202).

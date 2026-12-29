@@ -3379,3 +3379,37 @@ Completa D-223.
 - Uma linha por dia: quanto está em uso, sem o espaço livre do arquivo, e quantos processos há. Com uma semana, **Saúde** mostra o ritmo por mês e a previsão.
 - A conta usa os últimos 90 dias e inclui as cópias de segurança do mesmo disco, que crescem junto.
 - Faltando 90 dias, vira aviso em **Hoje**; faltando 15, é grave.
+
+**D-303. O processo parado vai inteiro para uma base auxiliar, e a principal guarda o que o encontra.**
+Completa D-210 e D-301. Muitos processos e poucos em uso: o banco crescia com o que ninguém abre.
+
+- **O que é:** um segundo arquivo SQLite, ao lado do primeiro (`datalake-auxiliar.db`), sem outro serviço para cuidar. Vão as capturas, as versões, os eventos, as lacunas e a
+  ficha. Na principal ficam número, partes, tribunal, classe, etiquetas e datas, e listar, filtrar e achar por nome não mudam.
+- **Quem vai:** 180 dias sem ninguém abrir nem nada chegar, sem acompanhamento, pedido aberto, pendência, referência nem trabalho (`DATALAKE_AUXILIAR_DIAS`; 0 desliga).
+  Antes de 180 dias contando leituras, ninguém vai: não se sabe o que está parado.
+- **Copia, confere e só então remove,** de 20 em 20, no fundo. Se cair no meio, sobra uma cópia repetida, nunca um buraco. Quem foi lido ou mudou no meio fica.
+- **Uma rodada por vez, e cada leitura vê um retrato só do banco.** A manutenção do dia e a do painel juntas gravavam uma cópia vazia por cima da boa. A prova de queda
+  pegou isso no CI, antes de publicar.
+- **Procurar dentro dos textos** olha a principal e diz quando há processos de fora. `antigos=true` olha os dois.
+- **Sem o arquivo, o resto funciona.** Só o processo que está lá responde 503, com o motivo, e **Hoje** avisa. O serviço repõe o arquivo pela cópia ao subir.
+- **O índice que faltava:** apagar uma captura varria a tabela toda para conferir quem a citava. Com ele, guardar um processo foi de 18,7 para 5,1 ms.
+- Medido com 10 mil processos e 95% parados: a base foi de 331 para 66 MB, e a auxiliar tem 57. Durante a leva, 95% das chamadas do vizinho esperaram menos de
+  45 ms. O arquivo principal só diminui com `datalake compactar` ou na troca de versão.
+
+**D-304. O processo volta sozinho para a principal quando alguém o usa.**
+Completa D-303.
+
+- Volta ao abrir a ficha, chegar captura, pedir uma peça, corrigir, responder pergunta ou acompanhar. A etiqueta acompanhada traz os dela na rotina do dia.
+- Volta igual ao que foi, calculado com as regras de hoje, e sem virar novidade para o cliente. Medido: 13 ms.
+- Preferi trazer a ler direto da auxiliar: cada rota teria dois caminhos, e quem abriu uma ficha costuma abrir de novo.
+- **A captura que chega sem a base auxiliar** vira pendência, com o motivo, e entra ao reprocessar. Nunca toma o lugar do que está guardado.
+- **Voltar à versão anterior** traz todos antes, e a conta do espaço em disco os inclui.
+
+**D-305. Nada mais se apaga por idade, e cada base tem a sua cópia.**
+Substitui em D-66 o prazo que apagava eventos, e em D-05 e D-68 o corpo apagado quando não havia pasta.
+
+- O evento com mais de 2 anos vai para a auxiliar. `datalake auxiliar PROCESSO` mostra tudo o que há lá.
+- O corpo antigo da captura vai para o arquivo frio, que agora existe sempre: sem configurar, em `/data/frio`.
+- **A cópia da principal** continua diária, e fica pequena. **A da auxiliar** só se refaz quando ela muda, uma só, conferida. Fora do servidor, cifrada como a outra, segue só
+  o que mudou desde o último envio, e `restaurar-remoto` junta tudo.
+- Retirar um processo a pedido apaga também de lá (D-276).

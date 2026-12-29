@@ -1,6 +1,6 @@
 """Manutenção: retenção do bruto (D-05), arquivo frio (D-68), poda de versões (D-69) e
-prazo da trilha de eventos (D-66), e o que está parado fica compactado (D-210). Roda uma vez por
-dia no serviço e em ``datalake manutencao``.
+prazo da trilha de eventos (D-66); o que está parado fica compactado (D-210) e depois vai para a
+base auxiliar (D-303). Roda uma vez por dia no serviço e em ``datalake manutencao``.
 
 Leveza sem perder o replay: o que já virou dado objetivo (limpo e ficha) sai do banco; o corpo
 vai antes para o arquivo frio, se configurado. Pendente nunca perde o corpo: é a matéria-prima
@@ -15,12 +15,13 @@ import shutil
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 
-from . import arquivo_frio, estados, uso, volta
+from . import arquivo_frio, estados, guardados, uso, volta
 from .compactado import MINIMO
 from .config import DIA, Settings
 from .conhecimento import EXTERNO
@@ -105,6 +106,14 @@ async def _apagar_corpos(db: Database) -> tuple[int, int]:
         arquivar if base is not None else None,
     )
     return apagados, arquivados
+
+
+async def _guardar_eventos(db: Database, lote: list[Any]) -> None:
+    """A trilha que passou do prazo vai para a base auxiliar: nada se apaga por idade (D-305)."""
+    async with db.leitura() as conn:
+        linhas = await conn.execute(select(eventos).where(eventos.c.id.in_(lote)))
+        velhos = [dict(r._mapping) for r in linhas]
+    await asyncio.to_thread(db.auxiliar.guardar_eventos, velhos)
 
 
 async def podar_versoes(db: Database) -> int:
@@ -225,11 +234,18 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
     )
     marcar = update(brutos).values(corpo_descartado_em=agora)
     marcados = await _em_lotes(db, brutos.c.id, vencidos, marcar)
+    fora = await guardados.rodar(db, agora)  # antes: o corpo que era só deles sai também
     apagados, arquivados = await _apagar_corpos(db)
     versoes = await podar_versoes(db)
     compactados = await compactar(db, agora)
     antigos = eventos.c.quando < agora - db.settings.retencao_eventos_dias * DIA
-    podados = await _em_lotes(db, eventos.c.id, antigos, delete(eventos))
+    podados = await _em_lotes(
+        db,
+        eventos.c.id,
+        antigos,
+        delete(eventos),
+        partial(_guardar_eventos, db) if db.auxiliar.caminho else None,
+    )
     async with db.escrita(fundo=True) as conn:
         await uso.podar(conn, db.settings.retencao_eventos_dias)
         await volta.podar(conn, agora)
@@ -239,7 +255,8 @@ async def descartar_corpos(db: Database, agora: float | None = None) -> dict[str
             "corpos_arquivados": arquivados,
             "versoes_podadas": versoes,
             **compactados,
-            "eventos_apagados": podados,
+            **fora,
+            "eventos_arquivados": podados,
         }
         if any(resultado.values()):
             await conn.execute(

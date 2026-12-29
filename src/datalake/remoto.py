@@ -12,6 +12,7 @@ Uma vez por semana o pacote mais novo é baixado, decifrado e aberto: backup que
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import html
@@ -38,6 +39,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from . import __version__, backup
+from .auxiliar import Auxiliar, conferir_arquivo
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -51,7 +53,7 @@ BLOCO = 1024 * 1024
 FRIO_POR_PACOTE = 1024**3  # um objeto aceita até 5 GB num envio só
 TENTATIVAS = 4
 MARCA = b"DLCIF1\n"
-NOME = re.compile(r"(datalake|frio)-(\d{8})-(\d{6})(?:-\d+)?\.cif")
+NOME = re.compile(r"(datalake|frio|auxiliar)-(\d{8})-(\d{6})(?:-\d+)?\.cif")
 VAZIO = hashlib.sha256(b"").hexdigest()
 
 
@@ -365,8 +367,8 @@ def _anotar(s: Settings, **mudou: Any) -> None:
 
 
 def _ja_enviado(s: Settings) -> dict[str, float]:
-    ate = ler_situacao(s).get("frio_ate")
-    return {"frio_ate": float(ate)} if ate else {}
+    d = ler_situacao(s)
+    return {c: float(d[c]) for c in ("frio_ate", "auxiliar_ate") if d.get(c)}
 
 
 def situacao(s: Settings, agora: float | None = None) -> dict[str, Any]:
@@ -447,7 +449,8 @@ def _excedentes(pacotes: list[dict[str, Any]], manter: int) -> list[str]:
 
 
 def enviar(s: Settings, deposito: Deposito | None = None, so_frio: bool = False) -> dict[str, Any]:
-    """Manda o backup local mais novo (faz um, se não houver) e o que entrou no arquivo frio.
+    """Manda o backup local mais novo (faz um, se não houver) e o que entrou no arquivo frio e na
+    base auxiliar.
     ``so_frio``: o banco de hoje já foi, falta o resto."""
     inicio = time.time()
     deposito = deposito or Deposito(s)
@@ -495,6 +498,18 @@ def enviar(s: Settings, deposito: Deposito | None = None, so_frio: bool = False)
                 enviados.append({"nome": nome_frio, "bytes": tamanho, "capturas": len(lote)})
             # Folga: arquivo gravado durante o envio vai de novo, em vez de ficar de fora.
             _anotar(s, frio_ate=inicio - 300)
+        with contextlib.closing(Auxiliar(s.arquivo_auxiliar)) as auxiliar:
+            desde = float(ler_situacao(s).get("auxiliar_ate") or 0)
+            for n, parte in enumerate(auxiliar.exportar(Path(pasta), desde)):
+
+                def antiga(tar: tarfile.TarFile, parte: Path = parte) -> None:
+                    tar.add(parte, "auxiliar.db")
+
+                resumo, tamanho = _empacotar(s, provisorio, antiga)
+                nome_dela = f"auxiliar-{carimbo}-{n:03}.cif"
+                deposito.enviar(nome_dela, provisorio, resumo)
+                enviados.append({"nome": nome_dela, "bytes": tamanho})
+            _anotar(s, auxiliar_ate=inicio - 300)
     _anotar(s, erro_envio=None)
     apagados = []
     try:
@@ -520,6 +535,15 @@ def _abrir(s: Settings, pacote: Path, destino: Path) -> None:
                 pass
         except (tarfile.TarError, EOFError, OSError) as exc:
             raise RemotoInvalido(f"pacote corrompido: {type(exc).__name__}") from exc
+
+
+def _abrir_auxiliar(s: Settings, deposito: Deposito, nome: str, pasta: Path) -> Path:
+    deposito.baixar(nome, pasta / "auxiliar.cif")
+    _abrir(s, pasta / "auxiliar.cif", pasta / "antigos")
+    (pasta / "auxiliar.cif").unlink()
+    parte = pasta / "antigos/auxiliar.db"
+    conferir_arquivo(parte)
+    return parte
 
 
 def _escolher(deposito: Deposito, nome: str | None) -> dict[str, Any]:
@@ -555,6 +579,8 @@ def testar(
     s.backup_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=s.backup_dir, prefix="testando-") as pasta:
         manifesto = _trazer(s, deposito, pacote, Path(pasta))
+        if antigas := [p["nome"] for p in deposito.listar() if p["tipo"] == "auxiliar"]:
+            _abrir_auxiliar(s, deposito, antigas[0], Path(pasta))
     _anotar(s, testado_em=time.time(), testado=pacote["nome"], erro_teste=None)
     return {"nome": pacote["nome"], **manifesto, "segundos": round(time.time() - inicio, 1)}
 
@@ -589,14 +615,28 @@ def restaurar(
                             destino.with_suffix(".tmp").replace(destino)
                             frios += 1
                 shutil.rmtree(pasta / "frios")
+        antigos, auxiliar_ate = 0, 0.0
+        with contextlib.closing(Auxiliar(s.arquivo_auxiliar)) as auxiliar:
+            for p in deposito.listar():
+                if p["tipo"] == "auxiliar":
+                    antigos += auxiliar.juntar(_abrir_auxiliar(s, deposito, p["nome"], pasta))
+                    auxiliar_ate = max(auxiliar_ate, p["criado_em"])
+                    shutil.rmtree(pasta / "antigos")
         if (scripts := pasta / "aberto/pacote-local").is_dir():
             if s.pacote_local.exists():
                 s.pacote_local.rename(backup.livre(s.pacote_local, "antes"))
             shutil.move(scripts, s.pacote_local)
         feito = backup.restaurar(s, pasta / "aberto/datalake.db")
     # Servidor novo: tudo o que está aqui veio de lá. No mesmo servidor, pode haver o que não foi.
-    _anotar(s, erro_envio=None, erro_teste=None, **{"frio_ate": frio_ate, **_ja_enviado(s)})
-    return {**feito, "restaurado": pacote["nome"], "capturas_frias": frios, "de": manifesto}
+    ate = {"frio_ate": frio_ate, "auxiliar_ate": auxiliar_ate, **_ja_enviado(s)}
+    _anotar(s, erro_envio=None, erro_teste=None, **ate)
+    return {
+        **feito,
+        "restaurado": pacote["nome"],
+        "capturas_frias": frios,
+        "processos_antigos": antigos,
+        "de": manifesto,
+    }
 
 
 # --- Rotina diária --------------------------------------------------------------------------

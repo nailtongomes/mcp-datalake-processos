@@ -13,7 +13,17 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .. import agentes_ia, conexoes, conhecimento, curadoria, entrega, eventos, pedidos, uso
+from .. import (
+    agentes_ia,
+    conexoes,
+    conhecimento,
+    curadoria,
+    entrega,
+    eventos,
+    guardados,
+    pedidos,
+    uso,
+)
 from ..biblioteca import Biblioteca, Peca
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..db import inserir
@@ -643,6 +653,7 @@ def registrar(
         conn: AsyncConnection, numero: str, pecas: list[str], corpo: Pedida
     ) -> list[str]:
         """Das peças pedidas, as que a base tem e servem de resposta."""
+        await guardados.chegou(conn, [numero])
         prontas = []
         for p in pecas if not corpo.atualizar else []:
             vale = corpo.vale(p)

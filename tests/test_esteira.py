@@ -321,14 +321,17 @@ def test_retencao_descarta_corpo_so_do_incorporado(cliente: Cliente) -> None:
     assert r == {
         "brutos_marcados": 1,
         "corpos_apagados": 1,
-        "corpos_arquivados": 0,
+        "corpos_arquivados": 1,
         "versoes_podadas": 0,
         "dados_compactados": 0,
         "fichas_compactadas": 0,
-        "eventos_apagados": 0,
+        "eventos_arquivados": 0,
+        "processos_guardados": 0,
+        "processos_que_voltaram": 0,
     }
     b = cliente.get(f"/v1/brutos/{limpo['id']}?conteudo=true", "ia").json()
-    assert b["conteudo"] is None and b["hash_bruto"] and b["trecho"]
+    # Fora do banco, mas não perdido: o corpo está no arquivo frio, e a leitura o traz.
+    assert b["conteudo"] and b["hash_bruto"] and b["trecho"]
     p = cliente.get(f"/v1/brutos/{pendente['id']}?conteudo=true", "ia").json()
     assert p["conteudo"] == "texto solto sem script nenhum"
     # O reenvio do mesmo conteúdo continua reconhecido pelo hash.

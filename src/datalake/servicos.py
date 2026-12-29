@@ -15,9 +15,19 @@ from sqlalchemy import insert, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import atualizacao, propostas, regras, releitura, sobreposicao, troca
+from . import (
+    atualizacao,
+    conhecimento,
+    guardados,
+    propostas,
+    regras,
+    releitura,
+    sobreposicao,
+    troca,
+)
 from .backup import BackupInvalido
 from .biblioteca import DEFEITO, LIXO, Biblioteca, BibliotecaInvalida, carregar
+from .chaves import normalizar_entidade
 from .config import Settings
 from .conhecimento import quantas_de_outra_regra, reconsolidar
 from .consulta_sql import ConsultaSql
@@ -123,11 +133,31 @@ class Servicos:
 
     async def _iniciar(self) -> dict[str, Any]:
         await asyncio.to_thread(troca.atualizar, self.settings)
+        await guardados.conferir_arquivo(self.db)
         await self.recuperar_publicacao()
         await self.travas.carregar()
         async with self.db.escrita() as conn:
             await atualizacao.registrar(conn)
         return await self.recarregar_biblioteca()
+
+    async def trazer(self, nome: str, cliente: str | None) -> None:
+        """Alguém abriu um processo que estava na base auxiliar: ele volta para o banco, refeito com
+        as regras de agora (D-304). Só para quem o enxerga."""
+        nome = normalizar_entidade(nome)
+        self.db.auxiliar.lendo(nome)
+        if not self.db.auxiliar.tem:
+            return
+
+        async def procurar(conn: AsyncConnection) -> bool:
+            esta = await guardados.esta(conn, nome)
+            return esta and (cliente is None or await conhecimento.na_visao(conn, nome, cliente))
+
+        async def refazer(conn: AsyncConnection) -> None:
+            # Como acervo antigo: abrir não muda a data da ficha nem é notícia do processo.
+            await conhecimento.atualizar_entidade(conn, nome, self.biblioteca, historico_em=0.0)
+
+        if await self.db.num_passo(procurar):
+            await self.db.gravar_num_passo(refazer)
 
     async def arquivar_parados(self, agora: float | None = None) -> list[str]:
         """O script local que a imagem superou já não faz nada: sai de cena sozinho, um dia depois

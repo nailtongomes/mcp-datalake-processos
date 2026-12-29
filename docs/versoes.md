@@ -2,6 +2,47 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.57.0 • Reciclagem
+
+Decisões: D-303 a D-305.
+
+### Base auxiliar
+
+- **O processo que ninguém abre nem muda há 180 dias vai para um segundo arquivo.** Na base principal ficam número, partes, tribunal, classe, etiquetas e datas. Você
+  continua achando por eles.
+- **Volta sozinho,** na hora, ao abrir, chegar captura, pedir uma peça ou acompanhar.
+- **Muda em lotes pequenos:** copia, confere e só então remove.
+- **Busca dentro dos textos:** olha a principal e oferece **Procurar também** nos antigos.
+- **Medido** com 10 mil processos, 95% parados: a base foi de 331 para 66 MB, a auxiliar ficou com 57, e abrir um processo parado leva 13 ms.
+- **Começa daqui a uns seis meses.** O último acesso de cada ficha é contado desde a 0.56.0, e sem 180 dias disso não dá para saber o que está parado.
+
+### Nada se apaga por idade
+
+- O evento com mais de 2 anos vai para a auxiliar, em vez de sair.
+- O dado bruto antigo vai sempre para a pasta de arquivo, mesmo sem ela configurada.
+
+### Cópias separadas
+
+- A da base principal continua diária, e fica pequena. A da auxiliar só se refaz quando ela muda. A cópia fora do servidor leva as duas.
+- **Saúde** mostra o tamanho da auxiliar, e **Hoje** avisa se o arquivo ou a cópia falhar.
+- No servidor, `datalake auxiliar` mostra a situação; com um número, tudo o que há lá do processo; com `--voltar-tudo`, traz todos.
+
+### Muda para o cliente
+
+- `GET /v1/textos` aceita `antigos=true` e responde `antigos_fora`, que diz se há processos parados de fora da busca.
+
+### Atualização
+
+**Banco:** muda, até a 0039. Entram uma tabela vazia, a dos processos na auxiliar, e um índice; nada sai. Leva o tempo de copiar o banco.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.56.0 • Devagar, em vez de bloqueado
 
 Decisões: D-299 a D-302.

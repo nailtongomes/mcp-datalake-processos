@@ -75,6 +75,10 @@ tribunal foi visto: arquivo antigo mandado hoje continua antigo.
 **Quais processos já têm a petição inicial?** Em **Processos**, abra **Mais filtros** e escolha a situação: texto na base, só o link, dá para pedir ou não
 localizada. “Dá para pedir” quer dizer que ela está nos documentos do processo.
 
+<a id="base-auxiliar"></a>**O que é a base auxiliar?** Um segundo arquivo, ao lado do banco, onde fica o processo que ninguém abre nem muda há 180 dias. Você continua
+achando pelo número, nome ou etiqueta, e abrir o traz de volta na hora. Só a busca **dentro dos textos** pula esses, e oferece **Procurar também neles**. **Saúde** diz
+quantos são. Para ver tudo o que há lá de um processo: `datalake auxiliar NUMERO`. Para trazer todos: `datalake auxiliar --voltar-tudo`.
+
 **Falta dado. Como completo?** Em **Processos › Acompanhar › O que falta**, peça a captura. Sem robô ligado, o seu computador atende: na pasta ligada, rode o comando
 abaixo.
 

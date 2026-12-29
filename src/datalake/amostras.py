@@ -67,6 +67,7 @@ FORA = (
     "usos",
     "travas",
     "leituras",
+    "guardados",
     "tamanhos",
     "etiquetas_retiradas",
     "retirados",

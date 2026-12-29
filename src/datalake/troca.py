@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy.engine import URL
 
 from . import __version__
+from .auxiliar import ao_lado
 from .backup import BackupInvalido, livre, parado, verificar
 from .compactado import abrir
 from .config import DIA, Settings
@@ -47,6 +48,7 @@ log = logging.getLogger(__name__)
 MB = 1024 * 1024
 # A cópia, e o que ela cresce: refazer as duas maiores tabelas chegou a 1,6 vez o banco.
 VEZES, FOLGA = 2, 256 * MB
+NO_BANCO = 5  # o processo ocupa no banco umas quatro vezes o que ocupa na auxiliar (medido, D-303)
 GUARDADO = 7 * DIA
 AMOSTRA = 1_000  # linhas conferidas valor por valor em cada tabela
 SEM_ANDAR = 600  # sem sinal por este tempo, a mudança travou
@@ -120,12 +122,15 @@ def declarado(settings: Settings, de: str, para: str) -> set[str]:
     return {x for r in pasta.iterate_revisions(para, de) for x in getattr(r.module, "apaga", ())}
 
 
-def espaco(banco: Path) -> tuple[int, int]:
-    """Quanto a mudança precisa de disco, e quanto há. O resto de uma queda será apagado antes."""
+def espaco(banco: Path, voltando: bool = False) -> tuple[int, int]:
+    """Quanto a mudança precisa de disco, e quanto há. O resto de uma queda será apagado antes.
+    Voltando, os processos da base auxiliar podem entrar de novo no banco (0039)."""
     usa, sobra = (
         sum(p.stat().st_size for fim in fins if (p := banco.with_name(banco.name + fim)).exists())
         for fins in (("", "-wal"), (".nova", ".nova-journal", ".nova-wal"))
     )
+    if voltando and (auxiliar := ao_lado(banco)).exists():
+        usa += NO_BANCO * auxiliar.stat().st_size
     return VEZES * usa + FOLGA, shutil.disk_usage(banco.parent).free + sobra
 
 
@@ -346,7 +351,7 @@ def _trocar(
     for p in guardados(banco):
         if p.samefile(banco):  # caiu entre guardar e trocar
             p.unlink()
-    precisa, ha = espaco(banco)
+    precisa, ha = espaco(banco, voltando)
     if ha < precisa and not voltando and (velhos := guardados(banco)):
         for p in velhos:
             p.unlink()

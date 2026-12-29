@@ -145,7 +145,7 @@ def test_pacote_traz_os_processos_inteiros_e_sem_mascara(
     m = desenvolvimento.ler_manifesto(pacote_baixado)
     assert (m["processos"], m["processos_na_base"]) == (2, 2)
     assert m["capturas"] == m["capturas_com_conteudo"] == 3
-    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0038"
+    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0039"
     assert {c["script"] for c in m["cobertura"]} == {"pje_capa_html", "capa_nova", None}
     ficha = producao.get(f"/v1/entidades/{CNJ}").json()["consolidado"]
     ((la,),) = _linhas(
@@ -212,7 +212,8 @@ def test_limite_de_tamanho_e_arquivo_frio(producao: Cliente, tmp_path: Path) -> 
             amostras.arquivo_frio.guardar(frio, hash_, corpo, compressao)
         conn.execute("DELETE FROM conteudos")
     conn.close()
-    sem = amostras.recortar(s, tmp_path / "sem.db", [CNJ])
+    sem_frio = s.model_copy(update={"arquivo_frio": tmp_path / "outra"})
+    sem = amostras.recortar(sem_frio, tmp_path / "sem.db", [CNJ])
     com = amostras.recortar(s.model_copy(update={"arquivo_frio": frio}), tmp_path / "com.db", [CNJ])
     assert (sem["capturas_com_conteudo"], com["capturas_com_conteudo"]) == (0, 1)
 

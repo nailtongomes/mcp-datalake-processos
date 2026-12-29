@@ -65,7 +65,7 @@ async function abrirGrupo(id, depois) {
 // --- Etapa 4: base consolidada -------------------------------------------------------------
 async function buscar(doZero) {
   erro();
-  if (doZero) { cursor = null; $("lista").innerHTML = ""; selecionadas.clear(); contar(); }
+  if (doZero) { cursor = null; comAntigos = doZero === "antigos"; $("lista").innerHTML = ""; selecionadas.clear(); contar(); }
   if ($("nosTextos").checked) return buscarNosTextos().catch(erro);
   const p = filtroParams(); p.set("limite", "50");
   if (cursor) p.set("depois_de", cursor);
@@ -78,16 +78,23 @@ async function buscar(doZero) {
 
 // Dentro das publicações, dos andamentos e das petições (D-158): um processo por linha, com o trecho.
 const ONDE = {publicacoes: "publicação", andamentos: "andamento", arquivos: "arquivo"};
+// O processo parado há muito tempo fica na base auxiliar, e a busca só vai lá se pedirem (D-303).
+let comAntigos = false;
 async function buscarNosTextos() {
   const p = new URLSearchParams({q: $("q").value.trim(), limite: "20", depois_de: String(cursor || 0)});
   if (p.get("q").length < 2) return erro("Diga o que procurar nos textos.");
   if ($("etiqueta").value) p.set("etiqueta", $("etiqueta").value);
   if ($("novidades").value) p.set("desde", $("novidades").value);
+  if (comAntigos) p.set("antigos", "true");
   const r = await api("/v1/textos?" + p);
   $("lista").insertAdjacentHTML("beforeend", r.itens.map((i) => `<tr class="linha" data-e="${esc(i.numero)}"><td></td><td><b>${esc(i.numero)}</b><div class="apagado">${esc(i.classe || "")}</div></td><td colspan="4">${i.achados.map((a) =>
     `<div><span class="chip">${esc(a.nome || ONDE[a.onde])}</span> <span class="apagado">${esc(a.data || "")}</span> ${esc(a.trecho)}</div>`).join("")}${i.total > i.achados.length ? `<div class="apagado">e mais ${i.total - i.achados.length}</div>` : ""}</td></tr>`).join(""));
   cursor = r.proximo; $("mais").hidden = !cursor;
   if (!$("lista").children.length && !cursor) $("lista").innerHTML = '<tr><td colspan="6" class="apagado">Nenhum texto tem todas essas palavras.</td></tr>';
+  if (r.antigos_fora && !cursor) {
+    $("lista").insertAdjacentHTML("beforeend", '<tr><td colspan="6" class="apagado">Os processos parados há muito tempo ficaram de fora. <button class="mini" id="verAntigos">Procurar também neles</button></td></tr>');
+    $("verAntigos").onclick = () => buscar("antigos");
+  }
 }
 
 // O mesmo filtro serve para listar, etiquetar tudo, exportar e contar.

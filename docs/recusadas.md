@@ -16,6 +16,7 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 | Índice por valor da causa | Valor raro fica instantâneo, mas o comum vai de 2 para 350 ms: o SQLite não sabe quantos processos passam do valor | O filtro por valor for usado todo dia e passar de 1 segundo | D-222 |
 | Trocar o SQLite por PostgreSQL | Uma instância só, e a gravação em fila dá conta. Traria outro serviço para cuidar e fazer backup | Precisar de duas instâncias gravando, ou o banco passar de 20 GB | D-26, D-68 |
 | Tirar espaços e campos vazios do JSON | Rendia 8%, que a compactação já inclui | A compactação deixar de existir | D-210 |
+| Ler a ficha parada direto da base auxiliar, sem trazê-la | Cada rota teria dois caminhos, e quem abriu costuma abrir de novo. Trazer leva 13 ms | Um programa varrer a base e trazer milhares à toa | D-304 |
 | Compactar a trilha de eventos | Os registros são tão curtos que cresceriam | O evento passar a levar texto longo | D-210 |
 
 ## Dados

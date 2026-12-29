@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import coletores, estados, profundidade
+from . import coletores, estados, guardados, profundidade
 from .biblioteca import Biblioteca
 from .chaves import Chave, parse_chave
 from .config import Settings
@@ -324,6 +324,9 @@ async def ingerir(
         agora = time.time()
         fora = await retirados_de(
             conn, (p.chave.entidade for p in preparados if not isinstance(p, str))
+        )
+        await guardados.chegou(
+            conn, sorted({p.chave.entidade for p in preparados if not isinstance(p, str)})
         )
         origens = await coletores.procedencia(conn, (e.coletor for e in entradas if e.coletor))
         for entrada, p in zip(entradas, preparados, strict=True):

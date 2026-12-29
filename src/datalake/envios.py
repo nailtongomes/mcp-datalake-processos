@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import backup, estados, faltas, pedidos
+from . import backup, estados, faltas, guardados, pedidos
 from .agentes_ia import PREFIXO
 from .biblioteca import Biblioteca
 from .config import DIA
@@ -306,8 +306,9 @@ async def desfazer(
     ``restam``: repita até zero. Interrompido no meio, continua de onde parou.
 
     ``ate_dias``: remessa mais velha não sai (D-252). A que tira muito processo guarda antes uma
-    cópia do banco (D-255)."""
+    cópia do banco (D-255). O processo dela que estava na base auxiliar volta antes (D-304)."""
     b = brutos.c
+    await guardados.trazer(db, await asyncio.to_thread(db.auxiliar.da_remessa, codigo))
     async with db.leitura() as conn:
         r = await _ler(conn, codigo, quem)
         if ate_dias and r.desfeito_em is None and r.criado_em < time.time() - ate_dias * DIA:

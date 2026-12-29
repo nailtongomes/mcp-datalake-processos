@@ -104,6 +104,48 @@ def _manutencao(_: argparse.Namespace) -> int:
     return 0
 
 
+def _auxiliar(args: argparse.Namespace) -> int:
+    from . import guardados
+    from .auxiliar import AuxiliarFora
+    from .chaves import normalizar_entidade
+    from .db import Database
+
+    async def rodar() -> int:
+        db = Database(get_settings())
+        try:
+            await guardados.conferir_arquivo(db)
+            if args.processo:
+                nome = normalizar_entidade(args.processo)
+                tudo = json.loads(db.auxiliar.texto(nome))
+                tudo["eventos_antigos"] = db.auxiliar.eventos(nome)
+                print(json.dumps(tudo, ensure_ascii=False, indent=2))
+                return 0
+            if args.voltar_tudo:
+                print(f"voltaram para o banco: {await guardados.trazer_guardados(db)} processo(s)")
+                return 0
+            s = await guardados.situacao(db)
+        finally:
+            await db.close()
+        print(f"{s['processos']} processo(s) na base auxiliar, {s['bytes'] / 1e6:.0f} MB")
+        if s["motivo"]:
+            print(f"com defeito: {s['motivo']}", file=sys.stderr)
+            print(COMO_REPOR, file=sys.stderr)
+        return 1 if s["motivo"] else 0
+
+    try:
+        return asyncio.run(rodar())
+    except AuxiliarFora as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+COMO_REPOR = (
+    "a cópia local volta sozinha quando o arquivo some e o serviço sobe de novo. Com defeito no "
+    "arquivo: pare o serviço, tire o arquivo do lugar (não apague) e suba. Sem cópia local, "
+    "`datalake backup-remoto restaurar` traz a de fora"
+)
+
+
 def _compactar(args: argparse.Namespace) -> int:
     from .db import Database
     from .manutencao import SemEspaco, compactar, devolver_espaco
@@ -424,10 +466,11 @@ def _voltar(args: argparse.Namespace) -> int:
         banco = troca.arquivo(s)
         assert banco is not None
         rotulo = f"versão {plano.versao}" if plano.versao else f"revisão {plano.para}"
-        precisa, ha = (n / troca.MB for n in troca.espaco(banco))
+        precisa, ha = (n / troca.MB for n in troca.espaco(banco, voltando=True))
         efeito = f"Voltar para a {rotulo}: o banco não muda, e nada se perde."
         if plano.muda:
-            usados = [f"{nome} ({n})" for nome, n in plano.sai.items() if n]
+            # A tabela ``guardados`` sai vazia: antes, os processos da auxiliar voltam ao banco.
+            usados = [f"{t} ({n})" for t, n in plano.sai.items() if n and t != "guardados"]
             efeito = (
                 f"Voltar para a {rotulo}: o banco vai da {plano.de} para a {plano.para}, numa "
                 f"cópia. Precisa de {precisa:.0f} MB livres, e há {ha:.0f} MB. As capturas, as "
@@ -659,6 +702,10 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("--andamento", action="store_true", help="só diz se há uma mudança andando")
     mi.set_defaults(func=_migrate)
     sub.add_parser("manutencao", help="aplica a retenção dos brutos").set_defaults(func=_manutencao)
+    x = sub.add_parser("auxiliar", help="a base dos processos que ninguém usa (D-303)")
+    x.add_argument("processo", nargs="?", help="mostra o que há dele lá, em JSON")
+    x.add_argument("--voltar-tudo", action="store_true", help="traz todos de volta para o banco")
+    x.set_defaults(func=_auxiliar)
     b = sub.add_parser("biblioteca", help="valida schemas e scripts e roda as fixtures")
     b.add_argument("pacotes", nargs="*", help="pastas de pacotes (padrão: DATALAKE_PACOTES)")
     b.set_defaults(func=_biblioteca)
