@@ -1093,7 +1093,8 @@ def velocidade(pasta: Path) -> str:
         for nome, papel, rota, n in medidas():
             v, a = comparar(rota, papel, n, 0.4)
             if a < v * LENTO:  # confirma com mais tempo antes de reprovar
-                v, a = comparar(rota, papel, n, 2)
+                # Refazendo, a janela é curta: a que acaba antes seria medida parada.
+                v, a = comparar(rota, papel, n, 0.8 if "refazendo" in nome else 2)
             if a < v * LENTO:
                 lentas.append(f"{nome} com {n}: de {v:.0f} para {a:.0f} por segundo")
             TABELA.append(f"| {nome} | {n} | {v:.0f}/s | {a:.0f}/s | {a / v - 1:+.0%} |")
