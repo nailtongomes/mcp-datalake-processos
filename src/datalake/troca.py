@@ -4,6 +4,9 @@ Ao subir, se há migração a fazer: copia o banco ao lado, migra a cópia, conf
 e só então troca. O banco de antes fica guardado com a data no nome. Uma falha, uma queda ou uma
 migração que perca dado apaga a cópia, e o banco em uso continua como estava. Como a guarda mora
 aqui dentro, vale para o ``deploy/atualizar.sh`` e para quem roda ``pull`` e ``up`` à mão.
+
+A volta é o mesmo caminho ao contrário (D-297): a cópia do banco de **agora**, com tudo o que chegou
+depois de atualizar, é desfeita até o formato da versão anterior, conferida e posta no lugar.
 """
 
 from __future__ import annotations
@@ -13,12 +16,15 @@ import errno
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -280,7 +286,9 @@ def _versao_de_antes(banco: Path) -> str | None:
     return None
 
 
-def _como_seguir(banco: Path) -> str:
+def _como_seguir(banco: Path, voltando: bool = False) -> str:
+    if voltando:
+        return "O banco não foi tocado: esta versão continua podendo subir"
     tag = _versao_de_antes(banco) or "a versão que estava no ar"
     return (
         "O banco não foi tocado. Para voltar à versão de antes, na pasta deploy: "
@@ -323,23 +331,31 @@ class _Recusada(RuntimeError):
 
 
 def _trocar(
-    settings: Settings, banco: Path, nova: Path, mudanca: tuple[str, str], andamento: Andamento
+    settings: Settings,
+    banco: Path,
+    nova: Path,
+    mudanca: tuple[str, str],
+    andamento: Andamento,
+    sai: set[str] | None = None,
 ) -> str:
+    """``sai``: é uma volta, e isto é o que a versão anterior não guarda. O banco de antes da
+    atualização fica: se o defeito foi da migração, só ele está limpo."""
+    voltando = sai is not None
     inicio, (de, para) = time.monotonic(), mudanca
     _apagar(nova)  # resto de uma queda
     for p in guardados(banco):
         if p.samefile(banco):  # caiu entre guardar e trocar
             p.unlink()
     precisa, ha = espaco(banco)
-    if ha < precisa and (velhos := guardados(banco)):
+    if ha < precisa and not voltando and (velhos := guardados(banco)):
         for p in velhos:
             p.unlink()
         log.warning("banco: apaguei o guardado da atualização anterior, para caber esta")
         precisa, ha = espaco(banco)
     if ha < precisa:
         raise BackupInvalido(
-            f"esta versão muda o banco e precisa de {precisa / MB:.0f} MB livres em disco; há "
-            f"{ha / MB:.0f} MB. Libere espaço e suba de novo. {_como_seguir(banco)}"
+            f"mudar o banco precisa de {precisa / MB:.0f} MB livres em disco; há "
+            f"{ha / MB:.0f} MB. Libere espaço e tente de novo. {_como_seguir(banco, voltando)}"
         )
     try:
         parado(banco)
@@ -347,6 +363,8 @@ def _trocar(
         raise BackupInvalido(
             "esta versão muda o banco, e outro programa está com ele aberto: outro contêiner do "
             "datalake ou um comando rodando. Feche-o; o serviço tenta de novo sozinho"
+            if not voltando
+            else "o serviço está no ar: pare o datalake e repita"
         ) from exc
     # Daqui até a troca ninguém grava no banco: o que chegasse agora se perderia.
     with closing(sqlite3.connect(banco, timeout=ESPERA_SEGUNDOS, isolation_level=None)) as trava:
@@ -360,13 +378,17 @@ def _trocar(
             shutil.copymode(banco, nova)
             andamento.etapa(f"mudando a cópia da {de} para a {para}")
             url = URL.create("sqlite+aiosqlite", database=str(nova)).render_as_string()
-            migrate(settings.model_copy(update={"database_url": url}), avulsa=andamento)
+            copia_de = settings.model_copy(update={"database_url": url})
+            migrate(copia_de, para, avulsa=andamento, descer=voltando)
             andamento.etapa("conferindo a cópia")
             verificar(nova, andamento)
-            faltas = conferir(banco, nova, declarado(settings, de, para), andamento)
+            apaga = declarado(settings, de, para) if sai is None else sai
+            faltas = conferir(banco, nova, apaga, andamento)
         except Exception as exc:
             if "disk is full" in str(exc) or getattr(exc, "errno", None) == errno.ENOSPC:
-                raise BackupInvalido(f"o disco encheu no meio. {_como_seguir(banco)}") from exc
+                raise BackupInvalido(
+                    f"o disco encheu no meio. {_como_seguir(banco, voltando)}"
+                ) from exc
             _sem_defeito(banco, andamento)
             nome = "" if isinstance(exc, BackupInvalido) else f"{type(exc).__name__}: "
             raise _Recusada(f"a mudança do banco falhou ({nome}{str(exc)[:500]})") from exc
@@ -375,7 +397,8 @@ def _trocar(
             raise _Recusada(f"a mudança perderia dado: {'; '.join(faltas[:EXEMPLOS])}{resto}")
         with nova.open("rb+") as f:
             os.fsync(f.fileno())
-        velhos, guardado = guardados(banco), livre(banco, "anterior")
+        velhos = [] if voltando else guardados(banco)
+        guardado = livre(banco, "anterior")
         try:
             os.link(banco, guardado)  # na hora, e sem instante nenhum sem banco
         except OSError:  # disco que não aceita dois nomes para o mesmo arquivo
@@ -401,3 +424,128 @@ def _sem_defeito(banco: Path, andamento: Andamento) -> None:
         verificar(banco, andamento)
     except (BackupInvalido, sqlite3.DatabaseError) as exc:
         raise BackupInvalido(f"a base está com defeito. {COMO_VOLTAR}") from exc
+
+
+# --- A volta (D-297) ---------------------------------------------------------------------------
+
+# De antes de a versão anotar na auditoria em que formato deixou o banco.
+SEM_ANOTAR = {"0.51.0": "0036", "0.52.0": "0037", "0.53.0": "0037", "0.54.0": "0037"}
+
+
+@dataclass(frozen=True)
+class Volta:
+    versao: str | None  # nada, quando se pediu a revisão
+    de: str
+    para: str
+    sai: dict[str, int]  # tabela ou coluna que a versão anterior não tem, e quantas linhas a usam
+
+    @property
+    def muda(self) -> bool:
+        return self.de != self.para
+
+
+def _registro(banco: Path) -> list[tuple[int, str, dict[str, Any]]]:
+    """As versões que já subiram aqui, da mais nova para a mais velha."""
+    sql = "SELECT id, alvo, detalhes FROM auditoria WHERE acao = 'versao' ORDER BY id DESC"
+    with closing(_so_leitura(banco)) as conn:
+        return [(i, v, json.loads(d or "{}")) for i, v, d in conn.execute(sql)]
+
+
+def planejar_volta(settings: Settings, pedida: str | None = None) -> Volta:
+    """Para onde o banco volta e o que não cabe lá. ``pedida``: a versão (``0.54.0``) ou a revisão
+    (``0037``); sem ela, a versão que estava no ar antes desta. Só lê."""
+    banco = arquivo(settings)
+    if banco is None or not banco.exists():
+        raise BackupInvalido("não há banco SQLite em arquivo para voltar")
+    de = current_revision(settings)
+    if de is None:
+        raise BackupInvalido("o banco está vazio: não há o que voltar")
+    versoes = _registro(banco)
+    versao = (pedida or "").removeprefix("v") or next(
+        (v for _, v, _ in versoes if v != __version__), None
+    )
+    if versao is None:
+        raise BackupInvalido("não sei que versão estava no ar antes desta: diga qual")
+    revisoes = {r.revision for r in _caminho(settings, de)}
+    if re.fullmatch(r"\d{4}", versao):
+        para, versao = versao, None
+    else:
+        anotada = next((d.get("banco") for _, v, d in versoes if v == versao), None)
+        para = anotada or SEM_ANOTAR.get(versao, "")
+    if not para:
+        raise BackupInvalido(
+            f"não sei em que formato a versão {versao} deixa o banco: ela não subiu aqui. Diga a "
+            "revisão, que está na linha Banco das notas da versão"
+        )
+    if para not in revisoes:
+        raise BackupInvalido(f"o banco está na {de}, e a {para} não vem antes dela")
+    return Volta(versao, de, para, {} if de == para else _o_que_sai(settings, banco, para))
+
+
+def _caminho(settings: Settings, ate: str) -> list[Any]:
+    from alembic.script import ScriptDirectory
+
+    return list(ScriptDirectory.from_config(alembic_config(settings)).iterate_revisions(ate, None))
+
+
+def _o_que_sai(settings: Settings, banco: Path, para: str) -> dict[str, int]:
+    """Compara com um banco vazio no formato de lá, e não com o que o ``downgrade`` diz que faz."""
+    with tempfile.TemporaryDirectory(prefix="datalake-volta-") as pasta:
+        vazio = Path(pasta) / "vazio.db"
+        url = URL.create("sqlite+aiosqlite", database=str(vazio)).render_as_string()
+        migrate(settings.model_copy(update={"database_url": url}), para)
+        sai = {}
+        with closing(_so_leitura(banco)) as a, closing(_so_leitura(vazio)) as v:
+            la = _tabelas(v)
+            for tabela in _tabelas(a):
+                if tabela not in la:
+                    contar = f'SELECT count(*) FROM "{tabela}"'  # noqa: S608
+                    sai[tabela] = a.execute(contar).fetchone()[0]
+                    continue
+                restam = set(_colunas(v, tabela)[0])
+                for c in (c for c in _colunas(a, tabela)[0] if c not in restam):
+                    contar = f'SELECT count("{c}") FROM "{tabela}"'  # noqa: S608
+                    sai[f"{tabela}.{c}"] = a.execute(contar).fetchone()[0]
+    return sai
+
+
+def voltar(settings: Settings, plano: Volta) -> str | None:
+    """Põe o banco no formato da versão anterior, com o serviço parado. Devolve onde ficou o de
+    agora, se mudou."""
+    banco = arquivo(settings)
+    assert banco is not None  # o plano já conferiu
+    if not plano.muda:
+        parado(banco)
+        _devolver_scripts(settings, banco, plano.versao)
+        return None
+    andamento, nova = Andamento(banco), banco.with_name(banco.name + ".nova")
+    try:
+        guardado = _trocar(
+            settings, banco, nova, (plano.de, plano.para), andamento, sai=set(plano.sai)
+        )
+    except _Recusada as exc:
+        raise BackupInvalido(f"não voltei: {exc}. {_como_seguir(banco, voltando=True)}") from exc
+    finally:
+        _apagar(nova)
+        andamento.arquivo.unlink(missing_ok=True)
+    _devolver_scripts(settings, banco, plano.versao)
+    return guardado
+
+
+def _devolver_scripts(settings: Settings, banco: Path, versao: str | None) -> None:
+    """O script local que a versão nova aposentou (D-293): a anterior ainda precisa dele."""
+    subiu = [i for i, v, _ in _registro(banco) if v == versao]
+    if not subiu:
+        return
+    sql = (
+        "SELECT alvo, json_extract(detalhes, '$.arquivo') FROM auditoria WHERE quem = 'sistema' "
+        "AND acao = 'arquivar_script_local' AND id > ? ORDER BY id DESC"
+    )
+    with closing(_so_leitura(banco)) as conn:
+        arquivados = conn.execute(sql, (subiu[0],)).fetchall()
+    for alvo, nome in arquivados:
+        guardado = settings.pacote_local / "arquivados" / str(nome)
+        lugar = settings.pacote_local / "scripts" / f"{alvo.partition('@')[0]}.py"
+        if guardado.is_file() and not lugar.exists():
+            shutil.copy2(guardado, lugar)
+            log.info("script local %s devolvido: a versão anterior não o traz", lugar.name)

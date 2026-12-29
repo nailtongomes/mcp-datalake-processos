@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import time
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
@@ -32,6 +33,7 @@ from .schema import (
     visoes,
 )
 
+log = logging.getLogger(__name__)
 EXTERNO = "externo:"  # prefixo do "script" de quem publicou por fora (D-12, D-24)
 ETIQUETA = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,79}$")
 MAX_ETIQUETAS_CAPTURA = 20
@@ -395,28 +397,51 @@ async def atualizar_entidade(
         )
 
 
-async def reconsolidar(db: Database, bib: Biblioteca, lote: int = 200) -> int:
+def de_outra_regra(bib: Biblioteca) -> ColumnElement[bool]:
+    return or_(entidades.c.regras_sha != bib.regras_sha, entidades.c.resumo.is_(None))
+
+
+async def quantas_de_outra_regra(conn: AsyncConnection, bib: Biblioteca) -> int:
+    return (
+        await conn.scalar(select(func.count(entidades.c.entidade)).where(de_outra_regra(bib))) or 0
+    )
+
+
+async def reconsolidar(
+    db: Database, bib: Biblioteca, lote: int = 3, feitas: Callable[[int], None] | None = None
+) -> int:
     """Entidades calculadas com regras antigas (outro ``regras_sha``) são recalculadas.
 
-    Em lotes curtos, cada um na sua transação, para não segurar a fila de escrita.
+    Em lotes curtos, cada um na sua transação e do começo ao fim. Com 3 fichas, quem envia espera
+    20 ms, e com 25 esperava 290, sem acabar mais cedo. O lote seguinte não procura de novo por
+    onde já passou (D-298).
     """
-    total = 0
-    sha = bib.regras_sha
-    while True:
-        async with db.escrita(fundo=True) as conn:
-            pendentes = (
-                await conn.execute(
-                    select(entidades.c.entidade)
-                    .where(or_(entidades.c.regras_sha != sha, entidades.c.resumo.is_(None)))
-                    .limit(lote)
-                )
-            ).scalars()
-            nomes = list(pendentes)
+    total, ultima = 0, ""
+
+    async def proximas(conn: AsyncConnection) -> list[str]:
+        q = select(entidades.c.entidade).where(entidades.c.entidade > ultima, de_outra_regra(bib))
+        return list(await conn.scalars(q.order_by(entidades.c.entidade).limit(lote)))
+
+    async def refazer(nomes: list[str]) -> int:
+        async def gravar(conn: AsyncConnection) -> None:
             for nome in nomes:
                 await atualizar_entidade(conn, nome, bib, silencioso=True)
-        total += len(nomes)
-        if len(nomes) < lote:
-            return total
+
+        try:
+            await db.gravar_num_passo(gravar, fundo=True)
+        except Exception:
+            # Uma ficha estranha não pode impedir as outras: ela fica como está, e no registro.
+            if len(nomes) == 1:
+                log.exception("não consegui refazer uma ficha com as regras de agora")
+                return 0
+            return sum([await refazer([nome]) for nome in nomes])
+        return len(nomes)
+
+    while nomes := await db.num_passo(proximas, fundo=True):
+        total, ultima = total + await refazer(nomes), nomes[-1]
+        if feitas:
+            feitas(len(nomes))
+    return total
 
 
 # --- Etiquetas e visões -----------------------------------------------------------------------

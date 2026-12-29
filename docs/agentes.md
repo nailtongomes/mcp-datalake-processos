@@ -94,7 +94,7 @@ No repositório, o contrato do parser e das fixtures está no [guia de quem dese
 1. `inspecionar_captura(entidade="0801234-56.2024.8.20.0001")` mostra a origem de cada campo, o critério, os conflitos e o parser que leu.
 2. Veja onde a informação se perdeu: na captura, na leitura, na consolidação ou na saída.
 3. Se foi na leitura, conserte o parser. Com ele aprovado, as fichas antigas são relidas sozinhas. O que tiraria dado espera o
-   curador em `fichas_em_espera`.
+   curador em `fichas_em_espera`. Se uma amostra delas piora, nenhuma é relida até ele decidir (D-298).
 4. `reanalisar` simula a releitura de um processo. Só o curador grava, com `aplicar=true`.
 
 Lembre como a ficha é montada: vazio não apaga o que outra captura trouxe, graus diferentes convivem em `instancias`, e

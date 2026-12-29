@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, releitura
@@ -32,6 +32,8 @@ async def registrar(conn: AsyncConnection) -> bool:
     antes = await ultima(conn)
     if antes is not None and antes.alvo == __version__:
         return False
+    # Em que formato ela deixou o banco: é para onde o ``voltar`` leva (D-297).
+    banco = await conn.scalar(text("SELECT version_num FROM alembic_version"))
     base_nova = antes is None and not await conn.scalar(select(entidades.c.entidade).limit(1))
     await conn.execute(
         insert(auditoria).values(
@@ -39,14 +41,19 @@ async def registrar(conn: AsyncConnection) -> bool:
             quem="sistema",
             acao=ACAO,
             alvo=__version__,
-            detalhes={"de": antes.alvo if antes else None, "base_nova": base_nova},
+            detalhes={"de": antes.alvo if antes else None, "base_nova": base_nova, "banco": banco},
         )
     )
     return True
 
 
 async def aviso(
-    conn: AsyncConnection, relendo: bool, decisoes: int = 0, agora: float | None = None
+    conn: AsyncConnection,
+    relendo: bool,
+    decisoes: int = 0,
+    agora: float | None = None,
+    faltam: int = 0,
+    parada: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """O resumo, ou nada: a base é nova, alguém já viu ou passou uma semana."""
     agora = time.time() if agora is None else agora
@@ -76,6 +83,8 @@ async def aviso(
         "de": v.detalhes["de"],
         "desde": v.quando,
         "relendo": relendo,
+        "faltam": faltam if relendo else 0,
+        "parada": parada,
         "scripts_novos": novos or [],
         "melhoraram": melhoraram,
         "exemplos": list((await conn.execute(relidas.limit(EXEMPLOS))).scalars()),
@@ -84,6 +93,10 @@ async def aviso(
         "decisoes": decisoes,
     }
     return {**saida, "texto": em_palavras(saida)}
+
+
+def _milhar(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
 
 
 def _fichas(n: int, um: str, muitos: str) -> str:
@@ -103,13 +116,19 @@ def em_palavras(a: dict[str, Any]) -> str:
             _fichas(a["sem_captura"], "ficha antiga precisa", "fichas antigas precisam")
             + " de nova captura"
         )
-    if not partes and not a["relendo"]:
+    if not partes and not a["relendo"] and not a["parada"]:
         partes.append("nenhuma ficha precisou mudar")
     frases = [f"Versão {a['versao']} no ar" + (f" (antes, {a['de']})" if a["de"] else "")]
     if partes:
         frases.append("; ".join(partes))
     if a["relendo"]:
-        frases.append("a releitura das fichas ainda está rodando")
+        faltam = f": faltam {_milhar(a['faltam'])}" if a["faltam"] else ""
+        frases.append(f"a releitura das fichas ainda está rodando{faltam}")
+    if p := a["parada"]:
+        frases.append(
+            f"parei antes de refazer as fichas: {p['piores']} das {p['vistas']} da amostra "
+            "perderiam dado"
+        )
     if a["decisoes"]:
         frases.append(
             _fichas(a["decisoes"], "item da fila pede", "itens da fila pedem")

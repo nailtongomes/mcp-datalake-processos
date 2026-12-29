@@ -399,6 +399,7 @@ async def hoje(
     configuracao: Sequence[Aviso] = (),
     webhooks: Sequence[dict[str, Any]] = (),
     travados: Sequence[dict[str, Any]] = (),
+    parada: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador, e ``para``, quem deve pegar: ``curador``, ``ia`` ou
@@ -646,6 +647,22 @@ async def hoje(
 
     itens += _das_trocas(await trocas.recentes(conn), agora)
 
+    if parada:
+        oque = "monta" if parada["etapa"] == "regras" else "lê"
+        sai = ", ".join(f"{c} ({n})" for c, n in list(parada["sai"].items())[:4])
+        itens.append(
+            _item(
+                "fichas_pararam",
+                1,
+                f"A versão nova {oque} as fichas com menos dados, e parei antes de gravar. De "
+                f"{parada['vistas']} testadas, {parada['piores']} perderiam: {sai}",
+                parada["piores"],
+                parada["exemplos"],
+                "fichas_em_espera",
+                {},
+                decide="curador",
+            )
+        )
     espera = await releitura.pendentes(conn, EXEMPLOS)
     if espera["total"]:
         sai = ", ".join(f"{campo} ({n})" for campo, n in list(espera["sai"].items())[:4])

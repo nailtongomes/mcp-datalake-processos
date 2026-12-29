@@ -1371,15 +1371,16 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     )
     async def fichas_em_espera(
         ctx: Context,
-        acao: Literal["ver", "aceitar", "manter"] = "ver",
+        acao: Literal["ver", "aceitar", "manter", "continuar"] = "ver",
         motivo: str | None = None,
         entidades: list[str] | None = None,
         limite: Limite = 20,
     ) -> str | CallToolResult:
         """Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada
         sozinho. ``ver`` mostra o que sairia de cada uma. (curador) ``aceitar`` grava a leitura
-        nova; ``manter`` deixa como está. Vale para todas, ou só para ``entidades``; precisa de
-        ``motivo``. Mostre à pessoa o que sai antes de aceitar."""
+        nova; ``manter`` deixa como está; ``continuar`` refaz a base quando a amostra parou tudo.
+        Vale para todas, ou só para ``entidades``; precisa de ``motivo``. Mostre à pessoa o que
+        sai antes de aceitar ou continuar."""
         if acao == "ver":
             status, r = await api.chamar(
                 ctx, "GET", "/v1/reanalises/em-espera", params={"limite": limite}
@@ -1388,6 +1389,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 return erro(r)
             d = r.json()
             linhas = [f"{d['total']} ficha(s) esperando decisão."]
+            if p := d["parada"]:
+                linhas.insert(
+                    0,
+                    f"PAREI antes de refazer as fichas: {p['piores']} das {p['vistas']} da amostra "
+                    f"perderiam dado. Sai: {'; '.join(f'{c} ({n})' for c, n in p['sai'].items())}. "
+                    f"Exemplos: {', '.join(p['exemplos'])}. Nada foi gravado.",
+                )
             for i in d["itens"]:
                 mais = f" e mais {i['total'] - 8}" if i["total"] > 8 else ""
                 linhas.append(f"- {i['entidade']}: sai {'; '.join(i['perdas'][:8])}{mais}")

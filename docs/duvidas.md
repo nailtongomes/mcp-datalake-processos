@@ -111,6 +111,15 @@ já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 **Uma atualização pode estragar o banco?** Não. A versão que muda o banco muda uma cópia e confere antes de trocar. Se algo sumiu, ela não sobe,
 diz o motivo e o banco fica como estava. Com 100 mil processos, o serviço para por uns 10 segundos.
 
+**Atualizei há dias e só agora vi um problema.** Volte à versão de antes. O que chegou nesse tempo vai junto, e o comando diz antes o que ela não guarda. Dá para voltar até cinco versões:
+
+```bash
+/opt/datalake/deploy/voltar.sh 0.54.0
+```
+
+**Hoje diz que parei antes de refazer as fichas.** A versão nova montaria muitas delas com menos dados. Nada mudou ainda. Veja os exemplos: era para sair,
+**Refazer assim mesmo**; não era, **Deixar as fichas como estão** e mande o aviso à IA de desenvolvimento.
+
 **Há “scripts parados”. O que são?** Parsers guardados aqui que a versão nova já traz. Não atrapalham, e saem sozinhos um dia depois de a versão subir. O arquivo fica guardado em `arquivados`.
 
 **Algo quebrou.** Siga a tabela **Errei, e agora?** do [manual do sucessor](sucessor.md#errei-e-agora).

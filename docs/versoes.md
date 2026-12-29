@@ -2,6 +2,59 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.55.0 • Voltar sem perder e refazer em etapas
+
+Decisões: D-297 e D-298.
+
+### Voltar à versão anterior, mesmo dias depois
+
+- **`deploy/voltar.sh 0.54.0`** volta a essa versão com as capturas, as fichas, as etiquetas e as decisões que chegaram depois. Antes, a volta era o
+  backup, e tudo isso se perdia.
+- **Diz antes o que a versão anterior não guarda**, em quantas linhas, e pergunta. Se algo a mais sumiria, não volta.
+- **Não deu certo?** A versão de agora sobe de novo. O banco não foi tocado.
+- O `atualizar.sh` que precisa voltar sozinho também usa esse caminho, e só restaura o backup se ele não servir.
+- Dá para voltar até cinco versões, que são as imagens guardadas.
+
+### Refazer as fichas em etapas
+
+- **Primeiro uma amostra, sem gravar.** Quando a versão lê ou monta as fichas de outro jeito, até 200 delas, da base toda, são refeitas e comparadas.
+- **Se mais de 5% perderem dado, para.** Nenhuma ficha muda, e **Hoje** mostra o que sairia, com exemplos. Você escolhe entre refazer assim mesmo e deixar
+  como está até a próxima versão.
+- **O resto corre com o serviço no ar**, e o aviso diz quantas faltam. Antes, o serviço só ficava pronto depois de refazer todas.
+- **Uma ficha com defeito não impede as outras**, nem a subida.
+
+### Quanto demora
+
+Medido no serviço de verdade, com 10 mil processos e 3 mil fichas a refazer:
+
+| | Antes | Agora |
+|---|---|---|
+| Até ficar no ar | 62 s | 5 s |
+| Fichas refeitas por segundo, sem uso junto | 46 | 79 |
+| Uma leitura enquanto refaz (parado: 7 ms) | fora do ar | 16 ms |
+| Um envio enquanto refaz (parado: 7 ms) | fora do ar | 20 ms |
+
+Com 100 mil processos, refazer todas fica na casa dos 20 minutos, agora com o serviço no ar. Antes eram uns 36 minutos parado. Voltar é só trocar a imagem quando a
+versão não mudou o banco. Quando mudou, com 100 mil processos (4 GB), o caminho mais pesado levou 36 segundos.
+
+### Muda para o cliente
+
+Nada.
+
+### Atualização
+
+**Banco:** não muda.
+
+O script também mudou. Atualize a pasta e depois rode:
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.54.0 • Atualizar sem arriscar o banco
 
 Decisões: D-294 a D-296.

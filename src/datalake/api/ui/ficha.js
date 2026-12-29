@@ -41,7 +41,14 @@ async function conflitosEmLote(depois) {
 async function fichasEmEspera(depois = 0) {
   const r = await api("/v1/reanalises/em-espera?limite=50&depois_de=" + depois);
   const curador = eu.papel === "curador"; const s = r.sem_captura;
-  det(`${r.total ? `<div class="cartao"><h2>O que o parser novo tiraria</h2>
+  const p = r.parada;
+  det(`${p ? `<div class="cartao"><h2>Parei antes de refazer as fichas</h2>
+    <p>A versão nova ${p.etapa === "regras" ? "monta" : "lê"} as fichas de outro jeito. Testei ${p.vistas} sem gravar, e ${p.piores} ficariam sem algum dado. <b>Nenhuma ficha foi mudada.</b></p>
+    <p>${Object.entries(p.sai).map(([campo, n]) => `<span class="chip">${esc(campo.replaceAll("_", " "))}: ${n} ficha(s)</span>`).join(" ")}</p>
+    <p>Exemplos: ${p.exemplos.map((e) => `<button class="mini" data-abrir="${esc(e)}">${esc(e)}</button>`).join(" ")}</p>
+    ${curador ? `<p><input id="paMotivo" size="40" maxlength="500" placeholder="motivo (fica na auditoria)"> <button class="primario" data-parada="manter">Deixar as fichas como estão</button> <button data-parada="continuar">Refazer assim mesmo</button></p>
+      <p class="apagado">Deixar vale até a próxima versão, que testa de novo. O que chegar agora já é lido do jeito novo.</p>` : ""}</div>` : ""}
+    ${r.total ? `<div class="cartao"><h2>O que o parser novo tiraria</h2>
     <p class="apagado">Um parser mudou e, relidas, estas fichas ficariam sem algum dado. Pode ser limpeza (duplicata, advogado listado como parte) ou perda de verdade. O resto já foi atualizado.</p>
     <p>${Object.entries(r.sai).map(([campo, n]) => `<span class="chip">${esc(campo.replaceAll("_", " "))}: ${n} ficha(s)</span>`).join(" ")}</p>
     ${r.itens.map((i) => `<div class="grupo"><label class="opcao"><input type="checkbox" class="reSel so-admin" value="${esc(i.entidade)}"></label> <button class="mini" data-abrir="${esc(i.entidade)}">${esc(i.entidade)}</button>
@@ -50,9 +57,19 @@ async function fichasEmEspera(depois = 0) {
       <p class="apagado">Sem marcar nenhuma, ${r.total > 1 ? `vale para as ${r.total} fichas` : "vale para a ficha acima"}.</p>` : ""}</div>` : ""}
     ${s.total ? `<div class="cartao"><h3>Sem a captura original</h3><p>${s.total} ficha(s) vieram de um parser antigo e o original já foi apagado. Só uma captura nova as atualiza.</p>
       <p>${s.entidades.map((e) => `<button class="mini" data-abrir="${esc(e)}">${esc(e)}</button>`).join(" ")}</p></div>` : ""}
-    ${r.total || s.total ? "" : '<p class="apagado">Nenhuma ficha esperando.</p>'}${r.proximo ? '<button class="mini" id="reMais">próximas</button>' : ""}`);
+    ${r.total || s.total || p ? "" : '<p class="apagado">Nenhuma ficha esperando.</p>'}${r.proximo ? '<button class="mini" id="reMais">próximas</button>' : ""}`);
   if ($("reMais")) $("reMais").onclick = () => fichasEmEspera(r.proximo).catch(erro);
   document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
+  document.querySelectorAll("[data-parada]").forEach((b) => b.onclick = async () => {
+    erro();
+    const motivo = $("paMotivo").value.trim(), seguir = b.dataset.parada === "continuar";
+    if (motivo.length < 3) return erro("Informe o motivo.");
+    if (!confirm(seguir ? "Refazer todas as fichas, mesmo perdendo estes dados em algumas?" : "Deixar as fichas como estão até a próxima versão?")) return;
+    try {
+      await enviar("/v1/reanalises/em-espera", {acao: b.dataset.parada, motivo});
+      await OPERACAO.hoje(); await fichasEmEspera();
+    } catch (e) { erro(e); }
+  });
   document.querySelectorAll("[data-releitura]").forEach((b) => b.onclick = async () => {
     erro();
     const entidades = [...document.querySelectorAll(".reSel:checked")].map((x) => x.value); const motivo = $("reMotivo").value.trim();

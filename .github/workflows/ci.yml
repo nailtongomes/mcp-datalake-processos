@@ -225,13 +225,13 @@ jobs:
           curl -fsS localhost:8080/ready
           # O que o atualizar.sh pergunta à imagem nova, com o serviço no ar (D-295).
           test "$(docker run --rm --volumes-from datalake-ci datalake:ci migrate --conferir)" = em-dia
-          # O banco volta uma revisão, e a imagem sobe mudando uma cópia dele (D-294).
+          # O banco volta, como no voltar.sh (D-297), e a imagem sobe mudando uma cópia dele (D-294).
+          test "$(docker run --rm --volumes-from datalake-ci datalake:ci voltar 0036 --conferir)" = muda
+          if docker run --rm --volumes-from datalake-ci datalake:ci voltar 0036 --sim; then
+            echo "voltou com o serviço no ar" && exit 1
+          fi
           docker stop datalake-ci
-          docker run --rm --volumes-from datalake-ci --entrypoint python datalake:ci -c '
-          from alembic import command
-          from datalake.config import get_settings
-          from datalake.db import alembic_config
-          command.downgrade(alembic_config(get_settings()), "-1")'
+          docker run --rm --volumes-from datalake-ci datalake:ci voltar 0036 --sim
           docker start datalake-ci
           for i in $(seq 1 30); do
             curl -fsS localhost:8080/ready && break

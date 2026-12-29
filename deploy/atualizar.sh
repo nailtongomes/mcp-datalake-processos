@@ -6,45 +6,15 @@
 # Se o GHCR tem imagem nova: backup consistente -> confere o disco -> troca a imagem -> espera
 # /ready e o smoke. A versão que muda o banco trabalha numa cópia (D-294), e o script espera
 # enquanto ela anda, o tempo que for. Parada por 3 minutos sem ficar pronta: volta a imagem
-# anterior, e o banco do backup se ele chegou a mudar. Só faz algo quando a imagem muda.
+# anterior, e o banco ao formato dela, com o que chegou nesse meio tempo. Só faz algo quando a
+# imagem muda. Notou um problema dias depois? voltar.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 exec 9>/tmp/datalake-atualizar.lock
 flock -n 9 || exit 0
 
-COMPOSE=(docker compose -f compose.producao.yaml)
-SERVICO=datalake
-IMAGEM="ghcr.io/nailtongomes/mcp-datalake-processos:${DATALAKE_TAG:-latest}"
-URL_READY="http://127.0.0.1:8080/ready"
-log() { echo "$(date -u +%FT%TZ) $*"; }
-
-esperar_pronto() {
-  local parado=0 etapa antes="" id
-  id=$("${COMPOSE[@]}" ps -aq "$SERVICO" | head -n 1)
-  while [ "$parado" -lt 36 ]; do
-    if curl -fsS -m 4 "$URL_READY" >/dev/null 2>&1; then
-      # Pronto não basta: o smoke (D-77) chama painel, SQL, MCP e receitas, sem gravar nada.
-      if "${COMPOSE[@]}" exec -T "$SERVICO" datalake smoke; then return 0; fi
-      log "smoke falhou"
-      return 1
-    fi
-    if etapa=$("${COMPOSE[@]}" exec -T "$SERVICO" datalake migrate --andamento 2>/dev/null); then
-      [ "$etapa" = "$antes" ] || log "banco: $etapa"
-      antes=$etapa
-      parado=0
-    else
-      parado=$((parado + 1))
-      # Quem cai cinco vezes ao subir não vai subir: a volta não precisa esperar os 3 minutos.
-      if [ "$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)" -ge 5 ]; then
-        log "caiu cinco vezes ao subir"
-        return 1
-      fi
-    fi
-    sleep 5
-  done
-  return 1
-}
+. ./comum.sh
 
 container=$("${COMPOSE[@]}" ps -q "$SERVICO" || true)
 if [ -z "$container" ]; then
@@ -93,10 +63,18 @@ echo "$nova" > "$RECUSADA"
 "${COMPOSE[@]}" stop "$SERVICO"
 # Ainda há o que mudar? Então o banco é o de antes, com tudo o que chegou depois do backup.
 banco=$("${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" migrate --conferir 2>/dev/null | tail -n 1) || true
+desfeito=0
+if [ "$banco" != muda ]; then
+  # O banco de agora volta ao formato de antes, com o que chegou depois do backup (D-297).
+  "${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" voltar --sim || desfeito=$?
+fi
 docker tag datalake:anterior "$IMAGEM"
 if [ "$banco" = muda ]; then
   log "o banco não foi tocado: volta só a imagem"
+elif [ "$desfeito" = 0 ]; then
+  log "o banco voltou ao formato de antes, sem perder o que chegou"
 else
+  log "não deu para desfazer a mudança do banco: restaurando o backup"
   # Sem a pergunta. A versão anterior pode ser de antes do --sim: aí vale a chamada antiga.
   "${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" restaurar --sim "$arquivo" ||
     "${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" restaurar "$arquivo"

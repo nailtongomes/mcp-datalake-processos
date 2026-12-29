@@ -106,7 +106,7 @@ uv run ruff format src tests pacotes examples
 ./verificar.sh
 ```
 
-Mexeu no banco? A migração que tira tabela, coluna ou valor declara isso em `apaga` (D-296). E rode a prova com 100 mil processos (D-199):
+Mexeu no banco? A migração que tira tabela, coluna ou valor declara isso em `apaga` (D-296), e o `downgrade` é o caminho do `voltar.sh` (D-297). E rode a prova com 100 mil processos (D-199):
 
 ```bash
 ./verificar.sh provas atualizacao_grande

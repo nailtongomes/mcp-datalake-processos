@@ -62,7 +62,7 @@ Respire: quase tudo tem volta. **Não tente consertar por cima.** Ache a linha d
 | Desfiz a remessa errada | Mande de novo. Se tirou 500 processos ou mais, o serviço guardou antes uma cópia do banco, com `antes` no nome |
 | Um cliente foi travado à toa | **Clientes › Acessos › Liberar** |
 | O serviço não sobe depois de mexer no `.env` | Rode `verificar-config`, abaixo: ele diz a linha e o valor aceito |
-| A versão nova quebrou | O `atualizar.sh` volta sozinho. Não voltou? Restaure a cópia com `atualizacao` no nome |
+| A versão nova quebrou | O `atualizar.sh` volta sozinho. Notou depois, até dias depois? [Volte a versão](curador.md#atualizar), sem perder o que chegou |
 | A versão nova não sobe e diz que perderia dado | O banco não foi tocado. Rode o comando que ela mostra, para voltar à versão de antes, e mande a mensagem à IA de desenvolvimento |
 | O serviço não sobe, e o log diz que a base sumiu ou está com defeito | Rode o [`restaurar`](curador.md#restaurar) sem nome de arquivo: ele escolhe a última cópia boa e pergunta antes |
 | **Hoje** diz que há arquivo de parser com defeito | O resto funciona. Em **Scripts › Parsers**, arquive o arquivo ou peça a correção à IA de desenvolvimento |

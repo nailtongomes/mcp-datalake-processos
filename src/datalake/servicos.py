@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import json
 import logging
 import time
@@ -18,7 +19,7 @@ from . import atualizacao, propostas, regras, releitura, sobreposicao, troca
 from .backup import BackupInvalido
 from .biblioteca import DEFEITO, LIXO, Biblioteca, BibliotecaInvalida, carregar
 from .config import Settings
-from .conhecimento import reconsolidar
+from .conhecimento import quantas_de_outra_regra, reconsolidar
 from .consulta_sql import ConsultaSql
 from .db import COMO_VOLTAR, Database, com_defeito
 from .executor import Executor
@@ -31,6 +32,7 @@ from .webhooks import Despachante
 
 log = logging.getLogger(__name__)
 ESPERA_FICHAS = 20.0  # segundos que uma troca de regra espera as fichas ficarem prontas
+ESPERA_AO_SUBIR = 3.0  # a base grande continua a ser refeita com o serviço já no ar (D-298)
 
 
 async def registrar_scripts(conn: AsyncConnection, bib: Biblioteca) -> list[str]:
@@ -95,6 +97,7 @@ class Servicos:
         self.pipeline = Pipeline(self.db, self.biblioteca, self.executor)
         self.trocas: dict[str, dict[str, Any]] = {}  # regras de indicador em produção (D-125)
         self._refazendo: asyncio.Task[int] | None = None
+        self.faltam = 0  # fichas a refazer com as regras e os parsers de agora (D-298)
         self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
         self.webhooks = Despachante(self.db, settings)
         self.travas = Travas(self.db, settings.processos_por_dia)
@@ -184,16 +187,51 @@ class Servicos:
 
     @property
     def relendo(self) -> bool:
-        return self._relendo is not None and not self._relendo.done()
+        return any(t is not None and not t.done() for t in (self._refazendo, self._relendo))
+
+    def _feitas(self, n: int) -> None:
+        self.faltam = max(self.faltam - n, 0)
+
+    def refazer(self) -> asyncio.Task[int]:
+        """Monta de novo, em segundo plano, as fichas de outra regra (D-20), se a amostra deixar."""
+
+        async def rodar(bib: Biblioteca) -> int:
+            self.faltam = await self.db.num_passo(
+                lambda conn: quantas_de_outra_regra(conn, bib), fundo=True
+            )
+            amostra = functools.partial(releitura.amostra_das_regras, self.db, bib)
+            if not self.faltam or not await releitura.pode_seguir(self.db, bib, "regras", amostra):
+                self.faltam = 0
+                return 0
+            return await reconsolidar(self.db, bib, feitas=self._feitas)
+
+        self._refazendo = asyncio.create_task(rodar(self.biblioteca))
+        return self._refazendo
 
     def reler(self) -> asyncio.Task[dict[str, int]] | None:
         """Relê em segundo plano as fichas de parsers antigos. Interrompida, recomeça de onde
         parou: a ficha já relida não está mais defasada."""
+
+        async def rodar(bib: Biblioteca) -> dict[str, int]:
+            if self._refazendo is not None:  # primeiro as regras: cada ficha é gravada uma vez
+                await asyncio.wait({self._refazendo})
+            return await releitura.reler(self.db, bib, self.executor, self._relidas)
+
         if self.settings.reler_fichas and (self._relendo is None or self._relendo.done()):
-            self._relendo = asyncio.create_task(
-                releitura.reler(self.db, self.biblioteca, self.executor)
-            )
+            self._relendo = asyncio.create_task(rodar(self.biblioteca))
         return self._relendo
+
+    def _relidas(self, faltam: int) -> None:
+        self.faltam = faltam
+
+    async def decidir_parada(self, *, seguir: bool, motivo: str, quem: str) -> None:
+        await releitura.decidir_parada(
+            self.db, self.biblioteca, seguir=seguir, motivo=motivo, quem=quem
+        )
+        if seguir:
+            await self._parar_de_refazer()
+            self.refazer()
+            self.reler()
 
     async def recarregar_biblioteca(self) -> dict[str, Any]:
         if self.diario.exists():
@@ -219,11 +257,12 @@ class Servicos:
         if novos:
             log.info("scripts novos: %s; %d pendentes de volta à fila", novos, reprocessados)
         # Regras da visão consolidada mudaram (x-entidade, prioridade): recalcula (D-20).
-        reconsolidadas = await reconsolidar(self.db, bib)
+        refazendo = self.refazer()
+        prontas, _ = await asyncio.wait({refazendo}, timeout=ESPERA_AO_SUBIR)
         await sobreposicao.conferir(bib, self.executor)
         self.reler()
         return {
-            "reconsolidadas": reconsolidadas,
+            "reconsolidadas": refazendo.result() if prontas else None,  # ainda em andamento
             "scripts_novos": novos,
             "reprocessados": reprocessados,
             "recuperados": recuperados,
@@ -237,6 +276,10 @@ class Servicos:
         """Aprova (ou retoma) as regras ``codigo``, ou volta o indicador ``voltar`` ao pacote, e
         refaz as fichas. Base grande: a resposta não espera a última, e um reinício continua."""
         async with self.db.escrita() as conn:
+            if await releitura.parada(conn, self.biblioteca):
+                raise Conflito(
+                    "há fichas paradas: decida em Hoje se seguem, e troque a regra depois"
+                )
             if voltar is not None:
                 feito = await regras.voltar_ao_pacote(conn, voltar)
             else:

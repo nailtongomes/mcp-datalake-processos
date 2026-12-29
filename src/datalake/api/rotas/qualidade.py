@@ -157,22 +157,34 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """Fichas que a releitura com parser novo não atualizou sozinha, porque sairia algum dado
-        delas, e as que não têm mais a captura original (D-149)."""
+        delas, e as que não têm mais a captura original (D-149). ``parada``: a amostra mostrou que
+        a versão nova pioraria as fichas, e nada foi gravado (D-298)."""
         async with servicos.db.leitura() as conn:
-            return await releitura.pendentes(conn, limite, depois_de)
+            d = await releitura.pendentes(conn, limite, depois_de)
+            return d | {"parada": await releitura.parada(conn, servicos.biblioteca)}
 
     @app.post("/v1/reanalises/em-espera", tags=["qualidade"])
     async def decidir_fichas_em_espera(
         corpo: ReleituraIn, ident: Identidade = curador
     ) -> dict[str, Any]:
         """Decide de uma vez: ``aceitar`` grava a leitura nova, com o que ela tira; ``manter``
-        deixa as fichas como estão. Sem ``entidades``, todas as que esperam."""
+        deixa as fichas como estão. Sem ``entidades``, todas as que esperam. Com a releitura
+        ``parada``, ``continuar`` refaz a base toda, e ``manter`` espera outra versão."""
+        motivo = corpo.motivo.strip()
+        parada = None
+        if not corpo.entidades and corpo.acao != "aceitar":
+            async with servicos.db.leitura() as conn:
+                parada = await releitura.parada(conn, servicos.biblioteca)
+        if parada or corpo.acao == "continuar":
+            seguir = corpo.acao == "continuar"
+            await servicos.decidir_parada(seguir=seguir, motivo=motivo, quem=ident.impressao)
+            return {"acao": corpo.acao, "fichas": 0, "chaves_gravadas": 0, "restantes": 0}
         return await releitura.decidir(
             servicos.db,
             servicos.biblioteca,
             servicos.executor,
             aceitar=corpo.acao == "aceitar",
-            motivo=corpo.motivo.strip(),
+            motivo=motivo,
             entidades=[normalizar_entidade(e) for e in corpo.entidades],
             quem=ident.impressao,
         )
