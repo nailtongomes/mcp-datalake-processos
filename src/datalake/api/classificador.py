@@ -25,6 +25,7 @@ from ..consolidacao import Registro, consolidar
 from ..ingestao import Entrada
 from ..pipeline import validar
 from ..schema import entidades, limpos
+from ..schema import guardados as na_auxiliar
 from ..servicos import Servicos
 from .auth import Identidade, exigir
 
@@ -272,6 +273,7 @@ def registrar(
             select(e.entidade, e.consolidado, lida.label("lida"))
             .where(
                 e.entidade > depois_de,
+                e.entidade.not_in(select(na_auxiliar.c.entidade)),  # parado: ninguém espera por ele
                 conta("publicacoes") + conta("movimentos") + conta("arquivos") > 0,
                 true() if por == "sugestao" else or_(nunca, captura > lida),
                 escolha[por] if por else or_(em_conflito, vazio, nunca),

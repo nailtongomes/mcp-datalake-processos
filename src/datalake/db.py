@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from . import compactado
+from .auxiliar import Auxiliar
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ def _preparar_sqlite(settings: Settings, url: str) -> None:
         Path(database).parent.mkdir(parents=True, exist_ok=True)
 
 
-def _pragmas(settings: Settings) -> Any:
+def _pragmas(auxiliar: Auxiliar) -> Any:
     def on_connect(dbapi_conn: Any, _: Any) -> None:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
@@ -55,18 +56,19 @@ def _pragmas(settings: Settings) -> Any:
         # Uma carga grande deixa o arquivo do WAL com o tamanho do pico, para sempre.
         cur.execute(f"PRAGMA journal_size_limit={64 * 1024 * 1024}")
         cur.close()
-        compactado.registrar(dbapi_conn)
+        compactado.registrar(dbapi_conn, auxiliar.ficha)
 
     return on_connect
 
 
-def make_sync_engine(settings: Settings) -> Engine:
+def make_sync_engine(settings: Settings, auxiliar: Auxiliar | None = None) -> Engine:
     url = _sync_url(settings.database_url)
     if settings.is_sqlite:
         _preparar_sqlite(settings, url)
     engine = create_engine(url)
     if settings.is_sqlite:
-        event.listen(engine, "connect", _pragmas(settings))
+        auxiliar = auxiliar or Auxiliar(settings.arquivo_auxiliar)
+        event.listen(engine, "connect", _pragmas(auxiliar))
     return engine
 
 
@@ -204,11 +206,13 @@ class Database:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.auxiliar = Auxiliar(settings.arquivo_auxiliar)
+        self._info = {"arquivo_frio": settings.arquivo_frio, "auxiliar": self.auxiliar}
         if settings.is_sqlite:
             _preparar_sqlite(settings, settings.database_url)
         self.engine: AsyncEngine = create_async_engine(settings.database_url)
         if settings.is_sqlite:
-            event.listen(self.engine.sync_engine, "connect", _pragmas(settings))
+            event.listen(self.engine.sync_engine, "connect", _pragmas(self.auxiliar))
         self.estragada = False  # uma leitura ou gravação achou defeito no arquivo do banco
         event.listen(self.engine.sync_engine, "handle_error", self._anotar)
         self._fila = FilaDeEscrita()
@@ -226,13 +230,13 @@ class Database:
     async def escrita(self, *, fundo: bool = False) -> AsyncIterator[AsyncConnection]:
         """``fundo``: ninguém espera por esta resposta; quem espera passa na frente."""
         async with self._fila.vez(fundo), self.engine.begin() as conn:
-            conn.info["arquivo_frio"] = self.settings.arquivo_frio
+            conn.info.update(self._info)
             yield conn
 
     @asynccontextmanager
     async def leitura(self) -> AsyncIterator[AsyncConnection]:
         async with self.engine.connect() as conn:
-            conn.info["arquivo_frio"] = self.settings.arquivo_frio
+            conn.info.update(self._info)
             yield conn
 
     async def num_passo[T](
@@ -253,7 +257,7 @@ class Database:
 
         def rodar() -> T:
             with motor.connect() as conn:
-                conn.info["arquivo_frio"] = self.settings.arquivo_frio
+                conn.info.update(self._info)
                 return _direto(conn, ler)
 
         if fundo:
@@ -273,7 +277,7 @@ class Database:
 
         def rodar() -> T:
             with motor.begin() as conn:
-                conn.info["arquivo_frio"] = self.settings.arquivo_frio
+                conn.info.update(self._info)
                 return _direto(conn, gravar)
 
         async with self._fila.vez(fundo):
@@ -286,7 +290,7 @@ class Database:
 
     def _motor(self) -> Engine:
         if self._direto is None:
-            self._direto = make_sync_engine(self.settings)
+            self._direto = make_sync_engine(self.settings, self.auxiliar)
             event.listen(self._direto, "handle_error", self._anotar)
         return self._direto
 
@@ -297,6 +301,7 @@ class Database:
         self._fundo.shutdown(wait=False, cancel_futures=True)
         if self._direto is not None:
             self._direto.dispose()
+        self.auxiliar.close()
 
 
 def alembic_config(settings: Settings) -> Any:

@@ -38,11 +38,15 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
         desde: Dia | None = Query(None, pattern=DATA, description="AAAA-MM-DD, inclusive"),
         limite: int = Query(20, ge=1, le=50),
         depois_de: Continuar = 0,
+        antigos: bool = Query(
+            False, description="também nos processos que ninguém abre há mais de 180 dias"
+        ),
         ident: Identidade = consumidor,
     ) -> dict[str, Any]:
         """Procura dentro das publicações, dos andamentos e do texto dos arquivos (petição inicial
         e documentos). Um item por processo, com até 3 trechos; as palavras precisam estar no
-        mesmo texto. Arquivo não tem data: com ``desde``, só publicações e andamentos."""
+        mesmo texto. Arquivo não tem data: com ``desde``, só publicações e andamentos.
+        ``antigos_fora`` diz que há processos parados que a busca não olhou."""
 
         async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await textos.buscar(
@@ -54,6 +58,7 @@ def registrar(app: FastAPI, servicos: Servicos) -> None:
                 desde=desde,
                 limite=limite,
                 inicio=depois_de,
+                antigos=antigos,
             )
 
         return await db.num_passo(ler)

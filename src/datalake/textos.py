@@ -8,16 +8,18 @@ hora de mostrar o trecho. As palavras precisam estar no mesmo texto: "penhora" n
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import ColumnElement, bindparam, delete, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .analises import Filtro
 from .conhecimento import registros_atuais
 from .consolidacao import normalizar, sem_acento
-from .schema import entidades, textos
+from .schema import entidades, guardados, textos
 
 # onde -> (lista da ficha, campos do texto, campo da data)
 ONDE = {
@@ -53,23 +55,39 @@ def _arquivos(registros: list[Any]) -> list[dict[str, Any]]:
     return list(achados.values())
 
 
-async def indexar(
-    conn: AsyncConnection, entidade: str, consolidado: dict[str, Any] | None, registros: list[Any]
-) -> None:
-    """Na mesma transação da ficha. Texto igual não regrava o índice."""
-    linha = (await conn.execute(select(textos).where(textos.c.entidade == entidade))).first()
-    if consolidado is None:
-        if linha is not None:
-            await conn.execute(text("DELETE FROM textos_fts WHERE rowid = :i"), {"i": linha.id})
-            await conn.execute(delete(textos).where(textos.c.id == linha.id))
-        return
-    listas = {**consolidado.get("listas", {}), "arquivos": _arquivos(registros)}
-    colunas = {
+def _juntar(consolidado: dict[str, Any], arquivos: list[dict[str, Any]]) -> dict[str, str]:
+    listas = {**consolidado.get("listas", {}), "arquivos": arquivos}
+    return {
         onde: "\n".join(
             str(item[c]) for item in listas.get(lista, []) for c in campos if item.get(c)
         )
         for onde, (lista, campos, _) in ONDE.items()
     }
+
+
+def colunas(pacote: dict[str, Any]) -> dict[str, str]:
+    """O que o índice guarda de um processo que está na base auxiliar (D-303)."""
+    from .guardados import ultimas
+
+    registros = [SimpleNamespace(tipo=r["tipo"], dados=r["dados"]) for r in ultimas(pacote)]
+    return _juntar(json.loads(pacote["consolidado"]) or {}, _arquivos(registros))
+
+
+async def indexar(
+    conn: AsyncConnection, entidade: str, consolidado: dict[str, Any] | None, registros: list[Any]
+) -> None:
+    """Na mesma transação da ficha. Texto igual não regrava o índice."""
+    if consolidado is None:
+        linha = (await conn.execute(select(textos).where(textos.c.entidade == entidade))).first()
+        if linha is not None:
+            await conn.execute(text("DELETE FROM textos_fts WHERE rowid = :i"), {"i": linha.id})
+            await conn.execute(delete(textos).where(textos.c.id == linha.id))
+        return
+    await gravar_indice(conn, entidade, _juntar(consolidado, _arquivos(registros)))
+
+
+async def gravar_indice(conn: AsyncConnection, entidade: str, colunas: dict[str, str]) -> None:
+    linha = (await conn.execute(select(textos).where(textos.c.entidade == entidade))).first()
     sha = hashlib.sha256("\x00".join(colunas.values()).encode()).hexdigest()[:16]
     if linha is not None and linha.sha == sha:
         return
@@ -172,12 +190,15 @@ async def buscar(
     desde: str | None = None,
     limite: int = 20,
     inicio: int = 0,
+    antigos: bool = False,
 ) -> dict[str, Any]:
     """Processos em que as palavras aparecem no mesmo texto, do mais recente para o mais antigo.
 
     ``proximo`` é o ``inicio`` da página seguinte. ``candidatos`` conta os processos que têm as
     palavras em algum lugar; em parte deles elas estão em textos diferentes e eles não aparecem.
-    Da segunda página em diante só vem se já estiver na mão: contar custa caro (D-222)."""
+    Da segunda página em diante só vem se já estiver na mão: contar custa caro (D-222).
+
+    ``antigos``: também nos processos da base auxiliar (D-303), que têm índice próprio."""
     lista = termos(q)
     if not lista:
         raise ValueError("diga ao menos uma palavra para procurar")
@@ -192,9 +213,18 @@ async def buscar(
         )
         .scalar_subquery()
     )
+    onde_estao: ColumnElement[bool] = entidades.c.entidade.in_(com_palavras)
+    if antigos and (la := conn.info["auxiliar"].procurar(_expressao(lista, onde))):
+        # A que já voltou para o banco tem cópia lá, e é a do banco que vale.
+        nomes_de_la = func.json_each(bindparam("antigos", json.dumps(la))).table_valued("value")
+        deles = select(guardados.c.entidade).where(
+            guardados.c.entidade.in_(select(nomes_de_la.c.value))
+        )
+        onde_estao = or_(onde_estao, entidades.c.entidade.in_(deles))
     base = Filtro(etiqueta=etiqueta, novidades_desde=None if onde == "arquivos" else desde).aplicar(
-        select(entidades.c.entidade).where(entidades.c.entidade.in_(com_palavras)), cliente
+        select(entidades.c.entidade).where(onde_estao), cliente
     )
+    fora = not antigos and await conn.scalar(select(guardados.c.entidade).limit(1)) is not None
     ordem = base.order_by(entidades.c.ultimo_evento.desc().nulls_last(), entidades.c.entidade)
     nomes = list((await conn.execute(ordem.offset(inicio).limit(LIDOS + 1))).scalars())
     total: int | None = inicio + len(nomes)
@@ -244,4 +274,5 @@ async def buscar(
         "candidatos": total,
         "itens": itens,
         "proximo": inicio + lidos if lidos < len(nomes) else None,
+        "antigos_fora": fora,
     }

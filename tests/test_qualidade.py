@@ -19,7 +19,7 @@ from datalake.ficha import trecho_suspeito
 from datalake.higiene import limpar, limpar_texto
 from datalake.plausibilidade import RegraInvalida, ler_regras, verificar
 
-from .conftest import Cliente
+from .conftest import Cliente, sem_o_original
 
 CNJ = "1000030-54.2026.8.10.0001"
 CHAVE = f"robo-teste:{CNJ}:captura"
@@ -347,8 +347,7 @@ def test_reanalise_nao_mexe_em_chave_sem_corpo_e_sugere_recaptura(
     cliente.post("/v1/biblioteca/recarregar")
     cliente.enviar(CHAVE, json.dumps(_captura()), motor="robo-teste")
     cliente.processar()
-    cliente.servicos.settings.retencao_bruto_seconds = 0
-    cliente.post("/v1/manutencao")
+    sem_o_original(cliente)
     _script(pacote, 2, corrigido=True)
     cliente.post("/v1/biblioteca/recarregar")
 

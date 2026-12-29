@@ -508,6 +508,8 @@ async def criar(
 ) -> dict[str, Any]:
     """Cria pedidos em massa. Pedido igual em aberto não duplica (a prioridade maior vale);
     com ``se_mais_velho_que`` não pede o que a base já tem, recente."""
+    from . import guardados  # ele importa os estados daqui
+
     agora = time.time()
     novos = [validar_novo(bib, n) for n in itens]
     fora = await retirados_de(conn, (n.entidade for n in novos))
@@ -520,12 +522,13 @@ async def criar(
         k = (n.entidade, n.peca, n.alvo)
         if k not in unicos or n.prioridade > unicos[k].prioridade:
             unicos[k] = n
+    nomes = sorted({k[0] for k in unicos})
+    await guardados.chegou(conn, nomes)  # o que está na base auxiliar também conta como "já tem"
     recentes = (
         await _recentes(conn, bib, list(unicos.values()), agora - se_mais_velho_que_seconds)
         if se_mais_velho_que_seconds is not None and unicos
         else set()
     )
-    nomes = sorted({k[0] for k in unicos})
     abertos: dict[tuple[str, str, str], Any] = {}
     for i in range(0, len(nomes), LOTE_CONSULTA):
         linhas = await conn.execute(

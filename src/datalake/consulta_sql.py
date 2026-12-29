@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compactado
+from .auxiliar import Auxiliar, ao_lado
 
 CONCORRENCIA = 2
 MAX_BYTES = 20 * 1024 * 1024
@@ -308,7 +309,7 @@ def _abrir(arquivo: Path, escopo: Escopo, prazo: float) -> sqlite3.Connection:
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_TEXTO)
     conn.execute(f"PRAGMA hard_heap_limit = {MEMORIA_SQLITE}")
     conn.execute("PRAGMA temp_store = MEMORY")
-    compactado.registrar(conn)
+    compactado.registrar(conn, Auxiliar(ao_lado(arquivo)).ficha)
     base = "b" + secrets.token_hex(16)
     conn.execute(f"ATTACH DATABASE ? AS {base}", (f"file:{arquivo}?mode=ro",))
     internas = conn.execute(

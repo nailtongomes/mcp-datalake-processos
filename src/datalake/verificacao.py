@@ -159,12 +159,6 @@ def verificar_config(s: Settings, endereco_errado: str = "") -> list[Aviso]:
                 f"o aviso de que o serviço parou não vai sair: {motivo}",
                 "corrija ou apague DATALAKE_AVISO_URL",
             )
-    if s.arquivo_frio is None:
-        add(
-            INFO,
-            "sem_arquivo_frio",
-            "sem DATALAKE_ARQUIVO_FRIO: replay só alcança a retenção dos brutos (D-68)",
-        )
     if s.telemetria_publica:
         add(INFO, "telemetria_publica", "telemetria pública ligada (o Pages lê; só agregados)")
     if s.proxies_confiaveis == "127.0.0.1":

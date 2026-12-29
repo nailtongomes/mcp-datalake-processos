@@ -12,7 +12,7 @@ import pytest
 from datalake import reanalise
 from datalake.reanalise import perdas, perdas_da_saida
 
-from .conftest import PACOTE, Cliente
+from .conftest import PACOTE, Cliente, sem_o_original
 from .test_esteira import HTML
 from .test_mcp import _ferramenta
 from .test_propostas import CAPA
@@ -111,8 +111,7 @@ def test_manter_vale_ate_o_parser_mudar_de_novo(cliente: Cliente, pacote: Path) 
 
 def test_sem_a_captura_original_diz_o_que_pedir(cliente: Cliente, pacote: Path) -> None:
     _duas_fichas(cliente, pacote)
-    cliente.servicos.settings.retencao_bruto_seconds = 0
-    cliente.post("/v1/manutencao")
+    sem_o_original(cliente)
     _script(pacote, 2, corrigido=True)
     assert _reler(cliente) == {"iguais": 2, "esperando": 0}
     assert _capa(cliente)["classe"] == "1ª Vara Cível"  # intocada

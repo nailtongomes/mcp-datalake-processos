@@ -19,7 +19,7 @@ from sqlalchemy import CursorResult, and_, func, insert, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import arquivo_frio, controles, estados, higiene, pedidos, plausibilidade
+from . import arquivo_frio, controles, estados, guardados, higiene, pedidos, plausibilidade
 from .biblioteca import LIXO, Biblioteca, Colecao, Schema, ler_caminho
 from .chaves import (
     FONTE_USUARIO,
@@ -465,6 +465,9 @@ async def _publicar(
     """Publica capturas do **mesmo processo**, na ordem em que chegaram, e junta a ficha uma vez
     só no fim (D-200). Quem lê nunca vê o meio: é tudo na mesma transação."""
     saidas = []
+    # Normalmente já voltou ao receber a captura. Sem isto, com a base auxiliar fora do ar, a versão
+    # nova tomaria o lugar da antiga (D-304).
+    await guardados.desguardar(conn, itens[0][0].entidade)
     # O histórico grava datas do passado e não gera novidade: não se mistura com o que é de hoje.
     for historico, grupo in groupby(itens, key=lambda x: bool(x[0].historico)):
         parte = list(grupo)

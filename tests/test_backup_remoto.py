@@ -17,6 +17,7 @@ import pytest
 from pydantic import SecretStr
 
 from datalake import backup, cli, remoto, telemetria
+from datalake.auxiliar import Auxiliar
 from datalake.config import Settings
 from datalake.db import migrate
 from datalake.verificacao import verificar_config
@@ -204,7 +205,7 @@ def test_envia_testa_e_restaura_num_servidor_novo(
     tudo = b"".join(balde.objetos.values())
     assert b"SQLite" not in tudo and b"captura antiga" not in tudo and b"VERSAO" not in tudo
     teste = remoto.testar(s)
-    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0038"
+    assert teste["nome"] == r["enviados"][0]["nome"] and teste["revisao"] == "0039"
 
     novo = s.model_copy(
         update={
@@ -220,6 +221,41 @@ def test_envia_testa_e_restaura_num_servidor_novo(
     remoto.enviar(novo)  # o que voltou já está lá: não vai de novo
     assert len(balde.nomes("frio-")) == 1
     assert not [p for p in novo.backup_dir.iterdir() if p.is_dir()]  # nada provisório sobra
+
+
+PARADA, OUTRA = '{"brutos": [], "ficha": 1}', '{"brutos": [], "ficha": 2}'
+
+
+def test_a_base_auxiliar_vai_e_volta(s: Settings, balde: Balde, tmp_path: Path) -> None:
+    """Só o que mudou desde o último envio vai; no servidor novo, as partes se juntam (D-305)."""
+    vazios = dict.fromkeys(("publicacoes", "andamentos", "arquivos"), "")
+    um, dois = "0800001-10.2024.8.20.0001", "0800002-10.2024.8.20.0001"
+    with closing(Auxiliar(s.arquivo_auxiliar)) as aux:
+        aux.guardar({um: PARADA}, {um: vazios})
+    remoto.enviar(s)
+    assert len(balde.nomes("auxiliar-")) == 1
+    remoto.enviar(s)
+    assert b"brutos" not in b"".join(balde.objetos.values())
+    antes = len(balde.nomes("auxiliar-"))
+    with closing(Auxiliar(s.arquivo_auxiliar)) as aux:
+        aux.guardar({dois: OUTRA}, {dois: vazios})
+    remoto.enviar(s)
+    assert len(balde.nomes("auxiliar-")) == antes + 1
+    assert remoto.testar(s)["revisao"] == "0039"
+
+    novo = s.model_copy(
+        update={
+            "data_dir": tmp_path / "novo",
+            "database_url": f"sqlite+aiosqlite:///{tmp_path}/novo/d.db",
+            "arquivo_frio": tmp_path / "novo/frio",
+        }
+    )
+    assert remoto.restaurar(novo)["processos_antigos"] == 2
+    with closing(Auxiliar(novo.arquivo_auxiliar)) as aux:
+        assert (aux.texto(um), aux.texto(dois)) == (PARADA, OUTRA)
+    quantos = len(balde.nomes("auxiliar-"))
+    remoto.enviar(novo)  # o que voltou já está lá
+    assert len(balde.nomes("auxiliar-")) == quantos
 
 
 def test_restaurar_guarda_o_que_havia(s: Settings, balde: Balde) -> None:

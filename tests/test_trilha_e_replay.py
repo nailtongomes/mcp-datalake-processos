@@ -179,7 +179,7 @@ def test_arquivo_frio_mantem_o_replay_depois_do_descarte(cliente: Cliente, tmp_p
     assert sim["capturas"]["sem_corpo"] == 0 and sim["capturas"]["reexecutadas"] == 1
 
 
-def test_poda_de_versoes_so_com_arquivo_frio(cliente: Cliente, tmp_path: Path) -> None:
+def test_poda_de_versoes_antigas(cliente: Cliente) -> None:
     settings = cliente.servicos.settings
     settings.versoes_por_chave = 1
     chave = f"jusbr:{A}:capa"
@@ -187,8 +187,6 @@ def test_poda_de_versoes_so_com_arquivo_frio(cliente: Cliente, tmp_path: Path) -
         cliente.enviar(f"jusbr:{A}:captura", {**_capa(A), "valor_acao": valor})
         cliente.processar()
     assert len(cliente.get(f"/v1/chaves/{chave}/versoes").json()["versoes"]) == 3
-    assert cliente.post("/v1/manutencao").json()["versoes_podadas"] == 0  # sem frio, não poda
-    settings.arquivo_frio = tmp_path / "frio"
     assert cliente.post("/v1/manutencao").json()["versoes_podadas"] >= 2
     [atual] = cliente.get(f"/v1/chaves/{chave}/versoes").json()["versoes"]
     assert atual["dados"]["valor_causa"] == 3000

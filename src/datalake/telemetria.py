@@ -46,6 +46,7 @@ from .schema import (
     compartilhamentos,
     entidades,
     grupos,
+    guardados,
     indexado,
     limpos,
     sinais,
@@ -300,6 +301,7 @@ async def que_muda_devagar(conn: AsyncConnection, agora: float) -> dict[str, Any
         "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
         "leituras": await crescimento.em_uso(conn),
         "tamanhos": await crescimento.historico(conn),
+        "guardados": await conn.scalar(select(func.count()).select_from(guardados)) or 0,
     }
 
 
@@ -575,7 +577,14 @@ async def coletar(
         },
         "tokens_vencendo_14d": tokens_vencendo or 0,
         "sinais_abertos": sinais_abertos,
-        "infra": _infra(settings, devagar["tamanhos"]) | {"leituras": devagar["leituras"]},
+        "infra": {
+            **_infra(settings, devagar["tamanhos"]),
+            "leituras": devagar["leituras"],
+            "auxiliar": {
+                "processos": devagar["guardados"],
+                **conn.info["auxiliar"].situacao(),
+            },
+        },
         "http": medidor.retrato() if medidor else None,
         "limite_por_minuto": settings.limite_por_minuto,
     }
@@ -742,6 +751,34 @@ def _disco_enche(infra: dict[str, Any]) -> dict[str, Any] | None:
         c,
         None,
     )
+
+
+def _auxiliar(infra: dict[str, Any]) -> dict[str, Any] | None:
+    """A parte antiga da base que não abre, ou que está sem cópia (D-303, D-305)."""
+    a = infra.get("auxiliar") or {}
+    if a.get("faltam") or a.get("com_defeito"):
+        return _m(
+            "base_auxiliar",
+            "alta",
+            "A base auxiliar não abre"
+            if a["com_defeito"]
+            else f"{a['faltam']} processos antigos não estão na base auxiliar",
+            "A ficha antiga responde erro até ela voltar; o resto da base funciona. Rode "
+            "`datalake auxiliar`, que diz o motivo e o que fazer.",
+            {"faltam": a["faltam"]},
+            None,
+        )
+    if a.get("copia_falhou"):
+        return _m(
+            "copia_da_auxiliar",
+            "media",
+            "A cópia da base auxiliar falhou",
+            "O backup do banco saiu normalmente. O motivo está no log do serviço; o mais comum é "
+            "falta de espaço em disco.",
+            {},
+            None,
+        )
+    return None
 
 
 def _memoria(infra: dict[str, Any]) -> dict[str, Any] | None:
@@ -1106,7 +1143,8 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 None,
             )
         )
-    saida += [aviso for aviso in (_disco(infra), _disco_enche(infra), _memoria(infra)) if aviso]
+    da_infra = (_disco, _disco_enche, _auxiliar, _memoria)
+    saida += [aviso for ver in da_infra if (aviso := ver(infra))]
 
     ordem = {g: i for i, g in enumerate(GRAVIDADES)}
     saida.sort(key=lambda m: ordem[m["gravidade"]])

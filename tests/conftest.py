@@ -166,8 +166,9 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     """O banco de antes da 0028, para um teste que finge um mais antigo."""
     for tabela in ("retirados", "trabalhos", "perguntas", "respostas", "entregas"):  # 0036, 0035
         conn.execute(f"DROP TABLE {tabela}")
-    for tabela in ("leituras", "tamanhos"):  # 0038
+    for tabela in ("guardados", "leituras", "tamanhos"):  # 0039, 0038
         conn.execute(f"DROP TABLE {tabela}")
+    conn.execute("DROP INDEX ix_limpos_bruto")
     conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")  # 0037
     conn.execute("DROP TABLE etiquetas_retiradas")  # 0034
     conn.execute("DROP TABLE travas")  # 0033
@@ -190,3 +191,10 @@ def fixture_texto(caminho: str) -> str:
             velho.replace("-", "").replace(".", ""), novo.replace("-", "").replace(".", "")
         )
     return texto
+
+
+def sem_o_original(cliente: Cliente) -> None:
+    """O corpo da captura já não existe: a base é de antes do arquivo frio, ou a pasta se perdeu."""
+    cliente.servicos.settings.retencao_bruto_seconds = 0
+    assert cliente.post("/v1/manutencao").status_code == 200
+    shutil.rmtree(cliente.servicos.settings.arquivo_frio)

@@ -27,6 +27,7 @@ from .schema import (
     enderecos,
     entidades,
     etiquetas,
+    guardados,
     limpos,
     resolucoes,
     retirados,
@@ -199,6 +200,18 @@ async def registros_atuais(
     )
     if (escopo := escopo_limpos(cliente)) is not None:
         q = q.where(escopo)
+    linhas = (await conn.execute(q)).all()
+    if not linhas and (cliente is None or await na_visao(conn, entidade, cliente)):
+        from . import guardados as fora  # ele lê os registros daqui
+
+        return [
+            Registro(
+                **{k: r[k] for k in ("chave", "fonte", "tipo", "dados", "publicado_em")},
+                externo=str(r["script"] or "").startswith(EXTERNO),
+                historico=bool(r["historico"]),
+            )
+            for r in await fora.registros(conn, entidade)
+        ]
     return [
         Registro(
             r.chave,
@@ -209,7 +222,7 @@ async def registros_atuais(
             externo=str(r.script or "").startswith(EXTERNO),
             historico=bool(r.historico),
         )
-        for r in (await conn.execute(q)).all()
+        for r in linhas
     ]
 
 
@@ -292,6 +305,9 @@ async def atualizar_entidade(
 
     Entidade só com anotações (nada capturado ainda) também existe: a ficha começa por fora.
     ``silencioso``: o que mudou não é notícia do processo e não vira webhook (D-214)."""
+    from . import guardados as fora
+
+    await fora.desguardar(conn, entidade)
     registros = await registros_atuais(conn, entidade)
     notas = await anotacoes_atuais(conn, entidade)
     from . import eventos, faltas, inicial, ligacoes, textos  # leem o escopo e os registros daqui
@@ -398,7 +414,11 @@ async def atualizar_entidade(
 
 
 def de_outra_regra(bib: Biblioteca) -> ColumnElement[bool]:
-    return or_(entidades.c.regras_sha != bib.regras_sha, entidades.c.resumo.is_(None))
+    """As fichas a refazer. A guardada na base auxiliar espera: é refeita quando voltar (D-304)."""
+    return and_(
+        or_(entidades.c.regras_sha != bib.regras_sha, entidades.c.resumo.is_(None)),
+        entidades.c.entidade.not_in(select(guardados.c.entidade)),
+    )
 
 
 async def quantas_de_outra_regra(conn: AsyncConnection, bib: Biblioteca) -> int:

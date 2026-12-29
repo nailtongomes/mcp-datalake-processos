@@ -38,6 +38,7 @@ from .. import (
     uso,
 )
 from ..agentes_ia import ForaDoAcesso, LimiteDoDia
+from ..auxiliar import AuxiliarFora
 from ..biblioteca import BibliotecaInvalida
 from ..chaves import normalizar_entidade
 from ..config import DIA, Settings
@@ -148,6 +149,7 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
             try:
                 feito = await asyncio.to_thread(backup.fazer, servicos.settings)
                 log.info("backup: %s", feito)
+                servicos.db.auxiliar.erro_da_copia = feito["auxiliar"]["erro"]
                 await _auditar_sistema(servicos, "backup", {"arquivo": feito["arquivo"]})
             except Exception as exc:
                 espera = UMA_HORA
@@ -367,8 +369,15 @@ def create_app(
             status_code=422,
         )
 
+    @app.exception_handler(AuxiliarFora)
+    async def _auxiliar(_: Request, exc: AuxiliarFora) -> JSONResponse:
+        log.error("base auxiliar: %s", exc)
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
     @app.exception_handler(DBAPIError)
     async def _banco(request: Request, exc: DBAPIError) -> JSONResponse:
+        if "user-defined function" in str(exc.orig) and (dito := servicos.db.auxiliar.defeito):
+            return await _auxiliar(request, AuxiliarFora(dito))  # a ficha guardada, numa lista
         if com_defeito(exc):
             return JSONResponse(
                 {

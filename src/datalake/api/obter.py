@@ -203,6 +203,7 @@ def registrar(
         if motivo := cnj_invalido(nome):
             return {"numero": texto[:60], "situacao": "invalido", "motivo": motivo}
         aviso = None
+        await servicos.trazer(nome, ident.escopo)
         async with db.leitura() as conn:
             visivel, estado = await estado_das_pecas(conn, nome, pecas, corpo, ident)
         faltando = [

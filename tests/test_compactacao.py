@@ -314,7 +314,7 @@ def test_a_limpeza_grava_em_lotes(cliente: Cliente, monkeypatch: pytest.MonkeyPa
         feito = cliente.http.portal.call(manutencao.descartar_corpos, cliente.servicos.db)
     finally:
         event.remove(motor, "after_cursor_execute", contar)
-    assert (feito["brutos_marcados"], feito["corpos_apagados"], feito["eventos_apagados"]) == (
+    assert (feito["brutos_marcados"], feito["corpos_apagados"], feito["eventos_arquivados"]) == (
         45,
         45,
         45,

@@ -12,6 +12,8 @@ from typing import Annotated
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from .auxiliar import ao_lado
+
 DIA = 86_400
 
 PAPEIS = ("robo", "leitor", "ia", "curador", "supervisor")
@@ -150,12 +152,15 @@ class Settings(BaseSettings):
     retencao_bruto_seconds: int = 180 * DIA  # corpo guardado para reanálise e backtest (D-39)
     # D-68: antes de sair do banco, o corpo vai para esta pasta (disco, volume do MinIO/S3
     # montado). Com ela, a reanálise alcança o passado inteiro e a retenção no banco pode
-    # ser curta (ex.: 14 dias). Sem ela, o corpo é apagado de vez (D-05).
+    # ser curta (ex.: 14 dias). Vazio: <data_dir>/frio, porque nada se apaga por idade (D-305).
     arquivo_frio: Path | None = None
     # D-69: versões limpas mantidas por chave (0: todas). Só poda com o arquivo frio ligado:
     # sem o corpo, a versão é a única prova do que entrou. A trilha de eventos fica.
     versoes_por_chave: int = 0
-    retencao_eventos_dias: int = 730  # D-66: a trilha também tem prazo
+    retencao_eventos_dias: int = 730  # D-66: depois, a trilha sai do banco e fica na auxiliar
+    # D-303: processo sem leitura nem novidade há tantos dias, que ninguém acompanha nem pediu, vai
+    # para a base auxiliar e volta quando faz falta. 0: nunca.
+    auxiliar_dias: int = Field(default=180, ge=0)
     # D-269: ficha sem mudança há tantos dias fica compactada no banco (0: nunca). Quem lê não
     # vê diferença, e a que mudar volta ao normal sozinha.
     compactar_fichas_dias: int = 14
@@ -233,6 +238,10 @@ class Settings(BaseSettings):
                     f"DATALAKE_{campo.upper()}={valor} apagaria dados cedo demais: o mínimo é "
                     f"{minimo} ({unidade})"
                 )
+        if 0 < self.auxiliar_dias < 30:
+            raise ValueError("DATALAKE_AUXILIAR_DIAS: use 0 (nunca) ou de 30 dias em diante")
+        if self.arquivo_frio is None and self.arquivo_banco is not None:
+            self.arquivo_frio = self.data_dir / "frio"
         return self
 
     @property
@@ -257,6 +266,12 @@ class Settings(BaseSettings):
             return None
         banco = make_url(self.database_url).database
         return Path(banco) if banco and banco != ":memory:" else None
+
+    @property
+    def arquivo_auxiliar(self) -> Path | None:
+        """Para onde vai o processo que ninguém usa (D-303)."""
+        banco = self.arquivo_banco
+        return banco and ao_lado(banco)
 
 
 @lru_cache

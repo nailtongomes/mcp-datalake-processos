@@ -121,6 +121,8 @@ limpos = Table(
     Column("dados", JSONCompacto(ao_gravar=True), nullable=False),
     UniqueConstraint("chave", "versao", name="uq_limpos_chave_versao"),
 )
+# Sem ele, apagar uma captura varre a tabela inteira para conferir que nada a cita (D-303).
+Index("ix_limpos_bruto", limpos.c.bruto_id)
 Index("ix_limpos_publicado", limpos.c.publicado_em, limpos.c.tipo)
 Index("ix_limpos_script", limpos.c.script, limpos.c.script_versao)  # o que falta reler
 Index("ix_limpos_entidade", limpos.c.entidade, limpos.c.id)
@@ -209,8 +211,9 @@ entidades = Table(
     Column("tipos", JSON, nullable=False),
     Column("resumo", JSON, nullable=True),  # D-28: o que a análise em massa lê
     Column("busca", Text, nullable=False),
-    # Ficha parada fica compactada (D-210): no SQL, leia com ``compactado.em_texto``.
-    Column("consolidado", JSONCompacto(), nullable=False),
+    # Ficha parada fica compactada (D-210), e a guardada na base auxiliar deixa uma marca (D-303):
+    # no SQL, leia com ``compactado.em_texto``.
+    Column("consolidado", JSONCompacto(guardavel=True), nullable=False),
 )
 Index("ix_entidades_atualizado", entidades.c.atualizado_em)
 Index("ix_entidades_ultimo_evento", entidades.c.ultimo_evento)
@@ -967,6 +970,14 @@ leituras = Table(
     metadata,
     Column("entidade", String(200), primary_key=True),
     Column("dia", String(10), nullable=False),  # AAAA-MM-DD, em Brasília
+    sqlite_with_rowid=False,
+)
+# Processos cujas capturas, versões, trilha e ficha estão na base auxiliar, e desde quando (D-303).
+guardados = Table(
+    "guardados",
+    metadata,
+    Column("entidade", String(200), primary_key=True),
+    Column("desde", Float, nullable=False),
     sqlite_with_rowid=False,
 )
 # Quanto a base ocupava em cada dia, para prever quando o disco enche (D-302).
