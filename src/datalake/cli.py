@@ -23,6 +23,7 @@ from .config import get_settings
 from .executor import Executor
 from .formatos import detectar
 
+NAO_CABE = 3  # o ``deploy/atualizar.sh`` para antes de trocar a imagem
 _EXTENSOES = {".html", ".htm", ".json", ".txt"}
 
 
@@ -31,11 +32,13 @@ def _serve(_: argparse.Namespace) -> int:
 
     from .api.app import create_app
     from .backup import BackupInvalido, conferir_base
+    from .troca import atualizar
     from .verificacao import a_avisar
 
     settings = get_settings()
     try:
         conferir_base(settings)
+        atualizar(settings)  # aqui, e não ao subir a API: a recusa sai em uma linha, sem rastro
     except BackupInvalido as exc:
         print(f"Nada subiu: {exc}", file=sys.stderr)
         return 2
@@ -51,12 +54,38 @@ def _serve(_: argparse.Namespace) -> int:
     return 0
 
 
-def _migrate(_: argparse.Namespace) -> int:
-    from .db import migrate
+def _migrate(args: argparse.Namespace) -> int:
+    """Com ``--conferir`` e ``--andamento``, responde ao ``deploy/atualizar.sh`` e nada muda."""
+    from . import troca
+    from .backup import BackupInvalido
 
-    migrate(get_settings())
-    print("migrations aplicadas")
-    return 0
+    settings = get_settings()
+    banco = troca.arquivo(settings)
+    if args.andamento:
+        etapa = troca.Andamento(banco).agora() if banco else None
+        print(etapa or "nenhuma mudança andando")
+        return 0 if etapa else 1
+    try:
+        if not args.conferir:
+            guardado = troca.atualizar(settings, insistir=True)
+            print(f"banco atualizado; o de antes está em {guardado}" if guardado else "em dia")
+            return 0
+        mudanca = troca.pendente(settings)
+    except BackupInvalido as exc:
+        print(exc, file=sys.stderr)
+        return NAO_CABE
+    if mudanca is None or banco is None:
+        print("esta versão não muda o banco", file=sys.stderr)
+        print("em-dia")  # stdout: só a palavra, para o script
+        return 0
+    precisa, ha = (n / troca.MB for n in troca.espaco(banco))
+    print(
+        f"esta versão muda o banco ({mudanca[0]} -> {mudanca[1]}), numa cópia: precisa de "
+        f"{precisa:.0f} MB livres, e há {ha:.0f} MB",
+        file=sys.stderr,
+    )
+    print("muda")
+    return 0 if ha >= precisa else NAO_CABE
 
 
 def _manutencao(_: argparse.Namespace) -> int:
@@ -585,7 +614,11 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--historico", action="store_true")
     ing.set_defaults(func=_ingerir)
     sub.add_parser("serve", help="sobe a API e o worker").set_defaults(func=_serve)
-    sub.add_parser("migrate", help="aplica as migrations").set_defaults(func=_migrate)
+    mi = sub.add_parser("migrate", help="deixa o banco no formato desta versão (D-294)")
+    so = mi.add_mutually_exclusive_group()
+    so.add_argument("--conferir", action="store_true", help="só diz se muda e se cabe no disco")
+    so.add_argument("--andamento", action="store_true", help="só diz se há uma mudança andando")
+    mi.set_defaults(func=_migrate)
     sub.add_parser("manutencao", help="aplica a retenção dos brutos").set_defaults(func=_manutencao)
     b = sub.add_parser("biblioteca", help="valida schemas e scripts e roda as fixtures")
     b.add_argument("pacotes", nargs="*", help="pastas de pacotes (padrão: DATALAKE_PACOTES)")

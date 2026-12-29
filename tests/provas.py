@@ -4,6 +4,7 @@
     python -m tests.provas queda limites       só estas
     python -m tests.provas --contra v0.25.0    outra versão; ``--contra nenhuma`` pula a comparação
     python -m tests.provas --relatorio x.md    grava também em Markdown
+    python -m tests.provas atualizacao_grande  100 mil processos, com medidas; só pelo nome
 
 Cada prova sobe o próprio serviço, numa pasta própria, com dados inventados. Sai com erro se
 alguma falhar. A que não pôde rodar nesta máquina aparece como ``pulada``, nunca como aprovada.
@@ -24,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from collections import Counter
@@ -36,6 +38,9 @@ from typing import Any
 
 import httpx
 
+from datalake import troca
+from datalake.backup import verificar as backup_verificar
+from datalake.config import Settings
 from datalake.copia import comparar
 
 from . import base_grande
@@ -47,6 +52,9 @@ from .test_estresse import Servico, _cadastrar_clientes, _captura, _numero
 from .test_mcp import ACEITA
 
 PROCESSOS = 600  # da base que a versão anterior monta
+MUITOS = 100_000  # e da base em que se mede quanto a atualização demora
+PIOR_CASO = "0023"  # daqui até hoje, as maiores tabelas são refeitas
+DEMORA = 300  # segundos com o serviço parado, na base grande
 LENTO = 0.5  # menos que metade da velocidade anterior reprova
 LEITORES = (1, 16)
 
@@ -66,16 +74,17 @@ class Prova:
     titulo: str
     rodar: Callable[[Path], str]
     contra: bool = False  # precisa da versão anterior
+    demorada: bool = False  # só pelo nome: tem um job dela no CI
 
 
 PROVAS: list[Prova] = []
 
 
 def prova(
-    titulo: str, contra: bool = False
+    titulo: str, contra: bool = False, demorada: bool = False
 ) -> Callable[[Callable[[Path], str]], Callable[[Path], str]]:
     def guardar(f: Callable[[Path], str]) -> Callable[[Path], str]:
-        PROVAS.append(Prova(f.__name__, titulo, f, contra))
+        PROVAS.append(Prova(f.__name__, titulo, f, contra, demorada))
         return f
 
     return guardar
@@ -710,6 +719,96 @@ def atualizacao_interrompida(pasta: Path) -> str:
     return f"5 quedas durante a subida; as {total} fichas continuam lá"
 
 
+@contextmanager
+def pico_de_disco(pasta: Path) -> Iterator[list[int]]:
+    """Quanto a mais o disco chegou a ter ocupado."""
+    pico, antes, fim = [0], shutil.disk_usage(pasta).used, threading.Event()
+
+    def olhar() -> None:
+        while not fim.wait(0.05):
+            pico[0] = max(pico[0], shutil.disk_usage(pasta).used - antes)
+
+    linha = threading.Thread(target=olhar, daemon=True)
+    linha.start()
+    try:
+        yield pico
+    finally:
+        fim.set()
+        linha.join()
+
+
+DESCER = """
+import sys
+from alembic import command
+from datalake.config import get_settings
+from datalake.db import alembic_config
+command.downgrade(alembic_config(get_settings()), sys.argv[1])
+"""
+
+
+@prova(
+    "Com 100 mil processos, a mudança do banco cabe no disco previsto, sobrevive a quedas e não "
+    "perde nada",
+    contra=True,
+    demorada=True,
+)
+def atualizacao_grande(pasta: Path) -> str:
+    with base_grande.montar(pasta, MUITOS, env=Anterior.env()) as s:
+        pass
+    for nome in Anterior.env():
+        s.env.pop(nome)
+    s.env["DATALAKE_PACOTES"] = str(RAIZ / "pacotes" / "juridico")
+    exigir(backup_verificar(s.banco)["brutos"], "a base ficou vazia")
+    agora = Settings(database_url=f"sqlite+aiosqlite:///{s.banco}", tokens=[])
+    if troca.pendente(agora) is None:
+        # A versão nova não muda o banco: ensaia a mudança mais pesada que já houve.
+        subprocess.run([sys.executable, "-c", DESCER, PIOR_CASO], env=s.env, check=True)
+    mudanca = troca.pendente(agora)
+    exigir(mudanca, "não há o que mudar")
+    de, para = mudanca or ("", "")
+    andamento = troca.Andamento(s.banco)
+    antes = backup_verificar(s.banco)
+
+    def mudar() -> subprocess.Popen[bytes]:
+        with s.registro.open("ab") as saida:
+            return subprocess.Popen(s.comando("migrate"), env=s.env, stdout=saida, stderr=saida)
+
+    for etapa in ("copiando", "mudando", "conferindo"):  # morto no meio de cada uma
+        p = mudar()
+        while p.poll() is None and not (andamento.agora() or "").startswith(etapa):
+            time.sleep(0.01)
+        time.sleep(0.1)
+        exigir(p.poll() is None, f"acabou antes da queda em {etapa}")
+        p.kill()
+        p.wait()
+        exigir(backup_verificar(s.banco) == antes, f"a queda em {etapa} mexeu no banco")
+
+    for resto in pasta.glob("*.nova*"):  # a da última queda não entra na conta do disco
+        resto.unlink()
+    precisa, _ = troca.espaco(s.banco)
+    tamanho, inicio = s.banco.stat().st_size, time.monotonic()
+    with pico_de_disco(pasta) as pico:
+        exigir(mudar().wait() == 0, "a mudança falhou: " + s.registro.read_text()[-1500:])
+    durou = time.monotonic() - inicio
+    exigir(pico[0] > tamanho / 2, "não medi o disco")
+    exigir(pico[0] < precisa, f"usou {pico[0] / 1e9:.1f} GB, e pedia {precisa / 1e9:.1f} GB")
+    exigir(durou < DEMORA, f"{durou:.0f} s com o serviço parado")
+    [guardado] = troca.guardados(s.banco)
+    exigir(backup_verificar(guardado) == antes, "o banco guardado não é o de antes")
+    d = comparar(guardado, s.banco)
+    exigir(d.fichas >= MUITOS and not (d.perdidos or d.menores or d.valores), f"fichas: {d}"[:500])
+    s.subir()
+    try:
+        s.conferir()
+    finally:
+        s.parar()
+    return (
+        f"{d.fichas} fichas iguais, da {de} para a {para}: {tamanho / 1e9:.1f} GB em {durou:.0f} s "
+        f"com o serviço parado, e {pico[0] / 1e9:.1f} GB a mais de disco (o previsto era até "
+        f"{precisa / 1e9:.1f} GB). Três quedas no meio não tocaram no banco"
+    )
+
+
 CONTRATO = """
 import json, sys
 from datalake.api import contrato
@@ -835,7 +934,7 @@ def main() -> int:
     ap.add_argument("--contra", help="versão anterior (padrão: a última publicada) ou nenhuma")
     ap.add_argument("--relatorio", type=Path, help="acrescenta o resultado em Markdown aqui")
     a = ap.parse_args()
-    escolhidas = [p for p in PROVAS if not a.nomes or p.nome in a.nomes]
+    escolhidas = [p for p in PROVAS if p.nome in a.nomes or not (a.nomes or p.demorada)]
     if a.contra == "nenhuma":
         escolhidas = [p for p in escolhidas if not p.contra]
     pasta = Path(tempfile.mkdtemp(prefix="provas-"))

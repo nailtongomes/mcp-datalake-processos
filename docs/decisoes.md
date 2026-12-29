@@ -3268,3 +3268,41 @@ Muda D-133, em que só o curador arquivava. O parado não faz nada além de avis
 - Um dia, e não na hora: se a versão nova falhar, a anterior ainda precisa dele.
 - Só o parado. O que vale no lugar do da imagem continua sendo do curador.
 - O arquivo fica em `pacote-local/arquivados`, e a auditoria diz qual foi. Para desfazer, devolva-o a `pacote-local/scripts` e recarregue.
+
+## Atualizar sem arriscar o banco (0.54.0)
+
+**D-294. A versão que muda o banco muda uma cópia, confere e só então troca.**
+Completa D-225 e D-258. A transação protege da queda, e não da migração que termina bem e apaga o que não devia. Com milhões de linhas, só se
+descobria depois, e a volta era o backup, sem o que chegou desde então.
+
+- **Ao subir**, com migração a fazer: copia o banco ao lado, migra a cópia, confere uma contra a outra e troca o arquivo num passo só. Está dentro
+  do serviço, e por isso vale também para `pull` e `up` à mão.
+- **Confere:** a integridade; que nenhuma tabela ou coluna sumiu e nenhuma tabela encolheu; e, em até 1.000 linhas de cada tabela, do começo ao
+  fim, que nenhum valor ficou vazio e nenhuma ficha perdeu campo ou lista. Mudar um valor é o trabalho da migração, e passa.
+- **Perdeu algo que a migração não declarou (D-296), ou falhou:** a cópia é apagada, a versão não sobe e diz o motivo e o comando para voltar. O
+  banco em uso não foi tocado. A recusa fica anotada, para o contêiner que reinicia não refazer a cópia a cada volta. Outra versão tenta de novo.
+- **Disco:** pede duas vezes o banco livre, mais 256 MB. A migração mais pesada que já houve usou 1,6. Falta espaço, nem começa.
+- **O banco de antes fica guardado** por uma semana, como `datalake.db.anterior-DATA`. Só o último. Uma atualização nova apaga o anterior, antes de
+  começar se for preciso para caber.
+- Enquanto muda, ninguém grava no banco. O serviço fica parado esse tempo, como já ficava.
+- Medido com 100 mil processos (4 GB), sem nada na memória do sistema: a migração comum foi de 5 para 9 segundos, e a que refaz as maiores
+  tabelas, de 30 para 18, porque a cópia não precisa de diário. A conferência das linhas leva 0,3 segundo. Com 10 mil processos
+  foram 1 e 2 segundos: cresce na proporção do banco.
+- Fora do SQLite em arquivo, vale a migração direta de antes.
+
+**D-295. O `atualizar.sh` espera enquanto a mudança anda, e não por um prazo.**
+Muda D-44, que desistia em 3 minutos: num banco grande, voltaria a imagem no meio de uma mudança que ia bem.
+
+- O serviço diz em que etapa está (`datalake migrate --andamento`). Os 3 minutos contam só o tempo sem andar. Sem sinal por 10 minutos, travou.
+- Antes de trocar a imagem, com a produção no ar, a nova diz se muda o banco e se cabe no disco (`migrate --conferir`). Não cabe, nada é trocado.
+- Caiu cinco vezes ao subir, volta logo.
+- Se o banco não chegou a mudar, volta só a imagem. Restaurar o backup perderia o que chegou depois dele.
+
+**D-296. Migração que apaga dado diz o que apaga, e as notas dizem se a versão mexe no banco.**
+Completa D-174 e D-199.
+
+- `apaga`, no arquivo da migração, lista `tabela` ou `tabela.coluna`. Vazia, diz que alguém olhou e nada se perde. Um teste recusa a que apaga e se
+  cala, e a subida recusa a que apagou sem declarar.
+- Cada versão tem uma linha **Banco:** nas notas: não muda, ou até que revisão, o que apaga e quanto demora. Um teste recusa migração fora das notas.
+- O CI atualiza uma base de 100 mil processos montada pela versão anterior, derruba a mudança em cada etapa e compara todas as fichas. Se a versão
+  nova não muda o banco, ensaia a mudança mais pesada que já houve. As medidas saem no resumo do job.

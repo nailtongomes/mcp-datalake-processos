@@ -12,6 +12,7 @@ revision = "0024"
 down_revision = "0023"
 branch_labels = None
 depends_on = None
+apaga = ()  # cada tabela é copiada antes de sair
 
 
 def _entidades() -> tuple[sa.schema.SchemaItem, ...]:

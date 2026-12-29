@@ -106,10 +106,10 @@ uv run ruff format src tests pacotes examples
 ./verificar.sh
 ```
 
-Só as provas críticas, que tentam quebrar o serviço e o comparam com a última versão publicada (D-199):
+Mexeu no banco? A migração que tira tabela, coluna ou valor declara isso em `apaga` (D-296). E rode a prova com 100 mil processos (D-199):
 
 ```bash
-./verificar.sh provas
+./verificar.sh provas atualizacao_grande
 ```
 
 ### Com dados da produção (D-120)
@@ -159,7 +159,7 @@ para API privada, em `src/datalake/api/coletores/`.
 
 ## Lançar uma versão
 
-1. Escreva a seção no topo de [versoes.md](versoes.md), com `## X.Y.Z • Título`.
+1. Escreva a seção no topo de [versoes.md](versoes.md), com `## X.Y.Z • Título` e a linha **Banco:** (D-296).
 2. Aumente a versão no `pyproject.toml` e rode `uv lock`.
 3. Depois do merge na `main`, com o CI verde, a imagem e a release saem sozinhas (D-119). Ficam no registro as 5 últimas
    versões e as 10 últimas imagens de commit.

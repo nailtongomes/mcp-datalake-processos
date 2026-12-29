@@ -2,6 +2,59 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.54.0 • Atualizar sem arriscar o banco
+
+Decisões: D-294 a D-296.
+
+### O banco em uso não paga por um erro da versão
+
+- **A versão que muda o banco muda uma cópia**, confere e só então troca. Vale também para quem roda `pull` e `up` à mão.
+- **Se algo sumiria, ela não sobe.** Confere a integridade, todas as tabelas e contagens e até mil linhas de cada tabela. Diz o que se perderia e o
+  comando para voltar à versão de antes. O banco fica como estava.
+- **Queda no meio não estraga nada:** a subida seguinte recomeça.
+- **O banco de antes fica guardado por uma semana**, ao lado do atual, como `datalake.db.anterior-DATA`.
+- **Sem espaço em disco, nem começa.** Precisa haver livre duas vezes o tamanho do banco.
+
+### O script de atualizar
+
+- **Espera enquanto a mudança anda**, e mostra a etapa. Antes desistia em 3 minutos, o que não serve para um banco grande.
+- **Pergunta antes de trocar** se a versão muda o banco e se cabe no disco, com a produção ainda no ar.
+- **Volta só a imagem** quando o banco não chegou a mudar: o que chegou depois do backup não se perde.
+
+### Quanto demora
+
+Medido com 100 mil processos (4 GB), com o serviço parado:
+
+| Mudança | Antes | Agora |
+|---|---|---|
+| Comum, como a da 0.52.0 | 5 s | 9 s |
+| A mais pesada que já houve | 30 s | 18 s |
+
+O tempo cresce na proporção do banco: com 10 mil, foram 1 e 2 segundos. Com 1 milhão, a conta dá de 1 a 3 minutos num disco como o do teste, e mais num disco lento.
+
+### Para quem desenvolve
+
+- Migração que apaga dado precisa dizer o que apaga, e as notas dizem se a versão mexe no banco.
+- O CI atualiza uma base de 100 mil processos a cada PR, derruba a mudança em cada etapa e compara todas as fichas.
+
+### Muda para o cliente
+
+Nada.
+
+### Atualização
+
+**Banco:** não muda. Quem vem de antes da 0.52.0 já faz a mudança pela cópia.
+
+O script também mudou. Atualize a pasta e depois rode:
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.53.0 • O que falta ensinar e o que capturar primeiro
 
 Decisões: D-287 a D-293. Resolve as issues 127, 128 e 129, achadas em produção.
@@ -32,6 +85,8 @@ Decisões: D-287 a D-293. Resolve as issues 127, 128 e 129, achadas em produçã
 - `POST /v1/entidades:frescor` sem `dias` segue a mesma conta. Com `dias`, nada muda.
 
 ### Atualização
+
+**Banco:** não muda.
 
 As fichas são refeitas sozinhas depois de subir. Quem usa o programa local: rode `ligar` de novo.
 
@@ -71,6 +126,8 @@ Decisões: D-279 a D-286. Resolve as issues 117 a 125, achadas em produção.
 - `valor_causa` igual a zero deixa de vir: é o mesmo que não informado.
 
 ### Atualização
+
+**Banco:** muda, até a 0037. Entra a data em que o tribunal foi visto em cada captura, e nada sai.
 
 As fichas são refeitas sozinhas depois de subir. **Mais processos vão aparecer para recapturar:** eram os que estavam velhos e não se via. Quem usa o programa
 local: rode `ligar` de novo.

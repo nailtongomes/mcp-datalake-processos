@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from itertools import count
 from pathlib import Path
@@ -115,7 +115,7 @@ def aberto(arquivo: Path, pasta: Path | None = None) -> Iterator[Path]:
         yield banco
 
 
-def verificar(arquivo: Path) -> dict[str, Any]:
+def verificar(arquivo: Path, andamento: Callable[[], int] | None = None) -> dict[str, Any]:
     """Integridade e revisão do Alembic de um arquivo de banco, compactado ou não."""
     if not arquivo.is_file():
         raise BackupInvalido(f"arquivo não existe: {arquivo}")
@@ -124,6 +124,8 @@ def verificar(arquivo: Path) -> dict[str, Any]:
             return verificar(banco)
     conn = sqlite3.connect(f"file:{arquivo}?mode=ro", uri=True)
     try:
+        if andamento:
+            conn.set_progress_handler(andamento, 100_000)
         try:
             resultado = conn.execute("PRAGMA quick_check").fetchone()[0]
         except sqlite3.DatabaseError as exc:

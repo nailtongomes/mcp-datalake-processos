@@ -123,9 +123,9 @@ A versão nova só entra quando você quiser. Leia as [notas](versoes.md) e rode
 /opt/datalake/deploy/atualizar.sh
 ```
 
-Ele faz o backup, baixa a imagem, troca e confere. Se algo falhar, volta sozinho para a imagem e o banco anteriores. Quer
-ver antes? Isto sobe a versão nova sobre uma cópia do backup, com a produção no ar, compara todas as fichas e diz se pode
-atualizar (D-202):
+Ele faz o backup, baixa a imagem, troca e confere. Se algo falhar, volta sozinho. A linha **Banco:** das notas diz se a versão muda o banco. Se muda,
+ela muda uma cópia, confere e só então troca; perdeu dado, não sobe (D-294). O de antes fica uma semana em `datalake.db.anterior-DATA`, e precisa
+haver no disco duas vezes o tamanho do banco. Quer ver antes? Isto sobe a versão nova sobre uma cópia do backup e compara todas as fichas (D-202):
 
 ```bash
 docker compose -f compose.producao.yaml exec datalake datalake backup

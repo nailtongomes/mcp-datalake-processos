@@ -132,6 +132,23 @@ jobs:
         if: always()
         run: cat provas.md >> "$GITHUB_STEP_SUMMARY" || true
 
+  # A mudança do banco numa base do tamanho que se espera ter: tempo, disco e quedas (D-296).
+  atualizacao:
+    name: atualização com 100 mil processos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: ./verificar.sh provas atualizacao_grande --relatorio atualizacao.md
+      - name: publica a medida
+        if: always()
+        run: cat atualizacao.md >> "$GITHUB_STEP_SUMMARY" || true
+
   imagem:
     name: build da imagem
     runs-on: ubuntu-24.04
@@ -206,6 +223,22 @@ jobs:
           docker run --rm --volumes-from datalake-ci datalake:ci ensaiar | tee /tmp/ensaio.txt
           grep -q '1 fichas conferidas' /tmp/ensaio.txt && grep -q 'Pode atualizar' /tmp/ensaio.txt
           curl -fsS localhost:8080/ready
+          # O que o atualizar.sh pergunta à imagem nova, com o serviço no ar (D-295).
+          test "$(docker run --rm --volumes-from datalake-ci datalake:ci migrate --conferir)" = em-dia
+          # O banco volta uma revisão, e a imagem sobe mudando uma cópia dele (D-294).
+          docker stop datalake-ci
+          docker run --rm --volumes-from datalake-ci --entrypoint python datalake:ci -c '
+          from alembic import command
+          from datalake.config import get_settings
+          from datalake.db import alembic_config
+          command.downgrade(alembic_config(get_settings()), "-1")'
+          docker start datalake-ci
+          for i in $(seq 1 30); do
+            curl -fsS localhost:8080/ready && break
+            sleep 2
+          done
+          docker exec datalake-ci sh -c 'ls /data/datalake.db.anterior-*'
+          docker logs datalake-ci 2>&1 | grep 'banco: mudou da'
           # O mesmo smoke que o atualizar.sh roda na VPS (D-77), dentro do contêiner.
           docker exec datalake-ci datalake smoke
       - name: log do contêiner
