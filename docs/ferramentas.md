@@ -38,7 +38,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `compartilhar` | decide | curadoria | Curador. |
 | `consultar_script` | lê | curadoria, parsers | O script que lê cada sistema, para rodar fora do serviço. |
 | `consultar_sql` | lê | consulta, curadoria | Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens, já limitadas ao que o token enxerga. |
-| `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco". |
+| `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas: "tribunal,classe", "uf", "ano", "fonte", "citacao", "ultimo_marco". |
 | `decidir_pendencia` | decide | parsers | Curador. |
 | `decidir_proposta` | decide | parsers | Curador. |
 | `decidir_solicitacao` | decide | curadoria | IA ou curador. |
@@ -60,7 +60,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `minhas_capacidades` | lê | consulta, curadoria, parsers | Consulte primeiro. |
 | `o_que_falta` | lê | consulta, curadoria | Quantos processos da carteira (ou da `etiqueta`) estão sem classe, valor da causa, partes, andamentos..., e em quantos vale pedir captura. |
 | `o_que_fazer_hoje` | lê | curadoria, parsers | Comece o dia por aqui. |
-| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta`, `parciais=true` (faltaram páginas), `falta` (o que pode trazer este dado; código de o_que_falta), `incompletas` (a fonte que veio cortada, em ver_operacao(visao="conferencia")), `inicial` (a petição está nos documentos, sem texto) ou `velhas` (até quantas, por importância). |
+| `pedir_capturas` | grava | curadoria | (ia ou curador) Põe capturas na fila dos robôs, em lote: `numeros`, todos de uma `etiqueta`, `filtro` de buscar_processos ({"so_numero": true, "uf": "RN"}), `parciais=true` (faltaram páginas), `falta` (código de o_que_falta), `incompletas` (a fonte cortada, em ver_operacao(visao="conferencia")), `inicial` (a petição está nos documentos, sem texto) ou `velhas` (até quantas). |
 | `pendencias` | lê | parsers | (ia ou supervisor) Capturas que nenhum parser entendeu, agrupadas pela forma: id do grupo, tipo, fonte, formato, quantas e o erro. |
 | `preparar_reparo` | lê | parsers | O que é preciso para consertar um parser, com amostras mascaradas. |
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |

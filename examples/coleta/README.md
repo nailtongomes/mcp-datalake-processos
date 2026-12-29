@@ -5,7 +5,7 @@ sua, com as suas credenciais. Os da API privada ficam só no seu banco, e quem n
 
 ## Um job com as fontes escolhidas
 
-Não há nada para instalar além do [uv](https://docs.astral.sh/uv/). O programa vem pela URL do seu Datalake, e baixa de lá os scripts **em uso**. Melhorou um script e aprovou? O job da próxima noite já roda o novo.
+Basta o [uv](https://docs.astral.sh/uv/), ou um Python que já tenha as bibliotecas dos scripts. O programa vem pela URL do seu Datalake, e baixa de lá os scripts **em uso**. Melhorou um script e aprovou? O job da próxima noite já roda o novo.
 
 Copie [`coleta.env.exemplo`](coleta.env.exemplo) para `coleta.env` e preencha.
 
@@ -50,6 +50,23 @@ docker compose up -d
 ```
 
 O DJEN só responde a acesso a partir do Brasil.
+
+## No shutup-and-run
+
+O [shutup-and-run](https://github.com/nailtongomes/shutup-and-run) roda o mesmo programa num dos seus servidores, sem instalar nada. O pedido está em
+[`shutup-and-run.json`](shutup-and-run.json): troque o endereço, o token e os processos.
+
+```bash
+curl -sS https://SEU-PAINEL/api/run -H "Authorization: Bearer $RUN_KEY" -H 'Content-Type: application/json' -d @shutup-and-run.json
+```
+
+- **Pela sua IA,** ligada aos dois: *“pegue no Datalake o coletor `djen` e rode no shutup-and-run para estes processos”*. No Datalake, `coletores(nome="djen")` já traz o pedido montado;
+  no outro, ela usa `run_script`. Os valores entre `<>` quem põe é você.
+- **Cada pedido dura até 1 hora.** Muitos processos? Use `DATALAKE_ETIQUETA` com `DATALAKE_DIAS`: a rodada seguinte só pega o que faltou.
+- **Um pedido, um nome.** Com `job_key`, repetir o pedido em 24 horas não roda outra vez.
+- **DJEN e outras fontes só do Brasil:** acrescente `"where": "br"`, se essa é a etiqueta do seu servidor que fica aqui.
+- **Todo dia:** crie lá uma repetição com a imagem do uv e os segredos em **Valores**. O pedido avulso não lê os **Valores**: o segredo vai no próprio pedido.
+- O token pode ser o de papel `robo`, que entrega capturas e não lê ficha.
 
 ## Pedir à sua IA um script melhor
 

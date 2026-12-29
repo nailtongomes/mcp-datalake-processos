@@ -37,12 +37,12 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import atendimento, coletores, estados, eventos, pausas, tramitacao
+from . import atendimento, coletores, estados, eventos, numero, pausas, tramitacao
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
-from .chaves import CNJ_FORMATADO, FONTE_USUARIO
+from .chaves import FONTE_USUARIO
 from .conhecimento import retirados_de
 from .erros import Conflito
-from .schema import brutos, enderecos, entidades, limpos, pedidos, solicitacoes
+from .schema import ANO, brutos, enderecos, entidades, indexado, limpos, pedidos, solicitacoes
 
 ABERTO = "aberto"
 RESERVADO = "reservado"
@@ -117,16 +117,30 @@ class Sinal:
 
 def tribunal_de(entidade: str) -> tuple[str, int, str]:
     """``NNNNNNN-DD.AAAA.J.TR.OOOO`` -> ("J.TR", ano, origem). Outra entidade: ("", 0, "")."""
-    if not CNJ_FORMATADO.match(entidade):
-        return "", 0, ""
-    _, ano, j, tr, origem = entidade.split(".")
-    return f"{j}.{tr}", int(ano), origem
+    ano, tribunal, origem = numero.partes(entidade)
+    return tribunal, ano, origem
 
 
 def do_catalogo(bib: Biblioteca, entidade: str) -> list[str]:
     tribunal, ano, origem = tribunal_de(entidade)
     rotas = bib.tribunais.get(tribunal, [])
     return list(dict.fromkeys(r.sistema for r in rotas if r.serve(ano, origem)))
+
+
+async def sem_pedido(
+    conn: AsyncConnection, filtro: Any, pecas: list[str], limite: int = 5000
+) -> tuple[list[str], int]:
+    """Os processos do filtro que ainda não têm estas peças pedidas, e quantos passam do limite.
+    Repetir a chamada segue de onde parou."""
+    p = pedidos.c
+    ja = select(p.entidade).where(p.estado.in_(EM_ABERTO), p.peca.in_(pecas))
+    alvo = filtro.aplicar(select(entidades.c.entidade)).where(
+        entidades.c.entidade.not_in(ja), indexado(ANO).is_not(None)
+    )
+    total = await conn.scalar(select(func.count()).select_from(alvo.subquery())) or 0
+    nomes = await conn.scalars(alvo.order_by(entidades.c.entidade).limit(limite))
+    achados = list(nomes)
+    return achados, total - len(achados)
 
 
 async def _enderecos_de(conn: AsyncConnection, nomes: Iterable[str]) -> dict[str, list[str]]:
@@ -186,7 +200,7 @@ def rotear(
         conhecidos = [
             s for s in conhecidos if s in ordem or not tramitacao.do_catalogo(s, catalogo)
         ]
-        hoje = tramitacao.ordem(onde, peca)
+        hoje = tramitacao.ordem(onde, peca, entidade)
         todos = sorted(
             {*conhecidos, *catalogo},
             key=lambda s: (hoje(s), s not in conhecidos, ordem.get(s, len(ordem)), s),

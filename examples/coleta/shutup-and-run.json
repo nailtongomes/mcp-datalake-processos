@@ -1,0 +1,11 @@
+{
+  "script_url": "https://SEU-DATALAKE/captura.py",
+  "env": {
+    "DATALAKE_URL": "https://SEU-DATALAKE",
+    "DATALAKE_TOKEN": "<token de um robô>",
+    "DATALAKE_FONTES": "djen,datajud",
+    "DATALAKE_PROCESSOS": "0801234-12.2024.8.20.0001"
+  },
+  "timeout": 3600,
+  "job_key": "coleta-de-hoje"
+}

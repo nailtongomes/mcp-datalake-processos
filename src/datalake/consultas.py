@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import audiencias, classificacao, conferencia, estados, inicial, ligacoes, prazos
+from . import audiencias, classificacao, conferencia, estados, inicial, ligacoes, prazos, tramitacao
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -23,6 +23,8 @@ from .conhecimento import (
     visivel,
 )
 from .consolidacao import normalizar
+from .numero import nasceu_em, uf
+from .numero import tribunal as tribunal_do_numero
 from .pedidos import EM_ABERTO
 from .pipeline import carregar_corpo
 from .schema import (
@@ -202,6 +204,8 @@ async def nota_entidade(
         ).all()
         nota["pendentes"] = {chave: n for chave, n in pendentes}
     if nota["consolidado"]:
+        onde = nota["consolidado"].get("tramitacao")
+        nota["pelo_numero"] = tramitacao.pelo_numero(bib, entidade, onde)
         publicacoes = nota["consolidado"].get("listas", {}).get("publicacoes", [])
         nota["intimacoes"] = prazos.intimacoes(publicacoes, guardar=10)
         nota["audiencias"] = audiencias.montar(
@@ -259,6 +263,7 @@ async def listar_entidades(
         # Leitor vê o mesmo resumo (D-64), com as etiquetas dele.
         res = r.resumo or {}
         campos = res.get("campos", {})
+        tribunal = tribunal_do_numero(r.entidade)
         item |= {
             "fontes": r.fontes,
             "tipos": r.tipos,
@@ -267,10 +272,12 @@ async def listar_entidades(
             "etiquetas": rotulos.get(r.entidade, []),
             "ultimo_evento": r.ultimo_evento,
             "resumo": {
-                c: campos[c]
+                c: valor
                 for c in ("classe", "orgao_julgador", "tribunal", "valor_causa")
-                if c in campos
+                if (valor := campos.get(c, tribunal if c == "tribunal" else None)) is not None
             },
+            "uf": uf(r.entidade),
+            "nasceu_em": nasceu_em(r.entidade),
             "partes": [p.get("nome") for p in res.get("partes", [])][:6],
             "polos": [p.get("polo") for p in res.get("partes", [])][:6],
             "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),

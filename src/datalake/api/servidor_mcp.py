@@ -37,6 +37,7 @@ from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
 from ..entender import Pecas, Valor, lista_de_numeros
 from ..inicial import em_palavras
+from ..numero import INSTANCIAS
 from ..pessoas import POLOS
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
@@ -239,9 +240,15 @@ def _enxuto(esquema: dict[str, Any]) -> dict[str, Any]:
         del e["anyOf"], e["default"]
         e = {**opcoes[0], **e}
         e = {k: v for k, v in e.items() if k not in _SEM_USO}
+    if "description" in e:  # o exemplo em palavras basta: a forma quem confere é o servidor
+        e.pop("pattern", None)
     for lugar in ("properties", "$defs"):
         if lugar in e:
             e[lugar] = {nome: _enxuto(valor) for nome, valor in e[lugar].items()}
+    if "items" in e:
+        e["items"] = _enxuto(e["items"])
+    if "anyOf" in e:
+        e["anyOf"] = [_enxuto(o) for o in e["anyOf"]]
     return e
 
 
@@ -250,6 +257,8 @@ def _enxuto(esquema: dict[str, Any]) -> dict[str, Any]:
 _DA_EQUIPE = {
     "buscar_processos": (
         "conflitos",
+        "fonte",
+        "so_numero",
         "minima",
         "apenas_parciais",
         "falta",
@@ -465,6 +474,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         novidades_desde: str | None = None,
         conflitos: bool = False,
         tribunal: str | None = None,
+        uf: str | None = None,
+        nasceu_em: Annotated[int | None, Field(json_schema_extra={"enum": [1, 2, 3]})] = None,
+        fonte: str | None = None,
         classe: str | None = None,
         fase: Annotated[str | None, Field(json_schema_extra={"enum": list(FASES)})] = None,
         documento: str | None = None,
@@ -476,6 +488,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         valor_max: Valor | None = None,
         parado_ha_dias: int | None = None,
         sem_atualizacao_dias: int | None = None,
+        so_numero: bool = False,
         minima: bool = False,
         apenas_parciais: bool = False,
         falta: str | None = None,
@@ -489,12 +502,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         publicações, andamentos e petições e traz o trecho; aceita só ``etiqueta``,
         ``novidades_desde`` e ``antigos`` (os parados). ``etiqueta``: "a;b" = as duas;
         "!c" exclui. ``novidades_desde``: AAAA-MM-DD, andamento ou publicação.
-        ``conflitos``: fontes divergem. ``documento`` (CPF/CNPJ de parte) ou ``oab``
-        (RN12345), com ``polo``. ``fase``: em recurso é Recursal. ``valor_min``/``max``:
-        valor da causa. ``parado_ha_dias``: sem andamento nem publicação.
-        ``sem_atualizacao_dias``: ficha velha, peça captura. ``minima``: nada capturado.
-        ``apenas_parciais``: faltam páginas na captura. ``falta``: sem o dado (códigos em
-        o_que_falta). ``inicial``: texto | link | listada (dá para pedir) | nao_localizada.
+        ``conflitos``: fontes divergem. ``documento`` (CPF/CNPJ) ou ``oab``
+        (RN12345), com ``polo``. ``fase``: em recurso é Recursal. ``nasceu_em``: instância
+        de origem, pelo número; 3 = tribunal superior. ``parado_ha_dias``: sem andamento nem
+        publicação. ``sem_atualizacao_dias``: ficha velha, peça captura. ``fonte``: nome ou
+        parte (pje). ``so_numero``: só o número. ``minima``: nada capturado.
+        ``apenas_parciais``: faltam páginas. ``falta``: sem o dado (códigos em o_que_falta).
+        ``inicial``: texto | link | listada (dá para pedir) | nao_localizada.
         Pagine com ``depois_de`` = último CNJ recebido."""
         params: dict[str, Any] = {"limite": max(1, min(limite, 100))}
         if nos_textos:
@@ -521,6 +535,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             ("novidades_desde", novidades_desde),
             ("depois_de", depois_de),
             ("tribunal", tribunal),
+            ("uf", uf),
+            ("nasceu_em", nasceu_em),
+            ("fonte", fonte),
             ("classe", classe),
             ("fase", fase),
             ("documento", documento),
@@ -539,6 +556,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 params[nome] = valor
         if conflitos:
             params["conflitos"] = "true"
+        if so_numero:
+            params["so_numero"] = "true"
         if minima:
             params["minima"] = "true"
         if apenas_parciais:
@@ -607,6 +626,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 extra.append(f"petição inicial: {em_palavras(i['inicial'])}")
             if i.get("tramitacao"):
                 extra.append(f"tramita em: {i['tramitacao']}")
+            elif (i.get("nasceu_em") or 1) > 1:
+                extra.append(f"nasceu em: {INSTANCIAS[i['nasceu_em']]}")
             if i.get("indicadores"):
                 extra.append("indicadores: " + ", ".join(i["indicadores"]))
             if i.get("conflitos"):
@@ -1206,18 +1227,19 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         etiqueta: str | None = None,
         q: str | None = None,
         tem: list[str] | None = None,
+        filtro: dict[str, Any] | None = None,
     ) -> str | CallToolResult:
         """Visão de carteira: quantos processos (e soma do valor da causa) por combinação de
-        até 3 colunas, separadas por vírgula: "tribunal,classe", "citacao", "ultimo_marco".
-        "etiqueta" conta cada etiqueta (quem tem duas aparece nas duas).
+        até 3 colunas: "tribunal,classe", "uf", "ano", "fonte", "citacao", "ultimo_marco".
+        "etiqueta" e "fonte" contam cada uma (quem tem duas aparece nas duas).
         Com token de cliente, conta só a carteira dele.
-        Sem ``por``, vêm as colunas e os indicadores aceitos. ``etiqueta`` e ``q`` filtram como em
-        buscar_processos; ``tem``: indicadores que precisam estar presentes."""
+        Sem ``por``, vêm as colunas e os indicadores aceitos. ``etiqueta``, ``q`` e ``filtro``
+        ({"uf": "RN"}) valem como em buscar_processos; ``tem``: indicadores presentes."""
         if not por.strip():
-            if etiqueta or q or tem:
+            if etiqueta or q or tem or filtro:
                 return falha("Informe por.", "Use tribunal, classe ou citacao.")
             return await leitura(ctx, "/v1/analises/colunas")
-        params: dict[str, Any] = {"por": por}
+        params: dict[str, Any] = {**(filtro or {}), "por": por}
         if etiqueta:
             params["etiqueta"] = etiqueta
         if q:

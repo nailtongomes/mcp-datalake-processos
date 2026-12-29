@@ -20,6 +20,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .numero import INSTANCIAS, TRIBUNAIS, nasceu_em, partes, uf
+
 if TYPE_CHECKING:
     from .biblioteca import Biblioteca
 
@@ -153,21 +155,6 @@ def _sinais(
     return sorted(saida, key=lambda s: s.data)
 
 
-def _partes(numero: str) -> tuple[int, str, str]:
-    """``(ano, tribunal, origem)`` do número só com dígitos; outro número não diz nada."""
-    if len(numero) != 20:
-        return 0, "", ""
-    return int(numero[9:13]), f"{numero[13]}.{numero[14:16]}", numero[16:]
-
-
-def _do_numero(numero: str) -> int:
-    """``.0000`` no fim é processo que nasceu no tribunal; STF, CNJ, STJ e TST são superiores."""
-    _, tribunal, origem = _partes(numero)
-    if tribunal[:1] in ("1", "2", "3") or tribunal.endswith(".00"):
-        return 3
-    return 2 if origem == "0000" else 1
-
-
 def _instancia(sinais: list[_Sinal], numero: str, orgao: str) -> dict[str, Any]:
     atual: _Sinal | None = None
     mudou: _Sinal | None = None
@@ -182,7 +169,7 @@ def _instancia(sinais: list[_Sinal], numero: str, orgao: str) -> dict[str, Any]:
         elif s.nivel == atual.nivel:
             visto = visto or s.grau is not None
     if atual is None:
-        nivel = _nivel_do_orgao(orgao) or _do_numero(numero)
+        nivel = _nivel_do_orgao(orgao) or nasceu_em(numero) or 1
         return {"nivel": nivel, "grau": _GRAU[nivel], "certeza": PROVAVEL}
     if atual.nivel == 2 and rotulos.get(1) == "JE":
         rotulos.setdefault(2, "TR")
@@ -239,12 +226,12 @@ def _lugares(
     return list(lugares.values())
 
 
-def _no_catalogo(bib: Biblioteca, numero: str, nivel: int) -> list[str]:
-    ano, tribunal, origem = _partes(numero)
+def _no_catalogo(bib: Biblioteca, numero: str, nivel: int | None) -> list[str]:
+    ano, tribunal, origem = partes(numero)
     return [
         r.sistema
         for r in bib.tribunais.get(tribunal, [])
-        if r.serve(ano, origem) and nivel_do_codigo(r.sistema) in (nivel, None)
+        if r.serve(ano, origem) and (not nivel or nivel_do_codigo(r.sistema) in (nivel, None))
     ]
 
 
@@ -331,6 +318,32 @@ def montar(
     return {**saida, **({"outros": list(outros.values())} if outros else {})}
 
 
+def pelo_numero(
+    bib: Biblioteca, numero: str, onde: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """O que o número diz, com ou sem ficha, e o endereço dos sistemas em que procurar (D-319). O
+    primeiro é onde o processo tramita ou, sem ficha, onde nasceu."""
+    ano, codigo_do_tribunal, _ = partes(numero)
+    nasceu = nasceu_em(numero)
+    if nasceu is None:
+        return None
+    candidatos = [s for s in _no_catalogo(bib, numero, None) if do_estado(s, numero)]
+    atual = (onde or {}).get("codigo")
+    posicao = ordem(onde, "", numero)
+    candidatos.sort(key=lambda s: (s != atual, posicao(s)))
+    return {
+        "tribunal": TRIBUNAIS.get(codigo_do_tribunal),
+        "uf": uf(numero),
+        "ano": ano,
+        "nasceu_em": INSTANCIAS[nasceu],
+        "sistemas": [
+            {"sistema": s, "link": bib.sistemas[s]["login"]}
+            for s in candidatos
+            if s in bib.sistemas
+        ],
+    }
+
+
 def em_palavras(t: dict[str, Any]) -> str:
     """``eproc, 1º grau; saiu do PJe em 2026-07-29``."""
     texto = ", ".join(x for x in (t.get("nome"), t["instancia"]) if x)
@@ -343,14 +356,26 @@ def em_palavras(t: dict[str, Any]) -> str:
     return texto
 
 
-def ordem(t: dict[str, Any] | None, peca: str) -> Callable[[str], tuple[bool, bool]]:
+def do_estado(codigo_do_sistema: str, numero: str) -> bool:
+    """``jfrj-1g-eproc`` é só do Rio: não serve a processo do Espírito Santo, também do TRF2."""
+    m = re.match(r"jf([a-z]{2})-", codigo_do_sistema)
+    estado = uf(numero)
+    return not (m and estado) or m[1].upper() == estado
+
+
+def ordem(t: dict[str, Any] | None, peca: str, numero: str) -> Callable[[str], tuple[bool, bool]]:
     """Por onde o robô começa (D-274): primeiro o sistema de hoje, por último o que o processo
-    deixou. A petição inicial fica na origem; o resto se pede onde ele tramita."""
+    deixou. A petição inicial fica na origem; o resto se pede onde ele tramita. Sem ficha, o
+    número diz se o processo nasceu no tribunal, e no estado de quem (D-319)."""
+    nasceu = nasceu_em(numero) or 1
     if not t:
-        return lambda _: (False, False)
+        return lambda c: (
+            not do_estado(c, numero),
+            nasceu > 1 and nivel_do_codigo(c) not in (nasceu, None),
+        )
     nivel = NIVEL[t["grau"]]
     if peca == "peticao_inicial" and nivel == 2:
-        nivel = 1
+        nivel = min(nasceu, nivel)
     sairam = {o["sistema"] for o in t.get("outros", []) if o["situacao"] == "migrado"}
 
     def posicao(c: str) -> tuple[bool, bool]:

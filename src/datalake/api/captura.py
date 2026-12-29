@@ -11,10 +11,11 @@
     uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
     uv run .datalake/datalake.py consultar                # as fontes escolhidas, uma a uma
 
-``consultar`` serve para um job, sem pasta ligada nem nada instalado além do uv. O que fazer vem
-do ambiente: DATALAKE_FONTES (coletores, na ordem: ``djen,apicnj``; vazio são todos),
-DATALAKE_PROCESSOS (números ou um arquivo com eles) ou DATALAKE_ETIQUETA (os processos dela), e
-DATALAKE_DIAS: da etiqueta, só o que não foi visto nestes dias.
+``consultar`` serve para um job, sem pasta ligada. Pede o uv, ou um Python que já tenha as
+bibliotecas dos coletores (o do shutup-and-run tem). O que fazer vem do ambiente: DATALAKE_FONTES
+(coletores, na ordem: ``djen,apicnj``; vazio são todos), DATALAKE_PROCESSOS (números ou um arquivo
+com eles) ou DATALAKE_ETIQUETA (os processos dela), e DATALAKE_DIAS: da etiqueta, só o que não foi
+visto nestes dias. Com uma delas no ambiente, nem precisa dizer ``consultar``.
 
     uv run https://SEU-DATALAKE/captura.py consultar --conferir   # o que faria, sem consultar
     uv run https://SEU-DATALAKE/captura.py consultar
@@ -41,6 +42,7 @@ falta é capturado.
 import argparse
 import contextlib
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -50,6 +52,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -400,6 +403,27 @@ def _baixar_script(servico: Servico, pasta: Path, coletor: dict[str, Any]) -> Pa
     return caminho
 
 
+def _executor(script: Path) -> list[str]:
+    """O uv, que instala o que o script pede. Sem ele (a imagem pequena do shutup-and-run), este
+    mesmo Python, se já tem as bibliotecas (D-323)."""
+    if EXECUTOR[0] != "uv" or shutil.which("uv"):
+        return EXECUTOR
+    m = re.search(r"(?ms)^# /// script\n(.*?)^# ///$", script.read_text(encoding="utf-8"))
+    pede = tomllib.loads(re.sub(r"(?m)^# ?", "", m[1])).get("dependencies", []) if m else []
+    faltam = []
+    for nome in (re.split(r"[^\w.-]", p.strip())[0] for p in pede):
+        try:
+            importlib.metadata.version(nome)
+        except importlib.metadata.PackageNotFoundError:
+            faltam.append(nome)
+    if faltam:
+        raise Parar(
+            f"{script.name} pede {', '.join(faltam)}, que não está nesta máquina. Instale o uv, "
+            "que cuida disso: https://docs.astral.sh/uv/getting-started/installation/"
+        )
+    return [sys.executable]
+
+
 def _argumentos(comando: str, coletor: dict[str, Any], script: Path) -> list[str] | None:
     """O comando do serviço, sem passar por um terminal e sem ``--enviar``: quem entrega é este
     programa. ``None``: não roda o script pelo nome, então fica para você rodar à mão."""
@@ -407,7 +431,7 @@ def _argumentos(comando: str, coletor: dict[str, Any], script: Path) -> list[str
     if coletor["arquivo"] not in partes[:6] or partes[0] not in ("uv", "python", "python3"):
         return None
     depois = partes[partes.index(coletor["arquivo"]) + 1 :]
-    return [*EXECUTOR, str(script.resolve()), *(p for p in depois if p != "--enviar")]
+    return [*_executor(script), str(script.resolve()), *(p for p in depois if p != "--enviar")]
 
 
 def _rodar(argumentos: list[str], coletor: dict[str, Any]) -> tuple[list[Item], str | None]:
@@ -423,10 +447,6 @@ def _rodar(argumentos: list[str], coletor: dict[str, Any]) -> tuple[list[Item], 
         )
     except subprocess.TimeoutExpired:
         return [], f"passou de {LIMITE_DO_COMANDO // 60} minutos"
-    except FileNotFoundError as exc:
-        raise Parar(
-            "não achei o uv: instale em https://docs.astral.sh/uv/getting-started/installation/"
-        ) from exc
     itens = []
     for linha in r.stdout.decode("utf-8", "replace").splitlines():
         if not linha.startswith("{"):
@@ -922,8 +942,6 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     fazer: Callable[[], int]
     ditos: dict[str, Any]
     servico = Servico(args.url, http=http)
-    if EXECUTOR[0] == "uv" and not getattr(args, "conferir", False) and not shutil.which("uv"):
-        raise Parar("não achei o uv: https://docs.astral.sh/uv/getting-started/installation/")
     if "coletor" in args:
         mais = ("pasta", "desde", "novo", "enviar", *(b for b in BUSCAS if getattr(args, b)))
         extra = {k: getattr(args, k) for k in mais}
@@ -975,7 +993,9 @@ def rodar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
 def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help")):
-        argv = ["capturar", *argv]
+        # Num job só o ambiente fala, e ele diz o que consultar.
+        do_ambiente = any(os.environ.get(f"DATALAKE_{k.upper()}") for k in NO_AMBIENTE)
+        argv = ["consultar" if do_ambiente else "capturar", *argv]
     parser = argparse.ArgumentParser(description="Captura na sua máquina e entrega ao Datalake.")
     acoes = parser.add_subparsers(dest="acao", required=True)
     opcoes(acoes.add_parser("capturar", help="tudo o que falta (padrão)"), "capturar")

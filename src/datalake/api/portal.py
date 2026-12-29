@@ -42,6 +42,8 @@ numa página deste serviço. O passo a passo de cada agente está em [Conectar](
   - `trabalho`: a lista e as perguntas de um cliente, respondidas por script ou IA, com o trecho
     que comprova, até o Excel.
     [Exemplos](https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/trabalho)
+  - `numeros`: tribunal, UF, ano e origem de uma lista, só pelo número, sem consultar nada.
+    Avulso, ou no Jupyter: [numero.py](/numero.py)
 - [Contrato de quem consome](/docs/cliente): só as rotas do cliente, com as respostas descritas
 
 Baixe e revise o arquivo antes de executar. O token vai em DATALAKE_TOKEN, no
@@ -107,6 +109,7 @@ def integracoes() -> dict[str, Any]:
         "captura_local": "/captura.py",
         "parsers_locais": "/parsers.py",
         "trabalho_local": "/trabalho.py",
+        "numero_local": "/numero.py",
         "exemplos": f"{REPOSITORIO}/tree/main/examples",
         "contrato_cliente": "/openapi-cliente.json",
         "eficiencia": "/v1/eficiencia",
@@ -140,6 +143,12 @@ def trabalho_local() -> PlainTextResponse:
     return _baixar("trabalho.py")
 
 
+@router.get("/numero.py", response_class=PlainTextResponse, tags=["descoberta"])
+def numero_local() -> PlainTextResponse:
+    """Tribunal, UF, ano e origem só pelo número, na sua máquina e no Jupyter (D-319)."""
+    return _baixar("../numero.py")
+
+
 @router.get("/datalake.py", response_class=PlainTextResponse, tags=["descoberta"])
 def pasta_local(request: Request) -> PlainTextResponse:
     """Liga uma pasta do computador: olha, mostra a prévia, envia, conserta e desfaz (D-186)."""
@@ -153,6 +162,6 @@ def pasta_local(request: Request) -> PlainTextResponse:
 
 def _baixar(nome: str) -> PlainTextResponse:
     return PlainTextResponse(
-        Path(__file__).with_name(nome).read_text(encoding="utf-8"),
-        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+        (Path(__file__).parent / nome).read_text(encoding="utf-8"),
+        headers={"Content-Disposition": f'attachment; filename="{Path(nome).name}"'},
     )

@@ -286,22 +286,28 @@ class EtiquetagemIn(BaseModel):
 class FiltroIn(BaseModel):
     """Recorte da base (o mesmo de ``GET /v1/entidades``)."""
 
+    model_config = {"extra": "forbid"}  # filtro com nome errado alcançaria a base inteira
+
     q: str | None = Field(default=None, max_length=200)
     etiqueta: str | None = Field(
         default=None, max_length=800, description="uma ou várias: a;b (todas), !c (sem)"
     )
     sem_etiqueta: bool = False
     conflitos: bool = False
-    fonte: str | None = Field(default=None, pattern=TEXTO_CURTO)
+    fonte: str | None = Field(default=None, max_length=200)
     novidades_desde: str | None = Field(default=None, max_length=25)
     alterado_desde: str | None = Field(default=None, max_length=25)
     tem: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=10)
     minima: bool = False
+    so_numero: bool = False
     apenas_parciais: bool = False
     documento: str | None = Field(default=None, max_length=20)
     oab: str | None = Field(default=None, max_length=20)
     polo: Literal["ativo", "passivo", "outros"] | None = None
     tribunal: str | None = Field(default=None, max_length=80)
+    uf: str | None = Field(default=None, max_length=40)
+    ano: int | None = Field(default=None, ge=1900, le=2100)
+    nasceu_em: Literal[1, 2, 3] | None = None
     classe: str | None = Field(default=None, max_length=120)
     fase: str | None = Field(default=None, max_length=40)
     distribuido_desde: str | None = Field(default=None, max_length=25)
@@ -578,6 +584,11 @@ class PedidosIn(BaseModel):
         description="pede capa e andamentos de até tantas fichas com captura velha, das mais "
         "importantes para as menos (audiência marcada, depois as que andaram há pouco); "
         "``restam`` diz quantas ficaram. Soma com etiqueta",
+    )
+    filtro: FiltroIn | None = Field(
+        default=None,
+        description="pede ``pecas`` (padrão: dados) para o que o filtro alcança, até 5 mil por "
+        'vez: {"so_numero": true, "uf": "RN"}. ``restam`` diz quantos ficaram',
     )
     simular: bool = Field(default=False, description="conta o que seria pedido e não grava")
 

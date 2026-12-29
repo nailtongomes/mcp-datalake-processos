@@ -13,6 +13,7 @@ from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from .declaracao import declarar
+from .respostas import BASE
 from .servidor_mcp import Api, Limite, erro, falha
 
 CERCA = "````"
@@ -135,6 +136,28 @@ def _medida(b: dict[str, Any]) -> str:
     return "\n".join(linhas)
 
 
+def _num_servidor(c: dict[str, Any]) -> list[str]:
+    """O pedido pronto para o shutup-and-run: a IA lê o coletor aqui e manda rodar lá (D-323). Sem
+    segredo nenhum: quem tem os valores é quem pede."""
+    base = BASE.get() or "https://SEU-DATALAKE"
+    pedido = {
+        "script_url": f"{base}/captura.py",
+        "env": {
+            "DATALAKE_URL": base,
+            "DATALAKE_TOKEN": "<token de um robô>",
+            "DATALAKE_FONTES": c["nome"],
+            "DATALAKE_PROCESSOS": "<números, separados por espaço>",
+            **{v: "<do dono>" for v in c["variaveis"]},
+        },
+        "timeout": 3600,
+    }
+    return [
+        "Para rodar num servidor em vez desta máquina, com o shutup-and-run (run_script, ou POST "
+        "/api/run), o pedido é este, com o que está entre <> trocado por quem o envia: "
+        + json.dumps(pedido, ensure_ascii=False)
+    ]
+
+
 def registrar(servidor: MCPServer, api: Api) -> None:
 
     async def ler(ctx: Context, caminho: str, **filtros: Any) -> httpx.Response:
@@ -216,6 +239,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if c["versoes"]:
             partes.append(f"Versões: {_versoes(c['versoes'])}. {_saude(c['saude'])}.")
         partes.append(f"Melhorou o script? Devolva com salvar_coletor e versao_base={c['versao']}.")
+        if "{numero" in (c["comando"] or "") and c["situacao"] != "rascunho":
+            partes += _num_servidor(c)
         partes += ["", f"{CERCA}{c['linguagem']}", c["codigo"].rstrip("\n"), CERCA]
         sobra = MAX_ROTEIRO
         for t in c["roteiros"]:

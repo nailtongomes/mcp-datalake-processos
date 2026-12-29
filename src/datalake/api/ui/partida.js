@@ -28,10 +28,13 @@ $("remover").onclick = () => etiquetar(true);
 $("apagarEtiqueta").onclick = apagarEtiqueta;
 $("relacao").onclick = relacao;
 $("csv").onclick = baixarCsv;
+$("pedirFiltro").onclick = pedirDoFiltro;
+$("maisFiltros").addEventListener("toggle", (ev) => { if (ev.target.open) contarFiltros(); });
 $("tem").onchange = () => buscar(true);
 $("fase").onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
 $("inicial").onchange = () => buscar(true);
+for (const id of ["soNumero", "fonte", "tribunal", "uf", "ano", "nasceu_em"]) $(id).onchange = () => buscar(true);
 
 // O que quem propôs viu nos arquivos dele (D-263). É a palavra dele: quem prova é a comparação daqui.
 function deFora(c) {

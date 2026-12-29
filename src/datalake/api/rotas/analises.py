@@ -290,7 +290,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Quantos processos (e quanto em valor da causa) por combinação de colunas.
 
         ``etiqueta`` conta cada etiqueta (o processo com duas aparece nas duas, e ``total`` não
-        o conta duas vezes); ``etiquetas`` agrupa pela combinação.
+        o conta duas vezes); ``etiquetas`` agrupa pela combinação. ``fonte`` conta cada fonte.
+        ``tribunal`` (sem capa), ``uf``, ``ano`` e ``nasceu_em`` saem do número (D-319).
 
         Leitor: só os processos inteiros nas visões dele, e só colunas lidas do resumo
         (campos, indicadores, último marco, quantidades): etiquetas e anotações são internas."""
@@ -307,10 +308,17 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "para leitor, conte por campo, indicador, ultimo_marco ou qtd_* (sem parte)"
             )
         if rapido is not None:
-            # Um processo com duas etiquetas está em dois grupos: o total sai à parte.
+            # Um processo com duas etiquetas ou fontes está em dois grupos: o total sai à parte.
             unicos: list[dict[str, Any]] | None = rapido
-            if "etiqueta" in grupos:
-                unicos = await analises.contar_sql(servicos.db, filtro, cols, ["entidade_unica"])
+            if {"etiqueta", "fonte"} & {*grupos}:
+                unicos = await analises.contar_sql(
+                    servicos.db,
+                    filtro,
+                    cols,
+                    ["entidade_unica"],
+                    ident.escopo,
+                    inteiras=ident.escopo is not None,
+                )
             return {
                 "por": grupos,
                 "total": sum(g["entidades"] for g in unicos or []),

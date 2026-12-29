@@ -26,7 +26,9 @@ from .conftest import Cliente
 
 PROCESSOS, EVENTOS = 1_500, 4_500
 HOJE = date.today()
-SO_ELES = "ix_entidades_com_conflito"  # só guarda os que têm conflito: ler inteiro é o certo
+SO_O_NUMERO = numero(1, "20")
+# Só guardam os que têm conflito e os que só têm o número: ler inteiro é o certo.
+SO_ELES = "ix_entidades_(com_conflito|so_numero)"
 VARREDURA = re.compile(
     rf"SCAN (entidades|eventos|ligacoes)\b(?! USING (COVERING )?INDEX {SO_ELES})"
 )
@@ -76,6 +78,12 @@ def grande(cliente: Cliente, request: pytest.FixtureRequest) -> Cliente:
                 " (:entidade, 1, :conflitos, 'r', 1, 1, :ultimo_evento, '[]', '[]', :resumo, '',"
                 " :consolidado)",
                 fichas,
+            )
+            await conn.exec_driver_sql(
+                "INSERT INTO entidades (entidade, registros, conflitos, regras_sha, atualizado_em,"
+                " mudou_em, fontes, tipos, resumo, busca, consolidado) VALUES (?, 1, 0, 'r', 1, 1,"
+                " '[]', '[]', '{\"campos\": {}, \"partes\": []}', '', '{}')",
+                [(SO_O_NUMERO,)],
             )
             await conn.exec_driver_sql(
                 "INSERT INTO textos (id, entidade, sha) VALUES (?, ?, 's')",
@@ -162,6 +170,24 @@ TELAS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], bool]]] = {
             c, cliente=None, filtro=Filtro(tribunal="tjxx"), depois_de=None, limite=50
         ),
         lambda r: [i["entidade"] for i in r["itens"]] == [numero(7)],
+    ),
+    "tribunal que só o número diz": (
+        lambda c: consultas.listar_entidades(
+            c, cliente=None, filtro=Filtro(tribunal="TJRN"), depois_de=None, limite=50
+        ),
+        lambda r: [i["entidade"] for i in r["itens"]] == [SO_O_NUMERO],
+    ),
+    "uf": (
+        lambda c: consultas.listar_entidades(
+            c, cliente=None, filtro=Filtro(uf="RN"), depois_de=None, limite=50
+        ),
+        lambda r: [i["entidade"] for i in r["itens"]] == [SO_O_NUMERO],
+    ),
+    "só o número": (
+        lambda c: consultas.listar_entidades(
+            c, cliente=None, filtro=Filtro(so_numero=True), depois_de=None, limite=50
+        ),
+        lambda r: [i["entidade"] for i in r["itens"]] == [SO_O_NUMERO],
     ),
     "conflitos": (
         lambda c: curadoria.listar_conflitos(c, limite=50),
