@@ -8,9 +8,11 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import func, update
 
 from datalake import carteira
 from datalake.consolidacao import consolidar
+from datalake.schema import entidades
 
 from .carteira_sintetica import gravar, numero
 from .conftest import Cliente, cabecalho
@@ -318,6 +320,24 @@ def test_na_ficha_que_nao_esta_na_base() -> None:
         assert carteira.lado_no_que_veio(carteira.ler(dito), N, c) == lado
     assert carteira.lado_no_que_veio(carteira.ler(BANCO), N, c) is None
     assert carteira.na_ficha("parte ré", c)["resultado"] == "perdeu"
+
+
+def test_ficha_de_versao_anterior_nao_vira_sem_sentenca(
+    cliente: Cliente, base: dict[str, str]
+) -> None:
+    """Antes da 0.63.0 a ficha não dizia quem ganhou, e ela só se refaz aos poucos."""
+
+    async def envelhecer() -> None:
+        async with cliente.servicos.db.escrita() as conn:
+            sem = func.json_remove(entidades.c.resumo, "$.indicadores.vencedor")
+            alvo = entidades.c.entidade == base["final"]
+            await conn.execute(update(entidades).where(alvo).values(resumo=func.json(sem)))
+
+    cliente.http.portal.call(envelhecer)  # type: ignore[union-attr]
+    r = cliente.get(ROTA, params={"em_nome_de": BANCO, "lista": "a_conferir"}).json()
+    assert [i["numero"] for i in r["itens"]] == [base["final"]]
+    esperam = cliente.get(ROTA, params={"em_nome_de": BANCO, "lista": "espera_sentenca"}).json()
+    assert base["final"] not in [i["numero"] for i in esperam["itens"]]
 
 
 @pytest.mark.parametrize(

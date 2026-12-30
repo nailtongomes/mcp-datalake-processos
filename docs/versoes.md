@@ -28,7 +28,7 @@ Decisões: D-338 e D-339.
 
 ### Atualização
 
-**Banco:** não muda.
+**Banco:** não muda. Vindo da 0.62.0 ou de antes, as fichas se refazem depois, em segundo plano. Até acabar, o processo já sentenciado aparece no relatório como “a conferir”.
 
 ```bash
 git -C /opt/datalake pull

@@ -176,10 +176,11 @@ def _capa_de_recurso(ficha: dict[str, Any], ganhou: dict[str, Any] | None) -> bo
     return ((ficha.get("classes") or {}).get("atual") or {}).get("grupo") == "recurso"
 
 
-def resultado(lado: str | None, ganhou: dict[str, Any] | None) -> str:
-    """O código em ``PLACAR``: o mesmo fato, visto do lado da pessoa."""
+def resultado(lado: str | None, ganhou: dict[str, Any] | None, julgado: bool = False) -> str:
+    """O código em ``PLACAR``: o mesmo fato, visto do lado da pessoa. ``julgado``: há sentença,
+    mesmo que a ficha, lida por uma versão anterior, ainda não diga quem ganhou."""
     if ganhou is None:
-        return "sem_sentenca"
+        return "a_conferir" if julgado else "sem_sentenca"
     if ganhou["quem"] in (AUTOR, REU):
         if lado is None:
             return "a_conferir"
@@ -192,7 +193,7 @@ def na_ficha(lado: str | None, consolidado: dict[str, Any]) -> dict[str, Any]:
     ganhou = trajeto.quem_ganhou(consolidado)
     if _capa_de_recurso(consolidado, ganhou):
         lado = None
-    codigo = resultado(lado, ganhou)
+    codigo = resultado(lado, ganhou, "desfecho" in (consolidado.get("indicadores") or {}))
     return {"lado": lado, "resultado": codigo, "dito": PLACAR[codigo]}
 
 
@@ -391,7 +392,7 @@ async def linhas(
         linha = Linha(
             entidade=r.entidade,
             lado=lado,
-            resultado=resultado(lado, ganhou),
+            resultado=resultado(lado, ganhou, "desfecho" in i),
             definitivo=bool(ganhou and ganhou["definitivo"]),
             valor=float(valor) if isinstance(valor, int | float) else None,
             onde=dict(zip(_CAMPOS[1:], onde, strict=True)),
