@@ -136,6 +136,8 @@ def conferir(bib: Biblioteca, indicador: str, definicao: dict[str, Any]) -> dict
                 raise RegraInvalida(f"regra {i}, {campo}: {erro}")
         limpas.append(regra)
     limpa: dict[str, Any] = {"regras": limpas}
+    if novos := _tipos_novos(bib, indicador, limpas, definicao.get("tipos") or {}):
+        limpa["tipos"] = novos
     if definicao.get("escolha"):
         limpa["escolha"] = definicao["escolha"]
     try:
@@ -143,6 +145,35 @@ def conferir(bib: Biblioteca, indicador: str, definicao: dict[str, Any]) -> dict
     except BibliotecaInvalida as exc:
         raise RegraInvalida(str(exc).removeprefix("indicadores: ")) from exc
     return limpa
+
+
+def _tipos_novos(
+    bib: Biblioteca, indicador: str, regras: list[dict[str, Any]], ditos: dict[str, str]
+) -> dict[str, str]:
+    """Valor que a lista fechada não tem só entra com a definição, que o curador aprova junto com
+    a regra (D-333). Sem lista no pacote (biblioteca de teste), nada a conferir."""
+    do_pacote = bib.tipos.get(indicador, {})
+    antes = bib.tipos_de(indicador)
+    novos: dict[str, str] = {}
+    for regra in regras:
+        valor, definicao = regra.get("valor"), str(regra.pop("definicao", None) or "").strip()
+        if valor is None or valor in do_pacote or not bib.tipos:
+            continue
+        definicao = definicao or ditos.get(valor) or antes.get(valor) or novos.get(valor) or ""
+        if len(definicao) < 10:
+            aceitos = ", ".join(antes) or "nenhum ainda"
+            raise RegraInvalida(
+                f"{valor!r} não está na lista de {indicador} ({aceitos}). Se é um tipo novo, diga "
+                "o que ele significa em definicao: o curador aprova junto com a regra"
+            )
+        novos[valor] = definicao[:300]
+    return novos
+
+
+def tipos_novos(bib: Biblioteca, indicador: str, definicao: dict[str, Any]) -> list[str]:
+    """Os que esta proposta acrescenta ao que está em uso."""
+    em_uso = bib.tipos_de(indicador)
+    return [v for v in definicao.get("tipos") or {} if v not in em_uso]
 
 
 def _do_pacote(bib: Biblioteca) -> set[str]:

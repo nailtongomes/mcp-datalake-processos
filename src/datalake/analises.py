@@ -28,7 +28,7 @@ from sqlalchemy import Select, and_, case, func, insert, literal, or_, select, t
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
-from . import entender, faltas, inicial, numero, volta
+from . import entender, faltas, inicial, numero, trajeto, volta
 from .acentos import sem_acento
 from .biblioteca import Biblioteca
 from .chaves import (
@@ -83,9 +83,14 @@ def _epoch(valor: str) -> float:
     return datetime.fromisoformat(valor).timestamp()
 
 
-# As fases do pacote jurídico (D-147), para o filtro conferir o nome; acento não importa.
-FASES = ("Conhecimento", "Recursal", "Cumprimento de Sentença", "Acordo", "Arquivado")
-_FASES = {comparavel(f): f for f in FASES}
+# As listas fechadas do pacote jurídico, para o filtro conferir o nome; acento não importa (D-330).
+FASES = (
+    *("Conhecimento", "Sentenciado", "Recursal", "Transitado"),
+    *("Cumprimento de Sentença", "Execução"),
+)
+SITUACOES = ("Em andamento", "Suspenso", "Arquivado")
+DESFECHOS = ("procedente", "procedente em parte", "improcedente", "extinto sem mérito", "acordo")
+_LISTAS = {"fase": FASES, "situacao": SITUACOES, "desfecho": DESFECHOS}
 
 
 _DATAS = ("novidades_desde", "alterado_desde", "distribuido_desde", "distribuido_ate")
@@ -116,7 +121,9 @@ class Filtro:
     ano: int | None = None  # do número
     nasceu_em: int | None = None  # 1, 2 ou 3 (tribunal superior), do número
     classe: str | None = None  # trecho da classe, sem diferença de maiúsculas
-    fase: str | None = None  # Conhecimento, Recursal... (D-147)
+    fase: str | None = None  # Conhecimento, Recursal... (D-330)
+    situacao: str | None = None  # Em andamento, Suspenso ou Arquivado (D-330)
+    desfecho: str | None = None  # procedente, acordo... (D-331)
     distribuido_desde: str | None = None  # AAAA-MM-DD
     distribuido_ate: str | None = None
     valor_min: float | None = None  # valor da causa
@@ -137,6 +144,15 @@ class Filtro:
             self.uf = entender.estado(self.uf)
         for nome in _DATAS:
             setattr(self, nome, entender.dia(getattr(self, nome)))
+        # Até a 0.61, “Arquivado” e “Acordo” eram fases: o filtro antigo segue valendo.
+        for nome in ("situacao", "desfecho") if self.fase else ():
+            if comparavel(self.fase or "") in {comparavel(v) for v in _LISTAS[nome]}:
+                setattr(self, nome, getattr(self, nome) or self.fase)
+                self.fase = None
+        for nome, valores in _LISTAS.items():
+            if dito := getattr(self, nome):
+                certo = {comparavel(v): v for v in valores}.get(comparavel(dito))
+                setattr(self, nome, certo or dito)
 
     def chaves_pessoa(self) -> list[str]:
         chaves = []
@@ -163,8 +179,9 @@ class Filtro:
         self.chaves_pessoa()
         if self.falta:
             faltas.condicao(self.falta)
-        if self.fase and comparavel(self.fase) not in _FASES:
-            raise ValueError(f"fase: {' | '.join(FASES)}")
+        for nome, valores in _LISTAS.items():
+            if (dito := getattr(self, nome)) and dito not in valores:
+                raise ValueError(f"{nome}: {' | '.join(valores)}")
         if self.inicial and self.inicial not in inicial.SITUACOES:
             raise ValueError(f"inicial: {' | '.join(inicial.SITUACOES)}")
         for nome in self.tem:
@@ -275,11 +292,10 @@ class Filtro:
             consulta = consulta.where(
                 func.instr(func.lower(campo("classe")), self.classe.lower()) > 0
             )
-        if self.fase:
-            consulta = consulta.where(
-                func.json_extract(entidades.c.resumo, "$.indicadores.fase.valor")
-                == _FASES[comparavel(self.fase)]
-            )
+        for nome in _LISTAS:
+            if dito := getattr(self, nome):
+                caminho = f"$.indicadores.{nome}.valor"
+                consulta = consulta.where(func.json_extract(entidades.c.resumo, caminho) == dito)
         distribuicao = func.substr(campo("data_distribuicao"), 1, 10)
         if self.distribuido_desde:
             consulta = consulta.where(distribuicao >= self.distribuido_desde[:10])
@@ -504,6 +520,10 @@ _FIXAS = (
     "ultimo_marco_data",
     "sistema",  # onde tramita hoje (D-274)
     "instancia",
+    "resultado",  # o de hoje, em palavras (D-331)
+    "classe_original",  # as três pela tabela do CNJ (D-332)
+    "classe_grupo",
+    "classe_desatualizada",
     "tribunal",  # da capa; sem ela, do número (D-319)
     "uf",  # daqui a "nasceu_em", só do número
     "ano",
@@ -549,8 +569,9 @@ class Colunas:
     ) -> None:
         regras = bib.indicadores.regras if bib.indicadores else ()
         self.indicadores = [
-            *([bib.fase.indicador] if bib.fase else []),
+            *(e.indicador for e in (bib.fase, bib.situacao) if e),
             *dict.fromkeys(r.indicador for r in regras),
+            *([trajeto.REVISTA] if bib.julgamentos else []),
         ]
         self.booleanos = {
             nome
@@ -651,6 +672,14 @@ class Colunas:
                 v = (marco.get("data") or "")[:10] or None
             elif nome in ("sistema", "instancia"):
                 v = (res.get("tramitacao") or {}).get("nome" if nome == "sistema" else nome)
+            elif nome == "resultado":
+                v = trajeto.em_palavras(res)
+            elif nome == "classe_original":
+                v = ((res.get("classes") or {}).get("original") or {}).get("nome")
+            elif nome == "classe_grupo":
+                v = ((res.get("classes") or {}).get("atual") or {}).get("grupo")
+            elif nome == "classe_desatualizada":
+                v = bool((res.get("classes") or {}).get("desatualizada"))
             elif nome == "inicial":
                 v = (res.get("inicial") or {}).get("situacao")
             elif nome == "inicial_truncada":

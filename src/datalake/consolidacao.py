@@ -32,13 +32,12 @@ from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
-from . import classificacao, magistrados, tramitacao
+from . import classificacao, magistrados, trajeto, tramitacao
 from .acentos import DE_COMPARAR, com_posicoes, sem_acento
 from .biblioteca import (
     Biblioteca,
     Campo,
     Decidido,
-    Fase,
     Indicadores,
     Leitura,
     Lista,
@@ -514,6 +513,9 @@ def _transicoes(
     return saida
 
 
+VOLTA = 30  # dias: antes disso, "recebidos os autos" é o tribunal que recebeu
+
+
 def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[dict[str, Any]]:
     """Marca os itens que importam (D-23). O padrão casa com o texto normalizado (sem acento,
     minúsculo); o item continua na lista completa, só ganha ``marco``."""
@@ -521,23 +523,29 @@ def _marcos(listas: dict[str, list[dict[str, Any]]], bib: Biblioteca) -> list[di
         return []
     m = bib.marcos
     saida = []
-    remessa = False
+    remessa = ""
     for item in sorted(listas.get(m.lista, []), key=lambda x: str(x.get(m.data) or "")):
         texto = item.get(m.texto)
         if not isinstance(texto, str):
             continue
         forma = normalizar(texto)
         for nome, padrao in m.regras:
-            retorno = nome == "retorno do 2º grau" and forma == "recebidos os autos" and remessa
+            # Logo depois da remessa, quem recebe é o tribunal.
+            retorno = (
+                nome == "retorno do 2º grau"
+                and forma == "recebidos os autos"
+                and remessa
+                and trajeto.mais_dias(remessa, VOLTA) <= str(item.get(m.data) or "")
+            )
             if padrao.search(forma) or retorno:
                 if nome == "remessa ao 2º grau":
-                    remessa = True
+                    remessa = str(item.get(m.data) or "")
                 elif nome == "retorno do 2º grau":
-                    remessa = False
+                    remessa = ""
                 item["marco"] = nome
                 marco = {"data": item.get(m.data), "marco": nome, "descricao": texto}
-                if item.get("grau"):
-                    marco["grau"] = item["grau"]
+                if grau := item.get("grau") or tramitacao.GRAU.get(trajeto.nivel(item) or 0):
+                    marco["grau"] = grau
                 saida.append(marco)
                 break
     saida.sort(key=lambda x: str(x["data"] or ""))
@@ -653,12 +661,14 @@ def _indicadores(
     listas: dict[str, list[dict[str, Any]]],
     cfg: Indicadores | None,
     numeros: set[str] | None = None,
+    achados: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Aplica as regras de indicadores (D-27). Por item, cada indicador pega a primeira regra
-    que casa; entre itens, vence o mais recente (ou a regra de cima, com ``escolha: ordem``)."""
+    que casa; entre itens, vence o mais recente (ou a regra de cima, com ``escolha: ordem``).
+    ``achados`` sai com tudo o que foi lido, item a item: é de onde vêm os julgamentos (D-331)."""
     if cfg is None:
         return {}
-    achados: dict[str, list[dict[str, Any]]] = {}
+    achados = {} if achados is None else achados
     ordem_de = {
         (r.indicador, True if r.valor is None else r.valor): r.ordem for r in reversed(cfg.regras)
     }
@@ -694,6 +704,8 @@ def _indicadores(
                             "data": _data(item.get(campo_data)),
                             "evidencia": certo["trecho"] or " ".join(texto.split())[:180],
                             "lista": nome_lista,
+                            "nivel": trajeto.nivel(item),
+                            "grau": item.get("grau"),
                             "_ordem": ordem_de.get((nome, certo["valor"]), 0),
                             "_inferido": False,
                         }
@@ -719,6 +731,8 @@ def _indicadores(
                     "data": _data(item.get(campo_data)),
                     "evidencia": evidencia,
                     "lista": nome_lista,
+                    "nivel": trajeto.nivel(item),
+                    "grau": item.get("grau"),
                     "_ordem": regra.ordem,
                     "_inferido": leitura is not None and leitura.inferido,
                 }
@@ -797,29 +811,25 @@ def indicadores_da_publicacao(
     return _indicadores(listas, bib.indicadores, {re.sub(r"\D", "", numero)})
 
 
-_SEGUNDO_GRAU = {"G2", "SUP"}
-
-
-def _eventos_de_fase(
-    listas: dict[str, list[dict[str, Any]]],
-    marcos: list[dict[str, Any]],
+def _resultado(
     indicadores: dict[str, dict[str, Any]],
-) -> list[tuple[str, str, str, str]]:
-    """``(data, nome, evidência, lista)`` de cada marco e indicador, do mais antigo ao mais novo."""
-    primeiro_grau = any(
-        m.get("grau") and _mesmo_grau(m) not in _SEGUNDO_GRAU for m in listas.get("movimentos", [])
+    julgados: list[dict[str, Any]],
+    marcos: list[dict[str, Any]],
+    trocas_de_classe: list[tuple[str, str, str]],
+    bib: Biblioteca,
+) -> None:
+    """O resultado da ação, e à parte o que o tribunal fez com ele (D-331)."""
+    assert bib.julgamentos is not None
+    execucao = min(
+        [str(m["data"]) for m in marcos if m["marco"] == bib.julgamentos.execucao and m["data"]]
+        + [quando for quando, grupo, _ in trocas_de_classe if grupo == "cumprimento"],
+        default="",
     )
-    eventos = []
-    for m in marcos:
-        nome = m["marco"]
-        if nome == "arquivamento" and primeiro_grau and _mesmo_grau(m) in _SEGUNDO_GRAU:
-            nome = "retorno do 2º grau"  # a baixa no tribunal devolve o processo à origem
-        eventos.append((_data(m["data"]) or "", nome, m["descricao"], "movimentos"))
-    for nome, i in indicadores.items():
-        for data in dict.fromkeys([i.get("primeira"), i.get("data")]):
-            if data:
-                eventos.append((data, f"indicador:{nome}", i["evidencia"], i["lista"]))
-    return sorted(eventos, key=lambda e: e[0])
+    sentenca, revista = trajeto.resultado(julgados, bib.julgamentos, execucao)
+    for nome, achado in ((trajeto.RESULTADO, sentenca), (trajeto.REVISTA, revista)):
+        indicadores.pop(nome, None)
+        if achado:
+            indicadores[nome] = achado
 
 
 def _encerrar(
@@ -831,39 +841,6 @@ def _encerrar(
             m["marco"] in fim and (_data(m["data"]) or "") >= (info["data"] or "") for m in marcos
         ):
             del indicadores[nome]
-
-
-def _fase(
-    cfg: Fase, eventos: list[tuple[str, str, str, str]], campos: dict[str, Any]
-) -> dict[str, Any]:
-    """A primeira regra ativa: o último evento que faz entrar é posterior ao último que faz sair."""
-    for r in cfg.regras:
-        # O dia basta: a publicação não traz a hora, e o recurso pode sair no dia da sentença.
-        inicio = min((e[0][:10] for e in eventos if e[1] in r.depois_de), default=None)
-        if r.depois_de and inicio is None:
-            continue
-        entradas = [e for e in eventos if e[1] in r.entra and e[0][:10] >= (inicio or "")]
-        saida = max((e[0] for e in eventos if e[1] in r.sai), default="")
-        if entradas and entradas[-1][0] >= saida:
-            data, _, evidencia, lista = entradas[-1]
-            return {"valor": r.fase, "data": data or None, "evidencia": evidencia, "lista": lista}
-        for nome, padrao in r.campo:
-            valor = (campos.get(nome) or {}).get("valor")
-            desde = str((campos.get(nome) or {}).get("data") or "")
-            if isinstance(valor, str) and padrao.search(normalizar(valor)) and desde >= saida:
-                return {
-                    "valor": r.fase,
-                    "data": desde or None,
-                    "evidencia": f"{nome}: {valor}",
-                    "lista": "campos",
-                }
-    ultimo = eventos[-1] if eventos else ("", "", "nenhum marco de outra fase", "movimentos")
-    return {
-        "valor": cfg.inicial,
-        "data": ultimo[0] or None,
-        "evidencia": ultimo[2],
-        "lista": ultimo[3],
-    }
 
 
 # "Comarca da Capital" e "Capital" são o mesmo lugar; "Santo Antônio" e "Santo Antônio de Pádua",
@@ -1365,8 +1342,14 @@ def _consolidar(
                         doc.setdefault("arquivos", []).append(referencia)
     transicoes = _transicoes(listas, bib, ordem.posicao)
     marcos = _marcos(listas, bib)
-    indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros))
+    achados: dict[str, list[dict[str, Any]]] = {}
+    indicadores = _indicadores(listas, bib.indicadores, numeros_do(registros), achados)
     _encerrar(indicadores, marcos, bib.indicadores)
+    trocas_de_classe = trajeto.trocas(transicoes.get("classe", []), bib)
+    julgados: list[dict[str, Any]] = []
+    if bib.julgamentos:
+        julgados = trajeto.julgamentos(achados, marcos, bib.julgamentos)
+        _resultado(indicadores, julgados, marcos, trocas_de_classe, bib)
 
     onde = tramitacao.montar(
         next((n for n in sorted(numeros_do(registros)) if len(n) == 20), ""),
@@ -1576,9 +1559,28 @@ def _consolidar(
             )
 
     # Sem andamento nem publicação não se sabe a fase: dizer "Conhecimento" seria um chute.
+    caminho: list[dict[str, Any]] = []
     if bib.fase and (listas.get("movimentos") or listas.get("publicacoes")):
-        eventos = _eventos_de_fase(listas, marcos, indicadores)
-        indicadores[bib.fase.indicador] = {**_fase(bib.fase, eventos, campos), "ocorrencias": 1}
+        estados, caminho = trajeto.montar(
+            bib,
+            listas,
+            marcos,
+            julgados,
+            transicoes.get("classe", []),
+            bib.classe(
+                (campos.get("classe") or {}).get("valor"),
+                (campos.get("classe_codigo") or {}).get("valor"),
+            ),
+            onde,
+        )
+        indicadores.update(estados)
+    classe = trajeto.classes(
+        campos,
+        transicoes.get("classe", []),
+        instancias,
+        bib,
+        (indicadores.get("fase") or {}).get("valor"),
+    )
 
     fontes = sorted({r.fonte for r in registros})
     notas = _anotacoes([*(anotacoes or []), *classificacao.anotacoes(todos, bib)])
@@ -1601,6 +1603,9 @@ def _consolidar(
     return {
         **({"tramitacao": onde} if onde else {}),
         **({"instancias": instancias} if instancias else {}),
+        **({"classes": classe} if classe else {}),
+        **({"julgamentos": trajeto.publicos(julgados)} if julgados else {}),
+        **({"caminho": caminho} if caminho else {}),
         **({"parciais": parciais} if parciais else {}),
         **({"classificacao": pareceres} if pareceres else {}),
         **({"magistrados": lista_j} if (lista_j := magistrados.publica(juizes)) else {}),
@@ -1665,6 +1670,7 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
             {k: p.get(k) for k in ("polo", "nome", "documento")} for p in listas.get("partes", [])
         ],
         "indicadores": consolidado.get("indicadores", {}),
+        **({"classes": classe} if (classe := consolidado.get("classes")) else {}),
         "ultimos": ultimos,
         "ultimo_marco": (
             {"data": _data(marcos[-1]["data"]), "marco": marcos[-1]["marco"]} if marcos else None

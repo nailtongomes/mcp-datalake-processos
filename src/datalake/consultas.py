@@ -10,7 +10,17 @@ from typing import Any
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import audiencias, classificacao, conferencia, estados, inicial, ligacoes, prazos, tramitacao
+from . import (
+    audiencias,
+    classificacao,
+    conferencia,
+    estados,
+    inicial,
+    ligacoes,
+    prazos,
+    trajeto,
+    tramitacao,
+)
 from .analises import Filtro
 from .biblioteca import Biblioteca
 from .chaves import FONTE_DESCOBERTA
@@ -206,6 +216,7 @@ async def nota_entidade(
     if nota["consolidado"]:
         onde = nota["consolidado"].get("tramitacao")
         nota["pelo_numero"] = tramitacao.pelo_numero(bib, entidade, onde)
+        nota["resultado"] = trajeto.em_palavras(nota["consolidado"])
         publicacoes = nota["consolidado"].get("listas", {}).get("publicacoes", [])
         nota["intimacoes"] = prazos.intimacoes(publicacoes, guardar=10)
         nota["audiencias"] = audiencias.montar(
@@ -280,8 +291,10 @@ async def listar_entidades(
             "nasceu_em": nasceu_em(r.entidade),
             "partes": [p.get("nome") for p in res.get("partes", [])][:6],
             "polos": [p.get("polo") for p in res.get("partes", [])][:6],
-            "indicadores": sorted(set(inds := res.get("indicadores", {})) - {"fase"}),
-            "fase": (inds.get("fase") or {}).get("valor"),
+            "indicadores": sorted(set(inds := res.get("indicadores", {})) - trajeto.ESTADOS),
+            "fase": trajeto.valor(inds, "fase"),
+            "situacao": trajeto.valor(inds, "situacao"),
+            "resultado": trajeto.em_palavras(res),
             "tramitacao": em_palavras(t) if (t := res.get("tramitacao")) else None,
             "inicial": res.get("inicial"),
         }

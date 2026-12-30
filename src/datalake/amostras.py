@@ -271,6 +271,7 @@ def _biblioteca(bib: Biblioteca, zip_: zipfile.ZipFile) -> list[str]:
         nomes.append(nome)
         arquivos: Iterable[Path] = (
             pasta / "pacote.json",
+            pasta / "classes.json",
             *sorted((pasta / "schemas").glob("*.json")),
             *sorted((pasta / "scripts").glob("*.py")),
         )

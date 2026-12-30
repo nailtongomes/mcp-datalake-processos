@@ -139,6 +139,33 @@ def test_indicador_novo(cliente: Cliente) -> None:
     assert cliente.get(f"{RAIZ}/nao_existe", "ia").status_code == 404
 
 
+def test_tipo_novo_so_com_definicao_e_com_o_aval_do_curador(cliente: Cliente) -> None:
+    """A lista é fechada, e cresce: quem propõe diz o que o valor significa (D-333)."""
+    _publicar(cliente, CNJ, "Isto posto, julgo prejudicado o pedido.")
+    regra = {"padrao": r"\bjulgo prejudicado", "valor": "prejudicado", "trecho": "dispositivo"}
+    corpo = {**_novas(cliente, regra), "motivo": "o TJRN escreve prejudicado"}
+    r = cliente.post(f"{RAIZ}/desfecho", "ia", json=corpo)
+    assert r.status_code == 422 and "extinto sem mérito" in r.text and "definicao" in r.text
+    dito = "o pedido perdeu a razão de ser antes do julgamento"
+    p = _propor(cliente, {**regra, "definicao": dito})
+    assert _desfecho(cliente) is None
+
+    def tipos() -> dict[str, str]:
+        r = cliente.get("/v1/analises/colunas").json()["tipos"]["desfecho"]
+        assert isinstance(r, dict)
+        return r
+
+    assert "prejudicado" not in tipos()
+    cliente.post(f"/v1/indicadores/propostas/{p['id']}/decidir", json={"acao": "aprovar"})
+    assert _desfecho(cliente) == "prejudicado" and tipos()["prejudicado"] == dito
+    # Depois de aprovado, vale como os outros: a próxima regra não repete a definição.
+    outra = {"padrao": r"\bjulgo sem objeto", "valor": "prejudicado", "trecho": "dispositivo"}
+    _propor(cliente, outra)
+    # E sai junto com a regra que o trouxe.
+    cliente.post(f"{RAIZ}/desfecho/voltar-ao-pacote", json={"motivo": "não gostei do nome"})
+    assert "prejudicado" not in tipos() and _desfecho(cliente) is None
+
+
 @pytest.mark.parametrize(
     ("regra", "pista"),
     [

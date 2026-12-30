@@ -36,14 +36,14 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Publicação é reconhecida por data e texto, e o ato tem um nome só para todos os tribunais. A cancelada não vale e fica à parte (D-123, D-306, D-307).
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro. Os magistrados vêm contados por grau, e à parte quem sentenciou (D-146, D-154, D-316).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
-- Marcos, indicadores e fase são regras declaradas no pacote, com data e trecho. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-147, D-242, D-280, D-288).
-- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada (D-124, D-148, D-314).
-- Marca de gratuidade na capa e gratuidade concedida são campos diferentes. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-153).
-- Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem (D-24, D-65, D-152).
+- Marcos, indicadores, fase e situação são regras declaradas no pacote, com data e trecho; fase e situação são duas perguntas. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-242, D-280, D-288, D-330).
+- Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte; quem ganhou depois de uma reforma não se adivinha. A classe segue a tabela do CNJ (D-331, D-332).
+- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314).
+- Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem. Tipo inferido tem lista fechada, e o novo entra por regra, com definição e o aval do curador (D-24, D-65, D-152, D-333).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
 - DataJud completa e não substitui. Fica abaixo de toda outra fonte, listada ou não, e o coletor dele é o último da fila (D-135, D-313).
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
-- A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos vistos há 30 dias, ou 180 se está arquivado (D-110, D-155, D-291).
+- A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos vistos há 30 dias, ou 180 se a situação é arquivado (D-110, D-155, D-291).
 - O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
 - Cada processo diz onde está a petição inicial, e dá para filtrar por isso (D-285).
 - Prazo e audiência são o que está escrito. O serviço não calcula vencimento. Audiência só sai da agenda quando o texto fala dela (D-157, D-170, D-282).
@@ -196,4 +196,4 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Não valem mais
 
 Ficam em [decisoes.md](decisoes.md) só como história: D-15 (trocada pela D-48), D-63 (a migração única era de antes da produção),
-D-88 e D-91 (plantão e papel de amostras, retirados pela D-238) e D-100 (fechamento da 0.4.0).
+D-88 e D-91 (plantão e papel de amostras, retirados pela D-238), D-100 (fechamento da 0.4.0) e D-147 (a fase, trocada pela D-330).

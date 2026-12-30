@@ -553,6 +553,7 @@ _DIMENSOES = {
     "tribunal": "$.campos.tribunal",
     "classe": "$.campos.classe",
     "fase": "$.indicadores.fase.valor",
+    "situacao": "$.indicadores.situacao.valor",
     "desfecho": "$.indicadores.desfecho.valor",
     "ultimo_marco": "$.ultimo_marco.marco",
 }

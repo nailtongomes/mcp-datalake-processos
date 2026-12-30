@@ -14,7 +14,7 @@ import json
 import time
 from typing import Any
 
-from . import atos, conferencia, inicial, tramitacao
+from . import atos, conferencia, inicial, trajeto, tramitacao
 from .chaves import FONTE_DESCOBERTA
 from .consolidacao import CANCELADAS, normalizar
 from .entender import reais
@@ -208,13 +208,40 @@ def linha_do_ligado(x: dict[str, Any]) -> str:
     )
     if not x["na_base"]:
         return linha + ". Ainda não está na base."
-    dados = [_celula(x[k]) for k in ("classe", "orgao", "fase") if x.get(k)]
+    dados = [_celula(x[k]) for k in ("classe", "orgao", "fase", "situacao") if x.get(k)]
     if dados:
         linha += ". " + ", ".join(dados)
     if u := x.get("ultimo"):
         texto = _curto(" ".join(str(u["texto"]).split()), 160)
         linha += f". Último: {_data(u['data'])[:10]}, “{_celula(texto)}”"
     return linha + "."
+
+
+_TRECHO = 120
+
+
+def _colunas(j: dict[str, Any]) -> str:
+    colunas = ("especie", "resultado", "fase", "instancia", "evidencia")
+    return " | ".join(_celula(j.get(k) or "")[:_TRECHO] for k in colunas)
+
+
+def linha_do_caminho(p: dict[str, Any]) -> str:
+    """Um trecho do caminho: desde quando, em que fase e o que o levou até ali."""
+    dito = trajeto.fase_em_palavras(p["fase"], p.get("situacao"))
+    dia = _data(p["desde"])[:10] if p.get("desde") else "sem data"
+    return f"{dia}: {dito}" + (
+        f": “{_celula(p['evidencia'])[:_TRECHO]}”" if p.get("evidencia") else ""
+    )
+
+
+def aviso_da_classe(c: dict[str, Any]) -> str | None:
+    """O tribunal esqueceu de trocar a classe quando a cobrança começou (D-332)."""
+    if not (c.get("classes") or {}).get("desatualizada"):
+        return None
+    return (
+        f"A classe da capa ({c['classes']['atual']['nome']}) está desatualizada: pelos andamentos, "
+        f"o processo está em {trajeto.valor(c.get('indicadores') or {}, 'fase')}."
+    )
 
 
 def linhas_do_caso(caso: dict[str, Any]) -> list[str]:
@@ -319,10 +346,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
         linhas += [
             "## Financeiro",
             "",
-            "Quantias ligadas ao processo, cada uma com a origem. Fonte é dado capturado;"
-            " indicador é quantia achada num texto (andamento ou publicação); anotação veio de"
-            " fora (IA, planilha, pessoa). Não são somadas: a mesma quantia pode aparecer em"
-            " mais de um lugar.",
+            "Fonte é dado capturado; indicador, quantia achada num texto; anotação veio de fora."
+            " Não some: a mesma quantia pode aparecer em mais de um lugar.",
             "",
             "| Item | Valor | Data | Origem | Evidência |",
             "|---|---|---|---|---|",
@@ -366,12 +391,44 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     if audiencias := nota.get("audiencias"):
         linhas += ["## Audiências", "", *map(linha_da_audiencia, audiencias), ""]
 
-    if indicadores := c.get("indicadores"):
+    ponto = {
+        "Fase": trajeto.onde_esta(c.get("indicadores") or {}),
+        "Resultado": trajeto.em_palavras(c),
+    }
+    if onde_parou := [f"**{k}:** {v}." for k, v in ponto.items() if v]:
+        linhas += [" ".join(onde_parou), ""]
+    if julgados := c.get("julgamentos"):
+        linhas += [
+            "## Julgamentos",
+            "",
+            "| Data | Espécie | Resultado | Fase | Instância | Trecho |",
+        ]
+        linhas.append("|---|---|---|---|---|---|")
+        linhas += [f"| {_data(j['data'])} | " + _colunas(j) + " |" for j in reversed(julgados)]
+        linhas.append("")
+    if caminho := c.get("caminho"):
+        linhas += ["## Caminho", ""]
+        # O começo é o primeiro andamento que há, e o que está na tabela não se repete.
+        provas = {caminho[0]["evidencia"], *(j["evidencia"] for j in julgados or [])}
+        linhas += [
+            f"- {linha_do_caminho(p | {'evidencia': None} if p['evidencia'] in provas else p)}"
+            for p in caminho
+        ]
+        linhas.append("")
+    if aviso := aviso_da_classe(c):
+        linhas += [f"> {aviso}", ""]
+
+    # A fase, a situação e o resultado já estão acima, cada um com o trecho.
+    ja_ditos = trajeto.ESTADOS | ({trajeto.RESULTADO, trajeto.REVISTA} if julgados else set())
+    if indicadores := {
+        k: v
+        for k, v in (c.get("indicadores") or {}).items()
+        if k not in ja_ditos or v.get("origem") == "ia"
+    }:
         linhas += [
             "## Indicadores",
             "",
-            "Fatos achados nos andamentos e publicações pelas regras do pacote; a evidência é o"
-            " trecho que casou.",
+            "O que as regras acharam, com o trecho.",
             "",
             "| Indicador | Valor | Data | Nomeados | Evidência |",
             "|---|---|---|---|---|",

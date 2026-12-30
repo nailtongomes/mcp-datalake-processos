@@ -103,6 +103,40 @@ def semear(api: Api) -> None:
     }
     chave = f"jusbr:{divergente['numero_processo']}:captura"
     api("POST", "/v1/brutos", "robo", {"chave": chave, "conteudo": divergente})
+    # O primeiro tem história: julgado, recorrido, em cobrança, e a classe ficou para trás (D-330).
+    primeiro = _cnj("0800000", "2024.8.20.0001")
+    movimentos = [
+        {"dataHora": f"{dia}T10:00:00", "descricao": dito, "grau": grau}
+        for dia, dito, grau in (
+            ("2024-03-05", "Distribuído por sorteio", "G1"),
+            ("2024-09-10", "Julgado procedente o pedido", "G1"),
+            ("2024-10-01", "Juntada de Petição de apelação", "G1"),
+            ("2024-11-05", "Remetidos os autos em grau de recurso", "G1"),
+            ("2025-06-20", "Conhecido o recurso de parte e provido em parte", "G2"),
+            ("2025-08-01", "Transitado em Julgado em 01/08/2025", "G2"),
+            ("2025-08-10", "Baixa Definitiva", "G2"),
+            ("2025-09-15", "Execução/Cumprimento de Sentença Iniciada", "G1"),
+            ("2026-03-02", "Processo Suspenso por Execução Frustrada", "G1"),
+        )
+    ]
+    classe = [{"codigo": "7", "descricao": "Procedimento Comum Cível"}]
+    por_grau = [
+        {
+            "grau": {"sigla": g},
+            "classe": classe,
+            "movimentos": [m for m in movimentos if m["grau"] == g],
+        }
+        for g in ("G1", "G2")
+    ]
+    historia = [
+        {
+            "numeroProcesso": primeiro,
+            "siglaTribunal": "TJRN",
+            "tramitacaoAtual": por_grau[0],
+            "tramitacoes": por_grau,
+        }
+    ]
+    api("POST", "/v1/brutos", "robo", {"chave": f"pdpj:{primeiro}:captura", "conteudo": historia})
     # Só o número, vindo de uma lista; a origem 0000 é a do tribunal.
     so_numero = [{"numero": _cnj("0800004", "2024.8.20.0000")}]
     api("POST", "/v1/descobertas:lote", "robo", {"itens": so_numero})
@@ -248,6 +282,31 @@ def ver_a_virgula_perdida(pagina: Any) -> None:
     pagina.click("[data-cem]")
     pagina.wait_for_selector("#detalhe >> text=parece vírgula perdida")
     pagina.click("#fechar")
+
+
+def ver_em_que_ponto(pagina: Any) -> None:
+    """O cartão conta os julgamentos, o resultado e o caminho, e os filtros o acham (D-330)."""
+    cartao = pagina.locator("#detalhe .cartao", has_text="Em que ponto está")
+    dito = cartao.inner_text()
+    assert "Cumprimento de Sentença, suspenso" in dito, dito
+    assert "Procedente, sentença reformada em parte no recurso: leia o acórdão" in dito
+    assert "classe desatualizada" in dito
+    cartao.locator("summary").click()
+    assert "Transitado em Julgado" in cartao.inner_text()
+    pagina.click("summary:has-text('Mais filtros')")
+    for campo, valor, quantos in (
+        ("situacao", "Suspenso", 1),
+        ("desfecho", "procedente", 1),
+        ("fase", "Recursal", 0),
+    ):
+        with pagina.expect_response(lambda r, c=campo: f"{c}=" in r.url):
+            pagina.select_option(f"#{campo}", valor)
+        pagina.wait_for_timeout(300)
+        assert pagina.locator("#lista tr.linha").count() == quantos, (campo, valor)
+        with pagina.expect_response(lambda r: "/v1/entidades" in r.url):
+            pagina.select_option(f"#{campo}", "")
+    pagina.click("summary:has-text('Mais filtros')")
+    pagina.wait_for_timeout(300)
 
 
 def trocar_com_pressa(pagina: Any) -> None:
@@ -400,6 +459,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
+        ver_em_que_ponto(pagina)
         filtrar_pela_inicial(pagina)
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)

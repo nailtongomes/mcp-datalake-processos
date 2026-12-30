@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import delete, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from . import trajeto
 from .acentos import sem_acento
 from .chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from .conhecimento import entidades_da_visao, ve_tudo
@@ -259,7 +260,8 @@ async def _completar(conn: AsyncConnection, itens: list[dict[str, Any]]) -> None
         item |= {
             "classe": campos.get("classe"),
             "orgao": campos.get("orgao_julgador"),
-            "fase": (res.get("indicadores", {}).get("fase") or {}).get("valor"),
+            "fase": trajeto.valor(inds := res.get("indicadores", {}), "fase"),
+            "situacao": trajeto.valor(inds, "situacao"),
             "ultimo": ultimo and {"data": ultimo["data"], "texto": str(ultimo["texto"])[:300]},
         }
 

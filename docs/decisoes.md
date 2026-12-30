@@ -1732,7 +1732,7 @@ Completa D-20. A comparação ignora o prefixo (Comarca de, Foro de, Subseção 
 disso os nomes precisam ser **iguais**: "Rio" dentro de "Rio Bonito" não é a mesma comarca. Fica a forma
 mais longa.
 
-**D-147. A fase do processo, e estados que terminam.**
+**D-147. A fase do processo, e estados que terminam.** *(substituída pela D-330)*
 Completa D-23 e D-27. Quem consome precisa saber em que ponto o processo está sem ler cem andamentos.
 
 - `fase` é um indicador derivado dos marcos, na ordem do tempo: **Conhecimento, Recursal, Cumprimento de
@@ -3624,3 +3624,48 @@ Muda a D-70 e completa D-279.
 - Reler com um parser novo refaz a ficha, e ela passava por nova com captura de meses. Quem procurava o que recapturar não a achava.
 - É a mesma conta do `velha` de `POST /v1/entidades:frescor`: as duas perguntas têm a mesma resposta. Sem captura nenhuma, só com a petição enviada, também é velha. A mínima não: tem o filtro dela.
 - Medido em 100 mil processos: a página que acha fichas foi de 3 para 4 ms, e a que não acha nenhuma, de 94 para 294 ms.
+
+## A ficha conta a história certa (0.62.0)
+
+As regras saíram de 2.423 fichas reais, lidas em grupos antes de fechar cada uma. O que a ficha chamava de Recursal estava errado em 1 de cada 4 vezes, e “Arquivado” escondia em que ponto o processo tinha parado.
+
+**D-330. Fase e situação são duas perguntas, e o caminho tem data.**
+Substitui D-147. Muda em D-291 onde se lê “arquivado”: agora é a situação que diz.
+
+- **Fase:** Conhecimento, Sentenciado, Recursal, Transitado, Cumprimento de Sentença ou Execução. **Situação:** Em andamento, Suspenso ou Arquivado. “Arquivado” e “Acordo” deixaram de ser fase: um é situação, o outro é
+  resultado. Um processo pode estar Transitado e arquivado, ou Recursal e suspenso.
+- O processo anda para a frente. Cada passo diz de que fase se sai e o que faz sair, em `pacote.json`; o motor não conhece direito. Volta quando um fato diz: sentença anulada volta para Conhecimento, e cobrança
+  iniciada tira do arquivo.
+- Embargos de declaração não mudam a fase. Agravo antes da sentença também não: tem número próprio e corre à parte.
+- O que acontece no tribunal com o processo que segue na origem é devolução, e não arquivamento.
+- “Recebidos os autos” só é volta 30 dias depois da remessa. Antes disso, quem recebeu foi o tribunal.
+- `caminho` traz cada mudança com a data e o trecho, reabertura incluída. O primeiro trecho é o andamento mais antigo que há.
+- O filtro `fase=Arquivado` e `fase=Acordo` continua valendo: vira situação e resultado sozinho.
+- Refazer a ficha com a lista nova não é notícia: só há evento de fase ou situação quando a ficha anterior já tinha as duas. Sem isso, a atualização avisaria todo cliente de todo processo.
+- Continua: sem andamento nem publicação não há fase, e o que termina um estado tira o indicador (`encerra`).
+
+**D-331. Cada julgamento uma vez, e o resultado de hoje com a origem.**
+Completa D-27 e D-124. Um processo é julgado na ação, no recurso e de novo na cobrança, e a ficha só guardava um deles.
+
+- `julgamentos` traz data, espécie, resultado, fase, instância e o trecho. Espécies: mérito, sem mérito, acordo, recurso, embargos de declaração, impugnação ao cumprimento, extinção da execução e outro.
+- O mesmo julgamento no diário e no andamento conta uma vez, e vale o do andamento.
+- O resultado é o da última sentença da ação. A cobrança que acaba não o troca; o acordo, sim. Processo extinto depois de o tribunal julgar o mérito também não apaga o mérito.
+- O andamento diz que o recurso foi provido, e não quem ganhou. Por isso `sentenca_revista` é à parte, e o resultado manda ler: “Improcedente, sentença reformada em parte no recurso: leia o acórdão”. **Não se
+  adivinha.**
+- Houve sentença e o andamento não diz qual: a ficha diz isso, em vez de calar.
+
+**D-332. A classe pela tabela do CNJ.**
+Completa D-22. `classes.json` é a Tabela Processual Unificada, com o código e o grupo de cada classe.
+
+- `classes.atual` e `classes.original`, cada uma com código, nome e grupo. A original que ninguém guardou fica de fora, porque a classe do recurso não é a da ação.
+- Classe de ação num processo que já está em cobrança é dita como **desatualizada**. A classe do tribunal não é trocada.
+- A classe não decide a fase sozinha: tribunal que esquece de trocá-la é comum. Decide o começo, e a mudança de classe conta como fato.
+- Classe que a tabela não tem fica como veio, sem grupo.
+
+**D-333. Tipo inferido tem lista fechada, e a lista cresce com definição.**
+Completa D-125, D-152 e D-326.
+
+- Desfecho, recurso, embargos, impugnação, liminar, gratuidade, citação, arquivamento, julgamento e sentença revista: cada valor está em `tipos`, com o que ele quer dizer, e em `GET /v1/analises/colunas`.
+- A IA que classifica responde um deles ou `outro`. O `outro` não entra na ficha: fica como sugestão, e avisa que falta um tipo.
+- Tipo novo entra por regra, com `definicao`. O curador aprova os dois juntos, e voltar ao pacote tira os dois. Na esteira do fiscal, regra com tipo novo sempre espera o dono.
+- Regra de pacote com valor fora da lista não carrega.

@@ -154,7 +154,7 @@ async function iniciar() {
   try {
     const { indicadores } = await api("/v1/analises/colunas");
     const atualTem = $("tem").value;
-    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => !["fase", "situacao"].includes(i)).map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
     $("tem").value = atualTem;
   } catch (e) { /* papel sem acesso às análises */ }
   try {
@@ -253,3 +253,5 @@ function trocar(nome, item) { // item: o que a tela abre já escolhido
   if (nome === "base") buscar(true).finally(() => trocando--); else if (nome === "pendencias") pendencias().finally(() => trocando--);
   else { op('<p class="apagado">Carregando…</p>'); OPERACAO[nome](item).catch(erro).finally(() => trocando--); }
 }
+// “Recursal, suspenso”. Em andamento é o esperado, e não se diz.
+const faseESituacao = (fase, situacao) => [fase, situacao && situacao !== "Em andamento" ? situacao.toLowerCase() : ""].filter(Boolean).join(", ");

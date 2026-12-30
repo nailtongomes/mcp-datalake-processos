@@ -50,12 +50,13 @@ INSTANCIA = {
     "G3": "tribunal superior",
     "SUP": "tribunal superior",
 }
-_GRAU = {1: "G1", 2: "G2", 3: "SUP"}
+GRAU = {1: "G1", 2: "G2", 3: "SUP"}
 CONFIRMADA, PROVAVEL = "confirmada", "provavel"
 
 # Andamento que só acontece com os autos na origem: traz o processo de volta mesmo sem a baixa.
 _VOLTOU = {
-    *("sentença", "cumprimento de sentença", "alvará", "audiência", "desarquivamento"),
+    *("sentença", "início do cumprimento", "cumprimento de sentença", "alvará", "audiência"),
+    "desarquivamento",
     *("arquivamento", "reativação", "distribuição", "redistribuição"),
 }
 _SUPERIOR = re.compile(
@@ -136,20 +137,20 @@ def _sinais(
         marco = m.get("marco")
         # Quem não diz o grau às vezes diz no nome da fonte: ``tjrn-pje-1g``.
         da_fonte = next((n for f in m.get("fontes") or [] if (n := nivel_do_codigo(f))), None)
-        grau = m.get("grau") or (_GRAU[da_fonte] if da_fonte else None)
+        grau = m.get("grau") or (GRAU[da_fonte] if da_fonte else None)
         aqui = NIVEL.get(str(grau or ""))
         if marco == "remessa ao 2º grau":
             sobe = 3 if aqui == 2 or _SUPERIOR.search(normalizar(texto)) else 2
             saida.append(_Sinal(data, sobe, True, texto))
         elif marco == "retorno do 2º grau" or (marco == "arquivamento" and (aqui or 1) > 1):
             desce = max((aqui or 2) - 1, 1)
-            saida.append(_Sinal(data, desce, True, texto, _GRAU[desce]))
+            saida.append(_Sinal(data, desce, True, texto, GRAU[desce]))
         elif aqui:
             saida.append(_Sinal(data, aqui, marco in _VOLTOU, texto, grau))
     for p in listas.get("publicacoes", []):
         orgao = normalizar(p.get("orgao") or "")
         if nivel := _nivel_do_orgao(orgao):
-            grau = "TR" if _RECURSAL.search(orgao) else _GRAU[nivel]
+            grau = "TR" if _RECURSAL.search(orgao) else GRAU[nivel]
             dito = f"publicação de {p['orgao']}"
             saida.append(_Sinal(str(p.get("data_disponibilizacao") or ""), nivel, True, dito, grau))
     return sorted(saida, key=lambda s: s.data)
@@ -170,12 +171,12 @@ def _instancia(sinais: list[_Sinal], numero: str, orgao: str) -> dict[str, Any]:
             visto = visto or s.grau is not None
     if atual is None:
         nivel = _nivel_do_orgao(orgao) or nasceu_em(numero) or 1
-        return {"nivel": nivel, "grau": _GRAU[nivel], "certeza": PROVAVEL}
+        return {"nivel": nivel, "grau": GRAU[nivel], "certeza": PROVAVEL}
     if atual.nivel == 2 and rotulos.get(1) == "JE":
         rotulos.setdefault(2, "TR")
     saida = {
         "nivel": atual.nivel,
-        "grau": rotulos.get(atual.nivel) or _GRAU[atual.nivel],
+        "grau": rotulos.get(atual.nivel) or GRAU[atual.nivel],
         "certeza": CONFIRMADA if visto else PROVAVEL,
     }
     if mudou and mudou.texto and mudou.data:
@@ -311,7 +312,7 @@ def montar(
         situacao = "migrado" if p.saiu_em else "mais antigo" if mesmo_nivel else "outra instância"
         outros[(p.sistema, p.nivel)] = {
             "sistema": p.sistema,
-            **({"grau": _GRAU[p.nivel]} if p.nivel else {}),
+            **({"grau": GRAU[p.nivel]} if p.nivel else {}),
             "situacao": situacao,
             **({"ate": str(p.saiu_em)[:10]} if p.saiu_em else {}),
         }

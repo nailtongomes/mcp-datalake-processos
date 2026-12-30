@@ -2,6 +2,54 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.62.0 • A ficha conta a história certa
+
+Decisões: D-330 a D-333.
+
+As regras saíram de 2.423 fichas reais. Em 1 de cada 4 processos que a ficha chamava de Recursal, ele não estava em recurso.
+
+### Resultado e julgamentos
+
+- **Lista de julgamentos:** cada um com a data, a instância, a fase, a espécie, o resultado e o trecho que prova. O processo julgado na ação, no recurso e de novo na cobrança mostra os três, e os embargos também.
+- **Resultado de hoje, com a origem:** “Improcedente, sentença reformada em parte no recurso: leia o acórdão”. Quando o andamento não diz quem ganhou, a ficha avisa, e não adivinha.
+- **Mais resultados lidos:** a escrita curta de alguns tribunais, como “Desistência”, agora é entendida.
+
+### Onde o processo está
+
+- **Fase e situação separadas.** Fase: Conhecimento, Sentenciado, Recursal, Transitado, Cumprimento de Sentença ou Execução. Situação: Em andamento, Suspenso ou Arquivado.
+- **Caminho com datas,** com cada mudança e o que a causou, reabertura incluída.
+- **Classe original e classe atual,** com o código do CNJ, e um aviso quando a da capa ficou para trás.
+
+### Tipos com lista fechada
+
+- Desfecho, liminar, citação e os outros só têm valores da lista, cada um com o que quer dizer. Estão em `GET /v1/analises/colunas`.
+- O que não cabe é `outro`, e não entra na ficha. A sua IA propõe o tipo novo com a definição, e você aprova.
+
+### Onde usar
+
+- Painel, em **Processos**: filtros por situação e por resultado. Na ficha, o cartão **Em que ponto está**.
+- Planilha: colunas `situacao`, `resultado`, `sentenca_revista`, `classe_original`, `classe_grupo` e `classe_desatualizada`.
+- MCP: `buscar_processos(fase=…)` aceita também Suspenso, Arquivado e acordo.
+
+### Muda para o cliente
+
+- `indicadores.fase` não traz mais “Arquivado” nem “Acordo”. O primeiro está em `indicadores.situacao`; o segundo, em `indicadores.desfecho`. Entram “Sentenciado”, “Transitado” e “Execução”.
+- O filtro antigo `fase=Arquivado` ou `fase=Acordo` continua funcionando.
+- `indicadores.desfecho` é o da última sentença da ação. Antes podia ser o do recurso ou o da cobrança.
+- A mudança para a lista nova não gera aviso nem evento.
+
+### Atualização
+
+**Banco:** não muda. As fichas se refazem sozinhas depois, em segundo plano. Até acabar, os filtros novos acham só as já refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.61.1 • Três acertos que o fiscal mostrou
 
 Decisões: D-328 e D-329.

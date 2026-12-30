@@ -221,6 +221,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             "quantidades": sorted(f"qtd_{x}" for x in c.listas),
             "indicadores": c.indicadores,
             "fases": list(analises.FASES),
+            # As listas fechadas: cada valor que a ficha pode trazer, com o que ele quer dizer.
+            "tipos": servicos.biblioteca.listas_fechadas(),
             "indicadores_sim_nao": sorted(c.booleanos),
             "indicadores_com_parte": sorted(c.com_alvo),
             "sufixos": list(analises._SUFIXOS),

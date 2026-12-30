@@ -11,6 +11,7 @@ import time
 from datetime import date, datetime
 from typing import Any
 
+from . import trajeto
 from .ficha import (
     MARCA_SUSPEITO,
     ROTULOS,
@@ -19,6 +20,7 @@ from .ficha import (
     _curto,
     _falta,
     _valor,
+    aviso_da_classe,
     linha_da_audiencia,
     linha_do_ligado,
     linhas_da_intimacao,
@@ -28,6 +30,7 @@ from .pausas import BRASIL
 from .tramitacao import em_palavras
 
 MARCOS = 5
+JULGAMENTOS = 5
 INDICADORES = 6
 ANDAMENTOS = 3
 PUBLICACOES = 2
@@ -65,12 +68,15 @@ def _parado(valor: Any, agora: float) -> str:
     return f", há {dias} dia(s)" if dias >= 0 else ""
 
 
-def _situacao(
-    movimentos: list[dict[str, Any]], agora: float, fase: dict[str, Any] | None = None
-) -> list[str]:
+def _situacao(movimentos: list[dict[str, Any]], agora: float, c: dict[str, Any]) -> list[str]:
     if not movimentos:
         return ["Situação: sem andamentos na base."]
-    linhas = [f"Fase: {fase['valor']} (lida dos andamentos)."] if fase else []
+    fase = trajeto.onde_esta(c.get("indicadores") or {})
+    linhas = [f"Fase: {fase} (lida dos andamentos)."] if fase else []
+    if resultado := trajeto.em_palavras(c):
+        linhas.append(f"Resultado: {resultado}.")
+    if aviso := aviso_da_classe(c):
+        linhas.append(aviso)
     com_data = sorted(movimentos, key=lambda m: str(m.get("data_hora") or ""))
     if marcos := [m for m in com_data if m.get("marco")]:
         m = marcos[-1]
@@ -128,7 +134,7 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
     listas: dict[str, list[dict[str, Any]]] = c.get("listas", {})
     movimentos = listas.get("movimentos", [])
     inds: dict[str, dict[str, Any]] = c.get("indicadores") or {}
-    linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora, inds.get("fase"))]
+    linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora, c)]
     if onde := c.get("tramitacao"):
         linhas.append(f"Tramita hoje: {em_palavras(onde)}.")
     if confianca := nota.get("confianca"):
@@ -178,7 +184,14 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
             f"- {_dia(p.get('data_disponibilizacao'))}: “{_texto(p.get('texto'))}”{_fontes(p)}"
             for p in reversed(canceladas[-PUBLICACOES:])
         ]
-    if indicadores := {n: i for n, i in inds.items() if n != "fase"}:
+    if len(julgados := c.get("julgamentos") or []) > 1:
+        linhas += ["", "## Julgamentos", ""]
+        linhas += [
+            f"- {_dia(j['data'])}: {j['especie']}: {j['resultado']} ({j['fase']}): "
+            f"“{_texto(j.get('evidencia'))}”"
+            for j in reversed(julgados[-JULGAMENTOS:])
+        ]
+    if indicadores := {n: i for n, i in inds.items() if n not in trajeto.ESTADOS}:
         achados = sorted(indicadores.items(), key=lambda i: str(i[1].get("data") or ""))
         linhas += ["", "## Sinais achados no texto", ""]
         for nome, i in reversed(achados[-INDICADORES:]):

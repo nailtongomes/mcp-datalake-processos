@@ -84,6 +84,8 @@ async def casos(
     for r in (await conn.execute(q)).all():
         _, lidos = classificacao.itens(Registro(r.chave, r.fonte, r.tipo, r.dados, 0.0), bib)
         for i in lidos:
+            if i["valor"] == classificacao.OUTRO:
+                continue  # não cabe na lista: quem diz o tipo novo é gente
             if i["confianca"] == "alta" and i["trecho"] and indicador in (None, i["campo"]):
                 por[(i["campo"], json.dumps(i["valor"]))].append(r.entidade)
     quais = {

@@ -263,9 +263,11 @@ SO_NUMERO = (
     " AND json_array_length(resumo, '$.partes') = 0 AND ultimo_evento IS NULL)"
 )
 # Terminou e saiu da mesa: baixado em definitivo, e ninguém desarquivou. Só a baixa não basta: a
-# do tribunal devolve o processo à origem, e o arquivamento provisório volta a andar (D-291).
+# do tribunal devolve o processo à origem, e o arquivamento provisório volta a andar (D-291). Na
+# ficha que a 0.62 ainda não refez, quem diz é a fase (D-330).
 ARQUIVADO = (
-    "(json_extract(resumo, '$.indicadores.fase.valor') IS 'Arquivado'"
+    "('Arquivado' IN (json_extract(resumo, '$.indicadores.situacao.valor'),"
+    " json_extract(resumo, '$.indicadores.fase.valor'))"
     " AND json_extract(resumo, '$.indicadores.arquivamento.valor') IS 'definitivo')"
 )
 Index("ix_entidades_com_conflito", entidades.c.entidade, sqlite_where=text(COM_CONFLITO))

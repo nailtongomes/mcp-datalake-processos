@@ -31,7 +31,7 @@ $("csv").onclick = baixarCsv;
 $("pedirFiltro").onclick = pedirDoFiltro;
 $("maisFiltros").addEventListener("toggle", (ev) => { if (ev.target.open) contarFiltros(); });
 $("tem").onchange = () => buscar(true);
-$("fase").onchange = () => buscar(true);
+for (const k of ["fase", "situacao", "desfecho"]) $(k).onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
 $("inicial").onchange = () => buscar(true);
 for (const id of ["soNumero", "fonte", "tribunal", "uf", "ano", "nasceu_em"]) $(id).onchange = () => buscar(true);
@@ -98,7 +98,7 @@ async function iniciarCliente() {
   if (eu.travado) erro(eu.travado);
   try {
     const { indicadores } = await api("/v1/analises/colunas");
-    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => i !== "fase").map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
+    $("tem").innerHTML = '<option value="">qualquer indicador</option>' + indicadores.filter((i) => !["fase", "situacao"].includes(i)).map((i) => `<option value="${esc(i)}">${esc(i.replaceAll("_", " "))}</option>`).join("");
   } catch (e) { /* sem análises */ }
   const pedido = doLink();
   trocar(pedido ? "base" : "inicio");
