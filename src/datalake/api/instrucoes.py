@@ -38,12 +38,14 @@ Você consulta os processos do acesso de quem conectou você.
 4. andamentos_processo traz todos os andamentos ou publicações de um processo.
 5. Rotina: o_que_mudou(resumo=true) conta o dia, uma linha por processo, do mais importante para o
    menos; com desde_data, desde quando quiser. agenda traz audiências e prazos escritos.
+6. O que preciso olhar? Ganho ou perco mais? contar_processos(em_nome_de=...), com o CPF, CNPJ ou
+   OAB de quem é o cliente. Não sabe quem é? Pergunte à pessoa.
 Resposta longa vem em partes: siga o "continue daqui" só se precisar do resto. formato="json" é
 para programa. Quando uma chamada falhar, siga a linha next_action.
 """
 
 _CLIENTE_COMPLETO = """\
-Além do essencial: contar_processos e o_que_falta dão a visão da carteira; ficha_processo com
+Além do essencial: o_que_falta diz o que falta na carteira; ficha_processo com
 formato="modelo" sai no formato do sistema da pessoa: mande um processo preenchido como ela usa em
 definir_formato(exemplo=...), confira com ela o de_para que voltou e repita com aplicar=true;
 reportar_problema avisa a equipe de dado errado, e listar_sinais(sinal_id) mostra a resposta.
@@ -93,7 +95,8 @@ Já tem o número? obter_processos lê o que há e diz o que falta capturar. Par
 2. ficha_processo para ler um processo inteiro antes de concluir qualquer coisa, ou uma lista de
    até 20, uma linha por processo; andamentos_processo para a lista completa, com filtro
    por data e palavras.
-3. contar_processos para visão de carteira (quantos por fase, tribunal, desfecho...).
+3. contar_processos para visão de carteira (quantos por fase, tribunal, desfecho...); com
+   em_nome_de, o que pede atenção e se o cliente ganha ou perde.
 4. processos_da_pessoa com CPF, CNPJ ou OAB: em que processos a pessoa ou o advogado aparece;
    com nome=, quando não houver documento (nome igual pode ser homônimo).
 5. Com formato="perfil", o retrato de um CPF, CNPJ ou OAB: polos, tribunais, classes, ritmo de

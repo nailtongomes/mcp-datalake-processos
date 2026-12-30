@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import __version__, entender, esteira, uso
+from .. import __version__, carteira, entender, esteira, uso
 from ..analises import FASES, SITUACOES
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
@@ -1238,32 +1238,50 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             )
         return com_dados(json.dumps(achados, ensure_ascii=False), achados)
 
-    @declarar(servidor, "leitura", "contagem", "colunas", perfis="consulta")
+    @declarar(
+        servidor,
+        "leitura",
+        "contagem",
+        "colunas",
+        "relatorio_da_carteira",
+        perfis="essencial consulta",
+    )
     async def contar_processos(
         ctx: Context,
         por: str = "",
+        em_nome_de: str | None = None,
         etiqueta: str | None = None,
         q: str | None = None,
         tem: list[str] | None = None,
         filtro: dict[str, Any] | None = None,
     ) -> str | CallToolResult:
-        """Visão de carteira: quantos processos (e soma do valor da causa) por combinação de
-        até 3 colunas: "tribunal,classe", "uf", "ano", "fonte", "citacao", "ultimo_marco".
-        "etiqueta" e "fonte" contam cada uma (quem tem duas aparece nas duas).
-        Com token de cliente, conta só a carteira dele.
-        Sem ``por``, vêm as colunas e os indicadores aceitos. ``etiqueta``, ``q`` e ``filtro``
-        ({"uf": "RN"}) valem como em buscar_processos; ``tem``: indicadores presentes."""
-        if not por.strip():
+        """O que pede atenção na carteira, se o cliente ganha ou perde, e contagens. ``em_nome_de``:
+        CPF, CNPJ ou OAB do cliente, ou "parte ré"; ``por``: coluna que separa, ou o código de um
+        grupo, para listar os processos dele. Sem ``em_nome_de``: quantos e valor da causa por até
+        3 colunas: "tribunal,classe", "uf". Sem nada: as colunas aceitas. ``etiqueta``, ``q``,
+        ``tem`` e ``filtro`` ({"uf": "RN"}) como em buscar_processos."""
+        por = por.strip()
+        if not por and not em_nome_de:
             if etiqueta or q or tem or filtro:
                 return falha("Informe por.", "Use tribunal, classe ou citacao.")
             return await leitura(ctx, "/v1/analises/colunas")
-        params: dict[str, Any] = {**(filtro or {}), "por": por}
+        params: dict[str, Any] = {**(filtro or {}), **({"por": por} if por else {})}
         if etiqueta:
             params["etiqueta"] = etiqueta
         if q:
             params["q"] = q
         if tem:
             params["tem"] = tem
+        if em_nome_de:
+            params["em_nome_de"] = em_nome_de
+            if por in carteira.LISTAS:
+                params["lista"] = params.pop("por")
+            else:
+                params["formato"] = "md"
+            status, r = await api.chamar(ctx, "GET", "/v1/analises/carteira", params=params)
+            if status != 200:
+                return erro(r)
+            return carteira.lista_em_texto(r.json()) if "lista" in params else r.text
         status, r = await api.chamar(ctx, "GET", "/v1/analises/contagem", params=params)
         if status != 200:
             return erro(r)

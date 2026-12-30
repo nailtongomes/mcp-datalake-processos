@@ -25,6 +25,7 @@ from .test_mcp import _base, _ferramenta
 
 FORA = "0000001-13.2024.8.20.0001"
 ESSENCIAIS = {
+    "contar_processos",
     "obter_processos",
     "buscar_processos",
     "processos_da_pessoa",

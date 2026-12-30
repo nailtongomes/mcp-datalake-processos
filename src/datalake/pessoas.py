@@ -26,12 +26,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Select, and_, delete, func, insert, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .chaves import chave_pessoa, documento_forte, normalizar_oab
@@ -153,6 +154,27 @@ def _no_escopo[S: Select[*tuple[Any, ...]]](consulta: S, cliente: str | None) ->
     return consulta
 
 
+def tem_chave(chave: str, cliente: str | None = None) -> ColumnElement[bool]:
+    """O vínculo é desta pessoa. A OAB vale também pelo código do mesmo advogado (D-315), e a raiz
+    do CNPJ (``cnpj:`` e 8 dígitos), pela matriz e por todas as filiais (D-338)."""
+    if re.fullmatch(r"cnpj:\d{8}", chave):
+        return and_(vinculos.c.chave >= chave, vinculos.c.chave < f"{chave}:")
+    if not chave.startswith("oab:"):
+        return vinculos.c.chave == chave
+    v, o = vinculos.alias("v"), vinculos.alias("o")
+    codigos = (
+        select(v.c.chave)
+        .join(o, and_(o.c.entidade == v.c.entidade, o.c.chave == chave))
+        .where(
+            v.c.principal == func.coalesce(o.c.principal, o.c.chave),
+            v.c.chave.startswith("adv:"),
+        )
+    )
+    if cliente is not None and not ve_tudo(cliente):
+        codigos = codigos.where(o.c.entidade.in_(entidades_da_visao(cliente)))
+    return or_(vinculos.c.chave == chave, vinculos.c.chave.in_(codigos))
+
+
 def entidades_com(
     chave: str | None = None,
     nome: str | None = None,
@@ -162,21 +184,8 @@ def entidades_com(
     """Subconsulta para o filtro da base (``documento``, ``oab``, ``polo``): usa o índice. A OAB
     acha também os processos do mesmo advogado em que ela não veio (D-315)."""
     consulta = select(vinculos.c.entidade)
-    if chave and chave.startswith("oab:"):
-        v, o = vinculos.alias("v"), vinculos.alias("o")
-        codigos = (
-            select(v.c.chave)
-            .join(o, and_(o.c.entidade == v.c.entidade, o.c.chave == chave))
-            .where(
-                v.c.principal == func.coalesce(o.c.principal, o.c.chave),
-                v.c.chave.startswith("adv:"),
-            )
-        )
-        if cliente is not None and not ve_tudo(cliente):
-            codigos = codigos.where(o.c.entidade.in_(entidades_da_visao(cliente)))
-        consulta = consulta.where(or_(vinculos.c.chave == chave, vinculos.c.chave.in_(codigos)))
-    elif chave:
-        consulta = consulta.where(vinculos.c.chave == chave)
+    if chave:
+        consulta = consulta.where(tem_chave(chave, cliente))
     if nome:
         consulta = consulta.where(vinculos.c.nome_norm == normalizar(nome))
     if polo:

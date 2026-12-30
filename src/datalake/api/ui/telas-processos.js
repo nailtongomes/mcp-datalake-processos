@@ -1,3 +1,24 @@
+// O relatório da carteira (D-338): quem é o cliente vem do campo, e nada fica guardado.
+const POR_COLUNA = {"": "sem separar", tribunal: "por tribunal", classe: "por classe", orgao_julgador: "por vara", uf: "por estado", ano: "por ano do processo", magistrado_sentenca: "por quem sentenciou"};
+const pct = (n) => (n == null ? '<span class="apagado">poucos casos</span>' : `${n}%`);
+const linhasDaLista = (r) => r.itens.map((i) => `<div class="campo"><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div>${esc(i.motivo || i.fase || "")} <span class="apagado">${esc([i.tribunal, i.orgao_julgador, i.valor_causa != null ? emReais(i.valor_causa) : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("");
+const grupoAbrivel = (g, extra = "") => `<details class="lista" data-lista="${esc(g.lista)}"><summary><b>${g.processos}</b> ${esc(g.titulo)} <span class="apagado">${g.valor_causa ? emReais(g.valor_causa) : ""}${extra}</span></summary><div class="dentro"></div><button class="mini" data-planilha="${esc(g.lista)}">baixar planilha</button></details>`;
+function desenharRelatorio(r, por) {
+  if (!r.processos) return `<p class="aviso">Nenhum processo neste recorte com ${esc(r.em_nome_de.join(", "))}.${r.fora ? ` Há ${plural(r.fora, "processo", "processos")} sem essa pessoa: confira o número ou use “parte autora” ou “parte ré”.` : ""}</p>`;
+  const a = r.aproveitamento; const c = r.recursos; const olhar = r.atencao.filter((g) => g.processos);
+  const barra = a.decididos ? `<div class="barraPlacar" role="img" aria-label="${a.ganhou} ganhou, ${a.em_parte} em parte, ${a.perdeu} perdeu">${[["ganhou", "venceu"], ["em_parte", "metade"], ["perdeu", "perdeu"]].filter(([k]) => a[k]).map(([k, cor]) => `<i class="${cor}" style="flex:${a[k]}"></i>`).join("")}</div>
+    <div class="numeros">${[["Ganhou", "ganhou"], ["Em parte", "em_parte"], ["Perdeu", "perdeu"]].map(([t, k]) => `<div>${t}<b>${a[k]}</b>${pct(a[k + "_pct"])}</div>`).join("")}</div>` : '<p class="apagado">Nenhum processo com resultado ainda.</p>';
+  const colunas = por ? Object.keys(r.por[0]).slice(0, 1) : [];
+  return `<p class="dito">${plural(r.processos, "processo", "processos")}, ${emReais(r.valor_causa)} em valor da causa</p>
+    <div class="cartao"><h3>O que pede atenção</h3>${olhar.map((g) => grupoAbrivel(g)).join("") || '<p class="apagado">Nada agora.</p>'}</div>
+    <div class="cartao"><h3>Como está indo</h3>${barra}${r.placar.filter((p) => p.processos).map((p) => grupoAbrivel(p, p.definitivos ? ` · ${p.definitivos} em definitivo` : "")).join("")}</div>
+    ${c.julgados ? `<div class="cartao"><h3>Recursos</h3><p>De ${plural(c.julgados, "recurso julgado", "recursos julgados")}, <b>${c.mudaram}</b> ${c.mudaram === 1 ? "mudou" : "mudaram"} a sentença${c.mudaram_pct == null ? "" : ` (${c.mudaram_pct}%)`}.</p>${[["recurso_a_favor", "a favor", c.a_favor], ["recurso_contra", "contra", c.contra], ["recurso_a_conferir", "falta ler a decisão", c.a_conferir]].filter(([, , n]) => n).map(([lista, titulo, processos]) => grupoAbrivel({lista, titulo, processos})).join("")}</div>` : ""}
+    ${por ? `<div class="cartao rola"><h3>${esc(POR_COLUNA[por][0].toUpperCase() + POR_COLUNA[por].slice(1))}</h3><table><thead><tr><th></th><th>Processos</th><th>Ganhou</th><th>Em parte</th><th>Perdeu</th><th>% ganhou</th></tr></thead><tbody>${r.por.map((g) => `<tr><td>${esc(g[colunas[0]] || "não informado")}</td><td>${g.processos}</td><td>${g.ganhou}</td><td>${g.em_parte}</td><td>${g.perdeu}</td><td>${pct(g.ganhou_pct)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <div class="cartao"><h3>Onde estão</h3><table><tbody>${r.fases.map((f) => `<tr><td>${esc(f.fase)}</td><td>${f.processos}</td><td>${emReais(f.valor_causa)}</td></tr>`).join("")}</tbody></table></div>
+    ${r.avisos.length ? `<ul class="apagado">${r.avisos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    <p class="apagado">Percentual só aparece com ${r.minimo_para_percentual} casos ou mais. É o que já aconteceu nesta carteira, e não a chance do próximo.</p>`;
+}
+
 // Abas de Processos: início do cliente, o que falta, manter atualizado, vigiar, novidades e SQL.
 Object.assign(OPERACAO, {
   // A porta de entrada do cliente: uma busca, os pedidos dele e o que mudou.
@@ -28,6 +49,34 @@ Object.assign(OPERACAO, {
     $("iMudou").classList.remove("apagado");
     await emPaginas($("iAudiencias"), seguindo("/v1/audiencias?limite=5"), listaDeAudiencias, {pagina: agenda});
     await emPaginas($("iPrazos"), seguindo("/v1/intimacoes?limite=5"), listaDeIntimacoes, {pagina: prazos}); $("iPrazos").classList.remove("apagado"); $("iPrazos").title = AVISO_PRAZO;
+  },
+
+  async relatorio() {
+    op(`<h2>Relatório</h2><p class="apagado">O que pede atenção e como a carteira está indo, do lado de quem você disser. Nada do que você escrever aqui fica guardado.</p>
+      <form class="bloco" id="rlForm"><label>Em nome de <input id="rlQuem" placeholder="CPF, CNPJ, OAB, parte autora ou parte ré" size="38" required autocomplete="off"></label>
+        <label>Etiqueta <input id="rlEtiqueta" list="etiquetasConhecidas" placeholder="todas" size="18"></label>
+        <label>Separar <select id="rlPor">${Object.entries(POR_COLUNA).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
+        <label>Muito tempo é <input id="rlDias" type="number" min="1" max="3650" value="180" style="width:80px"> dias</label><button class="primario">Ver</button></form>
+      <p class="apagado">Vários: separe com ponto e vírgula. Os 8 primeiros dígitos do CNPJ trazem também as filiais.</p><div id="rlSaida"></div>`);
+    let pedido = null; // o que está na tela, e não o que o formulário virou depois
+    const rota = (mais) => "/v1/analises/carteira?" + new URLSearchParams({...pedido, ...mais});
+    $("rlForm").onsubmit = async (ev) => {
+      ev.preventDefault(); erro();
+      const por = $("rlPor").value; const etiqueta = $("rlEtiqueta").value.trim();
+      pedido = {em_nome_de: $("rlQuem").value.trim(), dias: $("rlDias").value || 180, ...(etiqueta ? {etiqueta} : {})};
+      $("rlSaida").innerHTML = '<p class="apagado">Contando…</p>';
+      try { const r = await api(rota(por ? {por} : {})); if ($("rlSaida")) $("rlSaida").innerHTML = desenharRelatorio(r, por); } catch (e) { $("rlSaida").innerHTML = ""; erro(e); }
+    };
+    $("rlSaida").addEventListener("toggle", (ev) => {
+      const d = ev.target; if (!d.open || !d.dataset.lista || d.dataset.lida) return;
+      d.dataset.lida = "1"; emPaginas(d.querySelector(".dentro"), seguindo(rota({lista: d.dataset.lista, limite: 10})), linhasDaLista).catch((e) => { delete d.dataset.lida; erro(e); });
+    }, true);
+    $("painelOp").onclick = async (ev) => {
+      const a = ev.target.closest("[data-abrir]"); if (a) { ev.preventDefault(); return abrir(a.dataset.abrir); }
+      const lista = ev.target.dataset.planilha; if (!lista) return;
+      try { erro("gerando planilha…"); await baixar(rota({lista, formato: "csv"}), `carteira-${lista}.csv`); erro(); } catch (e) { erro(e); }
+    };
+    $("rlQuem").focus();
   },
 
   async faltas() {

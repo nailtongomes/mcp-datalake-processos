@@ -107,6 +107,10 @@ def _filtro_query(
 
 
 FiltroQuery = Annotated[Filtro, Depends(_filtro_query)]
+EM_NOME_DE = (
+    "quem é o cliente nesta consulta: CPF, CNPJ (8 dígitos: com as filiais) ou OAB, separados por "
+    "ponto e vírgula; ou parte autora / parte ré"
+)
 
 
 def lista_param(valor: str | None) -> list[str] | None:

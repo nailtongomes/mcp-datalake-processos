@@ -42,7 +42,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 Em **Clientes › Acessos**, escolha o tipo, dê o nome e crie: visão geral ou só o que tem a etiqueta dele. O que a base já tem ele
 recebe na hora; a captura nova vai direto ou passa por você. O painel entrega o código e o texto pronto para enviar. Dá para revogar e renovar ali mesmo. O sistema do escritório, que só lê: **Software jurídico** ([como ele segue a carteira](cliente.md#a-carteira-no-meu-software)). Software que também manda dados: escolha **Software que contribui**, siga o [README](../README.md#conectar-um-software-como-contribuidor) e veja ou desfaça o que ele mandou embaixo dos tokens.
 
-Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
+Relatório para quem contratou você: **Processos › Relatório**, com o CPF ou CNPJ dele e a etiqueta do trabalho. Cada grupo baixa em planilha (D-338). Etiqueta organiza e dá acesso ao mesmo tempo. Se ela já abre a carteira de alguém, etiquetar um processo mostra esse
 processo a ele; o serviço diz quantos e pede o seu sim (D-252). Errou? **Auditoria**, abra a ação e **Desfazer**, por 30 dias. Nomes, etiqueta automática de cada acesso e contagem por cliente: [boas práticas](etiquetas.md).
 
 ### Cliente travado (D-247)

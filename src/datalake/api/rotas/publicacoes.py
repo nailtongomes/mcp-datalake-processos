@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema, model_validator
 from sqlalchemy import func, select
 
+from ... import carteira as relatorio
 from ... import conhecimento, djen, ensaio, eventos, leitura
 from ...chaves import normalizar_entidade
 from ...consolidacao import CANCELADAS, identidade
@@ -25,6 +26,7 @@ from ..mensagens import curtos
 from ..obter import Obter
 from .apoio import Contexto
 from .contribuir import AVISO_SEGREDO, RECUSADA, ItemIn, Usuario, lidos_de, so_dele
+from .filtros import EM_NOME_DE
 
 MAX_PUBLICACOES = 100  # uma página do DJEN
 
@@ -114,6 +116,11 @@ class PublicacoesIn(BaseModel):
         default=False,
         description="pede ao tribunal os dados do processo que só tem publicação; precisa da "
         "permissão de pedir",
+    )
+    em_nome_de: str | None = Field(
+        default=None,
+        max_length=600,
+        description=f"a ficha diz também se essa pessoa ganhou ou perdeu; {EM_NOME_DE}",
     )
 
     @model_validator(mode="after")
@@ -254,7 +261,18 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         else:
             mudou = await o_que_mudou(nome, desde)
         saida["mudou"] = mudou
-        saida["ficha"] = ficha_objetiva(nota) if nota.get("consolidado") else None
+        saida["ficha"] = None
+        if nota.get("consolidado"):
+            do_lado = None
+            if corpo.em_nome_de:
+                quem = relatorio.ler(corpo.em_nome_de)
+                if segredo or corpo.ensaiar:
+                    lado = relatorio.lado_no_que_veio(quem, nome, nota["consolidado"])
+                    do_lado = relatorio.na_ficha(lado, nota["consolidado"])
+                else:
+                    async with db.leitura() as conn:
+                        do_lado = await relatorio.da_nota(conn, quem, nota, ident.escopo)
+            saida["ficha"] = ficha_objetiva(nota, em_nome_de=do_lado)
         if corpo.pedir_captura:
             saida["captura"] = await capturar(nome, nota, segredo, corpo, ident)
         return saida
@@ -296,6 +314,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         ``ensaiar`` responde igual e não grava. Precisa da permissão de contribuir (D-308)."""
         if so_dele(ident) is None or ident.escopo is None:
             raise HTTPException(403, "esta rota é do acesso de um software; use /v1/brutos:lote")
+        if corpo.em_nome_de:
+            relatorio.ler(corpo.em_nome_de)  # errado: recusa antes de gravar
         recebidas = corpo.publicacoes if corpo.publicacoes is not None else corpo.items or []
         linhas: list[dict[str, Any]] = []
         entram: list[tuple[int, ItemIn]] = []

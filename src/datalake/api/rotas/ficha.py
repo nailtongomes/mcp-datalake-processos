@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import ab2l, conhecimento, consultas, entrega, faltas, leitura, ligacoes, modelos
+from ... import ab2l, carteira, conhecimento, consultas, entrega, faltas, leitura, ligacoes, modelos
 from ...chaves import normalizar_entidade, numero_errado
 from ...entender import Dia
 from ...ficha import ficha_markdown
@@ -21,6 +21,7 @@ from .. import compartilhar, consumo, obter
 from ..auth import Identidade, exigir
 from ..entradas import TEXTO_CURTO, Continuar
 from .apoio import Contexto
+from .filtros import EM_NOME_DE
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -155,6 +156,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         cliente: str | None = Query(
             None, pattern=TEXTO_CURTO, description="ia e curador, com formato=modelo"
         ),
+        em_nome_de: str | None = Query(
+            None, max_length=600, description=f"só na resumida; {EM_NOME_DE}"
+        ),
         se_mudou: str | None = Header(None, alias="If-None-Match"),
         ident: Identidade = consulta,
     ) -> Response:
@@ -167,6 +171,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         nome = normalizar_entidade(entidade)
         if not nome:
             raise ValueError("falta o número; a lista é GET /v1/entidades, sem barra no fim")
+
+        quem = carteira.para_a_ficha(em_nome_de, formato)
 
         async def ler(conn: AsyncConnection) -> tuple[Any, dict[str, Any], Any]:
             pedido = None
@@ -181,6 +187,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             if nota.get("consolidado"):
                 nota["confianca"] = await leitura.confianca_da_nota(conn, nota, ident.escopo)
                 nota["falta"] = faltas.da_ficha(nota)
+                nota["em_nome_de"] = await carteira.da_nota(conn, quem, nota, ident.escopo)
             else:
                 pedido = (await entrega.andamento(conn, [nome], ident.escopo)).get(nome)
             return pronto, nota, pedido
@@ -208,11 +215,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         if (vista := nota["confianca"]["ultima_captura"]) is not None:
             instante = datetime.fromtimestamp(vista, UTC).isoformat(timespec="seconds")
             cabecalhos["X-Datalake-Ultima-Captura"] = instante
+        do_lado = nota.pop("em_nome_de")
         dados: Any = nota
         if formato == "simples":
             dados = ficha_simples(nota)
         elif formato in ("resumida", "objetiva"):
-            dados = ficha_objetiva(nota)
+            dados = ficha_objetiva(nota, em_nome_de=do_lado)
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])
             cabecalhos["X-Datalake-Avisos"] = str(len(avisos))

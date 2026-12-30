@@ -8,10 +8,10 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from ... import analises, conhecimento, depara, modelos
+from ... import analises, carteira, conhecimento, depara, modelos
 from ...analises import Colunas, Filtro
 from ...consolidacao import comparavel
 from ...ficha import ficha_markdown
@@ -19,7 +19,7 @@ from .. import consumo
 from ..auth import Identidade
 from ..entradas import ListaIn
 from .apoio import Contexto, auditar, conferir_abertura, em_jsonl
-from .filtros import FiltroQuery, e_numero, lista_param, sem_vazios, serializar
+from .filtros import EM_NOME_DE, FiltroQuery, e_numero, lista_param, sem_vazios, serializar
 
 
 def _recorte(filtro: Filtro) -> str:
@@ -280,6 +280,82 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             corpo(),
             media_type=tipo,
             headers={"Content-Disposition": f'attachment; filename="{nome}.{extensao}"'},
+        )
+
+    @app.get("/v1/analises/carteira", tags=["análises"], response_model=None)
+    async def relatorio_da_carteira(
+        filtro: FiltroQuery,
+        em_nome_de: str = Query(..., max_length=600, description=EM_NOME_DE),
+        por: str | None = Query(
+            None, max_length=200, description="separa o placar por até 2 colunas: tribunal,classe"
+        ),
+        dias: int = Query(
+            carteira.MUITO_TEMPO, ge=1, le=3650, description="a partir de quando é muito tempo"
+        ),
+        lista: str | None = Query(
+            None, max_length=30, description="só os processos de: " + ", ".join(carteira.LISTAS)
+        ),
+        formato: Literal["json", "md", "csv"] = Query(
+            "json", description="md: em texto; csv: com lista, todos os processos dela"
+        ),
+        limite: int = Query(50, ge=1, le=500, description="com lista: por página"),
+        depois_de: str | None = Query(None, max_length=240, description="o proximo recebido"),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any] | Response:
+        """O que pede atenção e como a carteira está indo, do lado de quem você disser (D-338).
+
+        ``em_nome_de`` vale só nesta chamada: nada fica guardado. O processo em que a pessoa não
+        aparece fica de fora, e ``fora`` diz quantos. Em ``atencao`` cada processo está uma vez,
+        no motivo mais urgente. Percentual só a partir de 20 casos (D-339).
+
+        Com ``lista``, vêm os processos dela, com o motivo e desde quando; ``csv`` traz todos."""
+        filtro.validar()
+        quem = carteira.ler(em_nome_de)
+        if lista is not None and lista not in carteira.LISTAS:
+            raise ValueError(f"lista: use {', '.join(carteira.LISTAS)}")
+        if formato == "csv" and lista is None:
+            raise ValueError("csv: diga a lista (todos traz o recorte inteiro)")
+        if formato == "md" and lista is not None:
+            raise ValueError("md: é do relatório inteiro; da lista, use json ou csv")
+        grupos = lista_param(por)
+        if grupos and len(grupos) > 2:
+            raise ValueError("por: até 2 colunas")
+        todas, fora = await carteira.ler_carteira(
+            servicos.db,
+            filtro,
+            quem,
+            servicos.biblioteca,
+            cliente=ident.escopo,
+            por=grupos,
+            dias=dias,
+        )
+        if lista is None:
+            relatorio = carteira.montar(todas, quem, grupos, fora, dias)
+            if formato == "md":
+                return PlainTextResponse(
+                    carteira.em_markdown(relatorio), media_type="text/markdown"
+                )
+            return relatorio
+        if formato == "json":
+            return carteira.pagina(todas, lista, limite, depois_de)
+        await auditar(servicos, ident, "carteira", lista, {"filtro": sem_vazios(filtro)})
+
+        async def cada() -> AsyncIterator[dict[str, Any]]:
+            for item in carteira.pagina(todas, lista, len(todas) or 1, None)["itens"]:
+                yield {"entidade": item["numero"], **item}
+
+        fluxo = servicos.travas.acompanhar(ident.cliente if ident.geral else None, cada())
+
+        async def corpo() -> AsyncIterator[bytes]:
+            yield analises.csv_cabecalho(carteira.PLANILHA, ";").encode()
+            async for item in fluxo:
+                yield analises.csv_linhas([item], carteira.PLANILHA, ";").encode()
+
+        nome = f"carteira-{lista}-{time.strftime('%Y%m%d')}.csv"
+        return StreamingResponse(
+            corpo(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{nome}"'},
         )
 
     @app.get("/v1/analises/contagem", tags=["análises"])

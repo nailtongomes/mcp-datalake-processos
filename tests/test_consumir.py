@@ -187,6 +187,8 @@ def test_linha_de_comando(cliente: Cliente, tmp_path: Path, monkeypatch, capsys)
         assert rodar("resumos", CNJ, OUTRO)[1]["estado"] == "nao_encontrada"
         assert rodar("andamentos", CNJ, "--desde", "2000-01") is not None
         assert rodar("mudancas")["proximo"] > 0
+        assert rodar("carteira", "parte ré", "--por", "tribunal")["processos"] == 1
+        assert rodar("carteira", "parte ré", "--lista", "todos")["itens"][0]["numero"] == CNJ
         assert rodar("sincronizar", str(tmp_path / "p"))["baixadas"] == 1
         assert consumir.main([URL, "ficha", OUTRO]) == 1
         erro = capsys.readouterr().err

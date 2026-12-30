@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from .. import (
     aprendizado,
     atualizacao,
+    carteira,
     conhecimento,
     consultas,
     curadoria,
@@ -42,6 +43,7 @@ from ..verificacao import a_avisar
 from .auth import Identidade, exigir
 from .entradas import Continuar, Remessa
 from .rotas.apoio import conferir_abertura, conferir_entrega, conferir_etiquetas, usar_envio
+from .rotas.filtros import EM_NOME_DE
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
@@ -299,6 +301,9 @@ def registrar(
             None, max_length=240, description="sem ``numeros``: o ``proximo`` recebido"
         ),
         limite: int = Query(MAX_FICHAS, ge=1, le=100, description="sem ``numeros``: por página"),
+        em_nome_de: str | None = Query(
+            None, max_length=600, description=f"só na resumida; {EM_NOME_DE}"
+        ),
         ident: Identidade = consumidor,
     ) -> JSONResponse:
         """Várias fichas numa chamada: as que você citar ou, sem ``numeros``, as que mudaram.
@@ -321,6 +326,7 @@ def registrar(
         if numeros is not None and depois_de is not None:
             raise HTTPException(422, "``depois_de`` é de quem não manda ``numeros``: use um só")
         cursor = _cursor(depois_de)
+        quem = carteira.para_a_ficha(em_nome_de, formato)
 
         async def ler(conn: AsyncConnection) -> Any:
             quando: dict[str, float] = {}
@@ -365,8 +371,16 @@ def registrar(
                         )
                         nota["falta"] = faltas.da_ficha(nota)
                         if formato in ("simples", "resumida"):
-                            montada = ficha_simples if formato == "simples" else ficha_objetiva
-                            conteudo = {"ficha": montada(nota)}
+                            conteudo = {
+                                "ficha": ficha_simples(nota)
+                                if formato == "simples"
+                                else ficha_objetiva(
+                                    nota,
+                                    em_nome_de=await carteira.da_nota(
+                                        conn, quem, nota, ident.escopo
+                                    ),
+                                )
+                            }
                             tamanho = len(json.dumps(conteudo, default=str))
                         elif formato in ("md", "sintese"):
                             montar = ficha_markdown if formato == "md" else sintese
