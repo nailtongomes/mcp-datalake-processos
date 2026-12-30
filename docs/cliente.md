@@ -38,7 +38,7 @@ Recurso, origem e incidente aparecem na ficha como processos ligados. **Ver o ca
 
 Funciona com modelo pequeno que saiba usar ferramentas (Qwen 3.5 de 2B ou 4B no Ollama, llama.cpp ou LM Studio):
 
-- **Contexto de 16 mil tokens ou mais.** As dez ferramentas ocupam uns 3,5 mil antes da primeira pergunta, e há programa que vem com 4 mil.
+- **Contexto de 16 mil tokens ou mais.** As onze ferramentas ocupam uns 3,5 mil antes da primeira pergunta, e há programa que vem com 4 mil.
 - Use o endereço `/mcp`, sem `?perfil=`: é a lista curta.
 - Uma pergunta por vez, com o número do processo quando tiver. Confira na ficha as datas e os valores que ele citar.
 
@@ -49,6 +49,7 @@ Funciona com modelo pequeno que saiba usar ferramentas (Qwen 3.5 de 2B ou 4B no 
 | O que mudou? | Novidades | `o_que_mudou` | `GET /v1/eventos/resumo` |
 | Que audiências vêm aí? | Início, Novidades | `agenda` | `GET /v1/audiencias?dias=30` |
 | Que intimações têm prazo? | Novidades | `agenda(ver="prazos")` | `GET /v1/intimacoes` |
+| O que preciso olhar? Ganho ou perco mais? | Relatório | `contar_processos(em_nome_de="...")` | `GET /v1/analises/carteira?em_nome_de=` |
 | Entrou processo novo da minha OAB, CPF, CNPJ ou nome? | Vigiar | `vigiar`, em `/mcp?perfil=completo` | `PUT /v1/vigias` |
 
 Para manter uma cópia local sem baixar de novo o que não mudou, use o cliente pronto:
@@ -80,6 +81,26 @@ curl -fsS "$URL/v1/fichas?formato=resumida&limite=100" -H "Authorization: Bearer
 
 Cada ficha traz a situação, quem ganhou, o que vem a seguir, o que aconteceu, os valores e as partes, sem andamento repetido. Para ver
 antes, entre no painel com o mesmo código: a ficha **Resumida** é essa, e **Opinar** diz à equipe o que mudar.
+
+## Ganhou ou perdeu? O relatório da carteira
+
+A ficha diz que “a parte ré ganhou”. Para dizer **“você ganhou”**, falta saber quem é você: mande em `em_nome_de`, em cada chamada. O
+serviço não guarda. Serve CPF, CNPJ, OAB ou, quando o cliente é sempre o mesmo lado, `parte autora` ou `parte ré`.
+
+```bash
+curl -fsSG "$URL/v1/analises/carteira" -H "Authorization: Bearer $TOKEN" --data-urlencode "em_nome_de=00.000.000/0001-91"
+```
+
+- **`atencao`:** sentença nova sem recurso à vista, sentença que o tribunal mudou, o que cobrar, o que pagar, o que espera ou parou há
+  muito tempo. Cada processo aparece uma vez, no motivo mais urgente.
+- **`placar`, `aproveitamento` e `recursos`:** quantos ganhou, perdeu e em quantos o tribunal mudou a sentença. Percentual só com 20 casos
+  ou mais. O que não dá para saber vem à parte, como a conferir.
+- **`por=tribunal,classe`** separa. **`lista=pagar`** traz os processos do grupo, e `&formato=csv`, a planilha. Os filtros da lista de
+  processos valem aqui.
+- **Num processo só:** `em_nome_de` também vale em `GET /v1/entidades/{numero}?formato=resumida`, em `GET /v1/fichas?formato=resumida` e em
+  `POST /v1/publicacoes`. A ficha volta com `"em_nome_de": {"lado": "parte ré", "resultado": "perdeu", "dito": "Perdeu"}`.
+
+“Sem recurso à vista” e “a cobrança não começou” são o que a última captura mostra. O vencimento do prazo continua por sua conta.
 
 ## Ser avisado quando algo muda
 

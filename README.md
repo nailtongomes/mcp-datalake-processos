@@ -120,6 +120,7 @@ Em cada processo, `mudou` traz frases prontas para o advogado, e `ficha`, a situ
 - **Publicação cancelada:** mande com `"cancelada": true`. Ela deixa de valer na ficha.
 - **A leitura errou?** `POST /v1/correcoes` com `{"correcoes": [{"numero", "publicacao": "o id", "campo": "ato", "certo": "despacho"}]}`. A equipe decide, e
   a resposta aparece em `GET /v1/correcoes`.
+- **De quem é o processo?** Mande `"em_nome_de": "CPF, CNPJ ou OAB do cliente"`, e a ficha diz também se ele ganhou ou perdeu.
 - `usuario` só é preciso quando a chamada é de uma pessoa. Na rotina do dia, deixe de fora.
 - Só quer as fichas? `GET /v1/fichas?formato=resumida` traz a carteira e, depois, só o que mudou: [como seguir](docs/cliente.md#a-carteira-no-meu-software).
 
@@ -154,7 +155,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 
 | Cliente (token `leitor@a`) | |
 |---|---|
-| Ficha resumida: a mesma que o software recebe, com lugar para opinar ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/17-ficha-resumida.png) | |
+| Ficha resumida: a mesma que o software recebe, com lugar para opinar ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/17-ficha-resumida.png) | Relatório: o que pede atenção e se o cliente ganha ou perde ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/18-relatorio.png) |
 | Início: busca, pedidos e o que mudou ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/08-cliente-carteira.png) | Novidades ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/09-cliente-novidades.png) |
 | Processos da carteira ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/10-cliente-processos.png) | No celular ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/13-celular.png) |
 

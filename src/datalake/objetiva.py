@@ -141,9 +141,12 @@ def _parte(p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str, Any]:
+def ficha_objetiva(
+    nota: dict[str, Any], agora: float | None = None, em_nome_de: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """A nota de ``consultas.nota_entidade`` em poucos KB. Não usa o que a nota não traz: serve
-    também à ficha prevista, que não passou pela base."""
+    também à ficha prevista, que não passou pela base. ``em_nome_de``: o resultado visto do lado de
+    quem perguntou (``carteira.na_ficha``)."""
     hoje = datetime.fromtimestamp(time.time() if agora is None else agora, UTC).date()
     # Um dia de folga: em UTC, a noite daqui já é amanhã.
     ontem = (hoje - timedelta(days=1)).isoformat()
@@ -211,6 +214,7 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
             }
         ),
         "ganhou": ganhou and ganhou | {"trecho": _curto(ganhou["trecho"])},
+        **({"em_nome_de": em_nome_de} if em_nome_de else {}),
         "a_seguir": {
             # O que está escrito e quando saiu; o vencimento é conta de quem advoga (D-157).
             "prazos": _prazos(nota.get("intimacoes", []), hoje),

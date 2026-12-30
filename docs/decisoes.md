@@ -3713,3 +3713,24 @@ Completa D-235 e D-245.
 - Abrir um processo mostra a resumida: a capa com o caminho, quem ganhou, o que vem a seguir e o que aconteceu. Um botão troca para a completa, e a escolha fica guardada no navegador.
 - A tela lê a mesma resposta da API, sem outra fonte. **Ver o JSON** mostra o nome de cada grupo ao lado do título.
 - **Opinar**, em cada grupo: está errado, faltou algo ou não preciso disto. Entra na lista de problemas, com o processo e o grupo, pela rota que já existia.
+
+**D-338. Quem é o cliente vem de fora, em cada consulta.**
+Quem usa: o software do escritório e o dono, no relatório para quem o contratou.
+
+- `em_nome_de` recebe CPF, CNPJ ou OAB, até 20, ou `parte autora` / `parte ré`. O serviço não guarda, não deduz e não junta pessoa pelo nome.
+- 8 dígitos são o começo do CNPJ e trazem as filiais. Pela OAB, o lado é o da parte que o advogado defende.
+- O lado sai das partes da ficha. Pessoa dos dois lados, ou capa que só tem o recurso (nela, “ativo” é quem recorreu): o lado não se sabe, e o resultado é a conferir.
+- Vale na ficha resumida, no lote, na resposta das publicações e no relatório. Em outro formato é 422, para ninguém achar que valeu.
+- Uma rota nova, `GET /v1/analises/carteira`, serve o painel, o MCP e o software com a mesma conta. No MCP não há ferramenta nova: `contar_processos` ganhou o argumento e entrou na lista curta do cliente.
+- O processo em que a pessoa não aparece fica de fora, e `fora` diz quantos. O cliente só conta a própria carteira (D-53).
+- Medido com 100 mil processos: 0,5 s para quem tem 6 mil, 1 s para um advogado com 20 mil e 6 s para a base inteira. Enquanto isso, abrir uma ficha passa de 7 para 12 ms.
+
+**D-339. O relatório só diz o que a ficha sustenta.**
+
+- Cada processo aparece uma vez em “o que pede atenção”, no motivo mais urgente, com a data e o porquê.
+- **Percentual só com 20 casos decididos ou mais.** Com menos, dois processos mudam a conta. É o que já aconteceu na carteira, e não a chance do próximo.
+- A conferir, acordo e sem vencedor ficam à parte e não entram no percentual.
+- Silêncio só conta até a última consulta ao tribunal. Consulta velha: o processo vai para “atualize antes”, e não para “parado”.
+- “Sem recurso à vista” e “a cobrança não começou” dizem o que a captura mostra. O vencimento do prazo não sai daqui (D-157).
+- Notícia são 30 dias. Muito tempo são 180, e quem consulta muda em `dias`.
+- Processo arquivado não entra em “prepare o pagamento”; em “cobrar”, entra com o aviso.

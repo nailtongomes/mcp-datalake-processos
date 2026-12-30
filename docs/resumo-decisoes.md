@@ -38,6 +38,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
 - Marcos, indicadores, fase e situação são regras declaradas no pacote, com data e trecho; fase e situação são duas perguntas. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-242, D-280, D-288, D-330).
 - Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte. Quem ganhou vem com o porquê e a certeza: lida, deduzida ou a conferir. A classe segue a tabela do CNJ (D-331, D-332, D-334).
+- Quem é o cliente vem de fora, em `em_nome_de`, a cada consulta, e nada fica guardado. Daí sai o relatório: o que pede atenção, uma vez cada processo, e o placar, com percentual só a partir de 20 casos (D-338, D-339).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem. Tipo inferido tem lista fechada, e o novo entra por regra, com definição e o aval do curador (D-24, D-65, D-152, D-333).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
@@ -65,8 +66,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Etiqueta, visão e descarte se desfazem pela auditoria por 30 dias (D-253, D-275).
 - Processo retirado a pedido some, e o número é recusado em toda entrada até o curador liberar (D-276).
 - Agente não põe nem tira etiqueta que abre processo a cliente. O acesso dele pode ter uma, posta pelo curador (D-215, D-234).
-- Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215).
-- O papel supervisor só lê (D-80).
+- Cada agente da equipe tem acesso próprio, com permissões, fontes e limite por dia (D-176, D-188, D-215). O papel supervisor só lê (D-80).
 - SQL livre só para quem foi autorizado, dentro da carteira e com teto de memória. A tabela interna não tem nome que alcance (D-75, D-195, D-270).
 
 ## Pedidos e captura

@@ -21,6 +21,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,62 @@ def semear(api: Api) -> None:
         "curador",
         {"sql": "SELECT classe, count(*) FROM processos GROUP BY 1"},
     )
+
+
+def ver_o_relatorio(pagina: Any, aba: Any, api: Api) -> None:
+    """A carteira vista do lado de um banco de mentira: atenção, placar e a lista de um grupo."""
+    hoje = date.today()
+    itens = []
+    for i in range(30):
+        cnj = _cnj(f"07{i:05d}", "2023.8.20.0001")
+        dito = ("improcedente", "improcedente", "procedente", "procedente em parte", "")[i % 5]
+        andamentos = [(700, "Distribuído por sorteio", "G1")]
+        if dito:
+            andamentos.append((12 if i < 4 else 420, f"Julgado {dito} o pedido", "G1"))
+        else:
+            andamentos.append((230 + i, "Conclusos para julgamento", "G1"))
+        if i in (5, 6):
+            andamentos.append((9, "Conhecido o recurso de FULANA DE TAL e provido", "G2"))
+        elif dito and i % 3 == 0 and i > 4:
+            andamentos.append((200 + i, "Transitado em Julgado", "G1"))
+        capa = {
+            "numero": cnj,
+            "tribunal": "TJRN",
+            "classe": "Procedimento Comum Cível",
+            "orgao_julgador": f"{i % 3 + 1}ª Vara Cível de Natal",
+            "valor_causa": 8000.0 + 950 * i,
+            "partes": [
+                {"polo": "ativo", "nome": "FULANA DE TAL", "documento": "00000000191"},
+                {"polo": "passivo", "nome": "BANCO EXEMPLO S.A.", "documento": "00000000000191"},
+            ],
+        }
+        movimentos = [
+            {
+                "id": f"m{n}",
+                "data_hora": f"{hoje - timedelta(days=dias)}T10:00:00",
+                "descricao": texto,
+                "grau": grau,
+            }
+            for n, (dias, texto, grau) in enumerate(andamentos)
+        ]
+        for tipo, dados in (("capa", capa), ("movimentacao", {"movimentos": movimentos})):
+            itens.append({"fonte": "jusbr", "entidade": cnj, "tipo": tipo, "dados": dados})
+    api("POST", "/v1/classificados:lote", "ia", {"itens": itens})
+    aba("relatorio")
+    pagina.fill("#rlQuem", "00.000.000")
+    pagina.select_option("#rlPor", "orgao_julgador")
+    pagina.click("#rlForm button.primario")
+    pagina.click('[data-lista="pagar"] summary')
+    pagina.wait_for_selector('[data-lista="pagar"] [data-abrir]')
+    dito = pagina.locator("#rlSaida").inner_text()
+    for certo in ("35 processos", "prepare o pagamento", "Como está indo", "% ganhou", "Recursos"):
+        assert certo in dito, (certo, dito)
+    with pagina.expect_download() as planilha:
+        pagina.click('[data-planilha="pagar"]')
+    assert planilha.value.suggested_filename.startswith("carteira-pagar")
+    pagina.click('[data-lista="pagar"] [data-abrir] >> nth=0')
+    pagina.wait_for_selector("#detalhe:not(:empty)")
+    pagina.click("#fechar")
 
 
 def enganar_e_desfazer(pagina: Any, aba: Any, ditas: list[str]) -> None:
@@ -525,6 +582,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aba("coletores")
         pagina.click('[data-coletor="datajud"]')
         foto("14-coletores")
+        ver_o_relatorio(pagina, aba, Api(url))
+        foto("18-relatorio")
         entrar("leitor@a")
         pagina.fill("#buscaTexto", _cnj("0800000", "2024.8.20.0001"))
         pagina.click("#busca button")

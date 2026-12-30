@@ -107,24 +107,47 @@ class Datalake:
             self._guardadas[numero] = (novo, ficha)
         return ficha
 
-    def fichas(self, numeros: list[str], formato: str = "json") -> Iterator[dict[str, Any]]:
+    def carteira(self, em_nome_de: str, **filtros: Any) -> dict[str, Any]:
+        """O que pede atenção e como a carteira está indo, do lado do cliente que você disser:
+        CPF, CNPJ, OAB, "parte autora" ou "parte ré". ``por="orgao_julgador"`` separa por
+        vara; ``lista="pagar"`` traz os processos daquele grupo, em páginas."""
+        return self._ler("/v1/analises/carteira", em_nome_de=em_nome_de, **filtros)
+
+    def fichas(
+        self, numeros: list[str], formato: str = "json", em_nome_de: str | None = None
+    ) -> Iterator[dict[str, Any]]:
         """Várias fichas, na ordem pedida, cada uma com o ``estado`` dela. ``resumida``: uma tela
-        por processo, com o que se usa no dia a dia."""
+        por processo, com o que se usa no dia a dia; ``em_nome_de``, só nela, diz se o cliente
+        ganhou ou perdeu."""
         fila = list(dict.fromkeys(numeros))
         while fila:
-            r = self._ler("/v1/fichas", numeros=",".join(fila[:POR_CHAMADA]), formato=formato)
+            r = self._ler(
+                "/v1/fichas",
+                numeros=",".join(fila[:POR_CHAMADA]),
+                formato=formato,
+                em_nome_de=em_nome_de,
+            )
             yield from r["itens"]
             fila = r["faltam"] + fila[POR_CHAMADA:]
 
     def mudadas(
-        self, depois_de: str | None = None, formato: str = "resumida"
+        self,
+        depois_de: str | None = None,
+        formato: str = "resumida",
+        em_nome_de: str | None = None,
     ) -> Iterator[tuple[list[dict[str, Any]], str | None]]:
         """A carteira toda na primeira vez e, depois, só o que mudou ou entrou nela.
 
         Cada volta traz as fichas de uma página e o cursor novo: grave as fichas, guarde o cursor
         e mande-o em ``depois_de`` na vez seguinte. Parou no meio? Nada se perde."""
         while True:
-            r = self._ler("/v1/fichas", formato=formato, depois_de=depois_de, limite=100)
+            r = self._ler(
+                "/v1/fichas",
+                formato=formato,
+                depois_de=depois_de,
+                limite=100,
+                em_nome_de=em_nome_de,
+            )
             depois_de = r["proximo"]
             yield [i["ficha"] for i in r["itens"] if i["estado"] == "ok"], depois_de
             if not r["mais"]:
@@ -223,6 +246,8 @@ def executar(d: Datalake, args: argparse.Namespace) -> Any:
         return list(d.buscar(q=args.texto))
     if args.comando == "ficha":
         return d.ficha(_numero(args.cnj))
+    if args.comando == "carteira":
+        return d.carteira(args.em_nome_de, etiqueta=args.etiqueta, por=args.por, lista=args.lista)
     if args.comando == "obter":
         numeros = [_numero(n) for n in args.cnj]
         return d.obter(numeros, args.pecas, max_dias=args.max_dias)
@@ -256,6 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--q", help="palavras que precisam aparecer")
     p.add_argument("--desde", help="AAAA-MM-DD")
     p.add_argument("--ate", help="AAAA-MM-DD")
+    p = sub.add_parser("carteira", help="O que pede atenção e se o cliente ganha ou perde")
+    p.add_argument("em_nome_de", help='CPF, CNPJ, OAB, "parte autora" ou "parte ré"')
+    p.add_argument("--etiqueta", help="só os processos com esta etiqueta")
+    p.add_argument("--por", help="separa por coluna: tribunal, classe, orgao_julgador")
+    p.add_argument("--lista", help="os processos de um grupo: pagar, cobrar, sentenca_nova...")
     p = sub.add_parser("mudancas", help="O que mudou depois do cursor")
     p.add_argument("--depois-de", type=int, default=0, help="o proximo da chamada anterior")
     p = sub.add_parser("solicitar", help="PEDE uma captura")

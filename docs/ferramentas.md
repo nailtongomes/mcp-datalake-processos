@@ -21,6 +21,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `agenda` | lê | essencial, consulta, curadoria | O que pede ação, em todos os processos. |
 | `andamentos_processo` | lê | essencial, consulta, curadoria | Todos os andamentos (ou as publicações, com o texto) de um processo, do mais novo para o mais antigo. |
 | `buscar_processos` | lê | essencial, consulta, curadoria, parsers | Acha processos. |
+| `contar_processos` | lê | essencial, consulta, curadoria | O que pede atenção na carteira, se o cliente ganha ou perde, e contagens. |
 | `documentos_processo` | lê | essencial, consulta, curadoria | Índice de documentos do processo (mais recente primeiro), com ids e links em cada sistema. |
 | `ler_documento` | lê | essencial, consulta, curadoria | O texto de um arquivo do processo: a petição inicial ou o `id` que veio em documentos_processo. |
 | `listar_solicitacoes` | lê | essencial, consulta, curadoria | Protocolos, os mais novos primeiro, com a situação em palavras e onde baixar o que ficou pronto. |
@@ -38,7 +39,6 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `compartilhar` | decide | curadoria | Curador. |
 | `consultar_script` | lê | curadoria, parsers | O script que lê cada sistema, para rodar fora do serviço. |
 | `consultar_sql` | lê | consulta, curadoria | Um SELECT (SQLite) sobre as visões processos, partes, etiquetas, eventos e itens, já limitadas ao que o token enxerga. |
-| `contar_processos` | lê | consulta, curadoria | Visão de carteira: quantos processos (e soma do valor da causa) por combinação de até 3 colunas: "tribunal,classe", "uf", "ano", "fonte", "citacao", "ultimo_marco". |
 | `decidir_pendencia` | decide | parsers | Curador. |
 | `decidir_proposta` | decide | parsers | Curador. |
 | `decidir_solicitacao` | decide | curadoria | IA ou curador. |

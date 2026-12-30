@@ -2,6 +2,42 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.64.0 • A carteira responde
+
+Decisões: D-338 e D-339.
+
+### Você ganhou ou você perdeu
+
+- Diga quem é o cliente em `em_nome_de`, em cada chamada: CPF, CNPJ, OAB, `parte autora` ou `parte ré`. **O serviço não guarda nem adivinha.**
+- Com os 8 primeiros dígitos do CNPJ, entram também as filiais. Com a OAB, vale o lado que o advogado defende.
+- Vale na ficha resumida, no lote de fichas e na resposta das publicações do dia: a ficha passa a dizer de que lado o cliente está e se ganhou.
+
+### O relatório da carteira
+
+- **O que pede atenção,** cada processo uma vez, no motivo mais urgente: o tribunal mudou a sentença, sentença nova sem recurso à vista, ganhou e falta cobrar, perdeu e falta pagar, espera sentença, suspenso ou parado há muito tempo.
+- **Como está indo:** ganhou, em parte e perdeu, o que já é definitivo, o que os recursos mudaram e o valor da causa por fase. Separa por tribunal, vara, classe e outras colunas.
+- **Sem enganar:** percentual só com 20 casos ou mais, e “a conferir” contado à parte. Processo sem consulta recente ao tribunal não é chamado de parado.
+- Cada número abre a lista dos processos e baixa em planilha.
+
+### Onde está
+
+- **Painel:** aba **Relatório**, para você e para o cliente.
+- **API:** `GET /v1/analises/carteira`.
+- **IA do cliente:** `contar_processos(em_nome_de=...)` responde “o que eu preciso olhar hoje?” numa chamada. Ela entrou na lista curta.
+- `consumir.py`: comando `carteira`.
+
+### Atualização
+
+**Banco:** não muda. Vindo da 0.62.0 ou de antes, as fichas se refazem depois, em segundo plano. Até acabar, o processo já sentenciado aparece no relatório como “a conferir”.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.63.0 • A ficha que o seu software recebe
 
 Decisões: D-334 a D-337.
