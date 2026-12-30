@@ -370,6 +370,8 @@ def registrar(
                             conn, nota, ident.escopo
                         )
                         nota["falta"] = faltas.da_ficha(nota)
+                        if formato in ("resumida", "sintese"):
+                            nota["esperar"] = servicos.esperar.na_ficha(nota)
                         if formato in ("simples", "resumida"):
                             conteudo = {
                                 "ficha": ficha_simples(nota)

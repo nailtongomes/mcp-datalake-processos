@@ -272,6 +272,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 else:
                     async with db.leitura() as conn:
                         do_lado = await relatorio.da_nota(conn, quem, nota, ident.escopo)
+            nota["esperar"] = servicos.esperar.na_ficha(nota)
             saida["ficha"] = ficha_objetiva(nota, em_nome_de=do_lado)
         if corpo.pedir_captura:
             saida["captura"] = await capturar(nome, nota, segredo, corpo, ident)

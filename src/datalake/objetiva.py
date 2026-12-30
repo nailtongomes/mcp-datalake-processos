@@ -224,6 +224,7 @@ def ficha_objetiva(
                 if a["data"] >= ontem and a["situacao"] == "marcada"
             ][:3],
         },
+        "esperar": nota.get("esperar"),
         "julgamentos": [
             {k: v for k, v in j.items() if k in _DO_JULGAMENTO}
             for j in reversed((c.get("julgamentos") or [])[-JULGAMENTOS:])

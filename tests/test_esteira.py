@@ -328,6 +328,7 @@ def test_retencao_descarta_corpo_so_do_incorporado(cliente: Cliente) -> None:
         "eventos_arquivados": 0,
         "processos_guardados": 0,
         "processos_que_voltaram": 0,
+        "comparados": 0,
     }
     b = cliente.get(f"/v1/brutos/{limpo['id']}?conteudo=true", "ia").json()
     # Fora do banco, mas não perdido: o corpo está no arquivo frio, e a leitura o traz.

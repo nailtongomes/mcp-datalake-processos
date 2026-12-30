@@ -328,6 +328,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             cliente=ident.escopo,
             por=grupos,
             dias=dias,
+            esperar=servicos.esperar,
         )
         if lista is None:
             relatorio = carteira.montar(todas, quem, grupos, fora, dias)

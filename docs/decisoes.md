@@ -3734,3 +3734,26 @@ Quem usa: o software do escritório e o dono, no relatório para quem o contrato
 - “Sem recurso à vista” e “a cobrança não começou” dizem o que a captura mostra. O vencimento do prazo não sai daqui (D-157).
 - Notícia são 30 dias. Muito tempo são 180, e quem consulta muda em `dias`.
 - Processo arquivado não entra em “prepare o pagamento”; em “cobrar”, entra com o aviso.
+
+**D-340. O que esperar sai da base inteira, só como conta.**
+Abre uma exceção em D-53 e D-197: o cliente continua sem saber de processo fora da carteira, mas lê contas feitas com todos.
+Quem usa: o advogado na ficha resumida e no relatório, o software do escritório e a IA do cliente.
+
+- A carteira de um cliente quase nunca tem 20 processos da mesma vara. Com a base inteira, a comparação existe; só com a dele, não existiria.
+- O que sai é tempo, percentual e quantos casos entraram. Nunca o número, a parte ou de quem é o processo. **Menos de 20 casos: não sai nada.**
+- Processo em segredo não entra na conta nem recebe comparação. Só com publicação, sem andamento, também não: falta saber o que passou em silêncio.
+- A comparação começa na vara (o nome dela com a comarca que o número traz); com poucos casos ali, vai para a classe no tribunal e depois para o tribunal. A resposta diz qual foi.
+- As contas ficam na memória e se refazem de hora em hora; na base grande, menos vezes, até uma por dia. O botão da manutenção as refaz na hora. Nenhuma tabela nem rota nova.
+- Mudam todo dia e não são da ficha: não entram no ETag, e quem só pede o que mudou não recebe a ficha de novo por causa delas.
+- Medido com 100 mil processos: a conta leva 2 s. O relatório da base inteira vai de 3,5 para 4,6 s, e o de uma carteira de 6 mil, menos de 0,1 s a mais.
+
+**D-341. Conta também quem ainda espera, e não promete nada.**
+Completa D-157 e D-339.
+
+- Medir só os que já saíram da etapa daria tempo curto demais: os demorados ainda estão lá. Quem espera conta até a última consulta ao tribunal (Kaplan-Meier). Quando falta dado para dizer, o prazo vem nulo.
+- **Metade** e **3 de cada 4**, e não a média: um processo de 15 anos puxa a média e não muda a metade.
+- “Demora mais que o comum” é passar em mais de 30 dias do tempo em que 3 de cada 4 saem. Vale até a última consulta: ficha velha não prova demora.
+- O que costuma vir depois são as saídas de quem já saiu da mesma etapa, até 3, sem as que somam menos de 5%.
+- O recurso: em quantos, de cada 100 julgados, a sentença mudou. Não diz se vale a pena recorrer nem a chance de ganhar.
+- A primeira etapa começa na distribuição, e não no andamento mais antigo que se tem. Etapa sem data não conta. Volta a uma etapa já vivida não conta de novo.
+- Arquivado e suspenso não recebem comparação.

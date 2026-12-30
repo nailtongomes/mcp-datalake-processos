@@ -2,6 +2,48 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.65.0 • O que esperar do processo
+
+Decisões: D-340 e D-341.
+
+### Na ficha resumida
+
+- **Quanto tempo:** há quanto tempo o processo está nesta etapa e em quanto tempo metade, e 3 de cada 4, dos parecidos saem dela.
+- **O que costuma vir depois:** sentença, recurso, trânsito em julgado, cumprimento, com o percentual de cada um.
+- **O recurso:** em quantos casos aquele tribunal muda a sentença.
+- **Demora mais que o comum:** a ficha avisa quando o processo passou do tempo da vara.
+
+### No relatório
+
+- Um quadro com as varas onde a carteira está, o tempo de cada etapa e o que costuma vir.
+- A lista dos processos que passaram do tempo comum, com planilha.
+
+### Sem prometer
+
+- Compara primeiro com a mesma vara; com poucos casos nela, com a mesma classe no tribunal. Diz sempre com quem e com quantos.
+- **Menos de 20 casos: não diz nada.** Processo em segredo não entra na conta.
+- Quem ainda espera também conta. Olhar só os que acabaram daria um tempo curto demais.
+- É o que já aconteceu: não é prazo, nem a chance de ganhar.
+- As contas usam a base inteira. O cliente lê tempos e percentuais, e nunca de quem são os processos.
+
+### Onde está
+
+- **Painel:** grupo **O que esperar** na ficha resumida e quadro no **Relatório**.
+- **API:** campo `esperar` na ficha resumida, no lote, na resposta das publicações e em `GET /v1/analises/carteira`; `lista=demorando`.
+- **IA do cliente:** a síntese do processo e `contar_processos(em_nome_de=...)` já trazem.
+
+### Atualização
+
+**Banco:** não muda. As fichas se refazem depois, em segundo plano, e as comparações aparecem à medida que isso anda. Para refazer a conta na hora: **Operação › Manutenção › Rodar manutenção agora**.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.64.0 • A carteira responde
 
 Decisões: D-338 e D-339.

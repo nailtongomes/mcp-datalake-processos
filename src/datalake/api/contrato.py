@@ -789,6 +789,35 @@ class ConfiancaCurta(BaseModel):
     motivos: list[str] = []
 
 
+class Depois(BaseModel):
+    etapa: str
+    pct: int = Field(description="de quantos, em cada 100 que saíram desta etapa")
+
+
+class DoRecurso(BaseModel):
+    muda_pct: int = Field(description="em quantos recursos, de cada 100, a sentença mudou")
+    casos: int
+    onde: str
+
+
+class OQueEsperar(BaseModel):
+    """O que costuma acontecer com processos parecidos (D-340). Não é prazo nem promessa."""
+
+    dito: str = Field(description="tudo em palavras, pronto para a tela")
+    etapa: str
+    desde: str | None = None
+    ha_dias: int | None = Field(default=None, description="até a última consulta ao tribunal")
+    metade_em_dias: int | None = Field(description="metade sai desta etapa em até tantos dias")
+    tres_quartos_em_dias: int | None = Field(description="3 de cada 4; nulo: não dá para saber")
+    demorando: bool = Field(
+        description="passou em mais de 30 dias do tempo em que 3 de cada 4 saem"
+    )
+    depois: list[Depois] = Field(description="as etapas que costumam vir, até 3")
+    recurso: DoRecurso | None = None
+    casos: int = Field(description="com quantos processos comparou; mínimo de 20")
+    onde: str = Field(description="a vara; com poucos casos nela, a classe ou o tribunal")
+
+
 class FichaObjetiva(BaseModel):
     """A ficha resumida: o processo numa tela. A inteira: /v1/entidades/{numero}."""
 
@@ -804,6 +833,9 @@ class FichaObjetiva(BaseModel):
     distribuido_em: str | None = None
     situacao: SituacaoAtual
     a_seguir: ASeguir
+    esperar: OQueEsperar | None = Field(
+        default=None, description="nulo: arquivado, suspenso, em segredo ou menos de 20 casos"
+    )
     julgamentos: list[Julgamento] = Field(description="até 6, do mais novo para o mais antigo")
     ganhou: Ganhou | None = Field(description="nulo: ainda não houve sentença com resultado")
     caminho: list[Etapa] = Field(description="as etapas por que passou, com a data")

@@ -33,6 +33,7 @@ from .conhecimento import quantas_de_outra_regra, reconsolidar
 from .consulta_sql import ConsultaSql
 from .crescimento import Leituras
 from .db import COMO_VOLTAR, Database, com_defeito
+from .esperar import Esperar
 from .executor import Executor
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
@@ -115,6 +116,7 @@ class Servicos:
         self.travas = Travas(self.db, settings.processos_por_dia)
         self.ritmo = Ritmo(settings.limite_por_minuto)
         self.leituras = Leituras()
+        self.esperar = Esperar()
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)
         self.consulta_sql = ConsultaSql(
             settings.arquivo_banco,

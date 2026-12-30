@@ -216,6 +216,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             instante = datetime.fromtimestamp(vista, UTC).isoformat(timespec="seconds")
             cabecalhos["X-Datalake-Ultima-Captura"] = instante
         do_lado = nota.pop("em_nome_de")
+        if formato in ("resumida", "objetiva", "sintese"):
+            nota["esperar"] = servicos.esperar.na_ficha(nota)
         dados: Any = nota
         if formato == "simples":
             dados = ficha_simples(nota)

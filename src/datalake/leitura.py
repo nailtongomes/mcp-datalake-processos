@@ -252,6 +252,8 @@ async def confianca_da_nota(
 def etag(conteudo: Any, *variante: str) -> str:
     """ETag fraco do que se lê. A idade da captura muda sozinha a cada segundo e fica de fora;
     quando ela passa a importar, ``situacao`` muda e o ETag também."""
+    if isinstance(conteudo, dict) and "esperar" in conteudo:  # é da base, e muda todo dia (D-340)
+        conteudo = {k: v for k, v in conteudo.items() if k != "esperar"}
     if isinstance(conteudo, dict) and isinstance(conteudo.get("confianca"), dict):
         fixa = {
             k: v

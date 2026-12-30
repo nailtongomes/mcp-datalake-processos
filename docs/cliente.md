@@ -102,6 +102,16 @@ curl -fsSG "$URL/v1/analises/carteira" -H "Authorization: Bearer $TOKEN" --data-
 
 “Sem recurso à vista” e “a cobrança não começou” são o que a última captura mostra. O vencimento do prazo continua por sua conta.
 
+## O que esperar do processo
+
+A ficha resumida traz `esperar`: há quanto tempo o processo está nesta etapa, em quanto tempo os parecidos saem dela, o que costuma vir
+depois e, com sentença ou recurso, em quantos casos o tribunal muda a sentença. `dito` é tudo isso em palavras, pronto para a tela.
+
+- Compara com todos os processos da base, da mesma vara; com poucos casos nela, da mesma classe no tribunal. `onde` e `casos` dizem com quem.
+- **É o que já aconteceu, e não um prazo nem a chance de ganhar.** Vem nulo no arquivado, no suspenso, no segredo e com menos de 20 casos.
+- Muda com o tempo, sem a ficha mudar: para a conta de hoje, leia a ficha de novo.
+- No relatório, `esperar` mostra as varas onde a carteira está, e `lista=demorando`, os processos que passaram do comum.
+
 ## Ser avisado quando algo muda
 
 Cadastre um endereço `https://` do seu sistema, e o serviço o chama quando um processo da carteira muda ou um pedido termina.

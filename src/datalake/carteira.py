@@ -27,6 +27,7 @@ from .chaves import chave_pessoa
 from .conhecimento import entidades_da_visao, ve_tudo
 from .consolidacao import comparavel
 from .db import Database
+from .esperar import MINIMO, Esperar, dia_visto, tempo
 from .schema import entidades, vinculos
 
 AUTOR, REU = "parte autora", "parte ré"
@@ -36,11 +37,11 @@ _ESCRITOS = {
     **dict.fromkeys(("partere", "reu", "re", "passivo", "polopassivo"), REU),
 }
 MAX_PESSOAS = 20
-MINIMO = 20  # com menos casos que isso, percentual engana
 NOVO_DIAS = 30  # o que ainda é notícia
 MUITO_TEMPO = 180
 EXEMPLOS = 5
 GRUPOS = 50
+ONDE = 10  # varas e etapas em “o que esperar”
 _PEDACO = 500  # números por consulta: o SQLite limita as variáveis
 
 # Do mais urgente para o menos: cada processo aparece uma vez, no primeiro que servir.
@@ -69,18 +70,19 @@ RECURSOS = {
     "recurso_contra": "O recurso piorou o resultado",
     "recurso_a_conferir": "O recurso mudou a sentença, e falta ler a favor de quem",
 }
-SEM_LADO, TODOS = "sem_lado", "todos"
+SEM_LADO, TODOS, DEMORANDO = "sem_lado", "todos", "demorando"
 LISTAS = {
     **ATENCAO,
     **PLACAR,
     **RECURSOS,
+    DEMORANDO: "Na etapa há mais tempo que o comum",
     SEM_LADO: "Não dá para saber de que lado está",
     TODOS: "Todos",
 }
 _SEM_LADO_NENHUM = {"em parte": "em_parte", "acordo": "acordo", "sem vencedor": "sem_vencedor"}
 _DECIDIDOS = ("ganhou", "em_parte", "perdeu")
 _PESO = {"perdeu": 0, "em_parte": 1, "sem_vencedor": 1, "ganhou": 2}
-_MUDARAM = ("reformada", "reformada em parte", "anulada")
+_MUDARAM = trajeto.MUDARAM
 _INDICADORES = (
     *("vencedor", "desfecho", "sentenca_revista", "fase", "situacao", "conclusos_julgamento"),
     *("transito_em_julgado", "arquivamento", "cumprimento_sentenca", "alvara", "execucao_extinta"),
@@ -236,6 +238,9 @@ class Linha:
     desde: str = ""
     listas: set[str] = field(default_factory=set)
     por: tuple[str, ...] = ()
+    visto_em: str = ""  # o último andamento
+    percurso: dict[str, Any] | None = None
+    esperar: dict[str, Any] | None = None
 
     def publica(self) -> dict[str, Any]:
         return {
@@ -338,6 +343,7 @@ async def linhas(
     por: list[str] | None = None,
     dias: int = MUITO_TEMPO,
     agora: float | None = None,
+    esperar: Esperar | None = None,
 ) -> list[Linha]:
     """O recorte inteiro, uma linha por processo. Só o que o relatório usa sai do banco."""
     instante = time.time() if agora is None else agora
@@ -347,6 +353,7 @@ async def linhas(
         *(f"$.indicadores.{n}" for n in _INDICADORES),
         *(f"$.campos.{n}" for n in _CAMPOS),
         "$.classes.atual.grupo",
+        "$.percurso",
     ]
     colunas = Colunas(bib, por, None) if por else None
     extras: list[Any] = []
@@ -378,8 +385,8 @@ async def linhas(
         valores: list[Any] = json.loads(r.dados)
         grupos: list[Any] = list(r[3:])
         i = {n: x for n, x in zip(_INDICADORES, valores, strict=False) if x is not None}
-        valor, *onde = valores[len(_INDICADORES) : -1]
-        ficha = {"indicadores": i, "classes": {"atual": {"grupo": valores[-1]}}}
+        valor, *onde = valores[len(_INDICADORES) : -2]
+        ficha = {"indicadores": i, "classes": {"atual": {"grupo": valores[-2]}}}
         ganhou = trajeto.quem_ganhou(ficha)
         lado = quem.lado or de_quem.get(r.entidade)
         if _capa_de_recurso(ficha, ganhou):
@@ -403,15 +410,19 @@ async def linhas(
                 analises._celula(bool(achado) if nome in booleanos else achado, ",")
                 for nome, achado in zip(por or [], grupos, strict=True)
             ),
+            visto_em=_dia(r.ultimo_evento),
+            percurso=valores[-1],
         )
         linha.listas |= {TODOS, linha.resultado}
         if lado is None:
             linha.listas.add(SEM_LADO)
         _recurso(linha, dito("desfecho"), regra)
         recorreu = linha.revista is not None or linha.fase == "Recursal"
-        _avaliar(linha, i, _dia(r.ultimo_evento), hoje, dias, recorreu)
+        _avaliar(linha, i, linha.visto_em, hoje, dias, recorreu)
         saida.append(linha)
     await _conferir_silencio(conn, saida, dias)
+    if esperar:
+        await _comparar(conn, saida, esperar, hoje.isoformat())
     return saida
 
 
@@ -435,6 +446,60 @@ async def _conferir_silencio(conn: AsyncConnection, todas: list[Linha], dias: in
             x.listas.add("desatualizado")
             ultima = f"visto no tribunal em {_br(visto.isoformat())}" if visto else "sem captura"
             x.motivo = f"{x.motivo}; {ultima}"
+
+
+async def _comparar(conn: AsyncConnection, todas: list[Linha], esperar: Esperar, hoje: str) -> None:
+    """Cada processo ao lado dos parecidos (D-340). O que parece demorar é conferido com o dia em
+    que o tribunal foi visto pela última vez."""
+    demoram = {}
+    for x in todas:
+        x.esperar = esperar.comparar(x.entidade, x.percurso, hoje)
+        if x.esperar and x.esperar["demorando"]:
+            demoram[x.entidade] = x
+    nomes = list(demoram)
+    for n in range(0, len(nomes), _PEDACO):
+        parte = nomes[n : n + _PEDACO]
+        vistas = await leitura.ultimas_capturas(conn, parte)
+        for nome in parte:
+            x = demoram[nome]
+            visto = dia_visto(vistas.get(nome), x.visto_em)
+            e = x.esperar = esperar.comparar(nome, x.percurso, visto)
+            if e and e["demorando"]:
+                x.listas.add(DEMORANDO)
+                x.desde = x.desde or e["desde"]
+                x.motivo = x.motivo or (
+                    f"Há {tempo(e['ha_dias'])} em {e['etapa'].lower()}; o comum é até "
+                    f"{tempo(e['tres_quartos_em_dias'])}"
+                )
+
+
+def _esperar(todas: list[Linha]) -> dict[str, Any]:
+    """O que costuma acontecer onde a carteira está: as etapas com mais processos primeiro."""
+    onde: dict[tuple[str, str], list[Linha]] = {}
+    recursos: dict[str, tuple[dict[str, Any], int]] = {}
+    for x in todas:
+        if not (e := x.esperar):
+            continue
+        onde.setdefault((e["onde"], e["etapa"]), []).append(x)
+        if r := e["recurso"]:
+            recursos[r["onde"]] = (r, recursos.get(r["onde"], (r, 0))[1] + 1)
+    do_grupo = ("metade_em_dias", "tres_quartos_em_dias", "depois", "casos")
+    return {
+        "demorando": _soma(x for x in todas if DEMORANDO in x.listas),
+        "etapas": [
+            {
+                "onde": lugar,
+                "etapa": etapa,
+                "processos": len(itens),
+                "demorando": sum(DEMORANDO in x.listas for x in itens),
+                **{k: (itens[0].esperar or {})[k] for k in do_grupo},
+            }
+            for (lugar, etapa), itens in sorted(onde.items(), key=lambda g: (-len(g[1]), g[0]))
+        ][:ONDE],
+        "recursos": [
+            {**r, "processos": n} for r, n in sorted(recursos.values(), key=lambda x: -x[1])
+        ][:ONDE],
+    }
 
 
 # --- O relatório ------------------------------------------------------------------------------
@@ -539,6 +604,7 @@ def montar(
         ]
         if por
         else [],
+        "esperar": _esperar(todas),
         "minimo_para_percentual": MINIMO,
         "avisos": avisos,
     }
@@ -577,12 +643,15 @@ async def ler_carteira(
     cliente: str | None = None,
     por: list[str] | None = None,
     dias: int = MUITO_TEMPO,
+    esperar: Esperar | None = None,
 ) -> tuple[list[Linha], int | None]:
     """As linhas e quantos do recorte ficaram de fora. Sem recorte nenhum, a conta não diz nada."""
     vazio = cliente is None and filtro == replace(Filtro())
 
     async def passo(conn: AsyncConnection) -> tuple[list[Linha], int | None]:
-        todas = await linhas(conn, filtro, quem, bib, cliente=cliente, por=por, dias=dias)
+        todas = await linhas(
+            conn, filtro, quem, bib, cliente=cliente, por=por, dias=dias, esperar=esperar
+        )
         if quem.lado or vazio:
             return todas, None
         q = select(func.count()).select_from(entidades)
@@ -608,6 +677,32 @@ def lista_em_texto(p: dict[str, Any]) -> str:
     if (resto := p["total"] - len(p["itens"])) > 0:
         linhas_.append(f"(mostrei {len(p['itens'])}; faltam {resto}: separe com filtro)")
     return "\n".join(linhas_)
+
+
+def _esperar_em_texto(e: dict[str, Any]) -> str:
+    def ate(dias: int | None) -> str:
+        return "—" if dias is None else tempo(dias)
+
+    quadro = [
+        "## O que esperar",
+        "Pelo que já aconteceu com processos parecidos. Não é prazo nem promessa.",
+        "| Onde | Etapa | Processos seus | Metade sai em até | 3 de cada 4 em até | "
+        "Demoram mais | Depois costuma vir | Casos |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for g in e["etapas"]:
+        depois = ", ".join(f"{d['etapa']} {d['pct']}%" for d in g["depois"]) or "—"
+        quadro.append(
+            f"| {g['onde']} | {g['etapa']} | {g['processos']} | {ate(g['metade_em_dias'])} | "
+            f"{ate(g['tres_quartos_em_dias'])} | {g['demorando']} | {depois} | {g['casos']} |"
+        )
+    linhas_ = [
+        f"- {r['onde']}: o recurso mudou a sentença em {r['muda_pct']}% de {r['casos']} casos"
+        for r in e["recursos"]
+    ]
+    if n := e["demorando"]["processos"]:
+        linhas_.insert(0, f"- {_quantos(n)} há mais tempo que o comum (`{DEMORANDO}`)")
+    return "\n".join([*quadro[:2], "", *quadro[2:], "", *linhas_]).rstrip()
 
 
 def em_markdown(r: dict[str, Any]) -> str:
@@ -651,6 +746,8 @@ def em_markdown(r: dict[str, Any]) -> str:
             f"Recursos julgados: {rec['julgados']}; mudaram a sentença: {rec['mudaram']}{pct}. A "
             f"favor {rec['a_favor']}, contra {rec['contra']}, a conferir {rec['a_conferir']}."
         )
+    if r["esperar"]["etapas"] or r["esperar"]["recursos"]:
+        texto.append(_esperar_em_texto(r["esperar"]))
     if r["por"]:
         numericas = ("processos", "ganhou", "em_parte", "perdeu", "ganhou_pct")
         nomes = [k for k in r["por"][0] if k not in (*numericas, "valor_causa", "decididos")]
