@@ -91,12 +91,12 @@ def semear(api: Api) -> None:
         "robo",
         {"chave": f"tjrn-pje-2g:{outro}:capa", "conteudo": HTML_NOVO.replace(CNJ, outro)},
     )
-    # Outro robô discorda do órgão e do valor da causa: conflito para a fila do dia.
+    # Outro robô discorda do órgão e traz o valor da causa sem a vírgula, 100 vezes o da capa.
     divergente = {
         "numero_processo": _cnj("0800002", "2024.8.20.0001"),
         "tribunal": "TJRN",
         "classe": "Procedimento Comum Cível",
-        "valor_acao": 1000,
+        "valor_acao": 1_500_000,
         "orgao_julgador": "1ª Vara Cível de Natal",
         "partes": [{"polo": "ATIVO", "nome": "MARIA DE TESTE", "documento": ""}],
         "movimentos": [],
@@ -240,6 +240,14 @@ def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
     pagina.wait_for_timeout(1500)
     aba("base")
     assert pagina.locator("#lista tr.linha").count() == linhas - 1, ditas
+
+
+def ver_a_virgula_perdida(pagina: Any) -> None:
+    """O valor 100 vezes maior fica no alto da tela de conflitos, e a ficha diz por quê (D-328)."""
+    pagina.click("[data-conflitos]")
+    pagina.click("[data-cem]")
+    pagina.wait_for_selector("#detalhe >> text=parece vírgula perdida")
+    pagina.click("#fechar")
 
 
 def trocar_com_pressa(pagina: Any) -> None:
@@ -388,6 +396,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
                 pagina.click(botao)
                 pagina.wait_for_selector("#detalhe:not(:empty)")
                 pagina.click("#fechar")
+        ver_a_virgula_perdida(pagina)
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
