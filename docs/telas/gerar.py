@@ -242,6 +242,21 @@ def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
     assert pagina.locator("#lista tr.linha").count() == linhas - 1, ditas
 
 
+def trocar_com_pressa(pagina: Any) -> None:
+    """A aba que ainda buscava não desenha por cima da que foi aberta depois."""
+    telas = pagina.evaluate(
+        "Object.keys(OPERACAO).filter((n) => "
+        "$('abas').querySelector(`[data-aba=${n}]:not([data-area=cliente])`))"
+    )
+    pagina.route("**/v1/**", lambda rota: (time.sleep(0.05), rota.continue_()))
+    for nome in telas:
+        pagina.evaluate("nome => { trocar(nome); trocar('como'); }", nome)
+        pagina.wait_for_load_state("networkidle")
+        pagina.wait_for_timeout(150)
+        assert pagina.locator("details.tarefa").count(), f"{nome} desenhou por cima da aba aberta"
+    pagina.unroute("**/v1/**")
+
+
 def corrigir_a_leitura(pagina: Any, aba: Any, api: Api) -> None:
     """O software manda as publicações e aponta uma leitura errada; o curador aceita em Hoje, a
     ficha muda, e ele desfaz ali mesmo (D-306, D-308, D-311)."""
@@ -379,6 +394,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         filtrar_pela_inicial(pagina)
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)
+        trocar_com_pressa(pagina)
         sentar_o_fiscal(pagina, aba)
         aprender(pagina, aba)
         foto("16-como-fazer")

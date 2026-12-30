@@ -3,6 +3,7 @@ Object.assign(OPERACAO, {
   // A porta de entrada do cliente: uma busca, os pedidos dele e o que mudou.
   async inicio() {
     const k = await api("/v1/carteira");
+    if (painel !== "inicio") return; // já é outra aba
     op(`<form class="buscaInicio" id="busca"><input id="buscaTexto" placeholder="Número do processo, nome, CPF ou CNPJ" aria-label="Buscar processo" autocomplete="off"><button class="primario">Buscar</button></form>
       <div class="numeros"><div>${k.geral ? "processos na base" : "processos na carteira"}<b>${k.processos}</b></div><div>etiquetas<b>${k.etiquetas.length || (k.geral ? "todas" : 0)}</b></div><div>pedidos de captura<b>${{direto: "direto", revisar: "com revisão", nao: "não"}[eu.pedidos] || "com revisão"}</b></div></div>
       <div class="cartao"><h3>Meus pedidos</h3><div id="iPedidos" class="apagado">Carregando…</div></div>
@@ -64,6 +65,7 @@ Object.assign(OPERACAO, {
 
   async manter() {
     const { itens } = await api("/v1/acompanhamentos");
+    if (painel !== "manter") return; // já é outra aba
     op(`<h2>Manter atualizado</h2><p class="apagado">Nova captura a cada tantos dias. O que já está em dia não é pedido de novo, e o que alguém pedir passa na frente.</p>
       <form class="bloco" id="mnForm"><input id="mnAlvo" list="etiquetasConhecidas" placeholder="etiqueta ou número do processo" size="30" required>
         <label>a cada <input id="mnDias" type="number" min="1" max="365" value="30" style="width:70px"> dias</label>
@@ -91,6 +93,7 @@ Object.assign(OPERACAO, {
     const cliente = eu.papel === "leitor", curador = eu.papel === "curador";
     const rotulo = !cliente || new Set(itens.map((v) => v.etiqueta)).size > 1; // uma só: não ocupa a tela do celular
     const feitas = (v) => cliente ? `${v.ultima_em ? data(v.ultima_em) : "ainda não"}<br>${v.trazidos} processo(s) trazidos` : Object.entries(v.buscas).map(([c, b]) => `${esc(c)} · ${data(b.em)}: ${b.achados} processo(s), ${b.novos} novo(s)`).join("<br>") || "ainda não";
+    if (painel !== "vigias") return; // já é outra aba
     op(`<h2>Vigiar</h2><p class="apagado">Acompanhe uma OAB, CPF, CNPJ ou nome. ${cliente ? "Processo novo entra na sua carteira e aparece em Novidades. Há um limite de vigias: as que passarem esperam a aprovação de quem forneceu o acesso." : "A busca entra no que falta capturar, e todo processo achado ganha a etiqueta. Quem busca é o script na sua máquina."}</p>
       <form class="bloco" id="vgForm" ${cliente && eu.solicitar === false ? "hidden" : ""}><input id="vgAlvo" placeholder="RN1234, CPF, CNPJ ou nome" size="30" required>
         <input id="vgEtiqueta" list="etiquetasConhecidas" placeholder="${cliente ? "etiqueta, se tiver mais de uma" : "etiqueta"}" ${cliente ? "" : "required"}>
@@ -148,6 +151,7 @@ Object.assign(OPERACAO, {
 
   async sql() {
     const e = await api("/v1/consultas/esquema");
+    if (painel !== "sql") return; // já é outra aba
     op(`${e.permitido ? "" : `<p id="erro">Este token não tem permissão de consulta SQL (DATALAKE_CONSULTA_SQL).</p>`}
       <div class="filtros"><select id="sqlExemplo"><option value="">exemplos…</option>${e.exemplos.map((x, i) => `<option value="${i}">${esc(x.slice(0, 70))}</option>`).join("")}</select>
         <span class="apagado">limite ${e.limites.linhas} linhas · ${e.limites.segundos}s · só SELECT nas visões</span></div>

@@ -120,6 +120,7 @@ Object.assign(OPERACAO, {
     // A lista e as perguntas de um cliente (D-264). Abrir e responder é na máquina de quem faz; aqui se acompanha.
     const r = await api("/v1/trabalhos");
     const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+    if (painel !== "trabalhos") return; // já é outra aba
     op(`${r.trabalhos.length ? `<div class="rola"><table><thead><tr><th>Trabalho</th><th>Cliente</th><th>Processos</th><th>Entregas</th></tr></thead><tbody>${r.trabalhos.map((t) => `<tr class="linha" data-trabalho="${esc(t.nome)}">
         <td><b>${esc(t.nome)}</b>${t.encerrado ? ' <span class="chip">encerrado</span>' : ""}<div class="apagado">desde ${data(t.criado_em).slice(0, 10)}</div></td><td>${esc(t.cliente || "")}</td><td>${t.processos}</td>
         <td>${t.entregas ? `${t.entregas}<div class="apagado">última em ${data(t.ultima_entrega).slice(0, 10)}</div>` : '<span class="apagado">nenhuma</span>'}</td></tr>`).join("")}</tbody></table></div>`
@@ -160,6 +161,7 @@ Object.assign(OPERACAO, {
     const situacao = (c) => !trava[c] ? "" : trava[c].desde ? '<div><span class="chip conflito">travado</span></div>' : `<div class="apagado">sem trava</div>`;
     const carteiras = await Promise.all(clientes.map((c) => api("/v1/carteira?cliente=" + encodeURIComponent(c)).catch(() => null)));
     const tirar = (c, etiqueta) => `<a href="#" data-tirar="${esc(c)}" data-etiqueta="${esc(etiqueta)}" title="tirar este acesso">×</a>`;
+    if (painel !== "visoes") return; // já é outra aba
     op(`${travados}<table><thead><tr><th>Cliente</th><th>Processos</th><th>O que enxerga</th><th>SQL</th><th></th></tr></thead><tbody>${clientes.map((c, i) => {
         const k = carteiras[i] || {etiquetas: [], processos: "?"};
         return `<tr><td><b>${esc(c)}</b>${situacao(c)}</td><td>${k.processos}</td><td>${k.geral ? `<span class="chip confirmado">visão geral ${tirar(c, "*")}</span>` : ""}${k.etiquetas.map((e) => `<span class="chip" title="${e.compartilhada.length ? "também: " + esc(e.compartilhada.join(", ")) : "só deste cliente"}">${esc(e.etiqueta)} · ${e.processos}${e.compartilhada.length ? " ⇄" : ""}
@@ -302,6 +304,7 @@ Object.assign(OPERACAO, {
     let alvo; let seletor = "";
     {
       const clientes = [...new Set((await api("/v1/visoes").catch(() => ({visoes: []}))).visoes.map((v) => v.cliente))];
+      if (painel !== "carteira") return; // já é outra aba
       if (!clientes.length) { op(`<p class="apagado">Nenhum cliente com visão ainda. Dê acesso em Acessos.</p>`); return; }
       alvo = comoCliente && clientes.includes(comoCliente) ? comoCliente : clientes[0];
       seletor = `<div class="filtros"><b>Ver como</b> <select id="kCliente">${clientes.map((c) => `<option ${c === alvo ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
@@ -334,6 +337,7 @@ Object.assign(OPERACAO, {
     let clientes = [];
     if (admin && eu.papel === "curador") clientes = [...new Set((await api("/v1/visoes")).visoes.map((v) => v.cliente))];
     const modelo = {NUM_PROC: "", DS_CLASSE: "", DS_VARA: "", DT_DISTRIB: "", VL_CAUSA: "", AUTOR: "", REU: "", DT_ULT_ANDAMENTO: "", DS_ULT_ANDAMENTO: ""};
+    if (painel !== "formato") return; // já é outra aba
     op(`<h2>Formato próprio</h2>
       <p class="apagado">Cole <b>um processo preenchido como o seu sistema usa</b>: um objeto JSON, ou o cabeçalho e uma linha da planilha. Use um processo que já esteja aqui, com o número: a tradução sai da comparação dos valores. Testar não grava nada.</p>
       ${admin ? `<label class="opcao">Cliente <input id="fCliente" list="fClientes" size="20" value="${esc(comoCliente || clientes[0] || "")}"><datalist id="fClientes">${clientes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist> <button id="fAbrir">Abrir</button></label>` : ""}
@@ -413,6 +417,7 @@ Object.assign(OPERACAO, {
     const estado = (i) => i.erro ? `<span class="chip conflito">recusado</span> <span class="apagado">${esc(i.erro)}</span>`
       : i.pausado ? '<span class="chip">pausado</span>'
       : `<span class="chip confirmado">ligado</span> <span class="apagado">${i.ultimo_em ? `último aviso em ${data(i.ultimo_em)}` : "nenhum aviso ainda"}</span>`;
+    if (painel !== "webhook") return; // já é outra aba
     op(`<h2>Webhook</h2>
       <p class="apagado">O serviço chama ${admin ? "o sistema do cliente" : "o seu sistema"} quando um processo da carteira muda ou um pedido termina. O aviso diz <b>qual processo e em que assunto</b>; os dados se leem pela API, com o acesso de sempre.</p>
       ${r.ligado ? "" : `<p class="aviso alerta">${admin ? "Falta ligar o mensageiro: preencha <code>DATALAKE_MENSAGEIRO_URL</code> e <code>DATALAKE_MENSAGEIRO_TOKEN</code> no <code>.env</code> e suba de novo. Dá para cadastrar os endereços antes." : "O envio ainda não está ligado neste serviço. Dá para deixar o endereço pronto."}</p>`}

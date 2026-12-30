@@ -28,6 +28,7 @@ Object.assign(OPERACAO, {
     const parados = locais.scripts.filter((s) => s.situacao === "ignorado");
     const uso = {}; for (const s of saude.itens) if (!uso[s.script] || s.script_versao > uso[s.script].script_versao) uso[s.script] = s;
     const soAqui = scripts.filter((s) => s.pacote === "pacote-local").map((s) => s.nome);
+    if (painel !== "parsers") return; // já é outra aba
     op(`<p class="apagado">O que transforma cada captura em dado da ficha. Escolha um para ver o código. Mudança entra por proposta, com teste. Para ler no seu computador sem gravar aqui: <code>uv run .datalake/datalake.py parsers ler pasta/</code>, na pasta que você ligou (em Agentes de IA).</p>
       ${faltam.length ? `<p class="apagado">Sistemas sem parser, com os tribunais que usam: ${esc(faltam.join(", "))}.</p>` : ""}
       ${soAqui.length ? `<p class="aviso alerta">Só na produção, sem teste no repositório: ${esc(soAqui.join(", "))}.</p>` : ""}
@@ -90,6 +91,7 @@ Object.assign(OPERACAO, {
   async coletores(aberto) {
     const curador = eu.papel === "curador";
     const {coletores} = await api("/v1/coletores");
+    if (painel !== "coletores") return; // já é outra aba
     op(`<p class="apagado">Scripts que buscam dados e rodam na sua máquina, com o seu .env. Seu agente pede pela ferramenta <code>coletores</code>. O serviço não os executa.
         Para rodar e entregar tudo o que falta: <code>uv run .datalake/datalake.py capturar</code>, na pasta que você ligou (em Agentes de IA).
         Para um job que consulta as fontes escolhidas: <a href="https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/coleta" target="_blank" rel="noopener">exemplo de coleta</a>. Só a equipe vê estes scripts.</p>
@@ -161,6 +163,7 @@ Object.assign(OPERACAO, {
   async roteiros(aberto) {
     const curador = eu.papel === "curador";
     const {roteiros} = await api("/v1/roteiros");
+    if (painel !== "roteiros") return; // já é outra aba
     op(`<p class="apagado">O que se aprendeu usando os coletores: comandos, células de Jupyter, filtros e cuidados de cada fonte. Vai junto quando seu agente pede o coletor.</p>
       <div class="filtros"><button class="primario" id="rotNovo">Novo roteiro</button></div>
       ${roteiros.map((r) => `<div class="grupo" data-roteiro="${esc(r.nome)}" style="cursor:pointer"><b>${esc(r.nome)}</b> v${r.versao}${r.rascunho ? ` <span class="chip conflito">rascunho v${r.rascunho}</span>` : ""}
@@ -209,6 +212,7 @@ Object.assign(OPERACAO, {
         ${s.regra ? `<p><code style="overflow-wrap:anywhere">${esc(s.regra.padrao)}</code></p>` : ""}
         <details><summary>O que a IA citou</summary>${s.casos.map((c) => `<div class="campo"><span class="apagado">${esc(c.entidade)}</span><span>${esc(c.trecho)}</span></div>`).join("")}</details>
         ${s.regra ? `<div class="filtros"><button class="primario" data-da-ia="${n}">Medir na base e propor</button></div>` : ""}</div>`;
+    if (painel !== "regras") return; // já é outra aba
     op(`<p class="apagado">O que o serviço procura nos textos para dizer desfecho, liminar, acordo. Seu agente testa e propõe pela ferramenta <code>propor_regra_de_indicador</code>; você decide aqui.</p>
       <div class="filtros"><button id="semRegra">Ver andamentos sem regra</button></div>
       ${sugestoes.map(daIa).join("")}
