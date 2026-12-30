@@ -178,7 +178,7 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE compartilhamentos DROP COLUMN etiqueta")
     conn.execute("ALTER TABLE solicitacoes DROP COLUMN etiqueta")
     conn.execute("DROP TABLE ligacoes_decididas")
-    for nome in ("com_conflito", "audiencia", "tribunal", "novidade"):
+    for nome in ("com_conflito", "audiencia", "tribunal", "novidade", "uf", "so_numero"):
         conn.execute(f"DROP INDEX ix_entidades_{nome}")
     conn.execute("CREATE INDEX ix_entidades_conflitos ON entidades (conflitos)")
 

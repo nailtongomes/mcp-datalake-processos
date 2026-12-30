@@ -103,6 +103,9 @@ function filtroCorpo() {
   if ($("q").value) f.q = $("q").value;
   if ($("etiqueta").value) f.etiqueta = $("etiqueta").value;
   if ($("conflitos").checked) f.conflitos = true;
+  if ($("soNumero").checked) f.so_numero = true;
+  for (const k of ["fonte", "tribunal", "uf"]) if ($(k).value) f[k] = $(k).value;
+  for (const k of ["ano", "nasceu_em"]) if ($(k).value) f[k] = +$(k).value;
   if ($("semEtiqueta").checked) f.sem_etiqueta = true;
   if ($("tem").value) f.tem = [$("tem").value];
   if ($("fase").value) f.fase = $("fase").value;
@@ -117,12 +120,46 @@ function filtroParams() {
   return p;
 }
 
+// Quantos há em cada escolha, contado só quando alguém abre os filtros. A família junta os sistemas
+// de um nome só: "pje" acha todos os PJe (D-321).
+const FAMILIAS = ["pje", "eproc", "esaj", "projudi", "djen", "datajud"];
+let filtrosContados = false;
+async function contarFiltros() {
+  if (filtrosContados) return;
+  filtrosContados = true;
+  try {
+    const de = (por) => api("/v1/analises/contagem?por=" + por).then((r) => r.grupos.filter((g) => ![null, ""].includes(g[por])));
+    const zerados = api("/v1/analises/contagem?por=so_numero&so_numero=true").then((r) => { $("nSoNumero").textContent = fmt(r.total); });
+    const [fontes, ...outros] = await Promise.all(["fonte", "tribunal", "uf", "ano", "nasceu_em"].map(de));
+    const opcao = (v, n, nome = v) => `<option value="${esc(v)}">${esc(nome)} (${fmt(n)})</option>`;
+    const familias = FAMILIAS.filter((f) => fontes.filter((g) => g.fonte.split("-").includes(f)).length > 1);
+    $("fonte").insertAdjacentHTML("beforeend", familias.map((f) => `<option value="${f}">todos os ${f}</option>`).join("") + fontes.map((g) => opcao(g.fonte, g.entidades)).join(""));
+    ["tribunal", "uf", "ano"].forEach((k, i) => $(k).insertAdjacentHTML("beforeend", outros[i].sort((a, b) => k === "ano" ? b.ano - a.ano : String(a[k]).localeCompare(b[k])).filter((g) => k !== "uf" || !g.uf.includes(" ou ")).map((g) => opcao(g[k], g.entidades)).join("")));
+    $("nasceu_em").insertAdjacentHTML("beforeend", outros[3].map((g) => opcao(g.nasceu_em, g.entidades, "nasceu em: " + NASCEU[g.nasceu_em])).join(""));
+    await zerados;
+  } catch (e) { filtrosContados = false; erro(e); }
+}
+const NASCEU = {1: "1ª instância", 2: "2ª instância", 3: "tribunal superior"};
+
+async function pedirDoFiltro() {
+  const corpo = {filtro: filtroCorpo(), pecas: ["dados"], lote: "filtro"};
+  if (!Object.keys(corpo.filtro).length) return erro("Escolha ao menos um filtro: sem ele seria a base inteira.");
+  erro();
+  try {
+    const s = await enviar("/v1/pedidos:lote", {...corpo, simular: true});
+    if (!s.criados) return erro("Nada a pedir: o que o filtro mostra já está na fila.");
+    if (!confirm(`Pedir aos robôs ${fmt(s.criados)} captura(s), a capa e os andamentos de cada processo?${s.restam ? `\nOutros ${fmt(s.restam)} processos ficam para a próxima vez.` : ""}`)) return;
+    const r = await enviar("/v1/pedidos:lote", corpo);
+    erro(`${fmt(r.criados)} pedido(s) na fila`);
+  } catch (e) { erro(e); }
+}
+
 function linha(e) {
   const resumo = e.resumo || {};
   return `<tr class="linha" data-e="${esc(e.entidade)}">
     <td><input type="checkbox" class="sel so-admin" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
     <td><b>${esc(e.entidade)}</b>${e.fase ? ` <span class="chip">${esc(e.fase)}</span>` : ""}${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
-      <div class="apagado">${esc(resumo.classe || "")}${resumo.orgao_julgador ? " · " + esc(resumo.orgao_julgador) : ""}${e.tramitacao ? " · " + esc(e.tramitacao) : ""}</div></td>
+      <div class="apagado">${[resumo.classe, resumo.orgao_julgador, e.tramitacao || resumo.tribunal, !e.tramitacao && e.nasceu_em > 1 && "nasceu em: " + NASCEU[e.nasceu_em]].filter(Boolean).map(esc).join(" · ")}</div></td>
     <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
     <td class="apagado">${esc((e.ultimo_evento || "").slice(0, 10))}</td>
     <td>${(e.fontes || []).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</td>

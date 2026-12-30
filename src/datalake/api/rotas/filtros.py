@@ -19,7 +19,9 @@ def _filtro_query(
     etiqueta: str | None = Query(None, max_length=800),
     sem_etiqueta: bool = False,
     conflitos: bool = Query(False, description="só entidades com conflito aberto"),
-    fonte: str | None = Query(None, max_length=80),
+    fonte: str | None = Query(
+        None, max_length=200, description="nome ou pedaço: pje, tjrn-pje-1g; a;b as duas; !c sem"
+    ),
     novidades_desde: str | None = Query(
         None, max_length=25, description="andamento ou publicação a partir de (AAAA-MM-DD)"
     ),
@@ -28,6 +30,7 @@ def _filtro_query(
     ),
     tem: list[str] = Query([], max_length=10, description="indicadores presentes (todos)"),
     minima: bool = Query(False, description="só ficha mínima: nada capturado além da descoberta"),
+    so_numero: bool = Query(False, description="só os que não têm nada além do número"),
     apenas_parciais: bool = Query(
         False, description="só captura incompleta: a fonte avisou que faltam páginas"
     ),
@@ -37,6 +40,11 @@ def _filtro_query(
         None, description="com documento ou oab: só nesse polo"
     ),
     tribunal: str | None = Query(None, max_length=80, description="TJRN, TRF5..."),
+    uf: str | None = Query(None, max_length=40, description="estado, pelo número: RN"),
+    ano: int | None = Query(None, ge=1900, le=2100, description="ano do número"),
+    nasceu_em: Literal["1", "2", "3"] | None = Query(
+        None, description="instância de origem, pelo número; 3 = tribunal superior"
+    ),
     classe: str | None = Query(None, max_length=120, description="trecho da classe"),
     fase: str | None = Query(None, max_length=40, description=" | ".join(analises.FASES)),
     distribuido_desde: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
@@ -68,11 +76,15 @@ def _filtro_query(
         alterado_desde=alterado_desde,
         tem=tem,
         minima=minima,
+        so_numero=so_numero,
         apenas_parciais=apenas_parciais,
         documento=documento,
         oab=oab,
         polo=polo,
         tribunal=tribunal,
+        uf=uf,
+        ano=ano,
+        nasceu_em=int(nasceu_em) if nasceu_em else None,
         classe=classe,
         fase=fase,
         distribuido_desde=distribuido_desde,

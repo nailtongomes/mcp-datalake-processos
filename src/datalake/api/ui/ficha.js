@@ -201,6 +201,14 @@ async function verCaso() {
 const ligar = (numero, ligado, relacao, motivo) => enviar("/v1/ligacoes", {itens: [{numero, ligado, relacao, motivo: motivo || null}]});
 
 // Em que sistema e instância o processo está hoje (D-274).
+// O que o número diz e o endereço do sistema. Sem captura, é tudo o que se sabe (D-319).
+function peloNumero(n, semFicha) {
+  if (!n) return "";
+  const links = n.sistemas.map((s) => `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.sistema)}</a>`).join(" · ");
+  const ditos = [n.tribunal, n.uf, n.ano, "nasceu em: " + n.nasceu_em].filter(Boolean).join(", ");
+  return `<div class="cartao"><h3>${semFicha ? "Pelo número" : "No tribunal"}</h3>${semFicha ? `<div><b>${esc(ditos)}</b></div>` : ""}${links ? `<div class="alt">${semFicha ? "Procure em: " : ""}${links}</div>` : ""}</div>`;
+}
+
 function ondeTramita(t) {
   if (!t) return "";
   const antes = (t.outros || []).map((o) => `${o.sistema}${o.grau ? " " + o.grau : ""}: ${o.situacao}${o.ate ? " em " + o.ate.split("-").reverse().join("/") : ""}`);
@@ -254,7 +262,7 @@ function desenhar(nota) {
       ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button>
       <button class="mini so-curador" data-retirar="1">Retirar da base</button></p>
-    ${ondeTramita(c.tramitacao)}
+    ${ondeTramita(c.tramitacao)}${peloNumero(nota.pelo_numero, !c.tramitacao)}
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>

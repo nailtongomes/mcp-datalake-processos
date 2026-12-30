@@ -819,8 +819,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     ) -> str | CallToolResult:
         """(ia ou curador) Devolve o que você leu no processo para completar a ficha, desempatar
         um conflito ou corrigir um indicador. ``trecho`` é a frase que sustenta cada valor:
-        sem trecho que confere e confiança alta, vira sugestão. Por padrão só ensaia: veja a
-        ``situacao`` de cada item e repita com aplicar=true. Dado de tribunal nunca é trocado."""
+        sem trecho que confere e confiança alta, vira sugestão. Só ensaia: veja a ``situacao``
+        de cada item e repita com aplicar=true. Dado de tribunal nunca é trocado."""
         r = await postar(
             ctx,
             "/v1/classificacoes",
@@ -847,9 +847,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         """(robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier:
         planilha colada, CSV, lista de objetos ou de linhas. Basta o número; ajuda
         ter, por linha ou para todas, ``busca`` (cnpj:..., cpf:...,
-        oab:RN12345, nome:...) e ``fonte`` ("certidão do TJRN"). Por padrão só mostra o que
-        entendeu e o que é novo; repita com ``aplicar=true``. Coluna errada: corrija em
-        ``colunas`` ({"Feito": "numero"}). Não pede captura: para isso, pedir_capturas."""
+        oab:RN12345, nome:...) e ``fonte`` ("certidão do TJRN"). Só mostra o que entendeu e
+        o que é novo; repita com ``aplicar=true``. Coluna errada: corrija em ``colunas``
+        ({"Feito": "numero"}). Não pede captura: isso é pedir_capturas."""
         r = await postar(
             ctx,
             "/v1/relacoes",
@@ -909,31 +909,35 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         incompletas: str | None = None,
         inicial: Literal["listada"] | None = None,
         velhas: int | None = None,
+        filtro: dict[str, Any] | None = None,
         pecas: list[str] | None = None,
         se_mais_velho_que_dias: float | None = None,
         prioridade: int = 5,
         aplicar: bool = False,
     ) -> str | CallToolResult:
         """(ia ou curador) Põe capturas na fila dos robôs, em lote: ``numeros``, todos de uma
-        ``etiqueta``, ``parciais=true`` (faltaram páginas), ``falta`` (o que pode trazer este
-        dado; código de o_que_falta), ``incompletas`` (a fonte que veio cortada, em
-        ver_operacao(visao="conferencia")), ``inicial`` (a petição está nos documentos, sem
-        texto) ou ``velhas`` (até quantas, por importância). De ``falta`` em diante a
-        peça já está dita. Todos somam ``etiqueta``. ``pecas``: dados (capa e andamentos, o
-        padrão), documentos, peticao_inicial, copia_integral. Só conta;
-        ``aplicar=true`` grava. Pedido em aberto não duplica; ``se_mais_velho_que_dias`` pula
-        o recente."""
-        if numeros and (etiqueta or parciais or falta or incompletas or inicial or velhas):
+        ``etiqueta``, ``filtro`` de buscar_processos ({"so_numero": true, "uf": "RN"}),
+        ``parciais=true`` (faltaram páginas), ``falta`` (código de o_que_falta), ``incompletas``
+        (a fonte cortada, em ver_operacao(visao="conferencia")), ``inicial`` (a petição está nos
+        documentos, sem texto) ou ``velhas`` (até quantas). De ``falta`` a ``velhas`` a peça já
+        está dita. Todos somam ``etiqueta``. ``pecas``: dados (capa e andamentos, o padrão),
+        documentos, peticao_inicial, copia_integral. Só conta; ``aplicar=true`` grava.
+        ``se_mais_velho_que_dias`` pula o recente."""
+        recortes = (parciais, falta, incompletas, inicial, velhas, filtro)
+        if filtro and any(recortes[:-1]):
+            return falha("filtro vai sozinho, com pecas.", "Tire o outro recorte.")
+        if numeros and (etiqueta or any(recortes)):
             return falha(
                 "Use numeros ou um recorte, não os dois: etiqueta, parciais, falta e incompletas "
                 "escolhem processos, e etiqueta aqui não marca nenhum.",
                 "Repita só com numeros e aplicar. Para cadastrar processo novo já com etiqueta: "
                 "enviar_relacao(dados=[números], etiquetas=[...], aplicar=true).",
             )
-        if not (numeros or etiqueta or parciais or falta or incompletas or inicial or velhas):
+        if not (numeros or etiqueta or any(recortes)):
             return falha(
                 "Diga o que capturar.",
-                "Informe numeros, etiqueta, falta, incompletas, inicial, velhas ou parciais=true.",
+                "Informe numeros, etiqueta, filtro, falta, incompletas, inicial, velhas ou "
+                "parciais=true.",
             )
         if len(numeros or []) > 5000:
             return falha("Informe até 5000 números.", "Divida a lista.")
@@ -942,7 +946,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             "/v1/pedidos:lote",
             {
                 "numeros": numeros or [],
-                "etiqueta": etiqueta,
+                "etiqueta": None if filtro else etiqueta,
+                "filtro": {**filtro, **({"etiqueta": etiqueta} if etiqueta else {})}
+                if filtro
+                else None,
                 "parciais": parciais,
                 "falta": falta,
                 "incompletas": incompletas,
@@ -962,7 +969,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             f"{d['ja_abertos']} já em aberto; {d['recentes']} pulado(s) por serem recentes."
         )
         if d.get("restam"):
-            texto += f" Restam {d['restam']} ficha(s) velha(s) para a próxima vez."
+            o_que = "processo(s)" if filtro else "ficha(s) velha(s)"
+            texto += f" Restam {d['restam']} {o_que} para a próxima vez."
         if d["recusados"]:
             ruins = ", ".join(f"{i['entidade']} ({i['motivo']})" for i in d["recusados"][:10])
             texto += f"\nRecusados: {ruins}"

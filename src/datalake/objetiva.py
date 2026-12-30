@@ -14,6 +14,7 @@ from typing import Any
 from . import atos, audiencias, prazos
 from .biblioteca import Biblioteca
 from .consolidacao import CANCELADAS, indicadores_da_publicacao
+from .numero import tribunal as tribunal_do_numero
 
 TRECHO = 240
 PARTES = 10
@@ -142,7 +143,7 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
         "numero": nota["entidade"],
         **_sem_vazio(
             {
-                "tribunal": campo("tribunal"),
+                "tribunal": campo("tribunal") or tribunal_do_numero(nota["entidade"]),
                 "classe": campo("classe"),
                 "orgao_julgador": campo("orgao_julgador"),
                 "comarca": campo("comarca"),

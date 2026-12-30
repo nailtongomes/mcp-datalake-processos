@@ -325,11 +325,27 @@ class Magistrado(BaseModel):
     fontes: list[str] = []
 
 
+class SistemaDoTribunal(BaseModel):
+    sistema: str
+    link: str = Field(description="a entrada do sistema no tribunal")
+
+
+class PeloNumero(BaseModel):
+    tribunal: str | None = None
+    uf: str | None = Field(None, description="o TRT de dois estados diz os dois: AM ou RR")
+    ano: int
+    nasceu_em: str = Field(description="1ª instância, 2ª instância ou tribunal superior")
+    sistemas: list[SistemaDoTribunal] = Field(description="onde procurar, do mais provável")
+
+
 class FichaSimples(BaseModel):
     numero: str
     dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
     tramitacao: Tramitacao | None = Field(
         default=None, description="em que sistema e instância o processo está hoje"
+    )
+    pelo_numero: PeloNumero | None = Field(
+        default=None, description="o que o número do processo diz, mesmo sem captura"
     )
     inicial: PeticaoInicial | None = Field(
         default=None, description="se a petição inicial está na base, e como"
@@ -405,6 +421,8 @@ class ProcessoListado(BaseModel):
     indicadores: list[Any]
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
     tramitacao: str | None = Field(None, description="onde está hoje: eproc, 1º grau")
+    uf: str | None = Field(None, description="estado, pelo número do processo")
+    nasceu_em: int | None = Field(None, description="instância de origem; 3 = tribunal superior")
     inicial: PeticaoInicial | None = Field(None, description="se a petição inicial está na base")
 
 

@@ -39,6 +39,7 @@ from typing import Any
 
 from . import compactado
 from .auxiliar import Auxiliar, ao_lado
+from .schema import ANO, NASCEU_EM, TRIBUNAL, UF, de_entidades
 
 CONCORRENCIA = 2
 MAX_BYTES = 20 * 1024 * 1024
@@ -52,9 +53,11 @@ VISOES: dict[str, dict[str, Any]] = {
         "descricao": "um por processo (CNJ), com a capa consolidada e o estado da ficha",
         "colunas": {
             "cnj": "número CNJ com máscara",
-            "tribunal": "TJRN, TRF5... (quando a fonte informa)",
+            "tribunal": "TJRN, TRF5... o da capa; sem ela, o do número",
             "justica_tr": "J.TR tirado do CNJ: 8.20 = TJRN, 4.05 = TRF5, 5.21 = TRT21",
             "ano": "ano do CNJ (AAAA), número",
+            "uf": "estado, pelo CNJ; o TRT de dois estados diz os dois: AM ou RR",
+            "nasceu_em": "instância de origem, pelo CNJ: 1, 2 ou 3 (tribunal superior)",
             "classe": "classe processual",
             "assunto": "primeiro assunto",
             "orgao_julgador": "vara ou órgão",
@@ -234,11 +237,10 @@ def _ddl(base: str, com_escopo: bool) -> list[str]:
         "CREATE TEMP TABLE _carteira (entidade TEXT PRIMARY KEY)",
         "CREATE TEMP TABLE _etiquetas (etiqueta TEXT PRIMARY KEY)",
         "CREATE TEMP VIEW processos AS SELECT e.entidade AS cnj, "
-        f"{campo('tribunal')} AS tribunal, "
+        f"{de_entidades(TRIBUNAL, 'e')} AS tribunal, {de_entidades(UF, 'e')} AS uf, "
+        f"{de_entidades(NASCEU_EM, 'e')} AS nasceu_em, {de_entidades(ANO, 'e')} AS ano, "
         "CASE WHEN e.entidade GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9].*' "
         "THEN substr(e.entidade, 17, 4) END AS justica_tr, "
-        "CASE WHEN e.entidade GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9].*' "
-        "THEN CAST(substr(e.entidade, 12, 4) AS INTEGER) END AS ano, "
         f"{campo('classe')} AS classe, "
         f"json_extract({FICHA}, '$.campos.assuntos.valor[0]') AS assunto, "
         f"{campo('orgao_julgador')} AS orgao_julgador, {campo('grau')} AS grau, "

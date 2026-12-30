@@ -1490,6 +1490,9 @@
           "sistema": "tjse-1g-eproc"
         },
         {
+          "sistema": "tjse-2g-eproc"
+        },
+        {
           "sistema": "tjse-1g-portal"
         },
         {
@@ -1786,6 +1789,9 @@
       },
       "tjse-1g-portal": {
         "login": "https://www.tjse.jus.br/portal/"
+      },
+      "tjse-2g-eproc": {
+        "login": "https://eproc2g.tjse.jus.br/eproc/"
       },
       "tjse-2g-portal": {
         "login": "https://www.tjse.jus.br/portal/"

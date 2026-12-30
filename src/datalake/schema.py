@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import (
@@ -25,6 +26,7 @@ from sqlalchemy import (
     text,
 )
 
+from . import numero
 from .compactado import JSONCompacto
 
 metadata = MetaData()
@@ -227,7 +229,39 @@ COM_SUGESTAO = "json_array_length(resumo, '$.sugestoes') > 0"
 COM_CONFLITO = "conflitos > 0"
 # O que as telas filtram dentro do resumo (D-222).
 AUDIENCIA = "json_extract(resumo, '$.audiencias[0].data')"  # a mais distante do processo
-TRIBUNAL = "upper(json_extract(resumo, '$.campos.tribunal'))"
+# O que o número diz sozinho (D-319): ``NNNNNNN-DD.AAAA.J.TR.OOOO``.
+_J_TR = "substr(entidade, 17, 4)"
+
+
+def _caso(valor: str, mapa: dict[str, str]) -> str:
+    return f"CASE {valor} {' '.join(f"WHEN '{k}' THEN '{v}'" for k, v in mapa.items())} END"
+
+
+def _do_numero(expressao: str) -> str:
+    """Só número de processo: entidade livre pode ter qualquer coisa nessas posições."""
+    numero_cnj = f"entidade GLOB '{'[0-9]' * 7}-*' AND length(entidade) = 25"
+    return f"CASE WHEN {numero_cnj} THEN {expressao} END"
+
+
+# A capa vale mais: o recurso no STJ guarda o número do tribunal de origem.
+TRIBUNAL = (
+    "coalesce(upper(json_extract(resumo, '$.campos.tribunal')), "
+    f"{_do_numero(_caso(_J_TR, numero.TRIBUNAIS))})"
+)
+UF = _do_numero(
+    f"CASE WHEN {_J_TR} GLOB '4.0[1-5]' THEN {_caso('substr(entidade, 22, 2)', numero.SECOES)} "
+    f"ELSE {_caso(_J_TR, numero.UFS_DO_TRIBUNAL)} END"
+)
+ANO = _do_numero("CAST(substr(entidade, 12, 4) AS INTEGER)")
+NASCEU_EM = _do_numero(
+    f"CASE WHEN {_J_TR} IN ({', '.join(f"'{x}'" for x in sorted(numero.SUPERIORES))}) THEN 3 "
+    "WHEN substr(entidade, 22, 4) = '0000' OR substr(entidade, 22, 1) = '9' THEN 2 ELSE 1 END"
+)
+# Nada além do número: nem parte, nem capa (o tribunal o número já diz), nem andamento (D-320).
+SO_NUMERO = (
+    "(json_remove(json_extract(resumo, '$.campos'), '$.numero', '$.tribunal') = '{}'"
+    " AND json_array_length(resumo, '$.partes') = 0 AND ultimo_evento IS NULL)"
+)
 # Terminou e saiu da mesa: baixado em definitivo, e ninguém desarquivou. Só a baixa não basta: a
 # do tribunal devolve o processo à origem, e o arquivamento provisório volta a andar (D-291).
 ARQUIVADO = (
@@ -242,6 +276,8 @@ Index(
     sqlite_where=text(f"{AUDIENCIA} IS NOT NULL"),
 )
 Index("ix_entidades_tribunal", text(TRIBUNAL), entidades.c.entidade)
+Index("ix_entidades_uf", text(UF), entidades.c.entidade)
+Index("ix_entidades_so_numero", entidades.c.entidade, sqlite_where=text(SO_NUMERO))
 # Pôr em ordem de novidade os achados de uma busca sem abrir a linha de cada um.
 Index("ix_entidades_novidade", entidades.c.entidade, entidades.c.ultimo_evento)
 Index("ix_entidades_incompletas", entidades.c.entidade, sqlite_where=text(FONTE_INCOMPLETA))
@@ -249,16 +285,24 @@ Index("ix_entidades_parciais", entidades.c.entidade, sqlite_where=text(CAPTURA_P
 Index("ix_entidades_sugestoes", entidades.c.entidade, sqlite_where=text(COM_SUGESTAO))
 
 
+_COLUNA = re.compile(r"\b(resumo|entidade|ultimo_evento)\b")
+
+
+def de_entidades(expressao: str, tabela: str = "entidades") -> str:
+    """A mesma expressão com o nome da tabela, para a consulta que junta outra."""
+    return _COLUNA.sub(rf"{tabela}.\1", expressao)
+
+
 def so_os(condicao: str) -> TextClause:
     """A condição do índice parcial na consulta. Vai como texto, sem parâmetro: é assim que o
     SQLite reconhece que o índice serve."""
-    return text(condicao.replace("(resumo", "(entidades.resumo"))
+    return text(de_entidades(condicao))
 
 
 def indexado(expressao: str) -> ColumnClause[Any]:
     """A expressão de um índice, para comparar na consulta. ``func.json_extract`` mandaria o
     caminho como parâmetro, e o SQLite leria a tabela inteira sem usar o índice (D-222)."""
-    return literal_column(expressao.replace("(resumo", "(entidades.resumo"))
+    return literal_column(de_entidades(expressao))
 
 
 # Etiquetas por entidade: agrupamento livre (campanha, cliente, carteira), em bloco pela API/UI

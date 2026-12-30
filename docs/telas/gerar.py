@@ -103,6 +103,9 @@ def semear(api: Api) -> None:
     }
     chave = f"jusbr:{divergente['numero_processo']}:captura"
     api("POST", "/v1/brutos", "robo", {"chave": chave, "conteudo": divergente})
+    # Só o número, vindo de uma lista; a origem 0000 é a do tribunal.
+    so_numero = [{"numero": _cnj("0800004", "2024.8.20.0000")}]
+    api("POST", "/v1/descobertas:lote", "robo", {"itens": so_numero})
     for _ in range(60):  # o worker classifica em segundo plano
         if api("GET", "/v1/resumo", "curador")["na_fila"] == 0:
             break
@@ -184,7 +187,7 @@ def enganar_e_desfazer(pagina: Any, aba: Any, ditas: list[str]) -> None:
     ditas.clear()
     pagina.click("#aplicar")
     pagina.wait_for_timeout(1500)
-    assert "b passa a ver 5 processo(s) por cliente_b" in ditas[-1], ditas
+    assert "b passa a ver 6 processo(s) por cliente_b" in ditas[-1], ditas
     desfazer()
     aba("base")
     pagina.fill("#novaEtiqueta", "cliente_b")
@@ -269,6 +272,25 @@ def filtrar_pela_inicial(pagina: Any) -> None:
         pagina.wait_for_timeout(300)
         assert bool(pagina.locator("#lista tr.linha").count()) is tem, situacao
     pagina.select_option("#inicial", "")
+    # Abrir os filtros conta quantos há em cada escolha, e o zerado também aparece (D-319, D-320).
+    pagina.wait_for_function("document.querySelector('#nSoNumero').textContent !== '–'")
+    for campo in ("fonte", "tribunal", "uf", "ano", "nasceu_em"):
+        escolha = pagina.locator(f"#{campo} option").last.get_attribute("value")
+        with pagina.expect_response(lambda r, c=campo: f"{c}=" in r.url):
+            pagina.select_option(f"#{campo}", escolha)
+        pagina.wait_for_timeout(300)
+        assert pagina.locator("#lista tr.linha").count(), (campo, escolha)
+        pagina.select_option(f"#{campo}", "")
+    quantos = int(pagina.inner_text("#nSoNumero"))
+    pagina.check("#soNumero")
+    pagina.wait_for_timeout(500)
+    assert quantos and pagina.locator("#lista tr.linha").count() == quantos
+    if not pagina.locator("#pedirFiltro").is_visible():
+        pagina.click("#emLote summary")
+    with pagina.expect_response(lambda r: r.url.endswith("/v1/pedidos:lote")):
+        pagina.click("#pedirFiltro")
+    pagina.wait_for_timeout(800)
+    pagina.uncheck("#soNumero")
     pagina.wait_for_timeout(300)
 
 

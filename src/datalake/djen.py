@@ -11,35 +11,12 @@ import re
 from datetime import date
 from typing import Any
 
-from .chaves import CNJ_FORMATADO, normalizar_entidade
+from .chaves import normalizar_entidade
 from .entender import dia
+from .numero import tribunal as tribunal_do_numero
 
-# A ordem dos estados no número único (Res. CNJ 65/2008).
-_ESTADOS = (
-    *("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA"),
-    *("PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SE", "SP", "TO"),
-)
-_SEDES = {"1.00": "STF", "3.00": "STJ", "5.00": "TST", "6.00": "TSE", "7.00": "STM"}
-_SEDES |= {"4.90": "CJF", "5.90": "CSJT"}
-_REGIONAIS = {"4": "TRF", "5": "TRT"}
-_ESTADUAIS = {"6": "TRE-", "8": "TJ", "9": "TJM"}
 _POLOS = {"ativo": "A", "passivo": "P", "a": "A", "p": "P"}
 _OAB = re.compile(r"^([A-Z]{2})[\s/-]*(\d[\d.]*-?[A-Z]?)$|^(\d[\d.]*-?[A-Z]?)[\s/-]*([A-Z]{2})$")
-
-
-def tribunal_do_numero(numero: str) -> str | None:
-    """A sigla que o próprio número diz: ``8.20`` é o TJRN, ``4.05`` é o TRF5."""
-    if not CNJ_FORMATADO.fullmatch(numero):
-        return None
-    ramo, regiao = numero.split(".")[2], int(numero.split(".")[3])
-    if sede := _SEDES.get(f"{ramo}.{regiao:02}"):
-        return sede
-    if ramo in _REGIONAIS and 0 < regiao < 90:
-        return f"{_REGIONAIS[ramo]}{regiao}"
-    if ramo in _ESTADUAIS and 1 <= regiao <= len(_ESTADOS):
-        uf = _ESTADOS[regiao - 1]
-        return "TJDFT" if (ramo, uf) == ("8", "DF") else _ESTADUAIS[ramo] + uf
-    return None
 
 
 def numero_de(item: dict[str, Any]) -> str:

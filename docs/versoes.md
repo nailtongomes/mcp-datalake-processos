@@ -2,6 +2,46 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.60.0 • O que o número já diz
+
+Decisões: D-319 a D-323.
+
+### Filtros
+
+- **Por fonte, tribunal, UF, ano e onde nasceu,** com a quantidade ao lado, no painel, na API e no MCP. O processo zerado também entra: tudo isso sai do número.
+- **“Nasceu em” 1ª, 2ª ou tribunal superior.** O final `0000` conta. É diferente de onde ele tramita hoje.
+- **Só o número:** acha os processos em que não há mais nada.
+- **A fonte aceita a família:** `pje` acha todos os PJe.
+- **Pedir captura do filtro:** do que está na tela, dizendo antes quantos são.
+
+### Captura
+
+- **O que nasceu no tribunal é procurado primeiro no 2º grau.** Antes ia ao sistema da 1ª instância, onde não está.
+- A ficha mostra o endereço do sistema. O eproc do 2º grau de Sergipe entrou no catálogo.
+
+### No seu computador e nos seus servidores
+
+- **A análise da lista pelo número** está no programa: `datalake.py numeros lista.csv`, ou no Jupyter, sem consultar o serviço.
+- **O job de coleta roda no shutup-and-run,** sem instalar nada. A IA recebe o pedido pronto do MCP. O exemplo está em [examples/coleta](../examples/coleta/README.md).
+- Quem já ligou uma pasta roda `ligar` de novo para receber o programa novo.
+
+### Muda para o cliente
+
+- A ficha simples ganha `pelo_numero`, e a lista, `uf` e `nasceu_em`.
+- No corpo de `POST /v1/etiquetas:filtro` e dos outros pedidos por filtro, nome que não existe responde 422. Antes era ignorado.
+
+### Atualização
+
+**Banco:** muda, até a 0042. Entram dois índices, e um é refeito; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.59.0 • Quem atua, e coletores que melhoram
 
 Decisões: D-313 a D-318.

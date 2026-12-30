@@ -261,8 +261,15 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     if nota.get("etiquetas"):
         cabeca.append(f"Etiquetas: {', '.join(nota['etiquetas'])}.")
     linhas.append("> " + " ".join(cabeca))
+    diz = nota.get("pelo_numero") or {"sistemas": []}
+    links = [f"[{s['sistema']}]({s['link']})" for s in diz["sistemas"][:2]]
     if onde := c.get("tramitacao"):
-        linhas.append(f"> **Tramita hoje:** {tramitacao.em_palavras(onde)}.")
+        link = f": {diz['sistemas'][0]['link']}" if links else ""
+        linhas.append(f"> **Tramita hoje:** {tramitacao.em_palavras(onde)}{link}.")
+    elif "tribunal" in diz:  # sem captura, é tudo o que se sabe (D-319)
+        ditos = (diz["tribunal"], diz["uf"], diz["ano"], f"nasceu em: {diz['nasceu_em']}")
+        procure = f". Procure em {' ou '.join(links)}" if links else ""
+        linhas.append(f"> **Pelo número:** {', '.join(str(x) for x in ditos if x)}{procure}.")
     if confianca := nota.get("confianca"):
         linhas.append(_confianca(confianca))
     if falta := nota.get("falta"):

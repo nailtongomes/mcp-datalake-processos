@@ -13,6 +13,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, event, func, select, text
 
+from datalake import schema
 from datalake.config import Settings
 from datalake.db import (
     alembic_config,
@@ -53,6 +54,31 @@ def test_schema_matches_migrations(settings: Settings) -> None:
     finally:
         engine.dispose()
     assert diff == []
+
+
+def test_expressao_do_indice_e_a_da_consulta(settings: Settings) -> None:
+    """O comparador do Alembic não olha a expressão. Se ela mudar só no código, o SQLite deixa de
+    usar o índice, ou pior: lê o valor antigo (D-319)."""
+    migrate(settings)
+    engine = make_sync_engine(settings)
+    try:
+        with engine.connect() as conn:
+            no_banco = dict(
+                conn.exec_driver_sql(
+                    "SELECT name, sql FROM sqlite_master WHERE type = 'index'"
+                ).all()
+            )
+    finally:
+        engine.dispose()
+    esperadas = {
+        "ix_entidades_tribunal": schema.TRIBUNAL,
+        "ix_entidades_uf": schema.UF,
+        "ix_entidades_so_numero": schema.SO_NUMERO,
+        "ix_entidades_audiencia": schema.AUDIENCIA,
+        "ix_entidades_sugestoes": schema.COM_SUGESTAO,
+    }
+    for nome, expressao in esperadas.items():
+        assert expressao in no_banco[nome], nome
 
 
 def test_migrate_idempotente(settings: Settings) -> None:

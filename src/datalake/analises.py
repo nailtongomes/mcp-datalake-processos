@@ -28,7 +28,7 @@ from sqlalchemy import Select, and_, case, func, insert, literal, or_, select, t
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
-from . import entender, faltas, inicial, volta
+from . import entender, faltas, inicial, numero, volta
 from .acentos import sem_acento
 from .biblioteca import Biblioteca
 from .chaves import (
@@ -54,9 +54,13 @@ from .leitura import ultimas_capturas
 from .magistrados import SENTENCA
 from .pessoas import POLOS, advogados_do_polo, entidades_com
 from .schema import (
+    ANO,
     CAPTURA_PARCIAL,
     COM_CONFLITO,
+    NASCEU_EM,
+    SO_NUMERO,
     TRIBUNAL,
+    UF,
     entidades,
     etiquetas,
     indexado,
@@ -95,18 +99,22 @@ class Filtro:
     etiqueta: str | None = None
     sem_etiqueta: bool = False
     conflitos: bool = False
-    fonte: str | None = None
+    fonte: str | None = None  # nome ou pedaço dele: pje; "a;b" as duas, "!c" sem esta (D-321)
     novidades_desde: str | None = None  # andamento/publicação com data >= (AAAA-MM-DD)
     alterado_desde: str | None = None  # consolidado mudou de conteúdo a partir de
     tem: list[str] = field(default_factory=list)  # indicadores presentes
     # D-56/D-57: ficha mínima (só descoberta) e pessoa por chave forte
     minima: bool = False
+    so_numero: bool = False  # nada além do número do processo (D-320)
     apenas_parciais: bool = False  # a última captura avisou que faltam páginas (D-109)
     documento: str | None = None  # CPF ou CNPJ (com ou sem máscara)
     oab: str | None = None  # RN12345, 12.345/RN
     polo: str | None = None  # ativo | passivo | outros, junto com documento ou oab
     # D-70: recortes que robô e agente pediam (sobre o resumo materializado)
-    tribunal: str | None = None  # TJRN, TRF5 (campo da capa)
+    tribunal: str | None = None  # TJRN, TRF5: o da capa; sem ela, o do número (D-319)
+    uf: str | None = None  # do número
+    ano: int | None = None  # do número
+    nasceu_em: int | None = None  # 1, 2 ou 3 (tribunal superior), do número
     classe: str | None = None  # trecho da classe, sem diferença de maiúsculas
     fase: str | None = None  # Conhecimento, Recursal... (D-147)
     distribuido_desde: str | None = None  # AAAA-MM-DD
@@ -125,6 +133,8 @@ class Filtro:
             self.q = None
         if self.tribunal:
             self.tribunal = entender.tribunal(self.tribunal)
+        if self.uf:
+            self.uf = entender.estado(self.uf)
         for nome in _DATAS:
             setattr(self, nome, entender.dia(getattr(self, nome)))
 
@@ -191,10 +201,11 @@ class Filtro:
         # não varre a base inteira na ordem do CNJ (300 mil processos: 600 ms -> 0 ms).
         if self.conflitos:
             consulta = consulta.where(so_os(COM_CONFLITO))
-        if self.fonte:
-            consulta = consulta.where(
-                func.instr(func.json(entidades.c.fontes), f'"{self.fonte}"') > 0
-            )
+        for termo in separar_etiquetas(self.fonte):
+            # Pedaço inteiro do nome: "pje" acha tjrn-pje-1g, e não um "pjecor".
+            trocadas = func.replace(func.json(entidades.c.fontes), '"', "-")
+            achada = func.instr(trocadas, f"-{termo.lstrip('!').strip().lower()}-")
+            consulta = consulta.where(achada == 0 if termo.startswith("!") else achada > 0)
         if self.novidades_desde:
             consulta = consulta.where(
                 entidades.c.entidade.in_(
@@ -223,6 +234,8 @@ class Filtro:
             consulta = consulta.where(
                 func.json(entidades.c.fontes) == json.dumps([FONTE_DESCOBERTA])
             )
+        if self.so_numero:
+            consulta = consulta.where(so_os(SO_NUMERO))
         if self.apenas_parciais:
             consulta = consulta.where(so_os(CAPTURA_PARCIAL))
         for chave in self.chaves_pessoa():
@@ -247,6 +260,17 @@ class Filtro:
 
         if self.tribunal:
             consulta = consulta.where(indexado(TRIBUNAL) == self.tribunal)
+        if self.uf:
+            # O TRT que atende dois estados aparece nos dois.
+            valores = [v for v in numero.VALORES_DE_UF if self.uf in v.split(" ou ")]
+            estado = indexado(UF)
+            consulta = consulta.where(
+                estado == valores[0] if len(valores) == 1 else estado.in_(valores)
+            )
+        if self.ano is not None:
+            consulta = consulta.where(indexado(ANO) == self.ano)
+        if self.nasceu_em is not None:
+            consulta = consulta.where(indexado(NASCEU_EM) == self.nasceu_em)
         if self.classe:
             consulta = consulta.where(
                 func.instr(func.lower(campo("classe")), self.classe.lower()) > 0
@@ -482,10 +506,16 @@ _FIXAS = (
     "ultimo_marco_data",
     "sistema",  # onde tramita hoje (D-274)
     "instancia",
+    "tribunal",  # da capa; sem ela, do número (D-319)
+    "uf",  # daqui a "nasceu_em", só do número
+    "ano",
+    "nasceu_em",
+    "so_numero",  # sim ou não (D-320)
     "inicial",  # onde está a petição inicial (D-285)
     "inicial_truncada",
     "conflitos",
     "fontes",
+    "fonte",  # ao contar, cada fonte do processo (D-321)
     "etiquetas",
     "etiqueta",  # ao contar, cada etiqueta do processo (D-126)
     "advogado_ativo",  # ao contar, cada advogado do autor (D-315)
@@ -498,6 +528,9 @@ _CAMPOS_PADRAO = (
     "valor_causa",
     "data_distribuicao",
 )
+
+
+_DO_NUMERO = {"tribunal": TRIBUNAL, "uf": UF, "ano": ANO, "nasceu_em": NASCEU_EM}
 
 
 class Colunas:
@@ -592,6 +625,7 @@ class Colunas:
         ultimos = res.get("ultimos", {})
         marco = res.get("ultimo_marco") or {}
         evento = max((u.get("data") or "" for u in ultimos.values()), default="") or None
+        do_numero = numero.analisar(entidade)
         saida: dict[str, Any] = {}
         for nome in self.nomes:
             if nome == "entidade":
@@ -625,7 +659,11 @@ class Colunas:
                 v = (res.get("inicial") or {}).get("truncado")
             elif nome == "conflitos":
                 v = "; ".join(res.get("conflitos", []))
-            elif nome == "fontes":
+            elif nome == "so_numero":
+                v = not ({*campos} - {"tribunal"} or partes or evento)
+            elif nome in _DO_NUMERO:
+                v = campos.get(nome) or do_numero[nome]
+            elif nome in ("fontes", "fonte"):
                 v = "; ".join(res.get("fontes", []))
             elif nome in ("etiquetas", "etiqueta"):
                 v = "; ".join(rotulos)
@@ -764,6 +802,9 @@ def csv_linhas(itens: list[dict[str, Any]], nomes: list[str], separador: str) ->
     return buf.getvalue()
 
 
+_FONTES = func.json_each(func.json(entidades.c.fontes)).table_valued("value", name="cada_fonte")
+
+
 def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
     """A coluna como expressão SQL sobre o ``resumo``, quando ela é um valor guardado direto.
 
@@ -774,6 +815,12 @@ def _expr_contagem(nome: str, colunas: Colunas) -> ColumnElement[Any] | None:
         return literal("")
     if nome == "etiqueta":
         return etiquetas.c.etiqueta
+    if nome == "fonte":
+        return _FONTES.c.value
+    if nome == "so_numero":
+        return case((so_os(SO_NUMERO), 1), else_=0)
+    if nome in _DO_NUMERO:
+        return indexado(_DO_NUMERO[nome])
     if nome in colunas.indicadores:
         if nome in colunas.booleanos:
             return case(
@@ -822,13 +869,14 @@ async def contar_sql(
     numerico = func.json_type(entidades.c.resumo, caminho).in_(("integer", "real"))
     valor = case((numerico, func.json_extract(entidades.c.resumo, caminho)), else_=None)
     rotulos = [e.label(f"g{i}") for i, e in enumerate(exprs) if e is not None]
+    de: Any = entidades
+    if por_etiqueta:
+        de = de.outerjoin(etiquetas, etiquetas.c.entidade == entidades.c.entidade)
+    if "fonte" in por:
+        de = de.outerjoin(_FONTES, literal(True))
     consulta = filtro.aplicar(
         select(*rotulos, func.count().label("n"), func.sum(valor).label("v"), func.count(valor))
-        .select_from(
-            entidades.outerjoin(etiquetas, etiquetas.c.entidade == entidades.c.entidade)
-            if por_etiqueta
-            else entidades
-        )
+        .select_from(de)
         .group_by(*rotulos),
         cliente,
         inteiras,
@@ -843,7 +891,7 @@ async def contar_sql(
     for linha in linhas_sql:
         valores = []
         for nome, v in zip(por, linha[: len(por)], strict=True):
-            if nome in colunas.booleanos:
+            if nome in colunas.booleanos or nome == "so_numero":
                 v = bool(v)
             valores.append(_celula(v, ","))
         chave = tuple(valores)
@@ -855,7 +903,7 @@ async def contar_sql(
     return [grupos[k] for k in ordem]
 
 
-_VARIOS = ("etiqueta", "advogado_ativo")
+_VARIOS = ("etiqueta", "advogado_ativo", "fonte")
 
 
 def contar(itens: Iterable[dict[str, Any]], por: list[str]) -> list[dict[str, Any]]:

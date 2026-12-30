@@ -29,7 +29,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Ficha
 
-- A ficha diz em que sistema e instância o processo tramita hoje, com a certeza e o motivo; a vara e a fila seguem isso (D-274).
+- A ficha diz em que sistema e instância o processo tramita hoje, com a certeza e o motivo; a vara e a fila seguem isso. O número diz tribunal, UF, ano e onde ele nasceu, que é outra coisa (D-274, D-319).
 - Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22).
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
@@ -71,7 +71,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Pedidos e captura
 
-- O pedido mora no banco, vai ao sistema certo e a captura o encerra (D-31, D-35).
+- O pedido mora no banco, vai ao sistema certo e a captura o encerra. O que nasceu no tribunal começa pelo 2º grau (D-31, D-35, D-322).
 - Na API, uma chamada lê e pede (`POST /v1/processos`). No MCP, ler não pede (D-115, D-143).
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
@@ -80,7 +80,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
-- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente (D-131, D-134, D-186, D-206, D-207, D-267, D-318).
+- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente e com ou sem o uv; quem dispara é o dono, não o serviço (D-131, D-134, D-186, D-206, D-207, D-267, D-318, D-323).
 - Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
 
 ## Contribuição de software
@@ -119,7 +119,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Ficha em Markdown, simples, síntese ou completa. O formato do cliente nasce de um exemplo preenchido (D-25, D-105, D-137, D-165).
 - 200 só com dado; o 404 diz o que há a fazer (D-67). A ficha responde `ETag` (D-112).
 - Análise em massa lê o resumo, e exporta em tabela, linhas ou fichas (D-28, D-30, D-34, D-60).
-- Filtros iguais em toda parte; o que não existe é erro, também para a equipe. Processo com duas etiquetas conta em cada uma (D-70, D-126, D-285).
+- Filtros iguais em toda parte; o que não existe é erro, também para a equipe. Processo com duas etiquetas conta em cada uma. A fonte aceita a família. O filtro também serve para pedir captura, nunca vazio (D-70, D-126, D-285, D-320, D-321).
 - Retrato da pessoa: números da base por polo, tribunal e desfecho. Busca de palavras nos textos, no próprio SQLite (D-59, D-158).
 - Do PDF, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
 - A planilha do trabalho leva o link da cópia integral e da inicial. Acesso e prazo são do armazenamento (D-266).

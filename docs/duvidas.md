@@ -86,6 +86,19 @@ abaixo.
 uv run .datalake/datalake.py capturar
 ```
 
+**Quais processos só têm o número?** Em **Processos › Mais filtros**, marque **só o número**. Junte fonte, tribunal, UF, ano ou onde nasceu: ao lado de cada
+escolha está a quantidade. Para capturar, abra **Etiquetar, pedir captura…** e clique em **Pedir captura do filtro**: ele diz quantos são antes de pedir.
+
+**“Nasceu em 2ª instância” quer dizer que ele está lá?** Não: quer dizer que começou lá, e é o número que diz. Onde ele está hoje é **Tramita hoje**.
+
+**Tenho uma lista de números e quero saber o tribunal, a UF e o ano.** Não precisa enviar nada. Na pasta ligada:
+
+```bash
+uv run .datalake/datalake.py numeros lista.csv > analise.csv
+```
+
+`--contar tribunal`, `--uf RN` e `--tribunal TJRN` também funcionam. No Jupyter, com `.datalake` no `sys.path`: `from numero import analisar_dataframe`.
+
 **O texto da petição veio com o campo `atencao`.** Há ali uma frase que parece recado para uma IA. É raro, e pode não ser nada: leia o trecho. O serviço
 não apaga nem bloqueia.
 

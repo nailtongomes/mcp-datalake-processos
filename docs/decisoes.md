@@ -3527,3 +3527,44 @@ Completa D-134.
 **Medido ao atualizar.** Esta versão muda regras, então refaz as fichas em segundo plano (D-298). Lado a lado, refazendo as mesmas 600, a 0.58.0 entrega umas 59 fichas por segundo a um leitor
 e esta, umas 53; a etapa leva 12 segundos, e não 11. Terminada, a leitura é a de antes. A prova `velocidade` passou a medir as duas situações: antes comparava
 uma versão refazendo com a outra parada.
+
+## O que o número diz, filtros e job sem instalação (0.60.0)
+
+**D-319. O número do processo diz tribunal, UF, ano e onde o processo nasceu, mesmo sem ficha.**
+Completa D-70.
+
+- Todo processo entra nos filtros e nas contagens, também o zerado. No tribunal, a capa vale mais, quando existe.
+- “Nasceu em”: origem `0000`, ou começada por 9, é a 2ª instância; STF, CNJ, STJ, TST, TSE e STM, tribunal superior; o resto, a 1ª.
+- “Nasceu em” e “tramita hoje” são coisas diferentes, e a ficha não troca uma pela outra. O número não muda quando o processo sobe.
+- O que o número não diz fica vazio, ou é dito como dúvida: o TRT de dois estados sai “AM ou RR” e aparece no filtro dos dois.
+- A conta é feita na leitura, e não gravada: nenhuma ficha precisou ser refeita. O SQL e o Python são conferidos um contra o outro num teste.
+- `numero.py` é o mesmo no serviço e na máquina de quem trabalha: `datalake.py numeros lista.csv`, ou importado no Jupyter. Não consulta o servidor.
+
+**D-320. `so_numero` acha o processo sem nada além do número, e o filtro serve para pedir a captura.**
+
+- É menos que `minima`, que é o que só veio de uma busca e pode ter classe e partes.
+- `POST /v1/pedidos:lote` aceita `filtro`. Vai sozinho, e filtro vazio é recusado: seria a base inteira. `simular` diz antes quantos são.
+- Até 5 mil processos por chamada; `restam` diz se há mais. Quem já está na fila não entra de novo.
+- Filtro com nome errado é recusado. Antes, no corpo de uma gravação, ele era ignorado, e a ação valia para mais processos do que a pessoa queria.
+- Processo achado por lista continua não sendo enriquecido sozinho (D-114): alguém pede.
+- **Medido com 100 mil processos (D-237).** Achar 9 zerados: de 431 ms para 1 ms. Achar 9 de uma UF rara: de 85 ms para 2 ms. Os dois índices somam 4,4 MB em 390, e gravar mil fichas
+  leva de 10 a 15 ms a mais. As cinco contagens dos filtros levam de 0,4 a 1,5 segundo cada, e só rodam quando alguém abre **Mais filtros**.
+
+**D-321. A fonte se filtra pelo nome inteiro ou pela família.**
+
+- `pje` acha todos os PJe; `tjrn-1g-pje`, só aquele. Um pedaço de palavra não vale. `;` pede as duas no mesmo processo, e `!` pede que não tenha.
+
+**D-322. O que nasceu no tribunal é procurado primeiro no 2º grau.**
+Completa D-31 e D-274, que continua: havendo ficha, vale onde ele tramita hoje.
+
+- Sem ficha, o de origem `0000` ia ao sistema da 1ª instância, onde não está. O outro sistema continua na fila.
+- Na Justiça Federal, sistema de outro estado do mesmo tribunal vai para o fim.
+- A ficha e o MCP mostram o endereço do sistema. O catálogo ganhou o eproc do 2º grau de Sergipe.
+
+**D-323. O job roda num servidor que não tem o uv, e o MCP entrega o pedido pronto.**
+Completa D-318. O caso é o [shutup-and-run](https://github.com/nailtongomes/shutup-and-run).
+
+- Sem o uv, vale o Python que está rodando, se já tem as bibliotecas do coletor. Se falta alguma, o programa diz qual e para.
+- Sem argumento, faz o que o ambiente diz: com `DATALAKE_FONTES`, `DATALAKE_PROCESSOS` ou `DATALAKE_ETIQUETA`, é `consultar`.
+- `coletores(nome=…)` traz o corpo do pedido, com o lugar dos segredos em branco. A IA lê o coletor aqui e manda rodar lá.
+- **O Datalake não chama o shutup-and-run nem guarda a chave dele.** Continua sem executar nada (D-121), e uma falha daqui não vira código rodando no servidor de outro serviço.

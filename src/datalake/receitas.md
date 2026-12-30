@@ -112,6 +112,8 @@ curl -X POST $URL/v1/descobertas:lote -H "$AUTH" -H 'Content-Type: application/j
 - Cada número vira a **ficha mínima** (D-56); o que já existe na base só ganha a etiqueta.
 - A resposta traz `recusados` (CNJ inválido) — devolva ao cliente.
 - O que ainda não tem captura: `GET /v1/entidades?etiqueta=arquivamento_2026_12&minima=true`.
+- Só o número, sem mais nada: `so_numero=true`, com `uf`, `tribunal`, `ano`, `nasceu_em` ou `fonte` para recortar. Para pedir a captura deles:
+  `POST /v1/pedidos:lote` com `{"filtro": {"so_numero": true, "uf": "RN"}, "simular": true}`; confira o total e repita sem `simular`.
 - Mandar os robôs buscar: `POST /v1/pedidos:lote` com
   `{"etiqueta": "arquivamento_2026_12", "peca": "capa", "se_mais_velho_que_dias": 30}`.
 - Alternativa que já diz o que está atual, velho ou nunca capturado: `POST /v1/listas` com
@@ -588,6 +590,8 @@ uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
 ```
 
    Formato que nenhum parser conhece fica em pendência (receita `formato-novo`).
+8. Num servidor em vez da sua máquina: `coletores(nome=...)` traz o pedido montado para o shutup-and-run (`run_script`). O token e as
+   credenciais quem põe é o dono (D-323).
 
 ## `capturar` — O que falta capturar, com o comando pronto
 

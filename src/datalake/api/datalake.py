@@ -57,17 +57,19 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 try:
+    from .. import numero
     from . import captura, parsers, trabalho
 except ImportError:  # na pasta de quem usa, ficam lado a lado
     with contextlib.suppress(ImportError):
         import captura  # type: ignore[import-not-found,no-redef]
+        import numero  # type: ignore[import-not-found,no-redef]
         import parsers  # type: ignore[import-not-found,no-redef]
         import trabalho  # type: ignore[import-not-found,no-redef]
 
 SERVICO = ""  # o serviço de onde este arquivo foi baixado
 CASA = Path(".datalake")
 ENVIADOS = CASA / "enviados.jsonl"
-PROGRAMAS = ("datalake.py", "captura.py", "parsers.py", "trabalho.py")
+PROGRAMAS = ("datalake.py", "captura.py", "parsers.py", "trabalho.py", "numero.py")
 USO = "uv run .datalake/datalake.py"
 
 PAGINAS = {".html", ".htm"}
@@ -1712,13 +1714,15 @@ OUTROS = {  # dos programas ao lado; ``--help`` depois do nome mostra o resto
     "coletar": "uma consulta: coletar djen --oab RN1234",
     "consultar": "cada processo em cada fonte escolhida: serve para um job",
     "trabalho": "a lista e as perguntas de um cliente, até a planilha",
+    "numeros": "tribunal, UF, ano e origem de uma lista, só pelo número do processo",
     "parsers": "ler, comparar e melhorar parser sem gravar nada",
 }
 
 
 def _outro(acao: str, argv: list[str], http: httpx.Client | None) -> int:
     os.environ.update(_acesso())
-    modulo: ModuleType = {"trabalho": trabalho, "parsers": parsers}.get(acao, captura)
+    modulos = {"trabalho": trabalho, "parsers": parsers, "numeros": numero}
+    modulo: ModuleType = modulos.get(acao, captura)
     if modulo is captura:
         argv = [acao, *argv]
     sys.argv[0] = "datalake.py" if modulo is captura else f"datalake.py {acao}"  # o do --help

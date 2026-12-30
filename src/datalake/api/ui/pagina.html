@@ -87,6 +87,12 @@ __ESTILO__
         <label title="publicações, andamentos e petições; &quot;entre aspas&quot; é a expressão exata"><input type="checkbox" id="nosTextos"> procurar dentro dos textos</label>
       </div>
       <details class="recolhido" id="maisFiltros"><summary>Mais filtros</summary><div class="filtros">
+        <label><input type="checkbox" id="soNumero"> só o número (<span id="nSoNumero">–</span>)</label>
+        <select id="fonte" title="de qual sistema veio"><option value="">qualquer fonte</option></select>
+        <select id="tribunal" title="o da capa; sem capa, o do número"><option value="">qualquer tribunal</option></select>
+        <select id="uf" title="estado, pelo número do processo"><option value="">qualquer UF</option></select>
+        <select id="ano" title="ano do número"><option value="">qualquer ano</option></select>
+        <select id="nasceu_em" title="instância de origem, pelo número"><option value="">nasceu em qualquer instância</option></select>
         <label><input type="checkbox" id="conflitos"> com conflito</label>
         <label class="so-admin"><input type="checkbox" id="semEtiqueta"> sem etiqueta</label>
         <select id="tem" title="só processos em que o indicador foi achado"><option value="">qualquer indicador</option></select>
@@ -95,7 +101,7 @@ __ESTILO__
         <select id="inicial" title="onde está a petição inicial"><option value="">petição inicial: qualquer</option><option value="texto">inicial: texto na base</option><option value="link">inicial: só o link</option><option value="listada">inicial: dá para pedir</option><option value="nao_localizada">inicial: não localizada</option></select>
         <label class="apagado">novidade desde <input type="date" id="novidades"></label>
       </div></details>
-      <details class="recolhido" id="emLote"><summary>Etiquetar, cadastrar relação, baixar CSV</summary>
+      <details class="recolhido" id="emLote"><summary>Etiquetar, pedir captura, cadastrar relação, baixar CSV</summary>
       <div class="bloco so-admin">
         <label><input type="checkbox" id="todos"> página</label>
         <span id="selecionadas" class="apagado">0 selecionadas</span>
@@ -106,6 +112,7 @@ __ESTILO__
         <input id="novaEtiqueta" placeholder="etiquetas (ex.: cliente_acme;novo_processo)" size="22">
         <button class="primario" id="aplicar">Etiquetar</button>
         <button id="remover">Remover etiqueta</button>
+        <button id="pedirFiltro" title="capa e andamentos de tudo o que o filtro mostra; o número aparece antes">Pedir captura do filtro</button>
         <button id="apagarEtiqueta" title="tira a etiqueta de todos os processos da base">Apagar etiqueta da base</button>
       </div>
       <div class="bloco">

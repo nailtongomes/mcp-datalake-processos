@@ -110,6 +110,7 @@ _SUPERIORES = {
     "tribunalsuperioreleitoral": "TSE",
     "superiortribunalmilitar": "STM",
 }
+_ELEITORAL = re.compile(r"(?:tribunalregionaleleitoral(?:d[oae])?|tre)(.+)")
 _REGIONAL = re.compile(r"(?:tribunalregional(federal|dotrabalho)|(trf|trt))(?:da)?0?(\d{1,2})a?")
 
 
@@ -120,11 +121,22 @@ def tribunal(texto: str) -> str:
         return _SUPERIORES[limpo]
     if m := _REGIONAL.fullmatch(limpo.removesuffix("regiao")):
         return ("TRF" if m[1] == "federal" or m[2] == "trf" else "TRT") + m[3]
+    if m := _ELEITORAL.fullmatch(limpo):
+        uf = _UF.get(m[1]) or m[1].upper()
+        return f"TRE-{uf}" if uf in UFS else texto.strip().upper()
     lugar = re.sub(r"^tribunaldejustica(?:d[oae])?(?:estado(?:d[oae])?)?|^tj", "", limpo)
     uf = _UF.get(lugar) or lugar.upper()
     if uf in UFS or uf == "DFT" or lugar.startswith("distritofederal"):
         return "TJDFT" if uf not in UFS or uf == "DF" else f"TJ{uf}"
     return texto.strip().upper()
+
+
+def estado(texto: str) -> str:
+    """``Rio Grande do Norte`` e ``rn`` -> ``RN``. O que não é estado é erro."""
+    limpo = comparavel(texto)
+    if (uf := _UF.get(limpo) or limpo.upper()) not in UFS:
+        raise ValueError(f"uf: {texto[:40]!r} não é um estado. Use a sigla: RN, SP, DF")
+    return uf
 
 
 def por_estado(texto: str) -> bool:

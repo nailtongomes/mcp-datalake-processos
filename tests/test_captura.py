@@ -348,6 +348,19 @@ def test_consultar_as_fontes_do_ambiente(
     assert len(mundo.rodou) == 5
 
 
+def test_o_job_so_com_variaveis_e_sem_o_uv(
+    mundo: Mundo,
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """O /api/run do shutup-and-run: nenhum argumento, nenhum uv, e o Python com o httpx (D-323)."""
+    sem_env.setattr(captura, "EXECUTOR", ["uv", "run", "--quiet", "--no-project"])
+    sem_env.setattr(captura.shutil, "which", lambda _nome: None)
+    sem_env.setenv("DATALAKE_FONTES", "empresa_x")
+    sem_env.setenv("DATALAKE_PROCESSOS", CNJ)
+    assert mundo.rodar() == 0
+    assert mundo.rodou == [CNJ] and mundo.ficha()
+
+
 def test_consultar_uma_etiqueta_ou_um_arquivo(
     mundo: Mundo,
     capsys: pytest.CaptureFixture[str],
