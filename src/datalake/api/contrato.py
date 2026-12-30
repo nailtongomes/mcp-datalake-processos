@@ -233,6 +233,7 @@ class Ligado(LigadoLido):
     classe: str | None = None
     orgao: str | None = None
     fase: str | None = None
+    situacao: str | None = Field(default=None, description="em andamento, suspenso ou arquivado")
     ultimo: dict[str, Any] | None = Field(default=None, description="data e texto do mais novo")
 
 
@@ -338,6 +339,42 @@ class PeloNumero(BaseModel):
     sistemas: list[SistemaDoTribunal] = Field(description="onde procurar, do mais provável")
 
 
+class Julgamento(BaseModel):
+    """Uma decisão que julgou algo. Os valores aceitos: ``tipos`` em /v1/analises/colunas."""
+
+    data: str
+    especie: str = Field(description="mérito, sem mérito, acordo, recurso, embargos de declaração")
+    resultado: str = Field(description="procedente, não provido... ou não informado")
+    fase: str | None = None
+    instancia: str | None = None
+
+
+class JulgamentoLido(Julgamento):
+    lista: str | None = Field(default=None, description="movimentos ou publicacoes")
+    evidencia: str | None = Field(default=None, description="o trecho que diz isso")
+
+
+class TrechoDoCaminho(BaseModel):
+    desde: str | None = Field(description="nula: só a capa diz, e não há andamento com a data")
+    fase: str
+    situacao: str | None = None
+    evidencia: str | None = None
+
+
+class ClasseDoCnj(BaseModel):
+    codigo: str
+    nome: str
+    grupo: str = Field(description="conhecimento, cumprimento, execucao, recurso...")
+
+
+class Classes(BaseModel):
+    atual: ClasseDoCnj | None = None
+    original: ClasseDoCnj | None = Field(default=None, description="a do começo do processo")
+    desatualizada: bool = Field(
+        default=False, description="a cobrança começou e o tribunal não trocou a classe"
+    )
+
+
 class FichaSimples(BaseModel):
     numero: str
     dados: dict[str, Any] = Field(description="classe, orgao_julgador, valor_causa, tribunal...")
@@ -350,6 +387,10 @@ class FichaSimples(BaseModel):
     inicial: PeticaoInicial | None = Field(
         default=None, description="se a petição inicial está na base, e como"
     )
+    resultado: str | None = Field(default=None, description="o de hoje, em palavras")
+    julgamentos: list[JulgamentoLido] = Field(default=[], description="do mais antigo ao mais novo")
+    caminho: list[TrechoDoCaminho] = Field(default=[], description="fases por que passou, com data")
+    classes: Classes | None = Field(default=None, description="pela tabela do CNJ")
     partes: list[Parte]
     magistrados: list[Magistrado] = Field(
         default=[], description="quem decide no processo, do que mais aparece ao que menos aparece"
@@ -420,6 +461,8 @@ class ProcessoListado(BaseModel):
     polos: list[str | None] = Field(description="o polo de cada parte, na mesma ordem")
     indicadores: list[Any]
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
+    situacao: str | None = Field(None, description="em andamento, suspenso ou arquivado")
+    resultado: str | None = Field(None, description="o de hoje, em palavras")
     tramitacao: str | None = Field(None, description="onde está hoje: eproc, 1º grau")
     uf: str | None = Field(None, description="estado, pelo número do processo")
     nasceu_em: int | None = Field(None, description="instância de origem; 3 = tribunal superior")
@@ -645,7 +688,12 @@ class UltimoFato(BaseModel):
 
 class SituacaoAtual(BaseModel):
     fase: str | None = None
-    desfecho: str | None = None
+    situacao: str | None = Field(default=None, description="em andamento, suspenso ou arquivado")
+    resultado: str | None = Field(default=None, description="o de hoje, em palavras")
+    desfecho: str | None = Field(default=None, description="o da última sentença")
+    sentenca_revista: str | None = Field(
+        default=None, description="o que o recurso fez com ela: mantida, reformada, anulada"
+    )
     sistema: str | None = None
     instancia: str | None = None
     certeza: Literal["confirmada", "provavel"] | None = None
@@ -694,6 +742,8 @@ class FichaObjetiva(BaseModel):
     numero: str
     tribunal: str | None = None
     classe: str | None = None
+    classe_original: str | None = Field(default=None, description="a do começo, pela tabela do CNJ")
+    classe_desatualizada: bool | None = None
     orgao_julgador: str | None = None
     comarca: str | None = None
     magistrado: str | None = Field(default=None, description="quem mais decide no processo")
@@ -701,6 +751,7 @@ class FichaObjetiva(BaseModel):
     distribuido_em: str | None = None
     situacao: SituacaoAtual
     a_seguir: ASeguir
+    julgamentos: list[Julgamento] = Field(description="até 6, do mais novo para o mais antigo")
     historico: list[Fato] = Field(description="até 12, do mais novo para o mais antigo")
     indicadores: dict[str, IndicadorDaFicha]
     partes: list[Parte] = Field(description="as 10 primeiras; quantas são está em totais")

@@ -310,6 +310,8 @@ class FiltroIn(BaseModel):
     nasceu_em: Literal[1, 2, 3] | None = None
     classe: str | None = Field(default=None, max_length=120)
     fase: str | None = Field(default=None, max_length=40)
+    situacao: str | None = Field(default=None, max_length=40)
+    desfecho: str | None = Field(default=None, max_length=40)
     distribuido_desde: str | None = Field(default=None, max_length=25)
     distribuido_ate: str | None = Field(default=None, max_length=25)
     valor_min: Valor | None = None

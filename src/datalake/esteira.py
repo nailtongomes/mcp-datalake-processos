@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -64,10 +64,14 @@ def em_palavras(m: dict[str, Any]) -> str:
     return f"entra sozinha em {dia:%d/%m às %H:%M}, se o dono não recusar"
 
 
-def por_que_nao_regra(medida: dict[str, Any], existe: bool) -> str | None:
+def por_que_nao_regra(
+    medida: dict[str, Any], existe: bool, novos: Iterable[str] = ()
+) -> str | None:
     """O que impede a regra de entrar sozinha. ``None``: só acrescenta, medido na base toda."""
     if not existe:
         return "é um indicador novo, e não uma correção"
+    if novos := list(novos):
+        return f"cria um tipo novo: {', '.join(novos)}"
     if medida["perdem"]:
         return f"{medida['perdem']} processo(s) perderiam o indicador"
     if medida["mudam"]:
@@ -178,7 +182,11 @@ async def _entrar(servicos: Servicos, x: dict[str, Any], aprovar: Aprovar) -> di
         medida = await regras.medir(
             conn, servicos.executor, bib, p["indicador"], p["definicao"], regras.MAX_FICHAS
         )
-    if motivo := por_que_nao_regra(medida, regras.existe(bib, p["indicador"])):
+    if motivo := por_que_nao_regra(
+        medida,
+        regras.existe(bib, p["indicador"]),
+        regras.tipos_novos(bib, p["indicador"], p["definicao"]),
+    ):
         raise Conflito(motivo)
     feito = await servicos.trocar_regra(QUEM, codigo=x["id"])
     async with servicos.db.escrita(fundo=True) as conn:

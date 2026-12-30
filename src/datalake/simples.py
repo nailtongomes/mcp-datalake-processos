@@ -11,7 +11,7 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from . import atos
+from . import atos, trajeto
 from .consolidacao import CANCELADAS
 
 ANDAMENTOS = 20
@@ -63,6 +63,13 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "pelo_numero": nota.get("pelo_numero"),
         # Texto, só link, listada (dá para pedir) ou não localizada (D-285).
         "inicial": nota.get("inicial"),
+        # O resultado de hoje em palavras, e de onde ele veio (D-331).
+        "resultado": trajeto.em_palavras(c),
+        "julgamentos": c.get("julgamentos", []),
+        # Cada fase por que passou, com a data; reabertura também (D-330).
+        "caminho": c.get("caminho", []),
+        # Atual e original pela tabela do CNJ, e se a da capa ficou para trás (D-332).
+        "classes": c.get("classes"),
         "partes": [_parte(p) for p in listas.get("partes", [])],
         # Quem decide no processo, do que mais aparece ao que menos aparece (D-316).
         "magistrados": c.get("magistrados", []),
@@ -88,6 +95,7 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
             {
                 **_so(x, numero="numero", relacao="relacao", tipo="tipo", certeza="certeza"),
                 **_so(x, classe="classe", orgao="orgao", fase="fase", ultimo="ultimo"),
+                **_so(x, situacao="situacao"),
                 **({"na_base": x["na_base"]} if "na_base" in x else {}),
             }
             for x in nota.get("ligados", [])

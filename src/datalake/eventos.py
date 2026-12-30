@@ -95,11 +95,13 @@ def derivar(
                     antes=_curto(ca.get(campo)),
                     depois=_curto(cd.get(campo)),
                 )
-        fa, fd = (
-            (r.get("indicadores", {}).get("fase") or {}).get("valor") for r in (antes, depois)
-        )
-        if fa and fd and fa != fd:  # a fase calculada pela primeira vez não é mudança
-            ev("campo_mudou", campo="fase", antes=fa, depois=fd)
+        ia, id_ = antes.get("indicadores", {}), depois.get("indicadores", {})
+        # A fase e a situação calculadas pela primeira vez, ou com outra lista de fases (a ficha
+        # de antes não tinha situação), não são mudança do processo (D-330).
+        for campo in ("fase", "situacao") if ("situacao" in ia) == ("situacao" in id_) else ():
+            fa, fd = ((i.get(campo) or {}).get("valor") for i in (ia, id_))
+            if fa and fd and fa != fd:
+                ev("campo_mudou", campo=campo, antes=fa, depois=fd)
         ta, td = antes.get("tramitacao") or {}, depois.get("tramitacao") or {}
         for campo, chave in (("sistema", "nome"), ("instancia", "instancia")):
             if ta.get(chave) and td.get(chave) and ta[chave] != td[chave]:
@@ -356,7 +358,7 @@ def assunto(e: dict[str, Any]) -> str:
             "publicacoes_canceladas": "publicacoes",
             "movimentos": "andamentos",
         }.get(d["lista"], "outros")
-    if e["tipo"] == "campo_mudou" and d.get("campo") in ("fase", "instancia"):
+    if e["tipo"] == "campo_mudou" and d.get("campo") in ("fase", "situacao", "instancia"):
         return "decisoes"
     return {
         "audiencia": "audiencias",

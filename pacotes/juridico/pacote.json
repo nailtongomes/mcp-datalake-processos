@@ -39,7 +39,7 @@
       "lista": "movimentos",
       "texto": "descricao",
       "data": "data_hora",
-      "padrao": "(?:evolu[ií]da a classe|classe processual alterada) de #?(?P<de>[^#(]+?)#?(?: \\(\\d+\\))? para #?(?P<para>[^#(]+?)#?(?: \\(\\d+\\))?\\.?$"
+      "padrao": "(?:evolu[ií]da a classe(?: processual)?|classe (?:processual )?(?:alterada|retificada))(?:\\s*-)?\\s+de:?\\s+#?(?P<de>(?:(?!evolu[ií]da a classe|classe (?:processual )?(?:alterada|retificada)).)+?)#?(?:\\s*\\(\\d+\\))?\\s+para:?\\s+#?(?P<para>.+?)#?(?:\\s*\\(\\d+\\))?\\.?\\s*$"
     }
   ],
   "mudancas": {
@@ -62,19 +62,19 @@
       },
       {
         "marco": "trânsito em julgado",
-        "padrao": "transit"
+        "padrao": "^(?!.*(?:cancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica))(?!.*\\b(?:aguard|peticao|prazo para)).*(?:transit(?:ad[oa]|ou|o) em julgado|decorrido o transito)"
       },
       {
         "marco": "remessa ao 2º grau",
-        "padrao": "instancia superior|grau de recurso"
+        "padrao": "^(?:processo |autos )?remetid[oa]s?\\b.*(?:instancia superior|segunda instancia|grau de recurso|turmas? recurs|area recursal|\\btribunal de justica\\b|\\btj[a-z]{2}\\b|\\b2 grau)|^remessa .{0,40}(?:instancia superior|segunda instancia|grau de recurso|turmas? recurs)"
       },
       {
         "marco": "retorno do 2º grau",
-        "padrao": "^autos devolvidos|baixa dos autos"
+        "padrao": "^autos devolvidos|baixa dos autos|recebidos os autos (?:d[ao] )?(?:segunda instancia|instancia superior|2 grau|turmas? recurs|tribunal)|processo baixado a origem|^remetidos os autos .{0,80}(?:instancia de origem|primeira instancia|juizo de origem|vara de origem)|^recebidos os autos .{0,60}(?:apos|com) (?:o )?julgamento d[eo] recurso"
       },
       {
         "marco": "acórdão",
-        "padrao": "acordao|julgamento colegiado|(conhecido|provido|desprovido) o recurso|recurso (nao )?provido|^(nao )?provimento|^(nao )?conhecimento de recurso"
+        "padrao": "^(?!juntad|publica|expedi|disponib|conclus|intima|comunicacao|cancelad|juntado a|ato ordinatorio|provimento d?e? ?correicao)(?!.*(?:correicao|pedido de providencias|embargos de declaracao)).*(?:acordao|julgamento colegiado|(?:conhecido|provido|desprovido) o recurso|recurso (?:nao )?provido|(?:^|resolucao do merito )(?:nao )?provimento|negacao (?:monocratica )?de provimento|negado provimento|dado provimento|^(?:nao )?conhecimento de recurso)"
       },
       {
         "marco": "acordo homologado",
@@ -82,11 +82,11 @@
       },
       {
         "marco": "sentença",
-        "padrao": "^julgad[oa]s? (procedente|improcedente|parcialmente)|^(im)?procedencia|^sentenca|homologad|resolucao do merito"
+        "padrao": "^(?!juntad|publica|expedi|disponib|conclus|intima|comunicacao|cancelad|revisao|registro)(?!.*(?:embargos|impugnacao|calculos|nao homologad)).*(?:julgad[oa]s? (?:procedente|improcedente|parcialmente)|procedente (?:em parte )?o pedido|\\b(?:im)?procedencia|\\bsentenca (?:proferid|registrad|em audiencia|de merito|homologatoria)|proferid[ao] (?:a )?sentenca|homologad|homologacao (?:de decisao de juiz leigo|do pedido)|resolucao d[eo] merito|(?:concedid|denegad)[ao] a seguranca)|^sentenca$"
       },
       {
         "marco": "extinção",
-        "padrao": "^extint[oa]"
+        "padrao": "^extint[oa]|^(?:desistencia|ausencia de pressupostos processuais|ausencia das condicoes da acao|abandono da causa|indeferimento da peticao inicial|perda do objeto)$"
       },
       {
         "marco": "decisão",
@@ -105,6 +105,10 @@
         "padrao": "apelacao|agravo|recurso (?:inominado|especial|extraordinario|ordinario|de revista)|^(?!.{0,120}\\b(?:nao|sem|prazo|nenhum)\\b.{0,60}\\brecurso\\b).{0,120}\\b(?:interposto (?:o )?recurso|recurso interposto)\\b"
       },
       {
+        "marco": "início do cumprimento",
+        "padrao": "(?:execucao|cumprimento)(?: ou cumprimento| cumprimento)?(?: (?:provisori[ao]|definitiv[ao]))?(?: de sentenca)? iniciad|^(?!juntad|peticao)(?:.*\\b)?inici(?:o|ad[ao]) (?:d?[ao] )?(?:fase de )?(?:cumprimento|execucao)"
+      },
+      {
         "marco": "mudança de classe",
         "padrao": "evoluida a classe"
       },
@@ -121,8 +125,12 @@
         "padrao": "\\bdesarquivad|^desarquivamento"
       },
       {
+        "marco": "arquivamento provisório",
+        "padrao": "^(?!juntad|peticao|desarquiv).*(?:arquivad[oa] provisor?i?amente|arquivamento provisorio)|^provisorio$"
+      },
+      {
         "marco": "arquivamento",
-        "padrao": "\\barquivad|^arquivamento|baixa definitiva"
+        "padrao": "^(?!juntada d|juntad[oa] (?:a )?peticao|peticao|comunicacao|determinad|cancelad|decisao|despacho|reativ|remetid.*central).*(?:\\barquivad|^arquivamento|baixa definitiva)|^definitivo$"
       },
       {
         "marco": "reativação",
@@ -162,9 +170,6 @@
       }
     },
     "ruido": "^(juntado\\(a\\) - )?expedicao de (outros documentos|informacoes|certidao)\\.?$|^disponibilizacao no diario|^publicado .{0,40}diario da justica",
-    "escolha": {
-      "desfecho": "ordem"
-    },
     "conclui": {
       "citacao": {
         "feito": "realizada",
@@ -332,7 +337,8 @@
       {
         "indicador": "desfecho",
         "valor": "procedente em parte",
-        "padrao": "procedente em parte|parcialmente procedente|procedencia em parte",
+        "padrao": "(?<!im)procedente em parte|parcialmente procedente|procedencia em parte|concedida em parte a seguranca",
+        "ignorar": "embargos|impugnacao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
         "em": [
           "movimentos"
         ]
@@ -350,7 +356,8 @@
       {
         "indicador": "desfecho",
         "valor": "procedente",
-        "padrao": "julgad[oa] procedente|^procedencia",
+        "padrao": "julgad[oa] procedente|(?:^|[>-]\\s*)procedencia\\b|pedido conhecido em parte e procedente|concedida a seguranca",
+        "ignorar": "embargos|impugnacao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
         "em": [
           "movimentos"
         ]
@@ -369,7 +376,8 @@
       {
         "indicador": "desfecho",
         "valor": "acordo",
-        "padrao": "homologad[ao] a transacao|homologacao d[aeo] (transacao|acordo)|homologad[ao] (o )?acordo",
+        "padrao": "homologad[ao] a transacao|homologacao d[aeo] (?:transacao|acordo)|homologad[ao] (?:o )?acordo|\\bart\\.? 22\\b.{0,40}homologatoria|decisao de juiz leigo - sentenca de acordo",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
         "em": [
           "movimentos"
         ]
@@ -387,7 +395,8 @@
       {
         "indicador": "desfecho",
         "valor": "improcedente",
-        "padrao": "julgad[oa] improcedente|^improcedencia",
+        "padrao": "julgad[oa] improcedente|(?:^|[>-]\\s*)improcedencia\\b|pedido conhecido em parte e improcedente|denegada a seguranca",
+        "ignorar": "embargos|impugnacao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
         "em": [
           "movimentos"
         ]
@@ -405,7 +414,8 @@
       {
         "indicador": "desfecho",
         "valor": "extinto sem mérito",
-        "padrao": "^extint[oa] o processo|^extincao(?! d[ao] (execucao|cumprimento|punibilidade))|indeferida a peticao inicial|^homologada a desistencia",
+        "padrao": "\\bextint[oa] o processo|^extincao(?! d[ao] (?:execucao|cumprimento|punibilidade))|indeferida a peticao inicial|homologada a desistencia|(?:^|[>-]\\s*)(?:desistencia|ausencia (?:de pressupostos|das condicoes)|abandono da causa|perda do objeto|litispendencia|coisa julgada|inadmissibilidade do procedimento|indeferimento da peticao inicial|sem resolucao d[eo] merito)",
+        "ignorar": "seguimento|conhecimento d[eo] recurso|desistencia d[eo] recurso|apensa|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
         "em": [
           "movimentos"
         ]
@@ -415,6 +425,206 @@
         "valor": "extinto sem mérito",
         "padrao": "julgo extinto o processo|extingo o processo|indefiro a (peticao )?inicial|homologo (a )?desistencia",
         "ignorar": "com (?:resolucao|julgamento|analise) d[eo] merito|\\bart\\w*\\.? ?487",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "sentença anulada",
+        "padrao": "anulad[oa] ?(?:a\\(o\\)|a|o)? ?(?:sentenca|acordao)|sentenca (?:anulada|desconstituida|cassada)|^anulacao d[ea] sentenca",
+        "ignorar": "embargos de declaracao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "não conhecido",
+        "padrao": "nao conhecid[oa] o recurso|nao[- ]conhecimento d[eo] recurso|negado seguimento|negacao de seguimento",
+        "ignorar": "embargos de declaracao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "não provido",
+        "padrao": "\\bnao[- ]provi(?:d[oa]|mento)|\\bdesprovi(?:d[oa]|mento)|negacao (?:monocratica )?de provimento|negado provimento",
+        "ignorar": "embargos de declaracao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "provido em parte",
+        "padrao": "\\bprovid[oa] em parte|\\bprovimento (?:monocratico )?em parte|parcialmente provid|parcial provimento|conhecimento em parte e provimento",
+        "ignorar": "embargos de declaracao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "provido",
+        "padrao": "conhecid[oa] .{0,300}\\bprovid[oa]\\b|recurso provido|(?:^|[>-]\\s*)provimento\\b(?! d)|dado provimento",
+        "ignorar": "embargos de declaracao|\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "provido em parte",
+        "padrao": "\\b(?:dou|dar(?:am)?|deu|da)(?:-?(?:se|lhe))? parcial provimento|\\b(?:dou|dar(?:am)?|deu)(?:-?lhe)? provimento (?:em parte|parcial)|provimento parcial a[os]? recurso",
+        "ignorar": "embargos de declaracao",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "não provido",
+        "padrao": "\\b(?:nego|neg(?:ar(?:am)?|ou))(?:-?(?:se|lhe))? provimento",
+        "ignorar": "embargos de declaracao",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "provido",
+        "padrao": "\\b(?:dou|dar(?:am)?|deu)(?:-?(?:se|lhe))? provimento",
+        "ignorar": "embargos de declaracao",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "recurso_julgado",
+        "valor": "não conhecido",
+        "padrao": "\\bnao (?:conheco|conhecer(?:am)?|conheceram) d[oa]s? (?:recurso|apelacao|apelo|agravo)",
+        "ignorar": "embargos de declaracao",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "não conhecidos",
+        "padrao": "nao conhecid[oa]s? (?:os )?embargos de declaracao|embargos de declaracao .{0,160}nao[- ]conhecidos",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "não acolhidos",
+        "padrao": "embargos de declaracao .{0,160}(?:nao[- ]acolhidos|rejeitados)|nao[- ]acolhimento d[eo]s? embargos de declaracao|rejeitados os embargos de declaracao",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "acolhidos em parte",
+        "padrao": "embargos de declaracao .{0,160}acolhidos em parte|acolhimento em parte d[eo]s? embargos de declaracao|acolhidos em parte os embargos de declaracao",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "acolhidos",
+        "padrao": "embargos de declaracao .{0,160}acolhidos|acolhimento d[eo]s? embargos de declaracao|acolhidos os embargos de declaracao",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "não acolhidos",
+        "padrao": "\\b(?:rejeito|rejeitar(?:am)?|desacolho|nao acolho|nego provimento a)(?:o?s)? (?:os |aos )?(?:presentes )?(?:embargos(?: de declaracao)?|aclaratorios|declaratorios)\\b",
+        "ignorar": "embargos a execucao|embargos monitorios",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "acolhidos em parte",
+        "padrao": "\\bacolh(?:o|er|eram) (?:em parte|parcialmente) os (?:presentes )?(?:embargos de declaracao|aclaratorios|declaratorios)",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "embargos_declaracao",
+        "valor": "acolhidos",
+        "padrao": "\\bacolh(?:o|er|eram) os (?:presentes )?(?:embargos de declaracao|aclaratorios|declaratorios)",
+        "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
+        "trecho": "dispositivo",
+        "em": [
+          "publicacoes"
+        ]
+      },
+      {
+        "indicador": "impugnacao_cumprimento",
+        "valor": "não acolhida",
+        "padrao": "(?:nao acolhida|rejeitada|julgada improcedente) a impugnacao a(?:o cumprimento| execucao)",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "impugnacao_cumprimento",
+        "valor": "acolhida em parte",
+        "padrao": "(?:acolhida|julgada procedente) em parte a impugnacao a(?:o cumprimento| execucao)",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "impugnacao_cumprimento",
+        "valor": "acolhida",
+        "padrao": "(?:acolhida|julgada procedente) a impugnacao a(?:o cumprimento| execucao)",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "execucao_extinta",
+        "padrao": "\\bextint[oa] a execucao|\\bextincao da execucao ou do cumprimento|\\bextinto o cumprimento",
+        "ignorar": "\\bcancelad[ao] a movimentacao|cancelamento de movimentacao|comunicacao eletronica|^juntad[oa]s?(?:\\(a\\))? (?:d[eao] )?(?!- )|^peticao|^publicad|^expedi|correicao|pedido de providencias|apensa",
+        "em": [
+          "movimentos"
+        ]
+      },
+      {
+        "indicador": "execucao_extinta",
+        "padrao": "\\bjulgo extint[oa] (?:a (?:presente )?execucao|o (?:presente )?(?:cumprimento|feito executivo))|\\b(?:julgo|declaro) extinta a fase de cumprimento",
         "ignorar_tipo": "^(?:despacho|ato ordinatorio|edital|certidao|pauta)",
         "trecho": "dispositivo",
         "em": [
@@ -454,7 +664,7 @@
       {
         "indicador": "arquivamento",
         "valor": "definitivo",
-        "padrao": "arquivado definitivamente|arquivamento definitivo|baixa definitiva",
+        "padrao": "arquivado definitivamente|arquivamento definitivo|baixa definitiva|^definitivo$",
         "em": [
           "movimentos"
         ]
@@ -462,7 +672,7 @@
       {
         "indicador": "arquivamento",
         "valor": "provisório",
-        "padrao": "arquivado provisoriamente|arquivamento provisorio",
+        "padrao": "arquivado provisoriamente|arquivamento provisorio|arquivado provisoramente|^provisorio$",
         "em": [
           "movimentos"
         ]
@@ -623,70 +833,368 @@
       }
     }
   },
+  "julgamentos": {
+    "especies": {
+      "desfecho": {
+        "procedente": "mérito",
+        "procedente em parte": "mérito",
+        "improcedente": "mérito",
+        "extinto sem mérito": "sem mérito",
+        "acordo": "acordo"
+      },
+      "recurso_julgado": {
+        "": "recurso"
+      },
+      "embargos_declaracao": {
+        "": "embargos de declaração"
+      },
+      "impugnacao_cumprimento": {
+        "": "impugnação ao cumprimento"
+      },
+      "execucao_extinta": {
+        "": "extinção da execução"
+      }
+    },
+    "sem_resultado": [
+      "sentença",
+      "extinção"
+    ],
+    "execucao": "início do cumprimento",
+    "outra": "outro",
+    "outro": "não informado",
+    "resultado": "extinta",
+    "encerra": [
+      "acordo"
+    ],
+    "revisao": {
+      "recurso_julgado": {
+        "provido": "reformada",
+        "provido em parte": "reformada em parte",
+        "sentença anulada": "anulada",
+        "não provido": "mantida",
+        "não conhecido": "mantida"
+      },
+      "embargos_declaracao": {
+        "acolhidos": "completada por embargos",
+        "acolhidos em parte": "completada por embargos"
+      }
+    },
+    "revisao_ordem": [
+      "anulada",
+      "reformada",
+      "reformada em parte",
+      "mantida",
+      "completada por embargos"
+    ],
+    "revisao_ignora": "agravo (?:de instrumento|interno|regimental|em recurso)|\\bagint\\b|\\bagrg\\b",
+    "nao_troca": [
+      "extinto sem mérito"
+    ],
+    "confirma": [
+      "mantida",
+      "reformada",
+      "reformada em parte"
+    ]
+  },
   "fase": {
     "indicador": "fase",
     "inicial": "Conhecimento",
-    "regras": [
+    "valores": {
+      "Conhecimento": "do início até a sentença",
+      "Sentenciado": "já há sentença, e ninguém recorreu ou o recurso já voltou",
+      "Recursal": "há recurso depois da sentença, ou o processo está no tribunal",
+      "Transitado": "a decisão não admite mais recurso, e o cumprimento não começou",
+      "Cumprimento de Sentença": "a sentença está sendo cobrada",
+      "Execução": "cobrança que não nasce de sentença do mesmo processo: título extrajudicial, fiscal, penal"
+    },
+    "passos": [
       {
-        "fase": "Arquivado",
+        "para": "Conhecimento",
+        "entra": [
+          "indicador:recurso_julgado=sentença anulada",
+          "indicador:recurso_julgado=sentença anulada@tribunal"
+        ],
+        "de": [
+          "Sentenciado",
+          "Recursal",
+          "Transitado"
+        ]
+      },
+      {
+        "para": "Cumprimento de Sentença",
+        "entra": [
+          "início do cumprimento",
+          "classe:cumprimento",
+          "indicador:execucao_extinta",
+          "indicador:impugnacao_cumprimento"
+        ],
+        "de": [
+          "Conhecimento",
+          "Sentenciado",
+          "Recursal",
+          "Transitado"
+        ]
+      },
+      {
+        "para": "Cumprimento de Sentença",
+        "entra": [
+          "cumprimento de sentença"
+        ],
+        "de": [
+          "Sentenciado",
+          "Transitado"
+        ]
+      },
+      {
+        "para": "Execução",
+        "entra": [
+          "classe:execucao"
+        ],
+        "de": [
+          "Conhecimento"
+        ]
+      },
+      {
+        "para": "Sentenciado",
+        "entra": [
+          "indicador:desfecho",
+          "sentença",
+          "extinção"
+        ],
+        "de": [
+          "Conhecimento"
+        ]
+      },
+      {
+        "para": "Sentenciado",
+        "entra": [
+          "indicador:desfecho=procedente",
+          "indicador:desfecho=procedente em parte",
+          "indicador:desfecho=improcedente",
+          "indicador:desfecho=extinto sem mérito"
+        ],
+        "de": [
+          "Transitado"
+        ]
+      },
+      {
+        "para": "Recursal",
+        "entra": [
+          "recurso",
+          "indicador:recurso_julgado"
+        ],
+        "de": [
+          "Sentenciado"
+        ]
+      },
+      {
+        "para": "Recursal",
+        "entra": [
+          "remessa ao 2º grau",
+          "distribuição@tribunal",
+          "acórdão@tribunal",
+          "indicador:recurso_julgado@tribunal"
+        ],
+        "de": [
+          "Conhecimento",
+          "Sentenciado",
+          "Transitado"
+        ]
+      },
+      {
+        "para": "Sentenciado",
+        "entra": [
+          "retorno do 2º grau",
+          "retorno do 2º grau@tribunal",
+          "arquivamento@tribunal"
+        ],
+        "de": [
+          "Recursal"
+        ]
+      },
+      {
+        "para": "Transitado",
+        "entra": [
+          "trânsito em julgado"
+        ],
+        "de": [
+          "Conhecimento",
+          "Sentenciado",
+          "Recursal"
+        ]
+      },
+      {
+        "para": "Transitado",
+        "entra": [
+          "trânsito em julgado@tribunal"
+        ],
+        "de": [
+          "Sentenciado",
+          "Recursal"
+        ]
+      }
+    ],
+    "da_classe": {
+      "cumprimento": "Cumprimento de Sentença",
+      "execucao": "Execução",
+      "recurso": "Recursal"
+    },
+    "execucoes": [
+      "Cumprimento de Sentença",
+      "Execução"
+    ],
+    "no_tribunal": "Recursal",
+    "de_volta": "Sentenciado",
+    "antes_do_tribunal": [
+      "Conhecimento",
+      "Sentenciado"
+    ],
+    "do_recurso": [
+      "recurso_julgado"
+    ],
+    "antes_da_execucao": [
+      "indicador:desfecho",
+      "início do cumprimento",
+      "trânsito em julgado",
+      "trânsito em julgado@tribunal"
+    ],
+    "da_execucao": [
+      "execucao_extinta",
+      "impugnacao_cumprimento"
+    ],
+    "sem_sair": [
+      "recurso"
+    ]
+  },
+  "situacao": {
+    "indicador": "situacao",
+    "inicial": "Em andamento",
+    "valores": {
+      "Em andamento": "segue tramitando",
+      "Suspenso": "parado por decisão ou arquivado provisoriamente",
+      "Arquivado": "baixado na origem, sem reabertura depois"
+    },
+    "passos": [
+      {
+        "para": "Arquivado",
         "entra": [
           "arquivamento"
+        ]
+      },
+      {
+        "para": "Suspenso",
+        "entra": [
+          "arquivamento provisório"
+        ]
+      },
+      {
+        "para": "Suspenso",
+        "entra": [
+          "suspensão",
+          "suspensão@tribunal"
         ],
-        "sai": [
+        "de": [
+          "Em andamento"
+        ]
+      },
+      {
+        "para": "Em andamento",
+        "entra": [
           "desarquivamento",
-          "reativação"
-        ]
-      },
-      {
-        "fase": "Acordo",
-        "entra": [
-          "acordo homologado"
-        ],
-        "sai": [
-          "cumprimento de sentença",
-          "indicador:cumprimento_sentenca"
-        ]
-      },
-      {
-        "fase": "Cumprimento de Sentença",
-        "entra": [
-          "cumprimento de sentença",
-          "indicador:cumprimento_sentenca"
-        ],
-        "campo": {
-          "classe": "^cumprimento (?:provisorio )?de sentenca"
-        }
-      },
-      {
-        "fase": "Recursal",
-        "entra": [
-          "acórdão",
-          "remessa ao 2º grau"
-        ],
-        "sai": [
-          "retorno do 2º grau",
-          "trânsito em julgado"
-        ],
-        "campo": {
-          "grau": "^(?:g2|tr|sup)$",
-          "classe": "^(?:agravo|apelacao|recurso (?:inominado|especial|extraordinario|ordinario|de revista|em sentido estrito))\\b"
-        }
-      },
-      {
-        "fase": "Recursal",
-        "entra": [
-          "recurso"
-        ],
-        "depois_de": [
-          "sentença",
+          "desarquivamento@tribunal",
+          "reativação",
+          "reativação@tribunal",
+          "início do cumprimento",
+          "classe:cumprimento",
           "indicador:desfecho"
-        ],
-        "sai": [
+        ]
+      },
+      {
+        "para": "Em andamento",
+        "entra": [
+          "fim da suspensão",
+          "fim da suspensão@tribunal",
+          "sentença",
+          "extinção",
+          "indicador:recurso_julgado",
+          "indicador:recurso_julgado@tribunal",
+          "indicador:execucao_extinta",
+          "trânsito em julgado",
+          "trânsito em julgado@tribunal",
+          "remessa ao 2º grau",
           "retorno do 2º grau",
-          "trânsito em julgado"
+          "audiência"
+        ],
+        "de": [
+          "Suspenso"
         ]
       }
     ]
+  },
+  "tipos": {
+    "desfecho": {
+      "procedente": "o juiz deu ao autor o que ele pediu",
+      "procedente em parte": "o autor ganhou parte do que pediu",
+      "improcedente": "o juiz negou o pedido do autor",
+      "extinto sem mérito": "o processo acabou sem o juiz dizer quem tem razão: desistência, inicial indeferida, litispendência",
+      "acordo": "as partes se acertaram e o juiz homologou"
+    },
+    "recurso_julgado": {
+      "provido": "quem recorreu ganhou, e a sentença mudou",
+      "provido em parte": "quem recorreu ganhou parte, e a sentença mudou em parte",
+      "não provido": "a sentença foi mantida",
+      "não conhecido": "o recurso não foi examinado, e a sentença ficou como estava",
+      "sentença anulada": "a sentença deixou de valer, e o processo volta para outra"
+    },
+    "embargos_declaracao": {
+      "acolhidos": "a decisão foi corrigida ou completada",
+      "acolhidos em parte": "a decisão foi corrigida em parte",
+      "não acolhidos": "a decisão ficou como estava",
+      "não conhecidos": "os embargos não foram examinados"
+    },
+    "impugnacao_cumprimento": {
+      "acolhida": "o devedor ganhou a discussão sobre a cobrança",
+      "acolhida em parte": "o devedor ganhou parte da discussão",
+      "não acolhida": "a cobrança segue como estava"
+    },
+    "liminar": {
+      "deferida": "o pedido urgente foi concedido",
+      "deferida em parte": "o pedido urgente foi concedido em parte",
+      "indeferida": "o pedido urgente foi negado"
+    },
+    "gratuidade": {
+      "concedida": "a parte não paga as custas",
+      "indeferida": "o pedido de não pagar custas foi negado",
+      "revogada": "a parte perdeu a gratuidade que tinha"
+    },
+    "citacao": {
+      "realizada": "o réu foi citado, com prova no andamento",
+      "deduzida": "nada diz que citaram, mas o réu contestou ou foi julgado",
+      "ordenada": "o juiz mandou citar",
+      "frustrada": "tentaram citar e não conseguiram"
+    },
+    "arquivamento": {
+      "definitivo": "baixado de vez",
+      "provisório": "parado, à espera de algo",
+      "determinado": "o juiz mandou arquivar, e a baixa não apareceu"
+    },
+    "julgamento": {
+      "mérito": "sentença que diz quem tem razão",
+      "sem mérito": "o processo acabou sem dizer quem tem razão",
+      "acordo": "acordo homologado",
+      "recurso": "o tribunal julgou o recurso",
+      "embargos de declaração": "pedido de correção de uma decisão",
+      "impugnação ao cumprimento": "defesa do devedor na cobrança da sentença",
+      "extinção da execução": "a cobrança acabou",
+      "outro": "houve sentença, e o andamento não diz o resultado: leia a decisão"
+    },
+    "sentenca_revista": {
+      "anulada": "o tribunal derrubou a sentença",
+      "reformada": "o tribunal mudou a sentença: leia o acórdão para saber quem ganhou",
+      "reformada em parte": "o tribunal mudou parte da sentença: leia o acórdão",
+      "mantida": "o tribunal deixou a sentença como estava",
+      "completada por embargos": "a sentença foi corrigida ou completada pelo próprio juiz"
+    }
   },
   "pedidos": {
     "pecas": {

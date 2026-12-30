@@ -23,6 +23,8 @@ As medidas são de uma base sintética de 300 mil processos e 900 mil eventos, n
 
 | Sugestão | Por que não | Rever quando | Decisão |
 |---|---|---|---|
+| Deduzir quem ganhou depois que o tribunal reformou a sentença | O andamento só diz que o recurso foi provido, e não de quem era. Chutar daria resultado errado com cara de certo. A ficha diz “reformada: leia o acórdão” | O texto do acórdão, ou quem recorreu, vier na captura da maioria dos processos | D-331 |
+| Trocar sozinho a classe que ficou para trás | A classe é do tribunal, e quem consulta espera a mesma. A ficha avisa que está desatualizada e mostra a original e a atual | Um tribunal publicar a classe certa em outra fonte | D-332 |
 | Criar ficha para todo processo ligado que não temos | Enche a base de fichas vazias que ninguém acompanha. A ligação já aparece nos dois sentidos, com ou sem ficha do outro lado, e um botão pede a captura | A maioria dos ligados que faltam estiver sendo pedida à mão | D-159, D-224, D-228 |
 | Capturar sozinho o processo achado por vigia ou planilha | Uma planilha de 5 mil linhas ocuparia os robôs por descuido. A captura é pedida pela etiqueta | O dono do serviço pedir, para uma etiqueta | D-114, D-136 |
 | Juntar pessoas pelo nome | Homônimo juntaria processos de gente diferente. Só CPF, CNPJ ou OAB junta | A fila de homônimos crescer mais do que dá para conferir | D-57 |

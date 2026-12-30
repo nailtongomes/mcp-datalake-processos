@@ -32,13 +32,14 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import __version__, entender, esteira, uso
-from ..analises import FASES
+from ..analises import FASES, SITUACOES
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
 from ..entender import Pecas, Valor, lista_de_numeros
 from ..inicial import em_palavras
 from ..numero import INSTANCIAS
 from ..pessoas import POLOS
+from ..trajeto import fase_em_palavras
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
 from .declaracao import (
@@ -383,11 +384,19 @@ class _Servidor(MCPServer[Any]):
         )
 
 
+# O que se pode perguntar em ``fase``: além das fases, parado, arquivado e acordo, que a rota
+# entende como situação e desfecho. Um argumento só, e não três.
+FASES_FALADAS = (*FASES, *SITUACOES[1:], "acordo")
+
+
 def _fase(texto: str) -> str | None:
     """A fase escrita como a pessoa fala: “recurso”, “em execução”, “arquivados”."""
-    inicio = {"recurs": 1, "conhec": 0, "cumpri": 2, "execu": 2, "acord": 3, "arquiv": 4}
+    inicio = {"recurs": 2, "conhec": 0, "sentenc": 1, "transit": 3, "cumpri": 4, "execu": 5}
+    inicio |= {"suspen": 6, "arquiv": 7, "acord": 8}
     limpo = comparavel(texto)
-    return next((FASES[n] for raiz, n in inicio.items() if raiz in limpo), None)
+    if "execucao de sentenca" in limpo:
+        return FASES_FALADAS[4]
+    return next((FASES_FALADAS[n] for raiz, n in inicio.items() if raiz in limpo), None)
 
 
 def _continua(valor: Any) -> Any:
@@ -478,7 +487,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         nasceu_em: Annotated[int | None, Field(json_schema_extra={"enum": [1, 2, 3]})] = None,
         fonte: str | None = None,
         classe: str | None = None,
-        fase: Annotated[str | None, Field(json_schema_extra={"enum": list(FASES)})] = None,
+        fase: Annotated[str | None, Field(json_schema_extra={"enum": list(FASES_FALADAS)})] = None,
         documento: str | None = None,
         oab: str | None = None,
         polo: Annotated[str | None, Field(json_schema_extra={"enum": list(POLOS)})] = None,
@@ -498,13 +507,13 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         formato: Literal["texto", "json"] = "texto",
     ) -> str | CallToolResult:
         """Acha processos. ``q``: CNJ (inteiro, sem máscara ou o começo), nome de parte, classe
-        ou vara (palavras ou o começo, sem acento). ``nos_textos=true``: procura ``q`` nas
+        ou vara (palavras, sem acento). ``nos_textos=true``: procura ``q`` nas
         publicações, andamentos e petições e traz o trecho; aceita só ``etiqueta``,
         ``novidades_desde`` e ``antigos`` (os parados). ``etiqueta``: "a;b" = as duas;
         "!c" exclui. ``novidades_desde``: AAAA-MM-DD, andamento ou publicação.
         ``conflitos``: fontes divergem. ``documento`` (CPF/CNPJ) ou ``oab``
-        (RN12345), com ``polo``. ``fase``: em recurso é Recursal. ``nasceu_em``: instância
-        de origem, pelo número; 3 = tribunal superior. ``parado_ha_dias``: sem andamento nem
+        (RN12345), com ``polo``. ``nasceu_em``: instância
+        de origem; 3 = tribunal superior. ``parado_ha_dias``: sem andamento nem
         publicação. ``sem_atualizacao_dias``: ficha velha, peça captura. ``fonte``: nome ou
         parte (pje). ``so_numero``: só o número. ``minima``: nada capturado.
         ``apenas_parciais``: faltam páginas. ``falta``: sem o dado (códigos em o_que_falta).
@@ -526,7 +535,9 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             # O erro com a chamada certa não bastava: modelo pequeno repetia o pedido (D-248).
             polo, aviso = None, aviso + SEM_POLO
         if fase and (certa := _fase(fase)) is None:
-            return falha(f"fase não aceita {fase[:40]!r}.", f"Use uma destas: {', '.join(FASES)}.")
+            return falha(
+                f"fase não aceita {fase[:40]!r}.", f"Use uma destas: {', '.join(FASES_FALADAS)}."
+            )
         elif fase:
             fase = certa
         for nome, valor in (
@@ -621,15 +632,18 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             if parado_ha_dias is not None and i.get("ultimo_evento"):
                 extra.append(f"último andamento ou publicação: {i['ultimo_evento'][:10]}")
             if i.get("fase"):
-                extra.append(f"fase: {i['fase']}")
+                extra.append(f"fase: {fase_em_palavras(i['fase'], i.get('situacao'))}")
+            if i.get("resultado"):
+                extra.append(f"resultado: {i['resultado']}")
             if inicial and i.get("inicial"):
                 extra.append(f"petição inicial: {em_palavras(i['inicial'])}")
             if i.get("tramitacao"):
                 extra.append(f"tramita em: {i['tramitacao']}")
             elif (i.get("nasceu_em") or 1) > 1:
                 extra.append(f"nasceu em: {INSTANCIAS[i['nasceu_em']]}")
-            if i.get("indicadores"):
-                extra.append("indicadores: " + ", ".join(i["indicadores"]))
+            ditos = {"desfecho", "sentenca_revista"} if i.get("resultado") else set()
+            if outros := [n for n in i.get("indicadores") or [] if n not in ditos]:
+                extra.append("tem: " + ", ".join(outros))
             if i.get("conflitos"):
                 extra.append(f"{i['conflitos']} conflito(s)")
             if i.get("aviso_captura"):

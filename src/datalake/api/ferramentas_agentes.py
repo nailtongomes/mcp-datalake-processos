@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
+from .. import trajeto
 from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..entender import Pecas, escolha, lista_de_numeros
@@ -109,15 +110,15 @@ def _resumo(i: dict[str, Any]) -> str:
     partes = [str(i[k]) for k in ("classe", "orgao_julgador", "tribunal") if i.get(k)]
     if nomes := [f"{p['nome']} ({p['polo']})" for p in i["partes"] if p.get("nome")]:
         partes.append("partes: " + ", ".join(nomes[:6]))
-    if fase := i["indicadores"].get("fase"):
-        partes.append(f"fase: {fase['valor']}")
+    if fase := trajeto.onde_esta(i["indicadores"]):
+        partes.append(f"fase: {fase}")
     if onde := i.get("tramitacao"):
         partes.append(f"tramita em: {em_palavras(onde)}")
     if marco := i.get("ultimo_marco"):
         partes.append(f"último marco: {marco['marco']} em {str(marco['data'])[:10]}")
     for u in list(i["ultimos"].values())[:1]:
         partes.append(f"último andamento {u['data'][:10]}: {_texto(u['texto'], 160)}")
-    if achados := [n for n in i["indicadores"] if n != "fase"]:
+    if achados := [n for n in i["indicadores"] if n not in trajeto.ESTADOS]:
         partes.append("indicadores: " + ", ".join(achados))
     confia = SITUACOES[c["situacao"]]
     if c["motivos"]:

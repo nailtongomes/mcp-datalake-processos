@@ -77,10 +77,11 @@ def em_dia_desde(agora: float) -> Any:
 def arquivado(indicadores: dict[str, Any]) -> bool:
     """O mesmo que ``schema.ARQUIVADO``, na ficha já lida."""
 
-    def valor(nome: str) -> Any:
-        return (indicadores.get(nome) or {}).get("valor")
-
-    return bool(valor("fase") == "Arquivado" and valor("arquivamento") == "definitivo")
+    valores = {n: (i or {}).get("valor") for n, i in indicadores.items()}
+    return bool(
+        "Arquivado" in (valores.get("situacao"), valores.get("fase"))
+        and valores.get("arquivamento") == "definitivo"
+    )
 
 
 def prazo_dias(esta_arquivado: bool) -> int:

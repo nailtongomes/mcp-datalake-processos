@@ -11,7 +11,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import atos, audiencias, prazos
+from . import atos, audiencias, prazos, trajeto
 from .biblioteca import Biblioteca
 from .consolidacao import CANCELADAS, indicadores_da_publicacao
 from .numero import tribunal as tribunal_do_numero
@@ -19,6 +19,8 @@ from .numero import tribunal as tribunal_do_numero
 TRECHO = 240
 PARTES = 10
 HISTORICO = 12
+JULGAMENTOS = 6
+_DO_JULGAMENTO = ("data", "especie", "resultado", "fase", "instancia")
 PRAZOS_RECENTES = 60  # dias: o vencimento não é calculado (D-157), só se deixa de mostrar o velho
 LIGADOS = 5
 # Atos que contam a história do processo; os de expediente ficam só no total.
@@ -89,7 +91,7 @@ def _historico(c: dict[str, Any]) -> list[dict[str, Any]]:
     for m in reversed(c.get("marcos") or []):
         anotar(m.get("data"), str(m.get("marco")), m.get("descricao"))
     for nome, i in c.get("indicadores", {}).items():
-        if nome == "fase":
+        if nome in trajeto.ESTADOS:
             continue
         dito = nome.replace("_", " ")
         valor = i.get("montante") if i["valor"] is True else i["valor"]
@@ -145,6 +147,8 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
             {
                 "tribunal": campo("tribunal") or tribunal_do_numero(nota["entidade"]),
                 "classe": campo("classe"),
+                "classe_original": ((c.get("classes") or {}).get("original") or {}).get("nome"),
+                "classe_desatualizada": (c.get("classes") or {}).get("desatualizada"),
                 "orgao_julgador": campo("orgao_julgador"),
                 "comarca": campo("comarca"),
                 "magistrado": campo("magistrado"),
@@ -155,7 +159,10 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
         "situacao": _sem_vazio(
             {
                 "fase": indicador("fase"),
+                "situacao": indicador("situacao"),
+                "resultado": trajeto.em_palavras(c),
                 "desfecho": indicador("desfecho"),
+                "sentenca_revista": indicador("sentenca_revista"),
                 "sistema": onde.get("nome"),
                 "instancia": onde.get("instancia"),
                 "certeza": onde.get("certeza"),
@@ -184,6 +191,10 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
                 if a["data"] >= ontem and a["situacao"] == "marcada"
             ][:3],
         },
+        "julgamentos": [
+            {k: v for k, v in j.items() if k in _DO_JULGAMENTO}
+            for j in reversed((c.get("julgamentos") or [])[-JULGAMENTOS:])
+        ],
         "historico": _historico(c),
         "indicadores": {
             nome: _sem_vazio({k: i.get(k) for k in ("valor", "montante", "data")})

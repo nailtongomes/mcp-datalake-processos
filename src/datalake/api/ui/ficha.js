@@ -182,7 +182,7 @@ function umLigado(x) {
   const de = x.de || atual; const par = `data-de="${esc(de)}" data-ligado="${esc(x.numero)}"`;
   const botoes = x.nivel === 0 ? "" : `${!x.na_base && podePedir() ? ` <button class="mini" data-pedir-ligado="${esc(x.numero)}">pedir captura</button>` : ""}${x.certeza === "equipe" ? ` <button class="mini so-admin" ${par} data-relacao="automatico">desfazer correção</button>` : ` <button class="mini so-admin" ${par} data-relacao="separado">não é ligado</button>`}`;
   return `<div class="campo"${x.nivel > 1 ? ` style="margin-left:${(x.nivel - 1) * 20}px"` : ""}><div>${x.na_base && x.numero !== atual ? `<a href="#" data-abrir="${esc(x.numero)}">${esc(x.numero)}</a>` : esc(x.numero)}</div><div>${x.nivel === 0 ? "<b>este processo</b>" : esc(x.descricao)}${x.tipo ? ` (${esc(x.tipo)})` : ""} ${CERTEZA[x.certeza] || ""}${x.na_base ? "" : ' <span class="chip">ainda não está na base</span>'}${botoes}
-    <div class="apagado">${esc([x.classe, x.orgao, x.fase].filter(Boolean).join(" · "))}</div>${x.ultimo ? `<div class="alt apagado">${esc(quando(x.ultimo.data).slice(0, 10))}: ${esc(x.ultimo.texto)}</div>` : ""}${x.trecho ? `<div class="alt apagado">“${esc(x.trecho)}”</div>` : ""}</div></div>`;
+    <div class="apagado">${esc([x.classe, x.orgao, faseESituacao(x.fase, x.situacao)].filter(Boolean).join(" · "))}</div>${x.ultimo ? `<div class="alt apagado">${esc(quando(x.ultimo.data).slice(0, 10))}: ${esc(x.ultimo.texto)}</div>` : ""}${x.trecho ? `<div class="alt apagado">“${esc(x.trecho)}”</div>` : ""}</div></div>`;
 }
 function processosLigados(nota) {
   const ligados = nota.ligados || []; const separados = nota.separados || []; const equipe = eu.papel !== "leitor";
@@ -209,6 +209,18 @@ function peloNumero(n, semFicha) {
   return `<div class="cartao"><h3>${semFicha ? "Pelo número" : "No tribunal"}</h3>${semFicha ? `<div><b>${esc(ditos)}</b></div>` : ""}${links ? `<div class="alt">${semFicha ? "Procure em: " : ""}${links}</div>` : ""}</div>`;
 }
 
+// Fase, resultado de hoje, o que foi julgado e o caminho até aqui (D-330, D-331, D-332).
+function emQuePonto(c, resultado) {
+  const v = (n) => ((c.indicadores || {})[n] || {}).valor; const dia = (d) => (d ? esc(d.slice(0, 10).split("-").reverse().join("/")) : "sem data");
+  const fase = faseESituacao(v("fase"), v("situacao")); const julgados = (c.julgamentos || []).slice().reverse(); const caminho = c.caminho || [];
+  if (!fase) return "";
+  const citar = (x) => (x.evidencia ? `<div class="alt apagado">“${esc(x.evidencia)}”</div>` : "");
+  const classe = (c.classes || {}).desatualizada ? `<p class="alt"><span class="chip conflito">classe desatualizada</span> A capa ainda diz ${esc(c.classes.atual.nome)}.</p>` : "";
+  return `<div class="cartao"><h3>Em que ponto está</h3><div><b>${esc(fase)}</b>${resultado ? ` · ${esc(resultado)}` : ""}</div>${classe}
+    ${julgados.map((j) => `<div class="campo"><div class="apagado">${dia(j.data)}</div><div><span class="chip">${esc(j.especie)}</span> ${esc(j.resultado)} <span class="apagado">· ${esc([j.fase, j.instancia].filter(Boolean).join(", "))}</span>${citar(j)}</div></div>`).join("")}
+    ${caminho.length > 1 ? `<details><summary>Caminho (${caminho.length} passos)</summary>${caminho.map((p) => `<div class="campo"><div class="apagado">${dia(p.desde)}</div><div>${esc(faseESituacao(p.fase, p.situacao))}${citar(p)}</div></div>`).join("")}</details>` : ""}</div>`;
+}
+
 function ondeTramita(t) {
   if (!t) return "";
   const antes = (t.outros || []).map((o) => `${o.sistema}${o.grau ? " " + o.grau : ""}: ${o.situacao}${o.ate ? " em " + o.ate.split("-").reverse().join("/") : ""}`);
@@ -231,7 +243,7 @@ function desenhar(nota) {
   const partes = (listas.partes || []).map((p) => `<div class="campo"><div>${esc(p.polo)}</div><div>${esc(p.nome)} <span class="apagado">${esc(p.documento || "")} · ${esc(p.fontes.join(", "))}</span>
       ${(p.advogados || []).length ? `<div class="apagado">adv.: ${esc(p.advogados.map((a) => a.nome + (a.oab ? " (" + a.oab + ")" : "")).join(", "))}</div>` : ""}
       ${p.divergencias ? `<div class="apagado">variações: ${esc(Object.entries(p.divergencias).map(([k, v]) => k + ": " + v.join(" | ")).join("; "))}</div>` : ""}</div></div>`).join("");
-  const inds = Object.entries(c.indicadores || {}).sort(([a], [b]) => (b === "fase") - (a === "fase")).map(([nome, i]) => `<div class="campo"><div><b>${esc(nome.replaceAll("_", " "))}</b></div>
+  const inds = Object.entries(c.indicadores || {}).filter(([n]) => !["fase", "situacao"].includes(n)).map(([nome, i]) => `<div class="campo"><div><b>${esc(nome.replaceAll("_", " "))}</b></div>
       <div>${i.valor === true ? "sim" : esc(fmt(i.valor))} <span class="apagado">· ${esc(quando(i.data).slice(0, 10))}${i.ocorrencias > 1 ? ` · ${i.ocorrencias}× desde ${esc(quando(i.primeira).slice(0, 10))}` : ""} · ${i.origem === "ia" ? "lido por IA: " + esc(i.fonte) : esc(i.lista)}${i.resolvido_por ? " · decidido por " + esc(i.resolvido_por) : ""}</span>
       ${(i.alvos || []).length ? `<div class="apagado">nomeados: ${esc(i.alvos.join("; "))}</div>` : ""}
       ${i.evidencia ? `<div class="alt apagado">“${esc(i.evidencia)}”</div>` : ""}</div></div>`).join("");
@@ -262,7 +274,7 @@ function desenhar(nota) {
       ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button>
       <button class="mini so-curador" data-retirar="1">Retirar da base</button></p>
-    ${ondeTramita(c.tramitacao)}${peloNumero(nota.pelo_numero, !c.tramitacao)}
+    ${emQuePonto(c, nota.resultado)}${ondeTramita(c.tramitacao)}${peloNumero(nota.pelo_numero, !c.tramitacao)}
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>

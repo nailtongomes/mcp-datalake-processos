@@ -173,6 +173,24 @@ def test_corrige_o_que_a_regra_leu_errado(cliente: Cliente) -> None:
     assert final["valor"] == antes["valor"] and final["resolvido_por"]
 
 
+def test_o_que_nao_cabe_na_lista_nao_entra_na_ficha(cliente: Cliente) -> None:
+    """“outro” diz que falta um tipo; quem o cria é a regra, com a definição (D-333)."""
+    em_disputa(cliente)
+    lido = {
+        "indicador": "liminar",
+        "valor": "outro",
+        "data": "2024-05-01",
+        "trecho": "julgo procedente em parte o pedido",
+        "confianca": "alta",
+    }
+    lidos = ler(cliente, indicadores=[lido])["itens"][0]["leitura"]
+    dito = next(p for p in lidos if p["campo"] == "indicador:liminar")
+    assert dito["situacao"] == "sugestao" and "tipo novo" in dito["por_que"]
+    assert "liminar" not in ficha(cliente, CNJ)["consolidado"]["indicadores"]
+    lido["valor"] = "prejudicada"
+    assert situacao(ler(cliente, indicadores=[lido]), "indicador:liminar") == "ignorada"
+
+
 @pytest.mark.parametrize("caso", ["caso_municipal", "caso_inss"])
 def test_formato_da_issue(cliente: Cliente, caso: str) -> None:
     """Produto e valores do pedido viram anotação com origem; valor igual ao da capa não briga."""

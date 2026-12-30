@@ -30,6 +30,7 @@ CHAVE = "x-classificacao"
 CONFIRMA, COMPLETOU, DESEMPATOU, CORRIGIU = "confirma", "completou", "desempatou", "corrigiu"
 SUGESTAO, DECIDIDA, IGNORADA = "sugestao", "decidida", "ignorada"
 APLICADAS = (COMPLETOU, DESEMPATOU, CORRIGIU)
+OUTRO = "outro"  # a lista fechada não tem o que o texto diz (D-333)
 INDICADOR = "indicador:"  # prefixo de indicador nas decisões do curador
 RETICENCIAS = re.compile(r"\[?\s*(?:\.{3,}|…)\s*\]?")
 _QUANTIA = re.compile(r"\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}\b|\d+")
@@ -114,12 +115,16 @@ def campos_aceitos(bib: Biblioteca) -> dict[str, tuple[dict[str, Any] | None, li
 
 
 def valores_de_indicador(bib: Biblioteca) -> dict[str, list[Any]]:
-    """Indicador -> os valores que as regras do pacote usam (``true``: o fato aconteceu)."""
+    """Indicador -> os valores aceitos: a lista fechada e ``outro``, para o que não cabe nela
+    (D-333). Sem lista, os que as regras usam (``true``: o fato aconteceu)."""
     saida: dict[str, list[Any]] = {}
     for r in bib.indicadores.regras if bib.indicadores else ():
         valor = True if r.valor is None else r.valor
         if valor not in saida.setdefault(r.indicador, []):
             saida[r.indicador].append(valor)
+    for nome in saida:
+        if tipos := bib.tipos_de(nome):
+            saida[nome] = [*dict.fromkeys([*tipos, *saida[nome]]), OUTRO]
     return saida
 
 
@@ -234,6 +239,8 @@ def nos_indicadores(
             saida.append(_parecer(item, IGNORADA, por_que))
         elif nome in decididos:
             saida.append(_parecer(item, DECIDIDA, "o curador já decidiu"))
+        elif valor == OUTRO:
+            saida.append(_parecer(item, SUGESTAO, "não cabe na lista: proponha um tipo novo"))
         elif item["confianca"] == "baixa" and atual is None:
             saida.append(_parecer(item, SUGESTAO, "confiança baixa"))
         elif atual is None:

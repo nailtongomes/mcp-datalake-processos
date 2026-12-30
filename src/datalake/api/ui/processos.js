@@ -108,7 +108,7 @@ function filtroCorpo() {
   for (const k of ["ano", "nasceu_em"]) if ($(k).value) f[k] = +$(k).value;
   if ($("semEtiqueta").checked) f.sem_etiqueta = true;
   if ($("tem").value) f.tem = [$("tem").value];
-  if ($("fase").value) f.fase = $("fase").value;
+  for (const k of ["fase", "situacao", "desfecho"]) if ($(k).value) f[k] = $(k).value;
   if ($("falta").value) f.falta = $("falta").value;
   if ($("inicial").value) f.inicial = $("inicial").value;
   if ($("novidades").value) f.novidades_desde = $("novidades").value;
@@ -158,7 +158,7 @@ function linha(e) {
   const resumo = e.resumo || {};
   return `<tr class="linha" data-e="${esc(e.entidade)}">
     <td><input type="checkbox" class="sel so-admin" data-e="${esc(e.entidade)}" ${selecionadas.has(e.entidade) ? "checked" : ""}></td>
-    <td><b>${esc(e.entidade)}</b>${e.fase ? ` <span class="chip">${esc(e.fase)}</span>` : ""}${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
+    <td><b>${esc(e.entidade)}</b>${e.fase ? ` <span class="chip">${esc(faseESituacao(e.fase, e.situacao))}</span>` : ""}${e.conflitos ? ` <span class="chip conflito">${e.conflitos} conflito${e.conflitos > 1 ? "s" : ""}</span>` : ""}
       <div class="apagado">${[resumo.classe, resumo.orgao_julgador, e.tramitacao || resumo.tribunal, !e.tramitacao && e.nasceu_em > 1 && "nasceu em: " + NASCEU[e.nasceu_em]].filter(Boolean).map(esc).join(" · ")}</div></td>
     <td class="apagado">${(e.partes || []).map(esc).join("<br>")}</td>
     <td class="apagado">${esc((e.ultimo_evento || "").slice(0, 10))}</td>

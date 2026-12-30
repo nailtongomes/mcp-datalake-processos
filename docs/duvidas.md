@@ -69,6 +69,14 @@ clientes e as cópias de segurança, até vencerem. Para liberar o número, **Au
 primeiro lugar onde o processo foi visto. Processo que migrou aparece no sistema novo, com o antigo ao lado. Sem uma
 fonte que o mostre ali, a ficha diz “provável”: confira.
 
+**O que quer dizer “Recursal, suspenso”?** O primeiro é a **fase**: até onde o processo andou. O segundo é a **situação**: se anda, está parado ou foi arquivado. O
+arquivado mantém a fase em que parou. O **Caminho**, na ficha, traz a data de cada mudança.
+
+**O resultado manda ler o acórdão. Por quê?** O andamento diz que o recurso foi provido, e não quem ganhou. A ficha não adivinha: mostra o que a sentença disse
+e que o tribunal a mudou.
+
+**Falta um tipo na lista, como um desfecho que ninguém previu.** Peça à sua IA uma regra com o valor novo e a definição dele. Você aprova os dois juntos.
+
 **Posso confiar no que está aqui?** A ficha diz: **em dia**, **conferir** (fontes discordam) ou **recapturar** (velha ou incompleta). A idade é a do dia em que o
 tribunal foi visto: arquivo antigo mandado hoje continua antigo.
 

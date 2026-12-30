@@ -22,6 +22,9 @@ class RegraIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     padrao: str = Field(max_length=regras.MAX_PADRAO, description="expressão, sem acento")
     valor: str | None = Field(default=None, max_length=80, description="vazio: sim")
+    definicao: str | None = Field(
+        default=None, max_length=300, description="o que o valor significa; só para tipo novo"
+    )
     ignorar: str | None = Field(default=None, max_length=regras.MAX_PADRAO)
     em: list[str] | None = Field(default=None, max_length=10, description="movimentos, publicacoes")
     trecho: Literal["dispositivo"] | None = Field(
@@ -43,6 +46,9 @@ class DefinicaoIn(BaseModel):
     )
     escolha: Literal["recente", "ordem"] | None = Field(
         default=None, description="entre vários achados: o mais recente ou a regra de cima"
+    )
+    tipos: dict[str, str] | None = Field(
+        default=None, max_length=50, description="os tipos novos que em_uso devolveu"
     )
 
 
@@ -108,6 +114,7 @@ def registrar(
         dados = {
             "regras": [r.model_dump(exclude_none=True) for r in corpo.regras],
             "escolha": corpo.escolha,
+            "tipos": corpo.tipos,
         }
         definicao = regras.conferir(bib, indicador, dados)
         teste = await aprendizado.nos_casos(servicos.executor, bib, indicador, definicao, lidos)
@@ -191,7 +198,9 @@ def registrar(
                 conn, servicos.executor, bib, indicador, definicao, corpo.ultimas
             ) | {k: v for k, v in extra.items() if k != "motivo"}
         if ident.pode(FISCALIZAR) and ident.agente:
-            por_que = esteira.por_que_nao_regra(medida, regras.existe(bib, indicador))
+            por_que = esteira.por_que_nao_regra(
+                medida, regras.existe(bib, indicador), regras.tipos_novos(bib, indicador, definicao)
+            )
             medida |= esteira.marca(por_que)
         async with db.escrita() as conn:
             if ident.agente:

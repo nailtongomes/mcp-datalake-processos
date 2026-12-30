@@ -71,19 +71,21 @@ para o ``deduzido``, com a evidência deles (D-314).
 ``encerra`` diz que marcos encerram um indicador de estado: ``{"arquivamento":
 ["desarquivamento"]}`` (D-147).
 
-Fase (D-147): em que ponto o processo está, um indicador derivado dos marcos e dos outros
-indicadores. Vale a primeira regra ativa; nenhuma ativa, ``inicial``::
+Estados (D-330): em que ponto o processo está (``fase``) e se está andando (``situacao``). Cada
+passo diz que fato leva a que estado, e de quais estados ele parte (vazio: de qualquer um)::
 
-    "fase": {"indicador": "fase", "inicial": "Conhecimento",
-             "regras": [{"fase": "Arquivado", "entra": ["arquivamento"],
-                         "sai": ["desarquivamento"]},
-                        {"fase": "Recursal", "entra": ["recurso"], "depois_de": ["sentença"],
-                         "sai": ["retorno do 2º grau"]},
-                        {"fase": "Cumprimento", "campo": {"classe": "^cumprimento"}}]}
+    "fase": {"indicador": "fase", "inicial": "Conhecimento", "valores": {"Recursal": "no tribunal"},
+             "passos": [{"para": "Sentenciado", "entra": ["indicador:desfecho"],
+                         "de": ["Conhecimento"]}]}
 
-Uma regra está ativa se o último evento de ``entra`` é posterior ao último de ``sai``; com
-``depois_de``, só contam as entradas a partir do primeiro desses eventos. ``campo`` é uma entrada
-sem data. O nome de um indicador vai com o prefixo ``indicador:``.
+O fato é um marco, um julgamento (``indicador:nome`` ou ``indicador:nome=valor``) ou a troca de
+classe (``classe:grupo``). O que acontece no tribunal, num processo que também tem andamento no
+1º grau, leva ``@tribunal`` no fim. Só o primeiro passo que serve vale.
+
+Julgamentos (D-331): ``julgamentos.especies`` diz que indicadores são julgamentos e a espécie de
+cada valor; ``revisao``, o que cada um faz com a sentença. ``classes.json``, ao lado, é a tabela
+de classes do CNJ, com o grupo de cada uma (D-332). ``tipos`` são as listas fechadas, com a
+definição de cada valor: uma regra do pacote com valor fora da lista não carrega (D-333).
 
 Mudança de lugar (D-154): ``"mudancas": {"orgao_julgador": ["redistribuição"]}``. Depois do marco, o
 valor visto só antes dele é o anterior, e não um conflito.
@@ -121,6 +123,7 @@ import functools
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -200,26 +203,61 @@ class Marcos:
     regras: tuple[tuple[str, re.Pattern[str]], ...]
 
 
-@dataclass(frozen=True)
-class RegraFase:
-    fase: str
-    entra: tuple[str, ...] = ()
-    sai: tuple[str, ...] = ()
-    depois_de: tuple[str, ...] = ()
-    campo: tuple[tuple[str, re.Pattern[str]], ...] = ()
+NO_TRIBUNAL = "@tribunal"
 
 
 @dataclass(frozen=True)
-class Fase:
-    """Em que ponto o processo está, derivado dos marcos e indicadores (D-147)."""
+class Passo:
+    valor: str
+    entra: tuple[str, ...]
+    de: tuple[str, ...] = ()  # vazio: de qualquer estado
+
+
+@dataclass(frozen=True)
+class Estado:
+    """Um estado do processo que os fatos vão mudando: a fase ou a situação (D-330)."""
 
     indicador: str
     inicial: str
-    regras: tuple[RegraFase, ...]
+    valores: tuple[str, ...]
+    passos: tuple[Passo, ...]
+    da_classe: dict[str, str] = field(default_factory=dict)  # grupo da classe -> fase
+    execucoes: tuple[str, ...] = ()  # fases em que o recurso não muda nada
+    no_tribunal: str = ""
+    de_volta: str = ""  # a fase de quem voltou do tribunal
+    antes_do_tribunal: tuple[str, ...] = ()
+    do_recurso: tuple[str, ...] = ()  # julgamento que é sempre do tribunal
+    sem_sair: tuple[str, ...] = ()  # fatos do recurso que ainda não foi para o tribunal
+    da_execucao: tuple[str, ...] = ()  # julgamento que só existe na execução
+    antes_da_execucao: tuple[str, ...] = ()  # fatos que provam que houve a ação antes
 
-    @property
-    def valores(self) -> list[str]:
-        return list(dict.fromkeys([self.inicial, *(r.fase for r in self.regras)]))
+
+@dataclass(frozen=True)
+class Julgamentos:
+    """O que é julgamento, de que espécie, e o que ele faz com a sentença (D-331)."""
+
+    especies: dict[str, dict[str, str]]  # indicador -> valor -> espécie; "": qualquer valor
+    sem_resultado: tuple[str, ...]  # marcos que dizem que houve sentença, e não qual
+    execucao: str  # marco em que a ação acabou e o cumprimento começou
+    outra: str
+    outro: str
+    resultado: str  # de quem só aconteceu (extinção da execução)
+    encerra: tuple[str, ...]  # resultado que vale mesmo depois de começar o cumprimento
+    nao_troca: tuple[str, ...]  # resultado que não apaga o mérito que o tribunal já julgou
+    confirma: tuple[str, ...]  # o que o tribunal fez que deixou a sentença de pé
+    revisao: dict[str, dict[str, str]]
+    revisao_ordem: tuple[str, ...]
+    revisao_ignora: re.Pattern[str]
+
+
+@dataclass(frozen=True)
+class Classe:
+    codigo: str
+    nome: str
+    grupo: str
+
+    def publica(self) -> dict[str, str]:
+        return {"codigo": self.codigo, "nome": self.nome, "grupo": self.grupo}
 
 
 CRITERIOS = ("prioridade", "recente", "afirmativo")
@@ -407,7 +445,7 @@ LIXO = "pagina-lixo"
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 8
+PROJECAO = 9
 
 
 @dataclass
@@ -433,7 +471,14 @@ class Biblioteca:
     transicoes: list[Transicao] = field(default_factory=list)
     marcos: Marcos | None = None
     indicadores: Indicadores | None = None
-    fase: Fase | None = None
+    fase: Estado | None = None
+    situacao: Estado | None = None
+    julgamentos: Julgamentos | None = None
+    # Tabela de classes do CNJ (D-332): código -> classe, e o nome sem acento -> código.
+    classes: dict[str, Classe] = field(default_factory=dict)
+    classes_por_nome: dict[str, str] = field(default_factory=dict)
+    classes_de_passagem: tuple[str, ...] = ()  # grupos que nunca são a classe original
+    tipos: dict[str, dict[str, str]] = field(default_factory=dict)  # lista fechada -> definições
     indicadores_pacote: dict[str, Any] = field(default_factory=dict)  # sem as trocas (D-125)
     trocas: dict[str, dict[str, Any]] = field(default_factory=dict)  # indicador -> em uso
     regras_pacote: list[dict[str, Any]] = field(default_factory=list)  # como estão no disco
@@ -446,6 +491,21 @@ class Biblioteca:
     schemas_json: dict[str, bytes] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
+
+    def classe(self, nome: Any, codigo: Any = None) -> Classe | None:
+        """A classe da tabela do CNJ: pelo nome, que é o que o tribunal mostra, ou pelo código."""
+        texto = str(nome or "").strip()
+        achado = texto if texto.isdigit() else self.classes_por_nome.get(_sem_enfeite(texto))
+        return self.classes.get(achado or str(codigo or ""))
+
+    def tipos_de(self, indicador: str) -> dict[str, str]:
+        """Os valores que ele pode ter, com a definição: os do pacote e os aprovados (D-333)."""
+        aprovados: dict[str, str] = self.trocas.get(indicador, {}).get("tipos", {})
+        return self.tipos.get(indicador, {}) | aprovados
+
+    def listas_fechadas(self) -> dict[str, dict[str, str]]:
+        nomes = [*self.tipos, *(n for n, t in self.trocas.items() if t.get("tipos"))]
+        return {n: self.tipos_de(n) for n in dict.fromkeys(nomes)}
 
     def oficial(self, fonte: str) -> bool:
         """Tribunal ou diário, pela ordem de prioridade. O resto é nome que alguém deu."""
@@ -736,8 +796,18 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
     if (indicadores := dados.get("indicadores")) is not None:
         bib.indicadores = _ler_indicadores(config, indicadores)
         bib.indicadores_pacote = indicadores
-    if (fase := dados.get("fase")) is not None:
-        bib.fase = _ler_fase(config, fase, bib)
+    if (julgados := dados.get("julgamentos")) is not None:
+        bib.julgamentos = _ler_julgamentos(config, julgados, bib)
+    if (tabela := config.with_name("classes.json")).exists():
+        _ler_classes(tabela, bib)
+    fase = dados.get("fase")
+    if isinstance(fase, dict) and "regras" in fase and "passos" not in fase:
+        fase = None  # amostra de produção anterior à 0.62: a fase de lá não se calcula mais aqui
+    if fase is not None:
+        bib.fase = _ler_estado(config, "fase", fase, bib)
+    if (situacao := dados.get("situacao")) is not None:
+        bib.situacao = _ler_estado(config, "situacao", situacao, bib)
+    _ler_tipos(config, dados.get("tipos", {}), bib)
     for nome, eventos in (bib.indicadores.encerra if bib.indicadores else {}).items():
         _conferir_eventos(config, f"indicadores.encerra.{nome}", eventos, bib)
 
@@ -760,10 +830,11 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
             k: dados.get(k)
             for k in (
                 *("criterios", "transicoes", "marcos", "indicadores", "fase"),
-                *("mudancas", "decididos", "zero_e_falta"),
+                *("mudancas", "decididos", "zero_e_falta", "situacao", "julgamentos"),
             )
             if k in dados
         }
+        | ({"classes": hashlib.sha256(tabela.read_bytes()).hexdigest()} if bib.classes else {})
     )
 
 
@@ -919,40 +990,155 @@ def _conferir_eventos(config: Path, onde: str, nomes: Iterable[str], bib: Biblio
             raise BibliotecaInvalida(f"{config}: {onde}: não há marco nem indicador {nome!r}")
 
 
-def _ler_fase(config: Path, dados: Any, bib: Biblioteca) -> Fase:
-    campos = _textos(config, "fase", dados, ("indicador", "inicial"))
+_LISTAS_DO_ESTADO = (
+    *("execucoes", "antes_do_tribunal", "do_recurso", "sem_sair"),
+    *("da_execucao", "antes_da_execucao"),
+)
+
+
+def _ler_estado(config: Path, onde: str, dados: Any, bib: Biblioteca) -> Estado:
+    campos = _textos(config, onde, dados, ("indicador", "inicial"))
     if not _NOME_INDICADOR.match(campos["indicador"]):
-        raise BibliotecaInvalida(f"{config}: fase.indicador deve ser [a-z0-9_]")
-    if not isinstance(dados.get("regras"), list) or not dados["regras"]:
-        raise BibliotecaInvalida(f"{config}: fase.regras deve ser uma lista não vazia")
-    regras = []
-    for i, r in enumerate(dados["regras"]):
-        onde = f"fase.regras[{i}]"
-        nome = _textos(config, onde, r, ("fase",))["fase"]
-        listas = {k: r.get(k, []) for k in ("entra", "sai", "depois_de")}
-        campo = r.get("campo", {})
+        raise BibliotecaInvalida(f"{config}: {onde}.indicador deve ser [a-z0-9_]")
+    valores = dados.get("valores")
+    if not isinstance(valores, dict) or campos["inicial"] not in valores:
+        raise BibliotecaInvalida(f"{config}: {onde}.valores: valor -> o que ele quer dizer")
+    if not isinstance(dados.get("passos"), list) or not dados["passos"]:
+        raise BibliotecaInvalida(f"{config}: {onde}.passos deve ser uma lista não vazia")
+
+    def conhecidos(lugar: str, nomes: Iterable[str]) -> None:
+        for nome in nomes:
+            if nome and nome not in valores:
+                raise BibliotecaInvalida(f"{config}: {lugar}: {nome!r} não está em {onde}.valores")
+
+    passos = []
+    for i, p in enumerate(dados["passos"]):
+        aqui = f"{onde}.passos[{i}]"
         if (
-            not set(r) <= {"fase", "campo", *listas}
-            or not all(_lista_de_textos(x) for x in listas.values())
-            or not isinstance(campo, dict)
-            or not (listas["entra"] or campo)
+            not isinstance(p, dict)
+            or not set(p) <= {"para", "entra", "de"}
+            or not isinstance(p.get("para"), str)
+            or not _lista_de_textos(p.get("entra"))
+            or not p["entra"]
+            or not _lista_de_textos(p.get("de", []))
         ):
+            raise BibliotecaInvalida(f"{config}: {aqui}: {{para, entra: [...], de?: [...]}}")
+        conhecidos(aqui, [p["para"], *p.get("de", [])])
+        for nome in p["entra"]:
+            limpo = nome.removesuffix(NO_TRIBUNAL).partition("=")[0]
+            if not limpo.startswith("classe:"):
+                _conferir_eventos(config, aqui, [limpo], bib)
+            elif limpo.removeprefix("classe:") not in bib.tipos.get("grupo_da_classe", {}):
+                raise BibliotecaInvalida(f"{config}: {aqui}: não há grupo {nome!r} em classes.json")
+        passos.append(Passo(p["para"], tuple(p["entra"]), tuple(p.get("de", []))))
+    da_classe = dados.get("da_classe", {})
+    listas = {k: dados.get(k, []) for k in _LISTAS_DO_ESTADO}
+    if not isinstance(da_classe, dict) or not all(_lista_de_textos(x) for x in listas.values()):
+        raise BibliotecaInvalida(f"{config}: {onde}: da_classe: grupo -> fase; e listas de textos")
+    no_tribunal, de_volta = dados.get("no_tribunal", ""), dados.get("de_volta", "")
+    conhecidos(onde, [no_tribunal, de_volta, *da_classe.values(), *listas["execucoes"]])
+    conhecidos(onde, listas["antes_do_tribunal"])
+    return Estado(
+        campos["indicador"],
+        campos["inicial"],
+        tuple(valores),
+        tuple(passos),
+        da_classe,
+        tuple(listas["execucoes"]),
+        no_tribunal,
+        de_volta,
+        tuple(listas["antes_do_tribunal"]),
+        tuple(listas["do_recurso"]),
+        tuple(listas["sem_sair"]),
+        tuple(listas["da_execucao"]),
+        tuple(listas["antes_da_execucao"]),
+    )
+
+
+_LISTAS_DOS_JULGAMENTOS = ("sem_resultado", "encerra", "nao_troca", "confirma", "revisao_ordem")
+
+
+def _ler_julgamentos(config: Path, dados: Any, bib: Biblioteca) -> Julgamentos:
+    onde = "julgamentos"
+    nomes = ("execucao", "outra", "outro", "resultado", "revisao_ignora")
+    campos = _textos(config, onde, dados, nomes)
+    especies, revisao = dados.get("especies"), dados.get("revisao", {})
+    for nome, tabela in (("especies", especies), ("revisao", revisao)):
+        if not isinstance(tabela, dict) or not all(
+            isinstance(v, dict) and all(isinstance(x, str) for x in v.values())
+            for v in tabela.values()
+        ):
+            raise BibliotecaInvalida(f"{config}: {onde}.{nome}: indicador -> {{valor: texto}}")
+        _conferir_eventos(config, f"{onde}.{nome}", [f"indicador:{i}" for i in tabela], bib)
+    listas = {k: dados.get(k, []) for k in _LISTAS_DOS_JULGAMENTOS}
+    if not all(_lista_de_textos(x) for x in listas.values()):
+        quais = ", ".join(_LISTAS_DOS_JULGAMENTOS)
+        raise BibliotecaInvalida(f"{config}: {onde}: listas de textos em {quais}")
+    marcos = [*listas["sem_resultado"], campos["execucao"]]
+    _conferir_eventos(config, f"{onde}.sem_resultado", marcos, bib)
+    return Julgamentos(
+        especies,
+        tuple(listas["sem_resultado"]),
+        campos["execucao"],
+        campos["outra"],
+        campos["outro"],
+        campos["resultado"],
+        tuple(listas["encerra"]),
+        tuple(listas["nao_troca"]),
+        tuple(listas["confirma"]),
+        revisao,
+        tuple(listas["revisao_ordem"]),
+        _regex(config, f"{onde}.revisao_ignora", campos["revisao_ignora"]),
+    )
+
+
+def _sem_enfeite(nome: str) -> str:
+    """O nome da classe como o tribunal escreve: com o código no fim, em maiúsculas, sem acento."""
+    limpo = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\s*\(\d+\)\s*$", "", limpo)).strip()
+
+
+def _ler_classes(caminho: Path, bib: Biblioteca) -> None:
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    grupos, tabela = dados.get("grupos"), dados.get("classes")
+    if not isinstance(grupos, dict) or not isinstance(tabela, dict):
+        raise BibliotecaInvalida(f"{caminho}: use {{grupos: {{...}}, classes: {{...}}}}")
+    passagem = dados.get("de_passagem", [])
+    if not _lista_de_textos(passagem) or not set(passagem) <= set(grupos):
+        raise BibliotecaInvalida(f"{caminho}: de_passagem: grupos que estão em grupos")
+    for codigo, linha in tabela.items():
+        if not _lista_de_textos(linha) or len(linha) not in (2, 3) or linha[1] not in grupos:
+            raise BibliotecaInvalida(f"{caminho}: classe {codigo}: [nome, grupo, extinta?]")
+        bib.classes[codigo] = Classe(codigo, linha[0], linha[1])
+    # Dois códigos com o mesmo nome: vale o que o CNJ mantém em uso.
+    for codigo, linha in sorted(tabela.items(), key=lambda x: (len(x[1]), int(x[0]))):
+        bib.classes_por_nome.setdefault(_sem_enfeite(linha[0]), codigo)
+    bib.classes_de_passagem = tuple(passagem)
+    bib.tipos["grupo_da_classe"] = grupos
+
+
+def _ler_tipos(config: Path, dados: Any, bib: Biblioteca) -> None:
+    """As listas fechadas, com a definição de cada valor; regra com valor de fora não carrega."""
+    if not isinstance(dados, dict) or not all(
+        isinstance(v, dict) and v and all(isinstance(d, str) and d for d in v.values())
+        for v in dados.values()
+    ):
+        raise BibliotecaInvalida(f"{config}: tipos: lista -> {{valor: definição}}")
+    bib.tipos |= dados
+    for estado, nome in ((bib.fase, "fase"), (bib.situacao, "situacao")):
+        if estado:
+            texto = json.loads(config.read_text(encoding="utf-8"))[nome]["valores"]
+            bib.tipos[estado.indicador] = texto
+    for r in bib.indicadores.regras if bib.indicadores and dados else ():
+        if r.valor is not None and r.valor not in dados.get(r.indicador, {}):
             raise BibliotecaInvalida(
-                f"{config}: {onde}: {{fase, entra: [...], sai?, depois_de?, "
-                "campo?: {nome: regex}}"
+                f"{config}: tipos.{r.indicador}: falta dizer o que é {r.valor!r}"
             )
-        for lista in listas.values():
-            _conferir_eventos(config, onde, lista, bib)
-        regras.append(
-            RegraFase(
-                nome,
-                tuple(listas["entra"]),
-                tuple(listas["sai"]),
-                tuple(listas["depois_de"]),
-                tuple((c, _regex(config, onde, p)) for c, p in campo.items()),
-            )
-        )
-    return Fase(campos["indicador"], campos["inicial"], tuple(regras))
+    if (j := bib.julgamentos) and dados:
+        usadas = {j.outra, *(e for v in j.especies.values() for e in v.values())}
+        for nome, valores in (("julgamento", usadas), ("sentenca_revista", set(j.revisao_ordem))):
+            if faltam := valores - set(dados.get(nome, {})):
+                raise BibliotecaInvalida(f"{config}: tipos.{nome}: falta {sorted(faltam)[0]!r}")
 
 
 def _ler_conclui(config: Path, dados: Any, regras: list[RegraIndicador]) -> dict[str, Conclusao]:

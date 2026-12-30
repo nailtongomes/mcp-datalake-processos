@@ -67,7 +67,12 @@ VISOES: dict[str, dict[str, Any]] = {
             "data_distribuicao": "AAAA-MM-DD",
             "valor_causa": "número",
             "segredo_justica": "0/1, quando a fonte informa",
-            "fase": "Conhecimento, Recursal, Cumprimento de Sentença, Acordo ou Arquivado",
+            "fase": "Conhecimento, Sentenciado, Recursal, Transitado, Cumprimento de Sentença ou "
+            "Execução",
+            "situacao": "Em andamento, Suspenso ou Arquivado",
+            "desfecho": "da última sentença: procedente, improcedente, acordo...",
+            "sentenca_revista": "o que o recurso fez com ela: mantida, reformada...",
+            "classe_original": "a do começo, pela tabela do CNJ",
             "ultimo_marco": "citacao, sentenca, transito...",
             "ultimo_marco_data": "AAAA-MM-DD",
             "ultimo_andamento": "data do andamento ou publicação mais novo",
@@ -248,7 +253,11 @@ def _ddl(base: str, com_escopo: bool) -> list[str]:
         f"{campo('valor_causa')} AS valor_causa, {campo('segredo_justica')} AS segredo_justica, "
         "json_extract(e.resumo, '$.tramitacao.sistema') AS sistema, "
         "json_extract(e.resumo, '$.tramitacao.instancia') AS instancia, "
-        "json_extract(e.resumo, '$.indicadores.fase.valor') AS fase, "
+        + "".join(
+            f"json_extract(e.resumo, '$.indicadores.{nome}.valor') AS {nome}, "
+            for nome in ("fase", "situacao", "desfecho", "sentenca_revista")
+        )
+        + "json_extract(e.resumo, '$.classes.original.nome') AS classe_original, "
         "json_extract(e.resumo, '$.ultimo_marco.marco') AS ultimo_marco, "
         "json_extract(e.resumo, '$.ultimo_marco.data') AS ultimo_marco_data, "
         "e.ultimo_evento AS ultimo_andamento, e.conflitos AS conflitos, "

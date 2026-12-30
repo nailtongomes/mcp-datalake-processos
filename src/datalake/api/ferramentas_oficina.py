@@ -25,6 +25,7 @@ class Regra(BaseModel):
     model_config = ConfigDict(extra="forbid")
     padrao: str = Field(description="expressão regular, sem acento e em minúsculas")
     valor: str | None = Field(default=None, description="vazio: só sim")
+    definicao: str | None = Field(default=None, description="de valor novo: o que significa")
     ignorar: str | None = Field(default=None, description="se casar perto, não vale")
     em: list[str] | None = Field(default=None, description="movimentos, publicacoes")
     trecho: Literal["dispositivo"] | None = Field(default=None, description="só onde decide")
