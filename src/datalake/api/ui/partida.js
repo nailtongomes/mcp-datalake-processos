@@ -53,6 +53,7 @@ async function verProposta(id) {
   const desfaz = p.estado === "aprovada" && !a.reversao && eu.papel === "curador";
   det(`<div class="cartao"><h3 class="nome">proposta #${p.id} · ${esc(p.nome)}@${p.versao} <span class="chip ${podeAprovar ? "confirmado" : "conflito"}">${podeAprovar ? "aprovável" : a.so_perda ? "tira dado" : "bloqueada"}</span></h3>
       <div class="campo"><span>autor</span><span>${esc(p.autor)}</span></div><div class="campo"><span>estado</span><span>${esc(p.estado)}${p.decidido_por ? ` por ${esc(p.decidido_por)}` : ""}</span></div>
+      ${aberta && a.esteira ? `<div class="campo"><span>esteira</span><span>${esc(prazoDaEsteira(a.esteira))}</span></div>` : ""}
       ${a.motivo ? `<div class="campo"><span>o que melhora</span><span>${esc(a.motivo)}</span></div>` : ""}
       <div class="campo"><span>execuções</span><span>${a.extracoes_ok ?? "–"} ok · exemplos ${a.exemplos?.total != null ? `${a.exemplos.ok}/${a.exemplos.total}` : "–"}</span></div>
       ${aberta ? `<div class="filtros" style="margin-top:8px"><input id="pMotivo" placeholder="motivo (fica na auditoria)" size="30">

@@ -19,7 +19,9 @@ from .. import (
     conhecimento,
     curadoria,
     entrega,
+    esteira,
     eventos,
+    fiscal,
     guardados,
     pedidos,
     uso,
@@ -46,8 +48,13 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
-Permissao = Literal["operar", "capturar", "enviar", "propor", "ler"]
+Permissao = Literal["operar", "capturar", "enviar", "propor", "ler", "fiscalizar"]
 Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
+
+
+class CadernoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texto: str = Field(max_length=fiscal.CADERNO_MAX)
 
 
 class Compartilhar(BaseModel):
@@ -65,7 +72,8 @@ class Compartilhar(BaseModel):
         description="do agente. operar: o dia a dia (consultar, etiquetar, anotar, pedir captura e "
         "registrar problemas); capturar: pegar pedidos e entregar; enviar: mandar dados "
         "que já tem (pasta, planilha), que ele mesmo desfaz; propor: parser, coletor e "
-        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu",
+        "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu; "
+        "fiscalizar: conferir fichas com o original, medir o defeito e propor a correção",
     )
     fontes: list[Fonte] = Field(
         default_factory=list,
@@ -76,7 +84,8 @@ class Compartilhar(BaseModel):
         default=None,
         ge=1,
         le=100_000,
-        description="do agente: pedidos, propostas e leituras por dia; vazio: sem limite",
+        description="do agente: pedidos, propostas e leituras por dia; vazio: sem limite. Do "
+        "fiscal: processos a conferir por dia; vazio: 10",
     )
     acesso: Literal["etiqueta", "geral"] | None = Field(
         default=None,
@@ -505,7 +514,8 @@ def registrar(
     async def listar_compartilhamentos(_: Identidade = curador) -> dict[str, Any]:
         """Credenciais válidas e as vencidas (dá para renovar), sem o segredo. ``usos``: chamadas
         em 30 dias. ``aplicativos``: os conectados com este código (D-140).
-        ``agentes``: os da equipe, com o que podem, o gasto de hoje e o que fizeram em 30 dias."""
+        ``agentes``: os da equipe, com o que podem, o gasto de hoje e o que fizeram em 30 dias.
+        ``esteira``: o que o fiscal rendeu e as correções dele que entram sozinhas (D-326)."""
         agora = time.time()
         async with db.leitura() as conn:
             veem: dict[str, list[str]] = {}
@@ -526,7 +536,8 @@ def registrar(
             feitos = await agentes_ia.resultados(conn, donos) if donos else {}
             usados = await uso.por_acesso(conn, app.state.uso)
             gastos = await agentes_ia.gasto_de_hoje(conn) if donos else {}
-        saida: dict[str, Any] = {"ativos": [], "vencidos": [], "agentes": []}
+            do_fiscal = await esteira.situacao(conn)
+        saida: dict[str, Any] = {"ativos": [], "vencidos": [], "agentes": [], "esteira": do_fiscal}
         for r in rows:
             marca = {
                 "etiqueta_automatica": r.etiqueta,
@@ -631,6 +642,28 @@ def registrar(
             "contribuir": bool(r.contribuir),
             **marca,
         }
+
+    async def assento(conn: AsyncConnection, codigo: int) -> str:
+        r = (await conn.execute(select(t.cliente, t.agente).where(t.id == codigo))).first()
+        if r is None or agentes_ia.FISCALIZAR not in (r.agente or {}).get("permissoes", []):
+            raise HTTPException(404, "este acesso não é de um fiscal")
+        return str(r.cliente)
+
+    @app.get("/v1/compartilhamentos/{codigo}/caderno")
+    async def ver_caderno(codigo: int, _: Identidade = curador) -> dict[str, Any]:
+        """O caderno do fiscal, com as versões anteriores (D-325). A primeira é a que vale."""
+        async with db.leitura() as conn:
+            return {"versoes": await fiscal.versoes(conn, await assento(conn, codigo))}
+
+    @app.put("/v1/compartilhamentos/{codigo}/caderno")
+    async def escrever_caderno(
+        codigo: int, corpo: CadernoIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Corrige o caderno. Voltar a uma versão é mandar o texto dela; a atual fica guardada."""
+        async with db.escrita() as conn:
+            de = await assento(conn, codigo)
+            await fiscal.escrever(conn, de, corpo.texto, ident.impressao)
+            return {"versoes": await fiscal.versoes(conn, de)}
 
     @app.post("/v1/compartilhamentos/{codigo}/revogar")
     async def revogar_compartilhamento(codigo: int, ident: Identidade = curador) -> dict[str, Any]:

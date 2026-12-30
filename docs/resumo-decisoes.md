@@ -9,7 +9,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O serviço entrega ficha consolidada e confiável de processos. Quem captura, lê PDF ou usa IA fica do lado de fora (D-12, D-121, D-152, D-160).
 - Ambiguidade é falha, e o que não se sabe é dito. Nada é escolhido ou inventado em silêncio (D-17, D-137).
 - A ficha é uma só para todos os clientes. A etiqueta diz quem vê o processo, e não que parte dele (D-64, D-71, D-234).
-- A IA propõe e organiza; quem decide é o curador, salvo a correção de parser que só acrescenta, se ele ligar (D-74, D-88, D-182, D-215).
+- A IA propõe e organiza; quem decide é o curador, salvo a correção que só acrescenta: a de parser, onde ele ligar, e a do fiscal, em três dias sem recusa (D-74, D-88, D-182, D-215, D-326).
 - Sugestão recusada fica em [recusadas.md](recusadas.md), com quando rever (D-224).
 
 ## Entrada
@@ -81,7 +81,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
 - O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente e com ou sem o uv; quem dispara é o dono, não o serviço (D-131, D-134, D-186, D-206, D-207, D-267, D-318, D-323).
-- Uma chamada dá ao agente a próxima tarefa, já reservada (D-178).
+- Uma chamada dá ao agente a próxima tarefa, já reservada (D-178). O fiscal recebe 10 processos por dia para comparar com o original, e tem um caderno que fica no assento (D-324, D-325).
 
 ## Contribuição de software
 
@@ -98,7 +98,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Falha vira pendência agrupada por formato; parser novo a devolve à fila, e a parada há 30 dias pergunta ao curador (D-09, D-14, D-85, D-93, D-275).
 - Correção pode chegar pela API: testada isolada, comparada com o que há, também onde falta dado, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83, D-290).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
-- Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183).
+- Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183). Se a do fiscal piorar, volta e a esteira dele para (D-326).
 - Parser novo relê as fichas sozinho e não tira nada sem o curador. Parser ou regra que piora uma amostra delas para antes de gravar, e o resto corre com o serviço no ar (D-39, D-149, D-298).
 - Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente do que está em uso. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284, D-287).
 - Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
@@ -165,7 +165,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
 - As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).
 - O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza. De cada ficha, só o último dia em que foi aberta (D-241, D-301).
-- Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha (D-42, D-81, D-216, D-229).
+- Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha. O fiscal é medido por processo corrigido sem o dono e pelo que não procedia (D-42, D-81, D-216, D-229, D-327).
 - Disco cheio é espera; memória e disco avisam antes de acabar (D-194, D-223, D-302).
 - Cada curador tem o nome no código, e **Hoje** mostra o que foi apagado de vez (D-254).
 - Prazo que apagaria a base impede a subida. Restaurar exige o serviço parado, mostra o que se perde e guarda o banco de antes (D-255).

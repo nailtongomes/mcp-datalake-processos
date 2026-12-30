@@ -18,6 +18,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta. Veio errado? Descartar um ou todos; volta por 30 dias (D-275) |
 | Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
 | Fila sem robô | Há pedido esperando e ninguém passa por aquela fonte há duas horas | Ligar o robô ou capturar na sua máquina |
+| Correções do fiscal | Só acrescentam dado, e entram sozinhas em 3 dias | Nada, ou recusar antes ([como](#o-fiscal-de-qualidade-d-324)) |
 | Parser trocado lê pior | As primeiras capturas mostraram | Desfazer, com um botão |
 | Conflito | Fontes discordam num campo | Decidir; a IA pode sugerir |
 | Ficha esperando | O parser novo leria com menos dados | Ver o que sairia, aceitar ou manter |
@@ -52,20 +53,19 @@ base em lote por combinação com você. Não reconhece o uso? Deixe travado e r
 
 ## Pôr um agente de IA para trabalhar
 
-Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode (os tipos **Robô de captura** e **IA da equipe** já marcam): cuidar do dia a dia, atender pedidos,
-enviar dados seus, consertar parsers ou ler os textos. A **IA da equipe** ajuda você: ela cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode (os tipos **Robô de captura**, **Fiscal de qualidade** e **IA da equipe** já marcam): cuidar do dia a dia, atender pedidos, enviar dados seus, consertar parsers, conferir a qualidade ou ler os textos. A **IA da equipe** ajuda você: ela cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
-Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até não haver mais nada. O que não conseguirem volta para **Hoje**, com o
-motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente
-entregou e acertou em 30 dias. O que eles acharem de errado fica em **Operação › Saúde › Problemas**, com um botão que leva a lista à IA de desenvolvimento. Consulta que ficou lenta entra ali sozinha.
+Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até não haver mais nada. O que não conseguirem volta para **Hoje**, com o motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente entregou e acertou em 30 dias. O que eles acharem de errado fica em **Operação › Saúde › Problemas**, com um botão que leva a lista à IA de desenvolvimento. Consulta que ficou lenta entra ali sozinha.
 
-Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você. Tela de login, captcha ou página de erro que chegue
-mesmo assim é descartada sozinha, com o motivo; o que foi descartado aparece na auditoria como `descartar_lixo` (D-249).
+Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela espera você. Tela de login, captcha ou página de erro que chegue mesmo assim é descartada sozinha, com o motivo; o que foi descartado aparece na auditoria como `descartar_lixo` (D-249).
+
+### O fiscal de qualidade (D-324)
+
+Crie o acesso com o tipo **Fiscal de qualidade** e ponha o texto que aparece para rodar uma vez por dia, na IA que quiser. Ele compara 10 processos com o original, mede o defeito na base e propõe a correção. No alto de **Agentes de IA** ficam os processos corrigidos sem você, o que não procedia e o que entra sozinho, com um botão que **para a esteira**. O achado errado, feche em Problemas com **Não procede**. O **caderno** mostra o que ele já olhou: corrija para mudar o rumo.
 
 ## Colocar dados
 
-- **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA
-  mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
+- **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
 - **Capturar na sua máquina**, com o seu IP: na pasta ligada, `uv run .datalake/datalake.py capturar` busca o que falta e entrega.
 - **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`.
 - **Robô**: um POST por página. Veja [api.md](api.md).

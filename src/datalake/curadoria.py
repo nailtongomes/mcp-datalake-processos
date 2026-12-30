@@ -8,6 +8,7 @@ vêm com uma sugestão e o motivo dela, mas nada é decidido sem alguém escolhe
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections import Counter
 from collections.abc import Sequence
@@ -23,6 +24,7 @@ from . import (
     consultas,
     controles,
     correcoes,
+    esteira,
     pausas,
     propostas,
     regras,
@@ -388,6 +390,45 @@ def _das_trocas(feitas: list[dict[str, Any]], agora: float) -> list[dict[str, An
     return itens
 
 
+def _da_esteira(
+    fila: list[dict[str, Any]],
+    parada: dict[str, Any] | None,
+    regras_novas: list[dict[str, Any]],
+    agora: float,
+) -> list[dict[str, Any]]:
+    """As correções do fiscal: as que têm prazo correndo e as regras que já entraram (D-326)."""
+    itens = []
+    if fila:
+        x = fila[0]
+        onde = "propostas_de_script" if x["tipo"] == esteira.PARSER else "regras_de_indicador"
+        ver = {"proposta_id": x["id"]} if x["tipo"] == esteira.PARSER else {"indicador": x["nome"]}
+        dias = math.ceil((x["entra_em"] - agora) / DIA)
+        quando = "em menos de um dia" if dias <= 1 else f"em {dias} dias"
+        titulo = f"Correções do fiscal que só acrescentam: a primeira entra {quando}, se você não"
+        titulo += " recusar"
+        if parada:
+            titulo = f"Correções do fiscal esperando, com a esteira parada: {parada['por']}"
+        itens.append(_item("esteira", 2, titulo, len(fila), fila, onde, ver, decide="curador"))
+    elif parada and parada["quem"] in trocas.SOZINHAS:
+        titulo = f"A esteira do fiscal parou sozinha: {parada['por']}"
+        itens.append(_item("esteira", 2, titulo, 1, [], None, {}, decide="curador"))
+    if regras_novas:
+        nomes = ", ".join(f"{r['indicador']} v{r['versao']}" for r in regras_novas[:3])
+        itens.append(
+            _item(
+                "regras_do_fiscal",
+                3,
+                f"Regras do fiscal que entraram sem esperar você, nos últimos 3 dias: {nomes}",
+                len(regras_novas),
+                [f"{r['indicador']}: {r['ganham']} processo(s)" for r in regras_novas],
+                "regras_de_indicador",
+                {"indicador": regras_novas[0]["indicador"]},
+                decide="curador",
+            )
+        )
+    return itens
+
+
 async def hoje(
     conn: AsyncConnection,
     retrato: dict[str, Any],
@@ -664,6 +705,12 @@ async def hoje(
         )
 
     itens += _das_trocas(await trocas.recentes(conn), agora)
+    itens += _da_esteira(
+        await esteira.esperando(conn),
+        await esteira.parada(conn),
+        await esteira.regras_que_entraram(conn, agora - 3 * DIA),
+        agora,
+    )
 
     if parada:
         oque = "monta" if parada["etapa"] == "regras" else "lê"

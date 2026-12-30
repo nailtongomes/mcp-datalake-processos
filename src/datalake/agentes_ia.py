@@ -27,13 +27,14 @@ from .schema import pedidos as fila
 DIA = 86_400
 PREFIXO = "agente:"
 CAPTURAR, ENVIAR, PROPOR, LER = "capturar", "enviar", "propor", "ler"
-OPERAR = "operar"
+OPERAR, FISCALIZAR = "operar", "fiscalizar"
 PERMISSOES = {
     CAPTURAR: "pegar pedidos, capturar e entregar",
     ENVIAR: "mandar páginas, planilhas e documentos que já tem",
     PROPOR: "consertar e propor parser, coletor e roteiro",
     LER: "ler fichas e textos e devolver o que entendeu",
     OPERAR: "cuidar do dia a dia: consultar, organizar, pedir captura e anotar problemas",
+    FISCALIZAR: "conferir a ficha com o original, medir o defeito e propor a correção",
 }
 # O que conta no limite do dia. Entregar o que foi pedido não gasta: pegar o pedido já gastou.
 GASTOS = {
@@ -42,7 +43,11 @@ GASTOS = {
     "propostas": "parsers, coletores e roteiros enviados",
     "leituras": "processos lidos",
     "solicitados": "capturas que ele pediu",
+    "conferidos": "processos que o fiscal comparou com o original",
 }
+# A meta do fiscal é à parte (D-324): conferir não pode gastar o que ele tem para corrigir.
+CONFERIDOS = "conferidos"
+META = 10
 
 
 class LimiteDoDia(RuntimeError):
@@ -95,22 +100,25 @@ def hoje(agora: float | None = None) -> str:
     return datetime.fromtimestamp(agora or time.time(), UTC).astimezone(BRASIL).date().isoformat()
 
 
-async def restam(conn: AsyncConnection, a: Agente) -> int | None:
-    """Quanto falta para o limite de hoje. ``None``: sem limite."""
-    if a.por_dia is None:
-        return None
+async def gasto(conn: AsyncConnection, a: Agente, conferidos: bool = False) -> int:
     t = agentes_dia.c
-    gasto = await conn.scalar(
-        select(func.coalesce(func.sum(t.total), 0)).where(t.agente_id == a.id, t.dia == hoje())
-    )
-    return max(0, a.por_dia - int(gasto or 0))
+    do_tipo = t.tipo == CONFERIDOS if conferidos else t.tipo != CONFERIDOS
+    q = select(func.coalesce(func.sum(t.total), 0))
+    return int(await conn.scalar(q.where(t.agente_id == a.id, t.dia == hoje(), do_tipo)) or 0)
+
+
+async def restam(conn: AsyncConnection, a: Agente, tipo: str = "") -> int | None:
+    """Quanto falta para o limite de hoje. ``None``: sem limite."""
+    fiscal = tipo == CONFERIDOS
+    limite = a.por_dia or (META if fiscal else None)
+    return None if limite is None else max(0, limite - await gasto(conn, a, fiscal))
 
 
 async def gastar(conn: AsyncConnection, a: Agente, tipo: str, n: int = 1) -> None:
     """Conta ``n`` no dia do agente, na mesma transação do trabalho: ou os dois, ou nada."""
     if n <= 0:
         return
-    sobra = await restam(conn, a)
+    sobra = await restam(conn, a, tipo)
     if sobra is not None and n > sobra:
         raise LimiteDoDia(
             f"limite de {a.por_dia} por dia deste agente: restam {sobra} hoje. "

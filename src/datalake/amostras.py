@@ -83,6 +83,8 @@ FORA = (
     "ligacoes_decididas",
     "textos",
     "agentes_dia",
+    "conferencias",
+    "cadernos",
     "envios",
     "webhooks",
     "pausas",

@@ -664,9 +664,9 @@ def trocou_valor(antes: Any, depois: Any) -> bool:
     if isinstance(antes, dict) and isinstance(depois, dict):
         return any(trocou_valor(v, depois.get(k)) for k, v in antes.items())
     if isinstance(antes, list) and isinstance(depois, list):
-        return len(depois) < len(antes) or any(
-            trocou_valor(a, b) for a, b in zip(antes, depois, strict=False)
-        )
+        # O item novo pode entrar no meio: cada um dos antigos continua, inteiro e na ordem.
+        resto = iter(depois)
+        return not all(any(not trocou_valor(a, b) for b in resto) for a in antes)
     return antes not in (None, "", [], {}) and (antes != depois or type(antes) is not type(depois))
 
 

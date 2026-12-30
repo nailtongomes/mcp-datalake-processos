@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import __version__, entender, uso
+from .. import __version__, entender, esteira, uso
 from ..analises import FASES
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
@@ -1059,6 +1059,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 if p.get("precisa_do_curador")
                 else ""
             )
+            + (f"\n{esteira.em_palavras(p['esteira'])}" if p.get("esteira") else "")
             + f"\nbloqueios: {a.get('bloqueios') or 'nenhum'}"
             + f"\nexemplos: {a.get('exemplos')}"
             + f"\npendências: {a.get('pendencias')}; extrações ok: {a.get('extracoes_ok')}"
@@ -1323,7 +1324,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
     ) -> str | CallToolResult:
         """Diagnóstico, erros e próximos passos. Selecione qualidade, origem, campos,
         conflitos ou capturas. Limite textos entre 40 e 50000 caracteres por valor.
-        Original auditado (IA/curador)."""
+        ``sanitizar=false``: o original como chegou, auditado (IA/curador)."""
         if limite_texto is not None and not 40 <= limite_texto <= 50000:
             return falha("Limite inválido", "Use 40 a 50000.")
         resposta = await leitura(
@@ -1575,21 +1576,20 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         nome: str | None = None,
         dias: int | None = None,
         agente: str | None = None,
-        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler"]] | None = None,
+        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler", "fiscalizar"]]
+        | None = None,
         fontes: list[str] | None = None,
         por_dia: int | None = None,
         revogar: bool = False,
     ) -> str | CallToolResult:
-        """Curador. Cria um acesso, ou muda o de ``codigo``. Criar: token de leitura (MCP, API e
-        painel). Só ``cliente`` basta: ele vê os processos com a etiqueta
-        cliente_<nome>, atuais e futuros, por 30 ``dias``. ``etiqueta``: outra.
-        ``acesso="geral"``: a base inteira, em todos os tokens dele; confirme com o curador.
-        ``pedidos``: pedir captura. ``contribuir``: também
-        manda dados. ``etiqueta_automatica``: marca o que ele traz
-        ("": tira); ``abre_para``: quem mais passa a ver. ``nome``: de quem é.
-        Para um agente seu: ``agente``, ``permissoes`` e, se quiser, ``fontes`` (tjrn-*; []:
-        todas) e ``por_dia`` (0: sem limite). O segredo aparece uma vez: fora de logs.
-        Com ``codigo``: renova por ``dias`` e muda o que vier, sem trocar o token.
+        """Curador. Cria um acesso de leitura (MCP, API e painel), ou muda o de ``codigo``. Só
+        ``cliente`` basta: vê o que tem cliente_<nome>, hoje e depois, por 30 ``dias``.
+        ``etiqueta``: outra. ``acesso="geral"``: a base inteira, em todos os tokens; confirme
+        com o curador. ``pedidos``: pedir captura. ``contribuir``: manda dados.
+        ``etiqueta_automatica``: marca o que ele traz ("": tira); ``abre_para``: quem mais vê.
+        Agente seu: ``agente``, ``permissoes`` e, se quiser, ``fontes`` (tjrn-*; []: todas) e
+        ``por_dia`` (0: sem limite). O segredo sai uma vez: fora de logs.
+        Com ``codigo``: muda o que vier (``dias``: renova), sem trocar o token.
         ``revogar=true``: encerra na hora."""
         novo = {
             "dias": dias,
@@ -1625,8 +1625,8 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
 
     @declarar(servidor, "leitura", "listar_compartilhamentos", perfis="curadoria")
     async def listar_compartilhamentos(ctx: Context) -> str | CallToolResult:
-        """Curador. Acessos de clientes, ativos e vencidos, e os ``agentes``: o que cada um pode, o
-        gasto de hoje e o que fez e acertou em 30 dias. Sem revelar tokens."""
+        """Curador. Acessos de clientes, ativos e vencidos, e ``agentes``: o que podem e o que
+        fizeram. ``esteira``: o que o fiscal rendeu. Sem revelar tokens."""
         return await leitura(ctx, "/v1/compartilhamentos")
 
     @declarar(

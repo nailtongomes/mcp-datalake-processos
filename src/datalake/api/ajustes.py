@@ -9,7 +9,8 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import aprendizado, regras
+from .. import agentes_ia, aprendizado, esteira, regras
+from ..agentes_ia import FISCALIZAR
 from ..servicos import Servicos
 from .auth import Identidade, exigir
 
@@ -179,7 +180,7 @@ def registrar(
         indicador: str, corpo: PropostaIn, ident: Identidade = ia
     ) -> dict[str, Any]:
         """Guarda a proposta com a medição na base e nos casos que a IA leu. Só vale depois que o
-        curador aprovar."""
+        curador aprovar. A do fiscal que só acrescenta entra sozinha no prazo (D-326)."""
         definicao, extra = await _definicao(corpo, indicador)
         motivo = corpo.motivo or extra.pop("motivo", None)
         if not motivo:
@@ -189,9 +190,14 @@ def registrar(
             medida = await regras.medir(
                 conn, servicos.executor, bib, indicador, definicao, corpo.ultimas
             ) | {k: v for k, v in extra.items() if k != "motivo"}
+        if ident.pode(FISCALIZAR) and ident.agente:
+            por_que = esteira.por_que_nao_regra(medida, regras.existe(bib, indicador))
+            medida |= esteira.marca(por_que)
         async with db.escrita() as conn:
+            if ident.agente:
+                await agentes_ia.gastar(conn, ident.agente, "propostas")
             r = await regras.propor(
-                conn, bib, indicador, definicao, motivo, medida, ident.impressao
+                conn, bib, indicador, definicao, motivo, medida, ident.quem[:40]
             )
         await auditar(servicos, ident, "propor_regra", f"{indicador}@{r['versao']}", r)
         return {**r, "avaliacao": medida}

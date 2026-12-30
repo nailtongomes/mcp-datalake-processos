@@ -7,7 +7,6 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 
 from .. import consulta_sql
-from ..agentes_ia import OPERAR
 from ..config import Settings
 from .auth import (
     ESCRITAS_COMPARTILHADAS,
@@ -52,7 +51,7 @@ def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str
     """Só o que as permissões dele abrem (D-176)."""
     assert ident.agente is not None
     a, rotas = ident.agente, ident.rotas & indice.keys()
-    so_o_seu = {} if a.pode(OPERAR) else {"sinal_id": "obrigatorio", "somente_proprios": True}
+    so_o_seu = {} if ident.ve_problemas else {"sinal_id": "obrigatorio", "somente_proprios": True}
     return {
         "papel": "agente",
         "agente": a.nome,

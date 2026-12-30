@@ -32,6 +32,7 @@ EQUIPE = ("ia", "curador")
 SISTEMA = "sistema"  # o que o próprio serviço anota (D-229)
 ABERTO = "aberto"
 RESOLVIDO = "resolvido"
+NAO_PROCEDE = "nao_procede"  # o relato estava errado: é como se mede o fiscal (D-327)
 
 
 async def registrar(

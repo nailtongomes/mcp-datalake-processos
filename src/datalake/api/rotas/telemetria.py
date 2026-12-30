@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.routing import APIRoute
 
 from ... import sinais, telemetria, uso
-from ...agentes_ia import OPERAR
+from ...agentes_ia import FISCALIZAR
 from ...chaves import normalizar_entidade
 from .. import agentes
 from ..auth import Autenticador, Identidade, bearer, exigir
@@ -145,6 +145,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 >= SINAIS_CLIENTE_POR_DIA
             ):
                 raise HTTPException(429, "limite diário de avisos atingido: tente amanhã")
+            contexto = corpo.contexto
+            if ident.agente and ident.pode(FISCALIZAR):  # como se mede o que ele acha (D-327)
+                contexto = {**(contexto or {}), "fiscal": ident.agente.nome}
             sinal_id = await sinais.registrar(
                 conn,
                 corpo.categoria,
@@ -153,7 +156,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 ident.papel,
                 entidade=entidade,
                 chave=corpo.chave,
-                contexto=corpo.contexto,
+                contexto=contexto,
             )
             await sinais.registrar_evento(
                 conn,
@@ -163,7 +166,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 responsavel=ident.agente.quem if ident.agente else None,
                 dono=ident.dono_sinais,
             )
-            if entidade and da_equipe and ident.pode(OPERAR):
+            if entidade and da_equipe and ident.ve_problemas:
                 parecidos = await sinais.abertos_de(conn, entidade, sinal_id)
         cache_telemetria.clear()
         saida: dict[str, Any] = {"id": sinal_id, "estado": sinais.ABERTO}
@@ -197,7 +200,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         sinal_id: int, ident: Identidade = leitura_operacional("ia", "leitor", "robo")
     ) -> dict[str, Any]:
         """Quem avisou vê o andamento do que é dele; a equipe, o problema inteiro."""
-        de_agente = ident.agente is not None and not ident.pode(OPERAR)
+        de_agente = ident.agente is not None and not ident.ve_problemas
         so_o_seu = ident.papel in ("leitor", "robo") or de_agente
         async with servicos.db.leitura() as conn:
             if so_o_seu:
@@ -223,7 +226,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 conn,
                 sinal_id,
                 ident.impressao,
-                sinais.RESOLVIDO,
+                sinais.RESOLVIDO if corpo.procede else sinais.NAO_PROCEDE,
                 corpo.resolucao,
                 corpo.resposta_cliente,
             )

@@ -21,7 +21,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
-from ..agentes_ia import CAPTURAR, ENVIAR, LER, OPERAR, PROPOR, Agente
+from ..agentes_ia import CAPTURAR, ENVIAR, FISCALIZAR, LER, OPERAR, PROPOR, Agente
 from ..chaves import parse_chave
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
@@ -215,6 +215,36 @@ ROTAS_DO_AGENTE = {
             "classificar_leituras",
         }
     ),
+    # Compara a ficha com o original, mede na base e propõe (D-324). Decidir fica fora.
+    FISCALIZAR: frozenset(
+        {
+            "listar_entidades",
+            "buscar_nos_textos",
+            "entidade",
+            "varias_fichas",
+            "andamentos",
+            "colunas",
+            "contagem",
+            "o_que_falta",
+            "frescor",
+            "inspecionar_captura",
+            "listar_sinais",
+            "andamento_sinal",
+            "biblioteca",
+            "parsers_por_sistema",
+            "script_atual",
+            "historico_script",
+            "testar_script",
+            "propor",
+            "listar_propostas",
+            "ver_proposta",
+            "listar_regras",
+            "ver_regras",
+            "andamentos_sem_regra",
+            "testar_regras",
+            "propor_regras",
+        }
+    ),
     # O braço direito do curador (D-215): vê tudo, organiza, pede e anota. Decidir fica fora.
     OPERAR: frozenset(
         {
@@ -309,6 +339,11 @@ class Identidade:
         if self.agente:
             return self.agente.pode(permissao)
         return self.papel in ("ia", "curador") or (self.papel, permissao) == ("robo", CAPTURAR)
+
+    @property
+    def ve_problemas(self) -> bool:
+        """A lista de problemas inteira, e não só os que ele anotou."""
+        return self.pode(OPERAR) or self.pode(FISCALIZAR)
 
     @property
     def rotas(self) -> frozenset[str]:

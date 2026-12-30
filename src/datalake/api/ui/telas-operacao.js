@@ -92,6 +92,7 @@ Object.assign(OPERACAO, {
       : i.tipo === "correcoes" ? '<button class="mini" data-correcoes="1">ver e decidir</button>'
       : i.tipo === "parciais" ? '<button class="mini" data-parciais="1">pedir nova captura</button>'
       : i.argumentos?.reabrir ? `<button class="mini" data-reabrir="${esc(JSON.stringify(i.argumentos.reabrir))}">${i.tipo === "tarefas_devolvidas" ? "oferecer de novo" : "já voltou: retomar"}</button>`
+      : i.tipo === "esteira" ? '<button class="mini" data-ir="agentes">ver o fiscal</button>'
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
     const config = (e) => `<div style="margin-top:8px">${esc(e.aviso)}.<br>${/^DATALAKE_\w+=/.test(e.correcao) ? `<code>${esc(e.correcao)}</code>` : esc(e.correcao)} <span class="chip">${esc(e.codigo)}</span></div>`;
@@ -99,6 +100,7 @@ Object.assign(OPERACAO, {
       const exemplos = [...new Set(i.exemplos.map(i.tipo.startsWith("formatos") ? pendencia : exemplo))], mostra = exemplos.slice(0, 3);
       return `<div class="grupo"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.prioridade === 1 ? '<span class="chip urgente">urgente</span>' : ""}${i.quem_decide === "curador" && !curador ? '<span class="chip">só curador decide</span>' : ""}</div>
         ${i.tipo === "configuracao" ? `${i.exemplos.map(config).join("")}<div class="alt">Aceita o risco? Ponha o código em <code>DATALAKE_AVISOS_ACEITOS</code>, no mesmo <code>.env</code>, e ele sai daqui.</div>`
+          : i.tipo === "esteira" ? `${naEsteira(i.exemplos)}<div class="alt acoes">${acao(i)}</div>`
           : `<div class="alt acoes">${mostra.join(" ")}${i.total > mostra.length && mostra.length > 1 ? ' <span class="apagado">e outros</span>' : ""}${acao(i)}</div>`}</div>`;
     };
     const raia = (titulo, dica, itens, topo = "", vazio = "Nada por aqui.") => `<section class="raia" style="padding:0"><h3>${titulo} <span class="cont">${itens.length}</span></h3><p class="apagado">${dica}</p>${topo}${itens.map(cartao).join("") || `<p class="apagado">${vazio}</p>`}</section>`;
@@ -144,6 +146,7 @@ Object.assign(OPERACAO, {
         if (b.dataset.reabrir) { await enviar("/v1/tarefas:devolver", {reabrir: JSON.parse(b.dataset.reabrir)}); return await OPERACAO.hoje(); }
         if (b.dataset.visto) { await enviar("/v1/curadoria/hoje:visto", {}); return await OPERACAO.hoje(); }
         if (b.dataset.troca) await verProposta(+b.dataset.troca);
+        if (b.dataset.regra) return trocar("regras", b.dataset.regra);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
         if (b.dataset.correcoes) await correcoesEmLote();
@@ -240,7 +243,8 @@ Object.assign(OPERACAO, {
             <button data-fase="diagnosticado">Registrar diagnóstico</button>
             <button data-fase="validacao">Validar</button>
             <input data-resposta placeholder="Resposta ao cliente (opcional)" size="32">
-            <button data-fase="resolvido">Resolver</button>` : '<button data-fase="reaberto">Reabrir</button>'}
+            <button data-fase="resolvido">Resolver</button>
+            <button data-fase="nao_procede">Não procede</button>` : '<button data-fase="reaberto">Reabrir</button>'}
         </div>
       </div>`;
     op(`<p class="apagado">O que clientes, agentes e equipe anotaram de errado ou incomum. ${total} ${aberto ? "em aberto" : "resolvido(s)"}.</p>
@@ -277,13 +281,13 @@ Object.assign(OPERACAO, {
           const nota = bloco.querySelector("[data-nota]").value.trim();
           if (nota.length < 3) return erro("Escreva uma nota interna de pelo menos 3 caracteres.");
           el.disabled = true;
-          if (fase === "resolvido") {
+          if (["resolvido", "nao_procede"].includes(fase)) {
             const resposta = bloco.querySelector("[data-resposta]").value.trim();
-            await enviar(caminho + "/resolver", {resolucao:nota, resposta_cliente:resposta || null});
+            await enviar(caminho + "/resolver", {resolucao:nota, resposta_cliente:resposta || null, procede: fase === "resolvido"});
           } else {
             await enviar(caminho + "/andamentos", {fase, nota});
           }
-          if (fase === "resolvido" || fase === "reaberto") {
+          if (["resolvido", "nao_procede", "reaberto"].includes(fase)) {
             bloco.remove();
           } else {
             bloco.querySelector("[data-nota]").value = "";

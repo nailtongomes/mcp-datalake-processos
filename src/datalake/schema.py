@@ -539,9 +539,36 @@ agentes_dia = Table(
     metadata,
     Column("agente_id", Integer, primary_key=True),
     Column("dia", String(10), primary_key=True),  # AAAA-MM-DD, horário de Brasília
-    Column("tipo", String(16), primary_key=True),  # pedidos, avulsas, propostas, leituras
+    Column("tipo", String(16), primary_key=True),  # ver ``agentes_ia.GASTOS``
     Column("total", Integer, nullable=False),
 )
+
+# O fiscal de qualidade (D-324): cada processo que ele comparou com o original, e no que deu.
+conferencias = Table(
+    "conferencias",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("assento", String(80), nullable=False),  # agente:<nome>
+    Column("entidade", String(200), nullable=False),
+    Column("por", String(12), nullable=False),  # sorteado, conflito, falta
+    Column("resultado", String(12), nullable=False),  # certo, defeito
+    Column("nota", Text, nullable=False),
+    Column("quando", Float, nullable=False),
+)
+Index("ix_conferencias_entidade", conferencias.c.entidade, conferencias.c.quando)
+Index("ix_conferencias_quando", conferencias.c.quando)
+
+# O caderno é do assento, e não do agente (D-325): trocar de IA não o perde. Uma linha por versão.
+cadernos = Table(
+    "cadernos",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("assento", String(80), nullable=False),
+    Column("texto", Text, nullable=False),
+    Column("quem", String(80), nullable=False),
+    Column("quando", Float, nullable=False),
+)
+Index("ix_cadernos_assento", cadernos.c.assento, cadernos.c.id)
 
 # Fonte que ninguém deve tentar agora (D-177). ``ate`` vazio: até alguém dizer que voltou.
 # A última vez que um robô ou agente procurou trabalho em cada fonte (D-181).
@@ -557,7 +584,7 @@ atendimentos = Table(
 aprovacoes_automaticas = Table(
     "aprovacoes_automaticas",
     metadata,
-    Column("script", String(120), primary_key=True),
+    Column("script", String(120), primary_key=True),  # "*": a esteira do fiscal (D-326)
     Column("quem", String(40), nullable=False),  # o curador que ligou
     Column("desde", Float, nullable=False),
     Column("parada_em", Float),  # o vigia desfez uma troca e desligou (D-183)
@@ -579,7 +606,8 @@ pausas = Table(
 tarefas = Table(
     "tarefas",
     metadata,
-    Column("chave", String(160), primary_key=True),  # grupo:12, fonte:pje, leitura:<CNJ>
+    # grupo:12, fonte:pje, leitura:<CNJ>, fiscal:<critério>:<CNJ>
+    Column("chave", String(160), primary_key=True),
     Column("quem", String(80), nullable=False),
     Column("ate", Float, nullable=False),
     Column("devolvida", Integer, nullable=False),  # 1: ninguém pega de novo até ``ate``

@@ -44,7 +44,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `decidir_solicitacao` | decide | curadoria | IA ou curador. |
 | `decidir_versao` | decide | parsers | (curador) Põe em uso uma versão de coletor, roteiro ou regra de indicador: aprova o rascunho ou a proposta, ou volta a uma versão anterior. |
 | `definir_formato` | grava | completo | O formato em que o cliente quer receber os processos (um por cliente). |
-| `devolver_tarefa` | grava | curadoria, parsers | O que não deu para fazer. |
+| `devolver_tarefa` | grava | curadoria, parsers | O que não deu. |
 | `enviar_relacao` | grava | curadoria | (robô, ia ou curador) Cadastra vários processos de uma vez, no formato que vier: planilha colada, CSV, lista de objetos ou de linhas. |
 | `etiquetar_processos` | grava | curadoria | (ia ou curador) Põe ou tira etiquetas de até 500 processos. |
 | `ficha_processo` | lê | consulta, curadoria, parsers | A ficha de um processo em Markdown: capa, partes, indicadores, andamentos, publicações, documentos, conflitos entre fontes e de onde veio cada dado. |
@@ -66,7 +66,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `propor_regra_de_indicador` | grava | parsers | (ia ou curador) Testa e propõe as regras de um indicador. |
 | `propor_script` | grava | parsers | (ia) Propõe um script (Python com TIPO, VERSAO, reconhece(item) e extrai(item)). |
 | `propostas_de_script` | lê | parsers | Lista por estado. |
-| `proxima_tarefa` | grava | curadoria, parsers | O trabalho mais útil de agora, reservado para você, com tudo junto e o `como`: `pedidos`, `parser` quebrado, `fonte` que piorou ou `leitura` de textos. |
+| `proxima_tarefa` | grava | curadoria, parsers | O trabalho mais útil, reservado para você, com tudo e o `como`: `pedidos`, `parser` quebrado, `fonte` que piorou, `leitura` de textos ou `fiscal`, um processo a conferir. |
 | `reanalisar` | decide | parsers | Lê de novo as capturas guardadas, com os parsers em uso. |
 | `receitas` | lê | consulta, curadoria, parsers | Como fazer cada tarefa comum pela API, com o pedido pronto: sem `caso`, o índice; com `caso` (o nome que vier no índice; para clientes, comece por "cliente"), a receita. |
 | `regras_de_indicador` | lê | parsers | (ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos textos. |

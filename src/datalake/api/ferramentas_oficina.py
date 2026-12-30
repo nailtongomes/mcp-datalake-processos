@@ -12,6 +12,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
+from .. import esteira
 from .declaracao import declarar
 from .respostas import BASE
 from .servidor_mcp import Api, Limite, erro, falha
@@ -592,8 +593,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if r.status_code != 201:
             return erro(r)
         d = r.json()
+        prazo = d["avaliacao"].get("esteira")
         return (
-            f"Proposta {d['id']} ({indicador} v{d['versao']}) gravada: falta o curador decidir "
-            f'com decidir_versao(tipo="regra").\n'
+            f"Proposta {d['id']} ({indicador} v{d['versao']}) gravada: "
+            + (
+                esteira.em_palavras(prazo)
+                if prazo
+                else 'falta o curador decidir com decidir_versao(tipo="regra")'
+            )
+            + ".\n"
             + "\n".join([*_nos_casos(d["avaliacao"]), _medida(d["avaliacao"])])
         )

@@ -170,6 +170,13 @@ devolver_tarefa com o motivo, sem inventar resultado.
 """
 
 _DO_AGENTE = {
+    "fiscalizar": """\
+Fiscal de qualidade: você acha o que a ficha diz de errado e ninguém viu. A cada dia,
+chame proxima_tarefa(tipo="fiscal") até ela vir nula: um processo por vez, com o original, o que o
+parser leu, a ficha e o seu caderno. Desconfie: a ficha certa também é resultado. Defeito achado num
+processo se mede na base inteira antes de anotar. Um defeito real vale mais que dez suspeitas: o que
+não proceder conta contra o assento. O caderno é seu, até 4.000 caracteres: reescreva no fim do dia.
+""",
     "operar": """\
 Dia a dia: você é o braço direito do curador. Comece por o_que_fazer_hoje e faça o que as suas
 ferramentas alcançam; o que é decisão, separe com o que ele precisa saber. buscar_processos e

@@ -28,6 +28,7 @@ from .. import (
     alerta,
     backup,
     crescimento,
+    esteira,
     pedidos,
     profundidade,
     remoto,
@@ -187,6 +188,7 @@ def create_app(
                 lambda: _laco_manutencao(servicos, parar),
                 lambda: obter.laco(servicos, parar),
                 lambda: trocas.laco(servicos, parar),
+                lambda: esteira.laco(servicos, c.aprovar_segura, c.trava_publicacao, parar),
                 lambda: contador.laco(servicos.db, parar),
                 lambda: servicos.leituras.laco(servicos.db, parar),
             ]
@@ -222,6 +224,7 @@ def create_app(
     contador = uso.Contador()
     app.state.uso = contador
     c = Contexto(servicos, medidor)
+    app.state.contexto = c
     anotando: set[asyncio.Task[None]] = set()
 
     # MCP (D-49): /mcp, com o token de leitor ou ia; cada ferramenta chama a rota da API.

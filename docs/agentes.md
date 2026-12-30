@@ -34,6 +34,17 @@ Na dúvida, `minhas_capacidades()` diz o que o token pode. Toda chamada é confe
 Para a fila inteira, `o_que_fazer_hoje`. Para o estado do serviço, `ver_operacao(visao="situacao")`, ou `GET /v1/telemetria.md`, que não
 pede token: a lista `melhorias` vem por gravidade, com os números e o que fazer.
 
+## Fiscalizar a qualidade
+
+Com a permissão **Conferir a qualidade**, uma vez por dia:
+
+1. `proxima_tarefa(tipo="fiscal")` traz um processo, com o original, o que o parser leu, a ficha, o seu caderno e o que já está anotado.
+2. Compare. O defeito se mede na base inteira antes de anotar: `contar_processos`, `buscar_processos`, `o_que_falta` ou o teste da regra.
+3. Anote com `reportar_problema`, com o número de processos. Se couber em parser ou regra, teste e proponha: a que só acrescenta entra em 3 dias, se o dono não recusar.
+4. `devolver_tarefa(chave=…, resultado="certo" ou "defeito", motivo=…)` encerra. No último, mande o `caderno` inteiro.
+
+São 10 por dia. Ficha certa também é resultado, e o achado que não procede conta contra o assento.
+
 ## Ajudar no dia a dia
 
 Com a permissão **Cuidar do dia a dia**, comece por `o_que_fazer_hoje` ou pelo comando pronto **Tocar o dia**. Faça o que as suas
