@@ -63,14 +63,21 @@ def test_dois_julgamentos_um_em_cada_fase() -> None:
     [
         ([], None),
         ([IMPROCEDENTE], "Improcedente"),
-        # Não se diz quem ganhou: o andamento só conta que a sentença mudou.
+        # Quem perdeu tudo é quem recorreu: dá para dizer quem ganhou, e não manda ler.
         (
             [IMPROCEDENTE, APELOU, ("2025-08-01", "Conhecido o recurso e provido em parte", "G2")],
-            "Improcedente, sentença reformada em parte no recurso: leia o acórdão",
+            "Improcedente, sentença reformada em parte no recurso",
         ),
         (
             [IMPROCEDENTE, APELOU, ("2025-08-01", "Conhecido o recurso de parte e provido", "G2")],
-            "Improcedente, sentença reformada no recurso: leia o acórdão",
+            "Improcedente, sentença reformada no recurso",
+        ),
+        (
+            [
+                ("2025-02-01", "Julgado procedente o pedido", "G1"),
+                ("2025-08-01", "Conhecido o recurso de parte e provido", "G2"),
+            ],
+            "Procedente, sentença reformada no recurso: leia o acórdão",
         ),
         (
             [IMPROCEDENTE, ("2025-02-20", "Embargos de Declaração Acolhidos", "G1")],
@@ -211,7 +218,7 @@ def test_as_fichas_contam_a_mesma_historia(cliente: Cliente) -> None:
         )
     ]
     c = consolidar(registros, BIB)
-    dito = "Improcedente, sentença reformada em parte no recurso: leia o acórdão"
+    dito = "Improcedente, sentença reformada em parte no recurso"
     nota = {
         "entidade": N,
         "consolidado": c,
@@ -249,3 +256,126 @@ def test_filtros_pela_api_e_pelo_mcp(cliente: Cliente) -> None:
     assert "o juiz negou" in colunas["tipos"]["desfecho"]["improcedente"]
     assert {"fase", "situacao", "sentenca_revista"} <= set(colunas["indicadores"])
     assert {"resultado", "classe_original"} <= set(colunas["fixas"])
+
+
+# --- Quem ganhou (D-334) ----------------------------------------------------------------------
+
+PROCEDENTE = ("2025-02-01", "Julgado procedente o pedido", "G1")
+EM_PARTE = ("2025-02-01", "Julgado procedente em parte do pedido", "G1")
+AUTORA, RE = "FULANA DE TAL", "BANCO EXEMPLO S.A."
+PARTES = [
+    {"polo": "ativo", "nome": AUTORA},
+    {"polo": "passivo", "nome": RE},
+]
+
+
+def _venceu(*andamentos: tuple[str, ...], partes: list | None = None) -> tuple:
+    capa = {"partes": PARTES if partes is None else partes}
+    g = trajeto.quem_ganhou(_ficha((*INICIO, "G1"), *andamentos, capa=capa))
+    return (g["quem"], g["certeza"], g.get("nomes")) if g else (None, None, None)
+
+
+def _acordao(dito: str) -> tuple[str, str, str]:
+    return ("2025-08-01", dito, "G2")
+
+
+@pytest.mark.parametrize(
+    ("sentenca", "acordao", "quem", "certeza"),
+    [
+        (PROCEDENTE, None, "parte autora", "lida"),
+        (IMPROCEDENTE, None, "parte ré", "lida"),
+        (EM_PARTE, None, "em parte", "lida"),
+        (PROCEDENTE, "Conhecido o recurso de parte e não-provido", "parte autora", "lida"),
+        # Quem perdeu tudo é quem tinha por que recorrer.
+        (IMPROCEDENTE, "Conhecido o recurso de parte e provido", "parte autora", "deduzida"),
+        (IMPROCEDENTE, "Conhecido o recurso e provido em parte", "em parte", "deduzida"),
+        # Aqui os dois lados podiam ter recorrido: sem o nome, não se diz.
+        (PROCEDENTE, "Conhecido o recurso de parte e provido", "a conferir", "a conferir"),
+        (EM_PARTE, "Conhecido o recurso de parte e provido", "a conferir", "a conferir"),
+        (PROCEDENTE, f"Conhecido o recurso de {RE} e provido", "parte ré", "lida"),
+        (PROCEDENTE, f"Conhecido o recurso de {RE} e provido em parte", "em parte", "lida"),
+        (PROCEDENTE, f"Conhecido o recurso de {AUTORA} e provido", "parte autora", "lida"),
+        (EM_PARTE, f"Conhecido o recurso de {AUTORA} e provido", "parte autora", "lida"),
+        # O réu que ganhou pode recorrer dos honorários: continua tendo ganhado.
+        (IMPROCEDENTE, f"Conhecido o recurso de {RE} e provido", "parte ré", "lida"),
+        # Os dois nomes no mesmo andamento não dizem de quem foi o recurso provido.
+        (PROCEDENTE, f"Conhecido o recurso de {AUTORA} e {RE} e provido", "a conferir", None),
+        (PROCEDENTE, "Conhecido o recurso do autor e provido", "parte autora", "lida"),
+        (PROCEDENTE, "Conhecido o recurso da parte ré e provido", "parte ré", "lida"),
+        (PROCEDENTE, "Anulada a sentença", "sem vencedor", "lida"),
+        # Recurso contra decisão do meio do caminho não mexe na sentença.
+        (PROCEDENTE, f"Conhecido o recurso de Agravo de Instrumento de {RE} e provido", None, None),
+    ],
+)
+def test_quem_ganhou(sentenca: tuple, acordao: str | None, quem: str | None, certeza: str) -> None:
+    lido = _venceu(sentenca, *([_acordao(acordao)] if acordao else []))
+    esperado = quem or "parte autora"
+    assert lido[0] == esperado
+    if certeza:
+        assert lido[1] == certeza
+    nomes = {"parte autora": [AUTORA], "parte ré": [RE]}.get(esperado)
+    assert lido[2] == nomes
+
+
+def test_quem_ganhou_sem_sentenca_de_merito() -> None:
+    assert _venceu(APELOU) == (None, None, None)
+    assert _venceu(("2025-02-01", "Extinto o processo por desistência", "G1"))[0] == "sem vencedor"
+    assert _venceu(("2025-02-01", "Homologada a Transação", "G1"))[0] == "acordo"
+    # Julgado, sem dizer o resultado: a ficha manda ler a decisão, e não inventa quem ganhou.
+    assert _venceu(("2025-02-01", "Proferida Sentença", "G1"))[0] is None
+
+
+def test_o_mesmo_acordao_em_dois_andamentos_conta_uma_vez() -> None:
+    """Contado duas vezes, o segundo "provido" desfaria o primeiro."""
+    dois = (
+        _acordao("Conhecido o recurso de parte e provido"),
+        ("2025-08-20", "Conhecido o recurso e provido", "G2"),
+    )
+    assert _venceu(IMPROCEDENTE, *dois)[0] == "parte autora"
+    # Um deles diz o nome: é esse que vale.
+    com_nome = ("2025-08-20", f"Conhecido o recurso de {AUTORA} e provido", "G2")
+    assert _venceu(IMPROCEDENTE, dois[0], com_nome) == ("parte autora", "lida", [AUTORA])
+
+
+def test_o_tribunal_superior_devolve_a_vitoria() -> None:
+    assert _venceu(
+        PROCEDENTE,
+        _acordao(f"Conhecido o recurso de {RE} e provido"),
+        ("2026-05-01", f"Conhecido o recurso de {AUTORA} e provido", "SUP"),
+    )[:2] == ("parte autora", "lida")
+
+
+def test_capa_do_recurso_nao_diz_quem_e_autor() -> None:
+    """No 2º grau, o primeiro polo é quem recorreu: pode ser o réu."""
+    capa = [
+        {"polo": "ativo", "nome": RE, "papel": "Apelante"},
+        {"polo": "passivo", "nome": AUTORA, "papel": "Apelado"},
+    ]
+    acordao = _acordao(f"Conhecido o recurso de {RE} e provido")
+    assert _venceu(PROCEDENTE, acordao, partes=capa) == ("a conferir", "a conferir", None)
+    assert _venceu(PROCEDENTE, partes=capa) == ("parte autora", "lida", None)
+
+
+def test_pedido_negado_e_mesmo_assim_cobrado_fica_a_conferir() -> None:
+    """Visto num processo real: "improcedente", e quem cobra depois é o autor."""
+    cobranca = ("2026-01-10", "Execução/Cumprimento de Sentença Iniciada", "G1")
+    assert _venceu(IMPROCEDENTE, cobranca) == ("a conferir", "a conferir", None)
+    assert _venceu(PROCEDENTE, cobranca)[0] == "parte autora"
+    g = trajeto.quem_ganhou(_ficha((*INICIO, "G1"), IMPROCEDENTE, cobranca))
+    assert g is not None and "começou a cobrança" in g["por_que"]
+
+
+def test_quem_ganhou_diz_o_porque_e_se_pode_mudar() -> None:
+    andamentos = [(*INICIO, "G1"), IMPROCEDENTE, _acordao("Conhecido o recurso e provido")]
+    aberto = trajeto.quem_ganhou(_ficha(*andamentos))
+    assert aberto is not None
+    assert aberto["definitivo"] is False
+    assert aberto["por_que"].startswith("Sentença: improcedente; depois, recurso provido.")
+    assert "não diz de quem era o recurso" in aberto["por_que"]
+    fim = _ficha(*andamentos, ("2025-10-01", "Transitado em Julgado em 01/10/2025", "G2"))
+    fechado = trajeto.quem_ganhou(fim)
+    assert fechado is not None and fechado["definitivo"] is True
+    # O resultado só manda ler o acórdão quando não se sabe quem ganhou.
+    assert trajeto.em_palavras(fim) == "Improcedente, sentença reformada no recurso"
+    # E a lista e a planilha, que só têm o resumo, dizem o mesmo.
+    assert trajeto.quem_ganhou(resumo(fim, BIB)) == fechado

@@ -339,6 +339,21 @@ class PeloNumero(BaseModel):
     sistemas: list[SistemaDoTribunal] = Field(description="onde procurar, do mais provável")
 
 
+class Ganhou(BaseModel):
+    """Quem ganhou, até onde a base sabe (D-334)."""
+
+    quem: Literal["parte autora", "parte ré", "em parte", "acordo", "sem vencedor", "a conferir"]
+    dito: str = Field(description="a mesma coisa em palavras, pronta para a tela")
+    nomes: list[str] = Field(default=[], description="de quem ganhou, até 3")
+    por_que: str
+    certeza: Literal["lida", "deduzida", "a conferir"] = Field(
+        description="deduzida: não se diz de quem era o recurso; a conferir: leia a decisão"
+    )
+    definitivo: bool = Field(description="falso: ainda pode mudar")
+    data: str
+    trecho: str | None = None
+
+
 class Julgamento(BaseModel):
     """Uma decisão que julgou algo. Os valores aceitos: ``tipos`` em /v1/analises/colunas."""
 
@@ -388,6 +403,7 @@ class FichaSimples(BaseModel):
         default=None, description="se a petição inicial está na base, e como"
     )
     resultado: str | None = Field(default=None, description="o de hoje, em palavras")
+    ganhou: Ganhou | None = Field(default=None, description="nulo: ninguém julgou ainda")
     julgamentos: list[JulgamentoLido] = Field(default=[], description="do mais antigo ao mais novo")
     caminho: list[TrechoDoCaminho] = Field(default=[], description="fases por que passou, com data")
     classes: Classes | None = Field(default=None, description="pela tabela do CNJ")
@@ -463,6 +479,7 @@ class ProcessoListado(BaseModel):
     fase: str | None = Field(None, description="em que ponto está, lida dos andamentos")
     situacao: str | None = Field(None, description="em andamento, suspenso ou arquivado")
     resultado: str | None = Field(None, description="o de hoje, em palavras")
+    vencedor: str | None = Field(None, description="quem ganhou, até aqui")
     tramitacao: str | None = Field(None, description="onde está hoje: eproc, 1º grau")
     uf: str | None = Field(None, description="estado, pelo número do processo")
     nasceu_em: int | None = Field(None, description="instância de origem; 3 = tribunal superior")
@@ -476,8 +493,17 @@ class Lista(BaseModel):
 
 class Fichas(BaseModel):
     contagem: dict[str, int]
-    itens: list[dict[str, Any]]
+    itens: list[dict[str, Any]] = Field(
+        description="numero, estado e a ficha; com formato=resumida, ``ficha`` é FichaObjetiva"
+    )
     faltam: list[str]
+    proximo: str | None = Field(
+        default=None, description="sem numeros: guarde e mande em depois_de na próxima vez"
+    )
+    mais: bool | None = Field(default=None, description="sem numeros: há outra página agora")
+    na_carteira: int | None = Field(
+        default=None, description="na última página: quantos processos a carteira tem"
+    )
 
 
 class Andamentos(BaseModel):
@@ -705,14 +731,41 @@ class PrazoAberto(Prazo):
 
 
 class ASeguir(BaseModel):
-    prazos: list[PrazoAberto] = Field(description="publicados nos últimos 60 dias")
+    prazos: list[PrazoAberto] = Field(
+        description="os que ainda podem estar correndo, dos últimos 60 dias"
+    )
     audiencias: list[AudienciaCurta] = Field(description="marcadas, de hoje em diante")
 
 
 class Fato(BaseModel):
     data: str
+    tipo: Literal["julgamento", "decisao", "audiencia", "parte", "andamento"]
+    o_que: str = Field(description="em palavras: Sentença: improcedente")
+    trecho: str | None = Field(default=None, description="o pedaço que diz isso, até 240 letras")
+    publicado_em: str | None = Field(default=None, description="quando saiu no diário")
+
+
+class Etapa(BaseModel):
+    etapa: str | None = None
+    desde: str | None = None
+
+
+class Quantia(BaseModel):
     o_que: str
-    trecho: str | None = None
+    valor: float
+    data: str | None = None
+
+
+class AdvogadoCurto(BaseModel):
+    nome: str | None = None
+    oab: str | None = None
+
+
+class ParteCurta(BaseModel):
+    nome: str | None = None
+    polo: str | None = None
+    papel: str | None = None
+    advogados: list[AdvogadoCurto] = Field(default=[], description="os 3 primeiros")
 
 
 class IndicadorDaFicha(BaseModel):
@@ -737,7 +790,7 @@ class ConfiancaCurta(BaseModel):
 
 
 class FichaObjetiva(BaseModel):
-    """O processo numa tela, sem o texto das publicações. A inteira: /v1/entidades/{numero}."""
+    """A ficha resumida: o processo numa tela. A inteira: /v1/entidades/{numero}."""
 
     numero: str
     tribunal: str | None = None
@@ -752,9 +805,14 @@ class FichaObjetiva(BaseModel):
     situacao: SituacaoAtual
     a_seguir: ASeguir
     julgamentos: list[Julgamento] = Field(description="até 6, do mais novo para o mais antigo")
-    historico: list[Fato] = Field(description="até 12, do mais novo para o mais antigo")
+    ganhou: Ganhou | None = Field(description="nulo: ainda não houve sentença com resultado")
+    caminho: list[Etapa] = Field(description="as etapas por que passou, com a data")
+    historico: list[Fato] = Field(
+        description="até 12, do mais novo para o mais antigo: cada fato uma vez, sem expediente"
+    )
+    valores: list[Quantia] = Field(description="cada quantia com o nome: valor da causa, acordo")
     indicadores: dict[str, IndicadorDaFicha]
-    partes: list[Parte] = Field(description="as 10 primeiras; quantas são está em totais")
+    partes: list[ParteCurta] = Field(description="as 10 primeiras; quantas são está em totais")
     ligados: list[LigadoCurto]
     totais: TotaisDaFicha
     falta: list[str] = Field(description="códigos do que a base ainda não tem")

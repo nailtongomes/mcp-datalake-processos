@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from sqlalchemy import event
 
-from datalake import consultas, curadoria, eventos, ligacoes, telemetria, textos
+from datalake import conhecimento, consultas, curadoria, eventos, ligacoes, telemetria, textos
 from datalake.analises import Filtro
 
 from .carteira_sintetica import numero
@@ -208,6 +208,10 @@ TELAS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], bool]]] = {
     "eventos de um tipo, por data": (
         lambda c: eventos.listar(c, cliente=None, desde_data=_dia(-2), tipos=["campo_mudou"]),
         lambda r: len(r["itens"]) > 90,
+    ),
+    "fichas que mudaram": (  # o software do escritório, a cada volta (D-336)
+        lambda c: conhecimento.mudadas(c, None, (0.0, ""), 101),
+        lambda r: len(r) == 101 and r == sorted(r, key=lambda x: (x[1], x[0])),
     ),
     "resumo de 24 horas": (
         lambda c: eventos.resumir(c, cliente=None, horas=24),

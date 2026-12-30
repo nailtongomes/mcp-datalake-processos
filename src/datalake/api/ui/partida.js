@@ -31,7 +31,7 @@ $("csv").onclick = baixarCsv;
 $("pedirFiltro").onclick = pedirDoFiltro;
 $("maisFiltros").addEventListener("toggle", (ev) => { if (ev.target.open) contarFiltros(); });
 $("tem").onchange = () => buscar(true);
-for (const k of ["fase", "situacao", "desfecho"]) $(k).onchange = () => buscar(true);
+for (const k of ["fase", "situacao", "desfecho", "vencedor"]) $(k).onchange = () => buscar(true);
 $("falta").onchange = () => buscar(true);
 $("inicial").onchange = () => buscar(true);
 for (const id of ["soNumero", "fonte", "tribunal", "uf", "ano", "nasceu_em"]) $(id).onchange = () => buscar(true);
@@ -111,7 +111,7 @@ async function procurar(texto) {
   if (!texto) return;
   erro();
   if (!/^[\d.\-\/\s]{15,}$/.test(texto) || [11, 14].includes(texto.replace(/\D/g, "").length)) { $("q").value = texto; $("etiqueta").value = ""; return trocar("base"); }
-  try { const nota = await api("/v1/entidades/" + encodeURIComponent(texto)); atual = nota.entidade; desenhar(nota); if (innerWidth <= 900) $("detalhe").scrollIntoView(); return; }
+  try { mostrarFicha(await lerFicha(texto)); return; }
   catch (e) { if (e.status === 422) return det(`<h2>Confira o número</h2><p>${esc(e.message)}</p>`); if (e.status !== 404) throw e;
     if (e.corpo.situacao) return det(`<h2>${esc(texto)}</h2><p>Você já pediu este processo.</p>${emPe(e.corpo.pedidos)}`); }
   det(`<h2>${esc(texto)}</h2><p>Não está na sua carteira, ou ainda não foi capturado.</p>${podePedir() ? '<button class="primario" id="pedirEste">Pedir este processo</button>' : "<p>Este acesso não faz pedidos: fale com quem o forneceu.</p>"}`);

@@ -32,13 +32,29 @@ Com ensaiar, nada é gravado: tire quando a integração estiver pronta. O item 
 A página de um processo, baixada do tribunal: POST ${location.origin}/v1/contribuicoes
 Leitura errada? Diga o certo em POST ${location.origin}/v1/correcoes
 
-Para só ler, sem mandar nada: POST ${location.origin}/v1/processos
+Para acompanhar a carteira, só o que mudou: GET ${location.origin}/v1/fichas?formato=resumida
 Todas as rotas, com cada campo descrito: ${location.origin}/docs/cliente
 O passo a passo: https://github.com/nailtongomes/mcp-datalake-processos#conectar-um-software-como-contribuidor
 O código vale como senha: guarde no servidor do software, nunca no navegador nem no aplicativo.`;
+// Para o software do escritório, que guarda a carteira e só quer o que mudou (D-336).
+const conexaoResumida = (segredo) => `Endereço: ${location.origin}
+Código de acesso: ${segredo}
+
+A ficha resumida de cada processo da carteira: situação, quem ganhou, o que vem a seguir, o que aconteceu, valores, partes e advogados.
+GET ${location.origin}/v1/fichas?formato=resumida&limite=100
+Authorization: Bearer <código de acesso>
+
+Na primeira vez, chame assim, sem mais nada: vem a carteira toda, em páginas. Guarde o "proximo" e mande em depois_de na chamada seguinte. Dali em diante vem só o que mudou.
+
+Processo que a base ainda não tem: POST ${location.origin}/v1/processos
+Para ver no navegador o que o software recebe, entre com o mesmo código: ${location.origin}/ui
+Cada campo descrito: ${location.origin}/docs/cliente
+O código vale como senha: guarde no servidor do software, nunca no navegador nem no aplicativo.`;
+const MENSAGEM_DO_TIPO = {consulta: conexao, juridico: conexaoResumida, software: conexaoSoftware};
 // Os acessos que resolvem quase tudo (D-235): cada um já vem com o resto escolhido.
 const TIPOS_DE_ACESSO = {
   consulta: {aba: "visoes", nome: "Cliente que consulta", para: "pessoa ou IA que lê fichas e pede captura"},
+  juridico: {aba: "visoes", nome: "Software jurídico", para: "recebe a ficha resumida da carteira e, depois, só o que mudou"},
   software: {aba: "visoes", nome: "Software que contribui", para: "manda publicações e páginas e recebe a ficha na hora"},
   robo: {aba: "agentes", nome: "Robô de captura", para: "atende os pedidos da fila", pode: ["capturar"]},
   fiscal: {aba: "agentes", nome: "Fiscal de qualidade", para: "compara fichas com o original, mede o defeito e propõe a correção", pode: ["fiscalizar"], sugestao: "fiscal"},

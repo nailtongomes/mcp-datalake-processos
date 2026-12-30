@@ -101,6 +101,13 @@ def _o_que_faz(texto: str, so: tuple[str, ...] | None = None) -> tuple[str, str]
     return None
 
 
+def o_que_decide(publicacao: dict[str, Any]) -> str | None:
+    """O pedaço do texto em que o juiz decide, para quem não vai ler o texto inteiro."""
+    texto = " ".join(str(publicacao.get("texto") or "").split())
+    achado = _o_que_faz(texto[-(_COMECO + _FIM) :], ("sentenca", "acordao", "decisao"))
+    return achado[1] if achado else None
+
+
 def de(publicacao: dict[str, Any]) -> dict[str, str]:
     """O ato sem o trecho, para as listas que já trazem o texto."""
     ato = classificar(publicacao)

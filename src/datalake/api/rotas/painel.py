@@ -18,6 +18,7 @@ SCRIPTS = (
     "base",
     "processos",
     "ficha",
+    "resumida",
     "comum",
     "telas-processos",
     "telas-clientes",

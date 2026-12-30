@@ -2,7 +2,7 @@
 async function abrir(entidade) {
   atual = entidade;
   document.querySelectorAll("tr.linha").forEach((tr) => tr.classList.toggle("ativa", tr.dataset.e === entidade));
-  try { desenhar(await api("/v1/entidades/" + encodeURIComponent(entidade))); if (innerWidth <= 900) $("detalhe").scrollIntoView(); } catch (e) { erro(e); }
+  try { mostrarFicha(await lerFicha(entidade)); } catch (e) { erro(e); }
 }
 
 // Conflitos em lote (D-111): a sugestão só vem marcada quando a certeza é alta.
@@ -210,13 +210,15 @@ function peloNumero(n, semFicha) {
 }
 
 // Fase, resultado de hoje, o que foi julgado e o caminho até aqui (D-330, D-331, D-332).
-function emQuePonto(c, resultado) {
+function emQuePonto(c, nota) {
+  const resultado = nota.resultado;
   const v = (n) => ((c.indicadores || {})[n] || {}).valor; const dia = (d) => (d ? esc(d.slice(0, 10).split("-").reverse().join("/")) : "sem data");
   const fase = faseESituacao(v("fase"), v("situacao")); const julgados = (c.julgamentos || []).slice().reverse(); const caminho = c.caminho || [];
   if (!fase) return "";
+  const g = nota.ganhou; const ganhou = g ? `<p class="alt"><b>${esc(g.dito)}</b>${g.nomes ? ` (${esc(g.nomes.join(", "))})` : ""}. ${esc(g.por_que)}</p>` : "";
   const citar = (x) => (x.evidencia ? `<div class="alt apagado">“${esc(x.evidencia)}”</div>` : "");
   const classe = (c.classes || {}).desatualizada ? `<p class="alt"><span class="chip conflito">classe desatualizada</span> A capa ainda diz ${esc(c.classes.atual.nome)}.</p>` : "";
-  return `<div class="cartao"><h3>Em que ponto está</h3><div><b>${esc(fase)}</b>${resultado ? ` · ${esc(resultado)}` : ""}</div>${classe}
+  return `<div class="cartao"><h3>Em que ponto está</h3><div><b>${esc(fase)}</b>${resultado ? ` · ${esc(resultado)}` : ""}</div>${ganhou}${classe}
     ${julgados.map((j) => `<div class="campo"><div class="apagado">${dia(j.data)}</div><div><span class="chip">${esc(j.especie)}</span> ${esc(j.resultado)} <span class="apagado">· ${esc([j.fase, j.instancia].filter(Boolean).join(", "))}</span>${citar(j)}</div></div>`).join("")}
     ${caminho.length > 1 ? `<details><summary>Caminho (${caminho.length} passos)</summary>${caminho.map((p) => `<div class="campo"><div class="apagado">${dia(p.desde)}</div><div>${esc(faseESituacao(p.fase, p.situacao))}${citar(p)}</div></div>`).join("")}</details>` : ""}</div>`;
 }
@@ -265,7 +267,7 @@ function desenhar(nota) {
       <button class="mini so-curador" data-tirar="${r.bruto.id}">tirar este arquivo</button> ${r.versao > 1 ? `<button class="mini" data-versoes="${esc(r.chave)}">ver ${r.versao} versões</button>` : ""}</summary><div class="texto">${esc(JSON.stringify(r.dados, null, 2))}</div><div class="versoes"></div></details>`).join("");
   const pend = nota.pendentes && Object.keys(nota.pendentes).length ? Object.entries(nota.pendentes).map(([k, n]) => `${esc(k)} (${n})`).join(", ") : "";
   $("detalhe").innerHTML = `
-    <h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
+    ${escolherVista("completa")}<h2 style="margin:0 0 4px">${esc(nota.entidade)}</h2>
     <p class="apagado">fontes: ${esc(nota.fontes.join(", "))} · tipos: ${esc(nota.tipos.join(", "))}${nota.etiquetas && nota.etiquetas.length ? " · etiquetas: " + esc(nota.etiquetas.join(", ")) : ""}
       ${(listas.origens || []).length ? `<br>de onde veio: ${esc(listas.origens.map((o) => o.fonte + (o.pesquisa ? ` (${o.pesquisa})` : "")).join("; "))}` : ""}
       ${pend ? `<br><span class="chip conflito">aguardando padronização: ${pend}</span>` : ""}
@@ -274,7 +276,7 @@ function desenhar(nota) {
       ${eu && eu.cliente ? '<button class="mini" data-modelo="1">no meu formato</button> <button class="mini" data-avisar="1">avisar dado errado</button>' : ""}
       <button class="mini so-admin" data-inspecao="1">Inspecionar capturas mascaradas</button>
       <button class="mini so-curador" data-retirar="1">Retirar da base</button></p>
-    ${emQuePonto(c, nota.resultado)}${ondeTramita(c.tramitacao)}${peloNumero(nota.pelo_numero, !c.tramitacao)}
+    ${emQuePonto(c, nota)}${ondeTramita(c.tramitacao)}${peloNumero(nota.pelo_numero, !c.tramitacao)}
     ${confianca(nota.confianca)}
     ${oQueFalta(nota)}
     <div id="ficha"></div>
@@ -357,6 +359,7 @@ $("detalhe").addEventListener("input", (ev) => { if (ev.target.id.startsWith("ac
 $("detalhe").addEventListener("click", async (ev) => {
   const outro = ev.target.closest("a[data-abrir]"); if (outro) { ev.preventDefault(); return abrir(outro.dataset.abrir); }
   const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.vista || b.closest(".resumida")) { try { await naResumida(b); } catch (e) { erro(e); } return; }
   if (b.dataset.ler) {
     const alvo = b.parentElement.querySelector(".texto");
     if (!alvo.hidden) { alvo.hidden = true; return; }

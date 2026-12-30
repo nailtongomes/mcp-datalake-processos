@@ -11,7 +11,19 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, delete, func, insert, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import audiencias, conferencia, correcoes, prazos
@@ -144,6 +156,58 @@ def entidades_do_cliente(cliente: str) -> Select[Any]:
     if ve_tudo(cliente):
         return select(entidades.c.entidade)
     return select(limpos.c.entidade).where(escopo_limpos(cliente))  # type: ignore[arg-type]
+
+
+def _desde_quando(cliente: str) -> Any:
+    """Cada processo do cliente e desde quando ele o enxerga: o antigo que entrou hoje na carteira
+    é novidade para ele, mesmo sem ter mudado (D-336)."""
+    etiquetado = case(
+        (etiquetas.c.criado_em > visoes.c.criado_em, etiquetas.c.criado_em),
+        else_=visoes.c.criado_em,
+    )
+    todos = union_all(
+        select(etiquetas.c.entidade, etiquetado.label("desde"))
+        .join(visoes, visoes.c.etiqueta == etiquetas.c.etiqueta)
+        .where(visoes.c.cliente == cliente),
+        select(limpos.c.entidade, acessos.c.concedido_em.label("desde"))
+        .join(acessos, acessos.c.chave == limpos.c.chave)
+        .where(acessos.c.cliente == cliente),
+    ).subquery()
+    return (
+        select(todos.c.entidade, func.min(todos.c.desde).label("desde"))
+        .group_by(todos.c.entidade)
+        .subquery()
+    )
+
+
+async def mudadas(
+    conn: AsyncConnection, cliente: str | None, depois: tuple[float, str], limite: int
+) -> list[tuple[str, float]]:
+    """As fichas que mudaram depois do cursor, da mais antiga para a mais nova, com o instante."""
+    if cliente is None or ve_tudo(cliente):
+        quando: Any = entidades.c.mudou_em
+        q = select(entidades.c.entidade, quando)
+    else:
+        dele = _desde_quando(cliente)
+        quando = case(
+            (dele.c.desde > entidades.c.mudou_em, dele.c.desde), else_=entidades.c.mudou_em
+        )
+        q = select(entidades.c.entidade, quando).join(dele, dele.c.entidade == entidades.c.entidade)
+    instante, nome = depois
+    q = q.where(quando >= instante, or_(quando > instante, entidades.c.entidade > nome))
+    q = q.order_by(quando, entidades.c.entidade).limit(limite)
+    return [(str(e), float(t)) for e, t in await conn.execute(q)]
+
+
+async def quantos(conn: AsyncConnection, cliente: str | None) -> int:
+    """Processos com ficha que ele enxerga."""
+    if cliente is None or ve_tudo(cliente):
+        return int(await conn.scalar(select(func.count()).select_from(entidades)) or 0)
+    dele = _desde_quando(cliente)
+    q = select(func.count()).select_from(
+        dele.join(entidades, entidades.c.entidade == dele.c.entidade)
+    )
+    return int(await conn.scalar(q) or 0)
 
 
 async def visivel(conn: AsyncConnection, entidade: str, cliente: str) -> bool:
@@ -400,11 +464,8 @@ async def atualizar_entidade(
         "ultimo_evento": ultimo_evento(res),
         "consolidado_sha": sha,
         # Regra nova que muda o consolidado também conta como mudança: o que se lê mudou.
-        "mudou_em": max(agora, antes.mudou_em or agora)
-        if antes and historico_em is not None and mudou
-        else agora
-        if mudou or antes is None
-        else antes.mudou_em,
+        # É a hora do relógio até no acervo antigo: quem segue o que mudou passa por aqui (D-336).
+        "mudou_em": time.time() if mudou or antes is None else antes.mudou_em,
         "minima_desde": minima_desde,
         "enriquecida_em": enriquecida_em,
     }

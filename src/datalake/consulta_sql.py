@@ -72,6 +72,8 @@ VISOES: dict[str, dict[str, Any]] = {
             "situacao": "Em andamento, Suspenso ou Arquivado",
             "desfecho": "da última sentença: procedente, improcedente, acordo...",
             "sentenca_revista": "o que o recurso fez com ela: mantida, reformada...",
+            "vencedor": "quem ganhou: parte autora, parte ré, em parte, acordo, sem vencedor ou "
+            "a conferir",
             "classe_original": "a do começo, pela tabela do CNJ",
             "ultimo_marco": "citacao, sentenca, transito...",
             "ultimo_marco_data": "AAAA-MM-DD",
@@ -255,7 +257,7 @@ def _ddl(base: str, com_escopo: bool) -> list[str]:
         "json_extract(e.resumo, '$.tramitacao.instancia') AS instancia, "
         + "".join(
             f"json_extract(e.resumo, '$.indicadores.{nome}.valor') AS {nome}, "
-            for nome in ("fase", "situacao", "desfecho", "sentenca_revista")
+            for nome in ("fase", "situacao", "desfecho", "sentenca_revista", "vencedor")
         )
         + "json_extract(e.resumo, '$.classes.original.nome') AS classe_original, "
         "json_extract(e.resumo, '$.ultimo_marco.marco') AS ultimo_marco, "

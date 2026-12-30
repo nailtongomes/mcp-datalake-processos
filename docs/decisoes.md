@@ -3670,3 +3670,46 @@ Completa D-125, D-152 e D-326.
 - A IA que classifica responde um deles ou `outro`. O `outro` não entra na ficha: fica como sugestão, e avisa que falta um tipo.
 - Tipo novo entra por regra, com `definicao`. O curador aprova os dois juntos, e voltar ao pacote tira os dois. Na esteira do fiscal, regra com tipo novo sempre espera o dono.
 - Regra de pacote com valor fora da lista não carrega.
+
+## A ficha que o software do escritório recebe (0.63.0)
+
+**D-334. A ficha diz quem ganhou, com o porquê e a certeza.**
+Substitui, em D-331, a parte que não deixava dizer quem ganhou depois de uma reforma.
+
+- Um dos seis: parte autora, parte ré, em parte, acordo, sem vencedor ou a conferir. A tabela está em `pacote.json`; o motor não conhece direito.
+- Sentença sem recurso julgado: vale a sentença. Recurso negado: vale a sentença, e o motivo diz “mantida”.
+- Sentença reformada: decide **quem recorreu**. O andamento que nomeia a parte, ou diz “do autor” ou “do réu”, resolve.
+- Pedido negado e recurso provido sem dizer de quem: quem perdeu tudo foi o autor, e é dele o recurso. A ficha dá a vitória a ele e chama isso de **deduzido**.
+- Pedido aceito, no todo ou em parte, e recurso provido sem dizer de quem: os dois podiam recorrer. É **a conferir**, e a ficha manda ler a decisão. Sentença anulada: ninguém ganhou ainda.
+- Pedido negado e, depois, cobrança do autor: as duas coisas não combinam. É a conferir.
+- `definitivo` só com o trânsito em julgado ou com a cobrança começada. Até lá a tela diz “ainda pode mudar”.
+- O resultado em palavras só manda ler o acórdão quando quem ganhou está a conferir.
+- Está em toda saída: ficha completa, resumida, simples, Markdown e síntese, lista, filtro `vencedor`, planilha, contagem, SQL e MCP.
+
+**D-335. A ficha resumida não tem ruído.**
+Completa D-309. `formato=resumida` é o nome; `objetiva` continua valendo e é a mesma.
+
+- **Cada fato uma vez.** A decisão chega no andamento, no indicador e no diário: vira uma linha, com a data da decisão, a da publicação e o trecho em que o juiz decide.
+- **Fica de fora:** expediente, petição solta, prazo decorrido, audiência remarcada, “Outras decisões” sem dizer quais e “Conclusos para sentença” depois de julgado. Cada passo de um agravo vira a última notícia dele.
+- Até 12 linhas. `totais` diz quantos andamentos e publicações havia, e a completa tem todos.
+- Prazo publicado há mais do dobro dos dias dele, e mais uma semana, sai de `a_seguir`. O vencimento continua sem ser calculado (D-157).
+- Grupos: identificação, situação, quem ganhou, a seguir, histórico, caminho, valores, partes com advogados e se dá para confiar.
+
+**D-336. A carteira em lote e, depois, só o que mudou.**
+Completa D-28 e D-66. Quem usa: o software de controladoria jurídica do dono e, depois, os dos clientes.
+
+- `GET /v1/fichas` sem `numeros` traz a carteira em páginas. O `proximo` volta em `depois_de`, e só vem o que mudou depois. Nenhuma rota nova.
+- Processo antigo que entrou na carteira hoje também vem: conta a hora em que o cliente passou a enxergá-lo.
+- O que saiu da carteira não vem. `na_carteira`, na última página, deixa o software perceber que tem a mais.
+- `mudou_em` passa a ser a hora do relógio também para acervo antigo. Antes levava a data da captura de anos atrás, e quem seguia as mudanças pulava a ficha.
+- Seguir a carteira não conta como abrir cada processo: senão nenhum iria para a base auxiliar.
+- A trava de cópia em lote não conta a própria carteira (D-247). Com visão geral, ela conta: acima de 3 mil processos num dia, o curador marca **não travar** antes da primeira vez.
+- Medido com 300 mil processos: 1,5 ms por página com visão geral e 33 ms com uma carteira de 20 mil.
+- **Software jurídico** é mais um tipo pronto de acesso. É só da tela: as permissões são as de quem lê (D-235).
+
+**D-337. A tela mostra o que o software recebe, e o cliente opina em cada grupo.**
+Completa D-235 e D-245.
+
+- Abrir um processo mostra a resumida: a capa com o caminho, quem ganhou, o que vem a seguir e o que aconteceu. Um botão troca para a completa, e a escolha fica guardada no navegador.
+- A tela lê a mesma resposta da API, sem outra fonte. **Ver o JSON** mostra o nome de cada grupo ao lado do título.
+- **Opinar**, em cada grupo: está errado, faltou algo ou não preciso disto. Entra na lista de problemas, com o processo e o grupo, pela rota que já existia.

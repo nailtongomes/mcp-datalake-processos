@@ -109,10 +109,15 @@ def semear(api: Api) -> None:
         {"dataHora": f"{dia}T10:00:00", "descricao": dito, "grau": grau}
         for dia, dito, grau in (
             ("2024-03-05", "Distribuído por sorteio", "G1"),
+            ("2024-03-06", "Expedição de Outros documentos.", "G1"),
+            ("2024-04-02", "Decorrido prazo de EMPRESA EXEMPLO LTDA em 01/04/2024 23:59.", "G1"),
+            ("2024-04-03", "Juntada de Petição de petição", "G1"),
+            ("2024-08-30", "Conclusos para julgamento", "G1"),
             ("2024-09-10", "Julgado procedente o pedido", "G1"),
+            ("2024-09-11", "Publicado Sentença em 11/09/2024.", "G1"),
             ("2024-10-01", "Juntada de Petição de apelação", "G1"),
             ("2024-11-05", "Remetidos os autos em grau de recurso", "G1"),
-            ("2025-06-20", "Conhecido o recurso de parte e provido em parte", "G2"),
+            ("2025-06-20", "Conhecido o recurso de EMPRESA EXEMPLO LTDA e não-provido", "G2"),
             ("2025-08-01", "Transitado em Julgado em 01/08/2025", "G2"),
             ("2025-08-10", "Baixa Definitiva", "G2"),
             ("2025-09-15", "Execução/Cumprimento de Sentença Iniciada", "G1"),
@@ -289,7 +294,8 @@ def ver_em_que_ponto(pagina: Any) -> None:
     cartao = pagina.locator("#detalhe .cartao", has_text="Em que ponto está")
     dito = cartao.inner_text()
     assert "Cumprimento de Sentença, suspenso" in dito, dito
-    assert "Procedente, sentença reformada em parte no recurso: leia o acórdão" in dito
+    assert "Procedente, sentença mantida no recurso" in dito
+    assert "A parte autora ganhou" in dito, dito
     assert "classe desatualizada" in dito
     cartao.locator("summary").click()
     assert "Transitado em Julgado" in cartao.inner_text()
@@ -298,6 +304,7 @@ def ver_em_que_ponto(pagina: Any) -> None:
         ("situacao", "Suspenso", 1),
         ("desfecho", "procedente", 1),
         ("fase", "Recursal", 0),
+        ("vencedor", "parte autora", 1),
     ):
         with pagina.expect_response(lambda r, c=campo: f"{c}=" in r.url):
             pagina.select_option(f"#{campo}", valor)
@@ -307,6 +314,22 @@ def ver_em_que_ponto(pagina: Any) -> None:
             pagina.select_option(f"#{campo}", "")
     pagina.click("summary:has-text('Mais filtros')")
     pagina.wait_for_timeout(300)
+
+
+def opinar_na_resumida(pagina: Any) -> None:
+    """A tela mostra o que o software recebe, e a opinião chega com o grupo e o processo (D-337)."""
+    dito = pagina.locator("#detalhe .resumida").inner_text()
+    assert "A parte autora ganhou" in dito, dito
+    assert "Li 14 andamentos. Ficaram 9" in dito, dito
+    assert "Expedição" not in dito
+    pagina.click("[data-json]")
+    assert '"ganhou"' in pagina.locator("#entregaJson").inner_text()
+    pagina.click("[data-json]")
+    pagina.click("[data-grupo='O que aconteceu'] [data-opinar]")
+    pagina.click("[data-grupo='O que aconteceu'] >> text=Faltou algo")
+    pagina.fill("[data-grupo='O que aconteceu'] textarea", "a data da perícia")
+    pagina.click("[data-mandar-opiniao]")
+    pagina.wait_for_selector("#detalhe >> text=Sua opinião ficou anotada")
 
 
 def trocar_com_pressa(pagina: Any) -> None:
@@ -458,6 +481,9 @@ def capturar(url: str, pasta: Path) -> list[str]:
         ver_a_virgula_perdida(pagina)
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
+        pagina.wait_for_selector(".resumida")
+        pagina.click('[data-vista="completa"]')  # fica escolhida até trocar
+        pagina.wait_for_selector("#detalhe >> text=Registros por fonte")
         foto("01-processos")
         ver_em_que_ponto(pagina)
         filtrar_pela_inicial(pagina)
@@ -500,6 +526,12 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina.click('[data-coletor="datajud"]')
         foto("14-coletores")
         entrar("leitor@a")
+        pagina.fill("#buscaTexto", _cnj("0800000", "2024.8.20.0001"))
+        pagina.click("#busca button")
+        pagina.click('[data-vista="resumida"]')
+        pagina.wait_for_selector(".resumida")
+        foto("17-ficha-resumida")
+        opinar_na_resumida(pagina)
         pagina.fill("#buscaTexto", _cnj("0800001", "2024.8.20.0001"))
         pagina.click("#busca button")
         foto("08-cliente-carteira")

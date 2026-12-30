@@ -168,7 +168,7 @@ def de_contribuicao(envio: str | None) -> bool:
     return bool(envio and envio.startswith(CONTRIBUICAO))
 
 
-async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agora: float) -> None:
+async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str]) -> None:
     if not clientes:
         return
     existentes = set(
@@ -181,7 +181,7 @@ async def _conceder(conn: AsyncConnection, chave: str, clientes: list[str], agor
         ).scalars()
     )
     novos = [
-        {"chave": chave, "cliente": c, "concedido_em": agora}
+        {"chave": chave, "cliente": c, "concedido_em": time.time()}
         for c in dict.fromkeys(clientes)
         if c not in existentes
     ]
@@ -218,7 +218,7 @@ async def gravar(
             .limit(1)
         )
     ).first()
-    await _conceder(conn, chave, p.entrada.clientes, agora)
+    await _conceder(conn, chave, p.entrada.clientes)
     # O descarte vale enquanto dá para voltar atrás; depois, o mesmo arquivo entra como novo.
     if (
         ultimo is not None

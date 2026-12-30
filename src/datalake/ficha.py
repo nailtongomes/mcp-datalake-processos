@@ -395,6 +395,8 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
         "Fase": trajeto.onde_esta(c.get("indicadores") or {}),
         "Resultado": trajeto.em_palavras(c),
     }
+    if ganhou := trajeto.quem_ganhou(c):
+        ponto["Quem ganhou"] = trajeto.ganhou_em_linha(ganhou)
     if onde_parou := [f"**{k}:** {v}." for k, v in ponto.items() if v]:
         linhas += [" ".join(onde_parou), ""]
     if julgados := c.get("julgamentos"):
@@ -418,8 +420,10 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     if aviso := aviso_da_classe(c):
         linhas += [f"> {aviso}", ""]
 
-    # A fase, a situação e o resultado já estão acima, cada um com o trecho.
-    ja_ditos = trajeto.ESTADOS | ({trajeto.RESULTADO, trajeto.REVISTA} if julgados else set())
+    # A fase, a situação, quem ganhou e o resultado já estão acima.
+    ja_ditos = {*trajeto.ESTADOS, trajeto.VENCEDOR}
+    if julgados:
+        ja_ditos |= {trajeto.RESULTADO, trajeto.REVISTA}
     if indicadores := {
         k: v
         for k, v in (c.get("indicadores") or {}).items()
@@ -427,8 +431,6 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
     }:
         linhas += [
             "## Indicadores",
-            "",
-            "O que as regras acharam, com o trecho.",
             "",
             "| Indicador | Valor | Data | Nomeados | Evidência |",
             "|---|---|---|---|---|",

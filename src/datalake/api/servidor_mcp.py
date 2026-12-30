@@ -641,7 +641,10 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 extra.append(f"tramita em: {i['tramitacao']}")
             elif (i.get("nasceu_em") or 1) > 1:
                 extra.append(f"nasceu em: {INSTANCIAS[i['nasceu_em']]}")
-            ditos = {"desfecho", "sentenca_revista"} if i.get("resultado") else set()
+            # Sem recurso julgado, o resultado já diz quem ganhou.
+            if i.get("vencedor") and "sentenca_revista" in (i.get("indicadores") or []):
+                extra.append(f"quem ganhou: {i['vencedor']}")
+            ditos = {"desfecho", "sentenca_revista", "vencedor"} if i.get("resultado") else set()
             if outros := [n for n in i.get("indicadores") or [] if n not in ditos]:
                 extra.append("tem: " + ", ".join(outros))
             if i.get("conflitos"):

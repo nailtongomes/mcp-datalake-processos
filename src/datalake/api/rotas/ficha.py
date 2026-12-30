@@ -141,12 +141,15 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/entidades/{entidade:path}", tags=["consumo"], response_model=None)
     async def entidade(
         entidade: str,
-        formato: Literal["json", "simples", "objetiva", "md", "sintese", "modelo"] = Query(
+        formato: Literal[
+            "json", "simples", "resumida", "objetiva", "md", "sintese", "modelo"
+        ] = Query(
             "json",
             description="sintese: meia página em texto, situação, últimos fatos e o que falta, com "
             "a fonte de cada linha (D-137); simples: o valor direto em cada campo, com as fontes à "
-            "parte; objetiva: em JSON, situação, o que vem a seguir e histórico curto, sem o texto "
-            "das publicações (D-309); md: ficha objetiva em Markdown, para pessoas e agentes de "
+            "parte; resumida: uma tela em JSON, com a situação, quem ganhou, o que vem a seguir, "
+            "histórico sem repetição, valores, partes e advogados (D-335); objetiva: o nome antigo "
+            "da resumida; md: ficha objetiva em Markdown, para pessoas e agentes de "
             "IA; modelo: no JSON Schema que o cliente cadastrou em /v1/modelo (D-105)",
         ),
         cliente: str | None = Query(
@@ -208,7 +211,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         dados: Any = nota
         if formato == "simples":
             dados = ficha_simples(nota)
-        elif formato == "objetiva":
+        elif formato in ("resumida", "objetiva"):
             dados = ficha_objetiva(nota)
         if pronto is not None:
             dados, avisos = modelos.aplicar(pronto, nota["entidade"], nota["consolidado"])

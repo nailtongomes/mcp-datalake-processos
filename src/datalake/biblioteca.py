@@ -84,8 +84,10 @@ classe (``classe:grupo``). O que acontece no tribunal, num processo que também 
 
 Julgamentos (D-331): ``julgamentos.especies`` diz que indicadores são julgamentos e a espécie de
 cada valor; ``revisao``, o que cada um faz com a sentença. ``classes.json``, ao lado, é a tabela
-de classes do CNJ, com o grupo de cada uma (D-332). ``tipos`` são as listas fechadas, com a
-definição de cada valor: uma regra do pacote com valor fora da lista não carrega (D-333).
+de classes do CNJ, com o grupo de cada uma (D-332). ``vencedor`` diz a quem cada resultado dá
+razão, e o que muda quando o recurso de um lado é provido (D-334). ``tipos`` são as listas
+fechadas, com a definição de cada valor: uma regra do pacote com valor fora da lista não carrega
+(D-333).
 
 Mudança de lugar (D-154): ``"mudancas": {"orgao_julgador": ["redistribuição"]}``. Depois do marco, o
 valor visto só antes dele é o anterior, e não um conflito.
@@ -233,6 +235,23 @@ class Estado:
 
 
 @dataclass(frozen=True)
+class Vencedor:
+    """Quem ganhou: o que a sentença deu e o que cada recurso provido mudou (D-334)."""
+
+    recurso: str  # indicador do recurso julgado
+    sentenca: dict[str, str]  # resultado da sentença -> quem ganhou
+    lados: dict[str, str]  # polo -> como se chama
+    ninguem: str
+    a_conferir: str
+    # o que o recurso fez -> resultado de hoje -> quem recorreu ("": não se sabe) -> o novo
+    recursos: dict[str, dict[str, dict[str, str]]]
+    anula: str
+    nao_cobra: str  # se ganhou e mesmo assim começou o cumprimento, algo não bate
+    quem_recorreu: tuple[tuple[str, re.Pattern[str]], ...]
+    papel_de_recurso: re.Pattern[str]  # apelante e apelado não dizem quem é autor e quem é réu
+
+
+@dataclass(frozen=True)
 class Julgamentos:
     """O que é julgamento, de que espécie, e o que ele faz com a sentença (D-331)."""
 
@@ -248,6 +267,7 @@ class Julgamentos:
     revisao: dict[str, dict[str, str]]
     revisao_ordem: tuple[str, ...]
     revisao_ignora: re.Pattern[str]
+    vencedor: Vencedor | None = None
 
 
 @dataclass(frozen=True)
@@ -1058,6 +1078,30 @@ def _ler_estado(config: Path, onde: str, dados: Any, bib: Biblioteca) -> Estado:
 _LISTAS_DOS_JULGAMENTOS = ("sem_resultado", "encerra", "nao_troca", "confirma", "revisao_ordem")
 
 
+def _ler_vencedor(config: Path, dados: Any) -> Vencedor:
+    onde = "julgamentos.vencedor"
+    nomes = ("recurso", "ninguem", "a_conferir", "anula", "nao_cobra", "papel_de_recurso")
+    campos = _textos(config, onde, dados, nomes)
+    tabelas = {k: dados.get(k) for k in ("sentenca", "lados", "quem_recorreu", "recursos")}
+    if not all(isinstance(v, dict) for v in tabelas.values()):
+        raise BibliotecaInvalida(f"{config}: {onde}: tabelas em {', '.join(tabelas)}")
+    return Vencedor(
+        campos["recurso"],
+        tabelas["sentenca"],
+        tabelas["lados"],
+        campos["ninguem"],
+        campos["a_conferir"],
+        tabelas["recursos"],
+        campos["anula"],
+        campos["nao_cobra"],
+        tuple(
+            (lado, _regex(config, f"{onde}.quem_recorreu", padrao))
+            for lado, padrao in tabelas["quem_recorreu"].items()
+        ),
+        _regex(config, f"{onde}.papel_de_recurso", campos["papel_de_recurso"]),
+    )
+
+
 def _ler_julgamentos(config: Path, dados: Any, bib: Biblioteca) -> Julgamentos:
     onde = "julgamentos"
     nomes = ("execucao", "outra", "outro", "resultado", "revisao_ignora")
@@ -1089,6 +1133,7 @@ def _ler_julgamentos(config: Path, dados: Any, bib: Biblioteca) -> Julgamentos:
         revisao,
         tuple(listas["revisao_ordem"]),
         _regex(config, f"{onde}.revisao_ignora", campos["revisao_ignora"]),
+        _ler_vencedor(config, dados["vencedor"]) if "vencedor" in dados else None,
     )
 
 
@@ -1136,7 +1181,11 @@ def _ler_tipos(config: Path, dados: Any, bib: Biblioteca) -> None:
             )
     if (j := bib.julgamentos) and dados:
         usadas = {j.outra, *(e for v in j.especies.values() for e in v.values())}
-        for nome, valores in (("julgamento", usadas), ("sentenca_revista", set(j.revisao_ordem))):
+        fechadas = [("julgamento", usadas), ("sentenca_revista", set(j.revisao_ordem))]
+        if v := j.vencedor:
+            novos = (n for t in v.recursos.values() for x in t.values() for n in x.values())
+            fechadas.append(("vencedor", {v.ninguem, v.a_conferir, *v.sentenca.values(), *novos}))
+        for nome, valores in fechadas:
             if faltam := valores - set(dados.get(nome, {})):
                 raise BibliotecaInvalida(f"{config}: tipos.{nome}: falta {sorted(faltam)[0]!r}")
 
