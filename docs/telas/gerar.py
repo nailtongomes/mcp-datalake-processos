@@ -380,7 +380,6 @@ def capturar(url: str, pasta: Path) -> list[str]:
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)
         sentar_o_fiscal(pagina, aba)
-        foto("17-fiscal")
         aprender(pagina, aba)
         foto("16-como-fazer")
         cair_e_voltar(pagina)
