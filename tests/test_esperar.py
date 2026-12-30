@@ -104,6 +104,13 @@ def test_quem_acabou_de_chegar_nao_encurta_nem_alonga() -> None:
     assert novos and (novos["metade"], novos["tres_quartos"]) == (100, 300)
 
 
+def test_os_ultimos_poucos_nao_decidem_o_prazo() -> None:
+    """Quase todos ainda esperam há pouco tempo; sobram três, e a saída deles não é o comum."""
+    casos = Counter({(50, "Sentenciado"): 20, (90, None): 80, (3556, "Sentenciado"): 3})
+    t = tempos(casos)
+    assert t and (t["metade"], t["tres_quartos"]) == (None, None)
+
+
 def test_menos_de_vinte_nao_diz_nada() -> None:
     assert tempos(Counter({(100, "Sentenciado"): 19, (50, None): 500})) is None
     assert mudancas(Counter({"mantida": 19})) is None
@@ -349,6 +356,34 @@ def test_a_conta_se_refaz_sozinha_e_uma_falha_nao_a_para(monkeypatch: pytest.Mon
 
     asyncio.run(rodar())
     assert len(vezes) == 3
+
+
+def test_conta_de_novo_quando_as_fichas_ficam_prontas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Depois de atualizar, a primeira conta acha poucas fichas prontas: a hora cheia é tarde."""
+    vezes: list[bool] = []
+    e = Esperar()
+    refazendo = True
+
+    async def rodar() -> None:
+        nonlocal refazendo
+        parar = asyncio.Event()
+
+        async def calcular(_db: Any) -> int:
+            vezes.append(refazendo)
+            if len(vezes) == 2:
+                parar.set()
+            return 0
+
+        monkeypatch.setattr(e, "calcular", calcular)
+        monkeypatch.setattr(esperar, "OLHAR", 0.01)
+        laco = asyncio.create_task(e.laco(None, parar, lambda: refazendo))  # type: ignore[arg-type]
+        await asyncio.sleep(0.1)
+        assert vezes == [True], "enquanto refaz, não conta de novo a cada olhada"
+        refazendo = False
+        await asyncio.wait_for(laco, 5)
+
+    asyncio.run(rodar())
+    assert vezes == [True, False]
 
 
 def test_dia_visto_e_o_mais_novo() -> None:

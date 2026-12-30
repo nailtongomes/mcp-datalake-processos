@@ -16,7 +16,7 @@ import json
 import logging
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from typing import Any
@@ -33,11 +33,12 @@ from .trajeto import ARQUIVADO, DE_VOLTA, RECURSAL, SENTENCIADO, percurso
 
 log = logging.getLogger(__name__)
 MINIMO = 20  # com menos casos que isso, percentual e tempo enganam (D-339)
+POUCOS = 5  # com menos processos ainda na etapa, um só que sai decide o prazo sozinho
 RARO = 5  # %: saída mais rara que isso não é o que "costuma" vir
 SAIDAS = 3
 ALEM = 30  # dias depois do comum: um dia a mais não é demora
 LOTE = 500  # fichas por leitura: outra tarefa passa entre um lote e outro
-UMA_HORA, FOLGA = 3600.0, 500
+UMA_HORA, FOLGA, OLHAR = 3600.0, 500, 5.0
 
 _VEM = {
     SENTENCIADO: "sentença",
@@ -128,6 +129,8 @@ def tempos(casos: Counter[tuple[int, str | None]]) -> dict[str, Any] | None:
     restam, ficam = casos.total(), 1.0
     metade = tres_quartos = None
     for dias in sorted(por_dia):
+        if restam < POUCOS:
+            break
         foram, sumiram = por_dia[dias]
         ficam *= 1 - foram / restam
         restam -= foram + sumiram
@@ -204,18 +207,27 @@ class Esperar:
         self.processos = processos
         return processos
 
-    async def laco(self, db: Database, parar: asyncio.Event) -> None:
+    async def laco(
+        self, db: Database, parar: asyncio.Event, refazendo: Callable[[], bool] = lambda: False
+    ) -> None:
         """De hora em hora na base pequena; na grande, menos, até uma vez por dia: o que se gasta
-        contando não passa de um segundo a cada oito minutos."""
+        contando não passa de um segundo a cada oito minutos. Fichas em ``refazendo``, como depois
+        de atualizar: conta de novo assim que acabam."""
         while not parar.is_set():
-            inicio = time.monotonic()
+            inicio, pela_metade = time.monotonic(), refazendo()
             try:
                 await self.calcular(db)
             except Exception:
                 log.exception("falha nas contas do que esperar")
-            espera = min(max(FOLGA * (time.monotonic() - inicio), UMA_HORA), DIA)
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(parar.wait(), espera)
+            agora = time.monotonic()
+            ate = agora + min(max(FOLGA * (agora - inicio), UMA_HORA), DIA)
+            while (falta := ate - time.monotonic()) > 0 and not parar.is_set():
+                if refazendo():
+                    pela_metade = True
+                elif pela_metade:
+                    break
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(parar.wait(), min(falta, OLHAR))
 
     # --- A comparação ---
 
