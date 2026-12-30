@@ -111,6 +111,20 @@ def test_resultado_de_hoje(andamentos: list[tuple[str, ...]], dito: str | None) 
     assert trajeto.em_palavras(_ficha((*INICIO, "G1"), *andamentos)) == dito
 
 
+def test_acordo_depois_do_transito_nao_desfaz_o_que_ja_houve() -> None:
+    """O acordo vira o resultado; o trânsito continua, e a sentença ainda prova a citação."""
+    c = _ficha(
+        (*INICIO, "G1"),
+        ("2025-02-01", "Julgado procedente o pedido", "G1"),
+        ("2025-04-01", "Trânsito em julgado", "G1"),
+        ("2025-05-01", "Homologada a Transação", "G1"),
+    )
+    lidos = c["indicadores"]
+    assert (lidos["desfecho"]["valor"], lidos["fase"]["valor"]) == ("acordo", "Transitado")
+    assert lidos["citacao"]["valor"] == "deduzida"
+    assert lidos["citacao"]["evidencia"] == "Julgado procedente o pedido"
+
+
 def test_o_mesmo_julgamento_no_diario_e_no_andamento_conta_uma_vez() -> None:
     longo = "Vistos os autos da ação em epígrafe. " * 12
     pubs = (("2025-02-05", longo + "Ante o exposto, julgo improcedente o pedido."),)

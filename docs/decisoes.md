@@ -3636,6 +3636,7 @@ Substitui D-147. Muda em D-291 onde se lê “arquivado”: agora é a situaçã
   resultado. Um processo pode estar Transitado e arquivado, ou Recursal e suspenso.
 - O processo anda para a frente. Cada passo diz de que fase se sai e o que faz sair, em `pacote.json`; o motor não conhece direito. Volta quando um fato diz: sentença anulada volta para Conhecimento, e cobrança
   iniciada tira do arquivo.
+- Acordo homologado depois do trânsito muda o resultado, e não a fase: a decisão continua transitada.
 - Embargos de declaração não mudam a fase. Agravo antes da sentença também não: tem número próprio e corre à parte.
 - O que acontece no tribunal com o processo que segue na origem é devolução, e não arquivamento.
 - “Recebidos os autos” só é volta 30 dias depois da remessa. Antes disso, quem recebeu foi o tribunal.

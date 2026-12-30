@@ -632,22 +632,25 @@ def _depois_do(
     return saida
 
 
-def _concluir(saida: dict[str, dict[str, Any]], cfg: Indicadores) -> None:
-    """O fato que nenhum andamento diz, mas outro prova: há contestação, houve citação (D-314)."""
+def _concluir(
+    saida: dict[str, dict[str, Any]], achados: dict[str, list[dict[str, Any]]], cfg: Indicadores
+) -> None:
+    """O fato que nenhum andamento diz, mas outro prova: há contestação, houve citação (D-314).
+    A sentença prova a citação mesmo quando um acordo, depois, passou a ser o resultado."""
     for nome, c in cfg.conclui.items():
         if saida.get(nome, {}).get("valor") == c.feito:
             continue
-        prova = next(
-            (
-                n
-                for n, valores in c.de
-                if (i := saida.get(n)) and (not valores or i["valor"] in valores)
-            ),
-            None,
+        provas = (
+            (n, lido)
+            for n, valores in c.de
+            if n in saida
+            for lido in (saida[n], *achados[n])
+            if not valores or lido["valor"] in valores
         )
-        if prova is not None:
-            herdado = {k: v for k, v in saida[prova].items() if k in ("data", "evidencia", "lista")}
-            saida[nome] = {"valor": c.deduzido, **herdado, "ocorrencias": 1, "deduzido_de": prova}
+        if achada := next(provas, None):
+            n, lido = achada
+            herdado = {k: lido[k] for k in ("data", "evidencia", "lista")}
+            saida[nome] = {"valor": c.deduzido, **herdado, "ocorrencias": 1, "deduzido_de": n}
 
 
 def indicadores_de(
@@ -777,7 +780,7 @@ def _indicadores(
                 vistos.setdefault((a["data"] or "", a["montante"]), None)
             info["montantes"] = [{"data": d or None, "montante": v} for d, v in list(vistos)[:10]]
         saida[nome] = info
-    _concluir(saida, cfg)
+    _concluir(saida, achados, cfg)
     return dict(sorted(saida.items()))
 
 

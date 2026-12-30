@@ -968,7 +968,10 @@
       {
         "para": "Sentenciado",
         "entra": [
-          "indicador:desfecho"
+          "indicador:desfecho=procedente",
+          "indicador:desfecho=procedente em parte",
+          "indicador:desfecho=improcedente",
+          "indicador:desfecho=extinto sem mérito"
         ],
         "de": [
           "Transitado"
