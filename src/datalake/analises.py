@@ -50,7 +50,7 @@ from .conhecimento import (
 )
 from .consolidacao import comparavel, normalizar
 from .db import Database
-from .leitura import ultimas_capturas
+from .leitura import sem_ver_desde, ultimas_capturas
 from .magistrados import SENTENCA
 from .pessoas import POLOS, advogados_do_polo, entidades_com
 from .schema import (
@@ -122,7 +122,7 @@ class Filtro:
     valor_min: float | None = None  # valor da causa
     valor_max: float | None = None
     parado_ha_dias: int | None = None  # último andamento/publicação há pelo menos N dias
-    sem_atualizacao_dias: int | None = None  # ficha sem consolidar há pelo menos N dias
+    sem_atualizacao_dias: int | None = None  # o tribunal não é visto há N dias
     falta: str | None = None  # processos sem este dado (códigos em faltas.FALTAS, D-116)
     inicial: str | None = None  # onde está a petição inicial (inicial.SITUACOES, D-285)
 
@@ -298,9 +298,7 @@ class Filtro:
                 entidades.c.ultimo_evento < limite.strftime("%Y-%m-%d"),
             )
         if self.sem_atualizacao_dias is not None:
-            consulta = consulta.where(
-                entidades.c.atualizado_em < agora - self.sem_atualizacao_dias * 86_400
-            )
+            consulta = consulta.where(sem_ver_desde(agora - self.sem_atualizacao_dias * 86_400))
         if self.falta:
             consulta = consulta.where(faltas.condicao(self.falta))
         if self.inicial:

@@ -22,7 +22,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - JSON muito fundo ou grande demais é recusado antes de custar memória (D-101).
 - Página de lixo (login, captcha, erro, vazia) é aceita e depois descartada por um parser próprio, com o motivo. Na dúvida, fica como pendência. Do que só tem erro, o programa lista o que recapturar (D-249, D-283).
 - Uma captura pode trazer vários fragmentos, e a fonte de cada um é quem trouxe o dado (D-18, D-50).
-- A idade da ficha é a data em que o tribunal foi visto, e não a do envio; importar acervo não gera novidade (D-92, D-279).
+- A idade da ficha é a data em que o tribunal foi visto, e não a do envio; importar acervo não gera novidade. O filtro de ficha velha usa a mesma data (D-92, D-279, D-329).
 - Planilha ou lista entra como vier, e as descobertas se somam. Número achado vira ficha mínima, sem enriquecer sozinho (D-29, D-56, D-114).
 - Uma remessa tem código e sai inteira se preciso; um arquivo sai sozinho da ficha, com prévia (D-187, D-276). Dado que não passou por parser leva o nome de quem mandou (D-188).
 - Há prévia de tudo antes de gravar: do que o parser tira e de como ficaria a ficha (D-132, D-185).
@@ -30,7 +30,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Ficha
 
 - A ficha diz em que sistema e instância o processo tramita hoje, com a certeza e o motivo; a vara e a fila seguem isso. O número diz tribunal, UF, ano e onde ele nasceu, que é outra coisa (D-274, D-319).
-- Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22).
+- Valor vem da fonte de maior prioridade ou do fato mais recente, conforme o campo; conflito aparece (D-20, D-22). Valor exatamente 100 vezes o outro é dito como vírgula perdida, e quem troca é o curador (D-328).
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
 - Publicação é reconhecida por data e texto, e o ato tem um nome só para todos os tribunais. A cancelada não vale e fica à parte (D-123, D-306, D-307).

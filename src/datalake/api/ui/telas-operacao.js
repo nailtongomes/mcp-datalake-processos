@@ -105,6 +105,7 @@ Object.assign(OPERACAO, {
     };
     const raia = (titulo, dica, itens, topo = "", vazio = "Nada por aqui.") => `<section class="raia" style="padding:0"><h3>${titulo} <span class="cont">${itens.length}</span></h3><p class="apagado">${dica}</p>${topo}${itens.map(cartao).join("") || `<p class="apagado">${vazio}</p>`}</section>`;
     const v = h.atualizacao, dev = h.desenvolvimento, hora = new Date().getHours(), total = h.movimento.reduce((t, n) => t + n, 0), pico = Math.max(1, ...h.movimento);
+    if (painel !== "hoje") return; // já é outra aba
     op(`${v ? `<div class="cartao" id="avisoVersao"><b>${esc(v.texto)}</b>${v.exemplos.length ? `<div class="alt">${v.exemplos.map(exemplo).join(" ")}</div>` : ""}
         <div class="alt">${v.em_espera || v.sem_captura || v.parada ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
       <div class="estado"><h2>${meus.length ? `${meus.length} ${meus.length === 1 ? "assunto espera" : "assuntos esperam"} você` : "Nada espera você"}</h2><p>${esc(h.eficiencia.frase)}</p>
@@ -171,6 +172,7 @@ Object.assign(OPERACAO, {
     const t = await api("/v1/telemetria");
     const { itens: controles } = await api("/v1/controles");
     const cor = {ok: "confirmado", atencao: "conflito", critico: "conflito"}[t.estado] || "";
+    if (painel !== "saude") return; // já é outra aba
     op(`<div class="filtros"><b>Estado geral</b> <span class="chip ${cor}">${esc({ok: "tudo certo", atencao: "atenção", critico: "crítico"}[t.estado] || t.estado)}</span>
         <button class="mini" data-op="saude">atualizar</button></div>
       ${memoriaHtml(t.infra.memoria)}${tamanhoHtml(t.infra)}
@@ -247,6 +249,7 @@ Object.assign(OPERACAO, {
             <button data-fase="nao_procede">Não procede</button>` : '<button data-fase="reaberto">Reabrir</button>'}
         </div>
       </div>`;
+    if (painel !== "sinais") return; // já é outra aba
     op(`<p class="apagado">O que clientes, agentes e equipe anotaram de errado ou incomum. ${total} ${aberto ? "em aberto" : "resolvido(s)"}.</p>
       <div class="filtros"><select id="sCategoria" aria-label="categoria"><option value="">todas as categorias</option>${Object.entries(CATEGORIA).map(([k, v]) => `<option value="${k}" ${k === categoria ? "selected" : ""}>${v}</option>`).join("")}</select>
         <button id="alternarSinais">Ver ${aberto ? "resolvidos" : "abertos"}</button>

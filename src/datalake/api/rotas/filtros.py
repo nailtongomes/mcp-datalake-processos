@@ -55,7 +55,7 @@ def _filtro_query(
         None, ge=0, le=36500, description="último andamento ou publicação há N dias ou mais"
     ),
     sem_atualizacao_dias: int | None = Query(
-        None, ge=0, le=36500, description="ficha não atualizada há N dias ou mais"
+        None, ge=0, le=36500, description="última captura do tribunal há N dias ou mais"
     ),
     falta: str | None = Query(
         None, max_length=40, description=f"processos sem este dado: {', '.join(faltas.FALTAS)}"

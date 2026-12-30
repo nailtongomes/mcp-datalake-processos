@@ -37,7 +37,8 @@ from . import (
 from . import schema as tabelas
 from .analises import Filtro, _pedacos
 from .compactado import em_texto
-from .consolidacao import comparavel, normalizar
+from .consolidacao import cem_vezes, comparavel, normalizar
+from .entender import reais
 from .pedidos import EM_ABERTO
 from .schema import (
     COM_CONFLITO,
@@ -58,6 +59,7 @@ from .verificacao import ERRO, Aviso
 
 DIA = 86_400
 PADROES = 2_000  # processos lidos para achar o que se repete
+CEM_VEZES = 30  # quantos com vírgula perdida a tela lista
 EXEMPLOS = 5
 SITUACAO = {"visao": "situacao"}
 
@@ -73,6 +75,10 @@ def sugestao(conflito: dict[str, Any]) -> dict[str, Any]:
     def saida(v: dict[str, Any], certeza: str, motivo: str) -> dict[str, Any]:
         return {"valor": v["valor"], "certeza": certeza, "motivo": motivo}
 
+    if cem := cem_vezes({**conflito, "valores": valores}):
+        # Antes de contar fontes: as que copiam o tribunal repetem o erro dele.
+        menor = next(v for v in valores if v["valor"] == cem[1])
+        return saida(menor, "media", f"{reais(cem[0])} é exatamente 100 vezes: vírgula perdida")
     por_fontes = sorted(valores, key=lambda v: -len(v["fontes"]))
     if len(por_fontes) > 1 and len(por_fontes[0]["fontes"]) > len(por_fontes[1]["fontes"]):
         v = por_fontes[0]
@@ -159,17 +165,22 @@ async def listar_conflitos(
 
 async def padroes_de_conflito(
     conn: AsyncConnection, *, campo: str | None = None, etiqueta: str | None = None
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     """O mesmo par de fontes brigando pelo mesmo campo em muitos processos é caso de regra, não de
-    decidir um por um. À parte da lista, porque abre até ``PADROES`` fichas (D-222)."""
+    decidir um por um. ``cem_vezes``: os que têm vírgula perdida num valor, para decidir antes.
+    À parte da lista, porque abre até ``PADROES`` fichas (D-222)."""
+    suspeitos: list[str] = []
     contagem: Counter[tuple[str, tuple[str, ...]]] = Counter()
-    for _, conflitos in await _ler(conn, campo, etiqueta, "", PADROES):
+    for nome, conflitos in await _ler(conn, campo, etiqueta, "", PADROES):
+        if any(cem_vezes(c) for c in conflitos):
+            suspeitos.append(nome)
         for c in conflitos:
             fontes = tuple(sorted({f for v in c["valores"] for f in v["fontes"]}))
             contagem[(c["campo"], fontes)] += 1
-    return [
+    padroes = [
         {"campo": k[0], "fontes": list(k[1]), "processos": n} for k, n in contagem.most_common(15)
     ]
+    return {"padroes": padroes, "cem_vezes": suspeitos[:CEM_VEZES]}
 
 
 async def conferir_decisao(

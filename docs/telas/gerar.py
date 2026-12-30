@@ -91,12 +91,12 @@ def semear(api: Api) -> None:
         "robo",
         {"chave": f"tjrn-pje-2g:{outro}:capa", "conteudo": HTML_NOVO.replace(CNJ, outro)},
     )
-    # Outro robô discorda do órgão e do valor da causa: conflito para a fila do dia.
+    # Outro robô discorda do órgão e traz o valor da causa sem a vírgula, 100 vezes o da capa.
     divergente = {
         "numero_processo": _cnj("0800002", "2024.8.20.0001"),
         "tribunal": "TJRN",
         "classe": "Procedimento Comum Cível",
-        "valor_acao": 1000,
+        "valor_acao": 1_500_000,
         "orgao_julgador": "1ª Vara Cível de Natal",
         "partes": [{"polo": "ATIVO", "nome": "MARIA DE TESTE", "documento": ""}],
         "movimentos": [],
@@ -242,6 +242,29 @@ def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
     assert pagina.locator("#lista tr.linha").count() == linhas - 1, ditas
 
 
+def ver_a_virgula_perdida(pagina: Any) -> None:
+    """O valor 100 vezes maior fica no alto da tela de conflitos, e a ficha diz por quê (D-328)."""
+    pagina.click("[data-conflitos]")
+    pagina.click("[data-cem]")
+    pagina.wait_for_selector("#detalhe >> text=parece vírgula perdida")
+    pagina.click("#fechar")
+
+
+def trocar_com_pressa(pagina: Any) -> None:
+    """A aba que ainda buscava não desenha por cima da que foi aberta depois."""
+    telas = pagina.evaluate(
+        "Object.keys(OPERACAO).filter((n) => "
+        "$('abas').querySelector(`[data-aba=${n}]:not([data-area=cliente])`))"
+    )
+    pagina.route("**/v1/**", lambda rota: (time.sleep(0.05), rota.continue_()))
+    for nome in telas:
+        pagina.evaluate("nome => { trocar(nome); trocar('como'); }", nome)
+        pagina.wait_for_load_state("networkidle")
+        pagina.wait_for_timeout(150)
+        assert pagina.locator("details.tarefa").count(), f"{nome} desenhou por cima da aba aberta"
+    pagina.unroute("**/v1/**")
+
+
 def corrigir_a_leitura(pagina: Any, aba: Any, api: Api) -> None:
     """O software manda as publicações e aponta uma leitura errada; o curador aceita em Hoje, a
     ficha muda, e ele desfaz ali mesmo (D-306, D-308, D-311)."""
@@ -373,12 +396,14 @@ def capturar(url: str, pasta: Path) -> list[str]:
                 pagina.click(botao)
                 pagina.wait_for_selector("#detalhe:not(:empty)")
                 pagina.click("#fechar")
+        ver_a_virgula_perdida(pagina)
         aba("base")
         pagina.click("#lista tr.linha >> nth=0")
         foto("01-processos")
         filtrar_pela_inicial(pagina)
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)
+        trocar_com_pressa(pagina)
         sentar_o_fiscal(pagina, aba)
         aprender(pagina, aba)
         foto("16-como-fazer")

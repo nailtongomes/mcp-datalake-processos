@@ -2,6 +2,30 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.61.1 • Três acertos que o fiscal mostrou
+
+Decisões: D-328 e D-329.
+
+- **Valor da causa sem a vírgula:** quando o valor do tribunal é exatamente 100 vezes o da petição, a ficha diz isso em "Posso confiar?", e a tela de conflitos põe o processo no alto. O valor só troca quando você decide.
+- **Ficha velha de verdade:** o filtro `sem_atualizacao_dias` olha a última captura no tribunal. Antes, reler com um parser novo fazia a ficha de meses passar por nova.
+- **Painel:** a tela que ainda buscava os dados não desenha mais por cima da aba aberta em seguida.
+
+### Muda para o cliente
+
+- `sem_atualizacao_dias` traz mais processos do que antes, os que tinham sido só relidos, e não traz mais a ficha mínima: para ela, `minima=true`.
+
+### Atualização
+
+**Banco:** não muda. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.61.0 • O fiscal de qualidade
 
 Decisões: D-324 a D-327.

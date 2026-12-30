@@ -50,6 +50,7 @@ Object.assign(OPERACAO, {
       const total = Object.values(a.hoje).reduce((t, n) => t + n, 0);
       return `${total}${a.por_dia ? ` de ${a.por_dia}` : ""} hoje${total ? ` (${Object.entries(a.hoje).map(([k, n]) => `${n} ${GASTO[k] || k}`).join(", ")})` : ""}`;
     };
+    if (painel !== "agentes") return; // já é outra aba
     op(`<p class="apagado">Um acesso por agente. Ele só alcança o que você marcar, e aqui aparece o que entregou.</p>
       ${agentes.some((a) => a.permissoes.includes("fiscalizar")) || esteira.esperando.length ? quadroDoFiscal(esteira) : ""}
       ${agentes.map((a) => `<div class="grupo"><div><b>${esc(a.agente)}</b> ${a.permissoes.map((p) => `<span class="chip">${esc(PODE[p][0])}</span>`).join(" ")} ${a.vencido ? '<span class="chip conflito">vencido</span>' : ""}</div>
