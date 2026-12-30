@@ -60,6 +60,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "intimacoes",
         "audiencias",
         "contagem",
+        "relatorio_da_carteira",
         "colunas",
         "tabela",
         "exportar_fichas",

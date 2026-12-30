@@ -2,6 +2,26 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.65.1 • O relatório abre para o cliente
+
+Decisões: D-342.
+
+- **O relatório da carteira** respondia “fora do compartilhamento” a quem entra com um acesso criado em **Compartilhar**: no painel, na API e na IA dele. Agora abre, só com a carteira dele.
+- **O que esperar** aparece assim que as fichas acabam de se refazer. Antes, depois de atualizar, ficava vazio por até uma hora.
+- Quando sobram menos de 5 processos na etapa, o prazo não é dito: um só caso muito antigo decidia o número.
+
+### Atualização
+
+**Banco:** não muda. Vindo da 0.65.0, as fichas também não se refazem.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.65.0 • O que esperar do processo
 
 Decisões: D-340 e D-341.

@@ -191,7 +191,7 @@ def create_app(
                 lambda: esteira.laco(servicos, c.aprovar_segura, c.trava_publicacao, parar),
                 lambda: contador.laco(servicos.db, parar),
                 lambda: servicos.leituras.laco(servicos.db, parar),
-                lambda: servicos.esperar.laco(servicos.db, parar),
+                lambda: servicos.esperar.laco(servicos.db, parar, lambda: servicos.relendo),
             ]
             if servicos.webhooks.ligado:
                 lacos.append(lambda: servicos.webhooks.laco(parar))

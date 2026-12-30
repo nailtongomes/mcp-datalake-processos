@@ -3757,3 +3757,10 @@ Completa D-157 e D-339.
 - O recurso: em quantos, de cada 100 julgados, a sentença mudou. Não diz se vale a pena recorrer nem a chance de ganhar.
 - A primeira etapa começa na distribuição, e não no andamento mais antigo que se tem. Etapa sem data não conta. Volta a uma etapa já vivida não conta de novo.
 - Arquivado e suspenso não recebem comparação.
+
+**D-342. Rota de leitura nova diz se é do cliente, e a conta espera as fichas.**
+Completa D-338, D-340 e D-341, com o que apareceu ao conferir a 0.65.0 em produção com o acesso de um cliente.
+
+- O relatório da carteira saiu fechado para o acesso criado por **Compartilhar**: a lista do que ele pode ler é escrita à mão, e os testes usavam outro tipo de acesso. Um teste agora recusa rota de leitor que não esteja nessa lista nem na das que o cliente não lê.
+- Depois de atualizar, as fichas se refazem em segundo plano. A conta de “o que esperar” rodava antes e só voltava uma hora depois. Agora roda de novo assim que elas acabam.
+- Com menos de 5 processos ainda na etapa, um só que sai decidia o prazo. Dali em diante o prazo vem nulo.

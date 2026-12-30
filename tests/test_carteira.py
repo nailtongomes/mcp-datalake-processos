@@ -11,12 +11,13 @@ import pytest
 from sqlalchemy import func, update
 
 from datalake import carteira
+from datalake.api import auth
 from datalake.consolidacao import consolidar
 from datalake.schema import entidades
 
 from .carteira_sintetica import gravar, numero
 from .conftest import Cliente, cabecalho
-from .test_compartilhamentos import headers
+from .test_compartilhamentos import headers, rpc
 from .test_consumo_cliente import emitir
 from .test_fase import BIB, N, _registros
 from .test_mcp import _ferramenta
@@ -398,3 +399,49 @@ def test_o_que_preciso_olhar_numa_chamada(cliente: Cliente, base: dict[str, str]
     # O filtro vale aqui também, e recorte vazio não é erro.
     nada = _ferramenta(cliente, "ia", "contar_processos", em_nome_de=BANCO, filtro={"uf": "RN"})
     assert "0 processos" in nada and "Nada agora." in nada
+
+
+def test_o_acesso_compartilhado_ve_so_o_relatorio_dele(
+    cliente: Cliente, base: dict[str, str]
+) -> None:
+    corpo = {"entidades": [base["nova"], base["de_outro"]], "etiquetas": ["cliente_a"]}
+    cliente.post("/v1/etiquetas", "ia", json=corpo).raise_for_status()
+    acesso = emitir(cliente)
+    for params in ({}, {"formato": "md"}, {"lista": "todos"}, {"lista": "todos", "formato": "csv"}):
+        r = cliente.http.get(ROTA, params={"em_nome_de": BANCO, **params}, headers=headers(acesso))
+        assert r.status_code == 200, r.text
+        assert not any(base[c] in r.text for c in base if c not in ("nova", "de_outro"))
+    r = cliente.http.get(ROTA, params={"em_nome_de": BANCO}, headers=headers(acesso)).json()
+    assert (r["processos"], r["fora"]) == (1, 1)
+    pergunta = {"em_nome_de": BANCO}
+    dito = rpc(cliente, acesso, "tools/call", name="contar_processos", arguments=pergunta).text
+    assert "O que pede atenção" in dito or "1 processo" in dito, dito
+    assert "fora do compartilhamento" not in dito
+
+
+def test_rota_de_leitura_nova_diz_se_e_do_cliente(cliente: Cliente) -> None:
+    """O relatório saiu na 0.64.0 fechado para quem mais ia usá-lo. Rota de leitor nova: ponha em
+    LEITURAS_COMPARTILHADAS ou, se não é do cliente, aqui."""
+    abertas = (
+        auth.LEITURAS_COMPARTILHADAS
+        | auth.ESCRITAS_COMPARTILHADAS
+        | auth.SOLICITAR_COMPARTILHADO
+        | auth.CONTRIBUIR_COMPARTILHADO
+    )
+    app: Any = cliente.http.app
+    de_leitor = {
+        rota.endpoint.__name__
+        for rota in app.routes
+        if "GET" in (getattr(rota, "methods", None) or ()) and hasattr(rota, "dependant")
+        for d in rota.dependant.dependencies
+        for celula in getattr(d.call, "__closure__", None) or ()
+        if isinstance(celula.cell_contents, frozenset) and "leitor" in celula.cell_contents
+    }
+    assert len(de_leitor) > 20
+    assert de_leitor - abertas == {
+        "consulta_esquema",
+        "perfil_da_pessoa",
+        "contatos_da_pessoa",
+        "exportar_itens",
+        "chave_versoes",
+    }
