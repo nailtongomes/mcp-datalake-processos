@@ -3609,3 +3609,18 @@ Completa D-216.
 - O número: processos que já estavam na base e ganharam dado porque a correção entrou sozinha. À parte, os que tiveram o sim do dono. Troca desfeita sai da conta.
 - Problema que não procede é fechado como **Não procede**, e não como resolvido. É o que mede se dá para confiar no que ele acha.
 - O combinado do teste: duas semanas, um agente. Continua se ele achar três defeitos que o dono não conhecia e se mais da metade do que apontar proceder.
+
+**D-328. Um valor exatamente 100 vezes o outro é dito como vírgula perdida, e não trocado.**
+Completa D-20 e D-111.
+
+- No ensaio do fiscal, dois processos tinham no tribunal o valor da petição sem a vírgula. Já era conflito, mas nada o separava da divergência comum, e a ficha mostrava o valor errado.
+- Só a conta exata, no centavo, e só entre valores em dinheiro. Divergência de verdade não dá conta redonda.
+- Aparece em "Posso confiar?", na sugestão do conflito, com o menor valor e certeza média, e no alto da tela de conflitos, à frente dos outros. Duas fontes que copiam o tribunal não vencem a petição por serem duas.
+- O valor da ficha continua o do tribunal até o curador decidir: o maior também pode ser o certo, e valor que muda sozinho ninguém confere.
+
+**D-329. `sem_atualizacao_dias` olha quando o tribunal foi visto, e não quando a ficha foi refeita.**
+Muda a D-70 e completa D-279.
+
+- Reler com um parser novo refaz a ficha, e ela passava por nova com captura de meses. Quem procurava o que recapturar não a achava.
+- É a mesma conta do `velha` de `POST /v1/entidades:frescor`: as duas perguntas têm a mesma resposta. Sem captura nenhuma, só com a petição enviada, também é velha. A mínima não: tem o filtro dela.
+- Medido em 100 mil processos: a página que acha fichas foi de 3 para 4 ms, e a que não acha nenhuma, de 94 para 294 ms.

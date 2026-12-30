@@ -221,6 +221,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             conflitos=[x["campo"] for x in fica["consolidado"]["conflitos"]],
             ultima_captura=capturas or time.time(),
             incompleta=leitura.faltam(nome, fica["tipos"]),
+            suspeitas=leitura.virgulas_perdidas(fica["consolidado"]["conflitos"]),
         )
         antes, depois = (conhecimento.resumo_com_agenda(n["consolidado"], bib) for n in (era, fica))
         derivados = eventos.derivar(nome, antes, depois, set(), set())

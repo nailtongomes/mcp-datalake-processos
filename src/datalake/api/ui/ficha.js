@@ -21,7 +21,7 @@ async function conflitosEmLote(depois) {
   document.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => abrir(b.dataset.abrir));
   if ($("cfMais")) $("cfMais").onclick = () => conflitosEmLote(r.proximo).catch(erro);
   // À parte: abre milhares de fichas, e a lista não precisa esperar por isto.
-  if (!depois && r.itens.length) api("/v1/conflitos/padroes").then(({padroes}) => { if ($("cfPadroes")) $("cfPadroes").innerHTML = padroes.filter((p) => p.processos > 2).map((p) => `<p class="apagado">${esc(p.campo)}: ${esc(p.fontes.join(" × "))} discordam em ${p.processos} processos. Repetição pede correção de script.</p>`).join(""); }).catch(erro);
+  if (!depois && r.itens.length) api("/v1/conflitos/padroes").then(({padroes, cem_vezes: cem}) => { if (!$("cfPadroes")) return; $("cfPadroes").innerHTML = (cem.length ? `<div class="aviso alerta">Um valor é exatamente 100 vezes o outro: parece vírgula perdida. Decida estes primeiro.<div class="alt">${cem.map((n) => `<button class="mini" data-cem="${esc(n)}">${esc(n)}</button>`).join(" ")}</div></div>` : "") + padroes.filter((p) => p.processos > 2).map((p) => `<p class="apagado">${esc(p.campo)}: ${esc(p.fontes.join(" × "))} discordam em ${p.processos} processos. Repetição pede correção de script.</p>`).join(""); document.querySelectorAll("[data-cem]").forEach((b) => b.onclick = () => abrir(b.dataset.cem)); }).catch(erro);
   if ($("cfAplicar")) $("cfAplicar").onclick = async () => {
     erro();
     const itens = r.itens.flatMap((c, i) => { const m = document.querySelector(`input[name="cf${i}"]:checked`); return m ? [{entidade: c.entidade, campo: c.campo, valor: c.valores[+m.value].valor}] : []; });

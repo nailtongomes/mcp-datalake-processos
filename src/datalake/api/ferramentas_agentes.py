@@ -672,8 +672,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         if depois_de:
             return r.text
         repete = await ler(ctx, "/v1/conflitos/padroes", campo=campo, etiqueta=etiqueta)
-        padroes = repete.json()["padroes"] if repete.status_code == 200 else []
-        tudo = json.dumps(r.json() | {"padroes": padroes}, ensure_ascii=False)
+        padroes = repete.json() if repete.status_code == 200 else {"padroes": []}
+        tudo = json.dumps(r.json() | padroes, ensure_ascii=False)
         return tudo if len(tudo) <= TETO else r.text
 
     @declarar(servidor, "decisao", "resolver_conflitos", "resolver", perfis="curadoria")

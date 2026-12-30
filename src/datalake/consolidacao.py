@@ -78,6 +78,20 @@ def comparavel(valor: Any) -> str:
     return normalizar(valor).replace(" ", "")
 
 
+def cem_vezes(conflito: dict[str, Any]) -> tuple[float, float] | None:
+    """``(o maior, o menor)`` quando um valor em dinheiro é exatamente 100 vezes o outro: a vírgula
+    se perdeu ao digitar no tribunal (D-328). Divergência de verdade não dá conta redonda."""
+    if not conflito["campo"].startswith("valor_"):
+        return None
+    centavos = {
+        round(v["valor"] * 100): v["valor"]
+        for v in conflito["valores"]
+        if isinstance(v["valor"], int | float) and not isinstance(v["valor"], bool)
+    }
+    menores = [c for c in sorted(centavos) if c > 0 and c * 100 in centavos]
+    return (centavos[menores[0] * 100], centavos[menores[0]]) if menores else None
+
+
 def _chaves_item(item: dict[str, Any], campos: tuple[str, ...]) -> list[str]:
     """Todas as chaves preenchidas, na ordem de força (documento antes de nome). Espaços somem
     para documento com e sem máscara casarem."""

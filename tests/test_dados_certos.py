@@ -13,6 +13,7 @@ import pytest
 
 from datalake import inicial, telemetria
 from datalake.api.auth import ip_de
+from datalake.consolidacao import cem_vezes
 from datalake.db import migrate
 
 from . import carteira_sintetica as base
@@ -307,3 +308,80 @@ def test_filtro_que_nao_existe_e_erro_tambem_para_a_equipe(cliente: Cliente) -> 
     corpo = {"filtro": {"tem": ["peticao_inicial"]}, "etiquetas": ["projeto_x"]}
     assert cliente.post("/v1/etiquetas:filtro", json=corpo).status_code == 422
     assert cliente.get("/v1/entidades?tem=contestacao&tem=anot_risco").status_code == 200
+
+
+# --- Vírgula perdida (D-328) e o filtro de ficha velha (D-329) ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("campo", "valores", "cem"),
+    [
+        ("valor_causa", [3_141_592.0, 31_415.92], (3_141_592.0, 31_415.92)),
+        ("valor_causa", [15_000, 1_500_000.0], (1_500_000.0, 15_000)),
+        ("valor_causa", [80_000.1, 50_000.0], None),  # a inicial e o tribunal divergem mesmo
+        ("valor_causa", [3_141_592.01, 31_415.92], None),
+        ("valor_causa", [0, 0.0], None),
+        ("valor_causa", ["3141592", 31_415.92, True], None),
+        ("paginas", [100, 1], None),
+    ],
+)
+def test_so_cem_vezes_exatas(campo: str, valores: list[Any], cem: Any) -> None:
+    conflito = {"campo": campo, "valores": [{"valor": v, "fontes": ["x"]} for v in valores]}
+    assert cem_vezes(conflito) == cem
+
+
+def test_a_virgula_perdida_no_tribunal_e_dita(cliente: Cliente) -> None:
+    certo, dobrado = base.numero(1), base.numero(2)
+    for cnj, valor, inicial_ in ((certo, 50_000.0, 80_000.1), (dobrado, 3_141_592.0, 31_415.92)):
+        # Duas fontes copiam o mesmo cadastro do tribunal: não vencem por serem duas.
+        capa = {"numero": cnj, "classe": "Monitória", "valor_causa": valor}
+        base.gravar(cliente, [(fonte, cnj, "capa", capa) for fonte in ("jusbr", "pdpj")])
+        arquivo = {"id": "doc:peticao_inicial", "escopo": "documento", "nome": "inicial.pdf"}
+        arquivos = [{**arquivo, "tem_texto": False}]
+        peticao = {"valor_causa": inicial_, "truncado": False, "arquivos": arquivos}
+        base.gravar(cliente, [("autos", cnj, "peticao-inicial", peticao)])
+    ficha = cliente.get(f"/v1/entidades/{dobrado}").json()
+    dito = "R$ 3.141.592,00 é exatamente 100 vezes R$ 31.415,92, parece vírgula perdida"
+    assert any(dito in m for m in ficha["confianca"]["motivos"])
+    # O valor da ficha não muda sozinho: quem decide é o curador.
+    assert ficha["consolidado"]["campos"]["valor_causa"]["valor"] == 3_141_592.0
+    assert dito in cliente.get(f"/v1/entidades/{dobrado}?formato=md").text
+    outra = cliente.get(f"/v1/entidades/{certo}").json()["confianca"]
+    assert outra["situacao"] == ficha["confianca"]["situacao"]
+    assert not any("vírgula" in m for m in outra["motivos"])
+
+    assert cliente.get("/v1/conflitos/padroes").json()["cem_vezes"] == [dobrado]
+    itens = {i["entidade"]: i["sugestao"] for i in cliente.get("/v1/conflitos").json()["itens"]}
+    assert (itens[dobrado]["valor"], itens[dobrado]["certeza"]) == (31_415.92, "media")
+    assert "vírgula perdida" in itens[dobrado]["motivo"]
+    decisao = {"entidade": dobrado, "campo": "valor_causa", "valor": 31_415.92}
+    corpo = {"itens": [decisao], "motivo": "conferi na inicial", "aplicar": True}
+    assert cliente.post("/v1/conflitos:resolver", json=corpo).json()["erros"] == []
+    ficha = cliente.get(f"/v1/entidades/{dobrado}").json()
+    assert ficha["consolidado"]["campos"]["valor_causa"]["valor"] == 31_415.92
+    assert not any("vírgula" in m for m in ficha["confianca"]["motivos"])
+    assert cliente.get("/v1/conflitos/padroes").json()["cem_vezes"] == []
+
+
+def test_ficha_velha_e_a_que_o_tribunal_nao_ve_ha_tempo(cliente: Cliente) -> None:
+    """A ficha refeita ontem com captura de 60 dias passava por nova (D-329)."""
+
+    def velhas(dias: int) -> int:
+        r = cliente.get("/v1/entidades", params={"sem_atualizacao_dias": dias}).json()
+        return len(r["itens"])
+
+    _capturar(cliente, _ha(60))
+    assert (velhas(30), velhas(90)) == (1, 0)
+    # A mínima não é velha: tem o filtro dela.
+    r = cliente.post("/v1/relacoes", json={"dados": f"Processo;Fonte\n{base.numero(7)};Certidão"})
+    assert r.status_code == 200
+    assert velhas(30) == 1
+    _capturar(cliente, _ha(1), "Execução")
+    assert velhas(30) == 0 and velhas(0) == 1
+    # Só a petição enviada, sem captura: pede uma, como o frescor já dizia.
+    arquivo = {"id": "doc:peticao_inicial", "escopo": "documento", "nome": "inicial.pdf"}
+    peticao = {"truncado": False, "arquivos": [{**arquivo, "tem_texto": False}]}
+    base.gravar(cliente, [("autos", base.numero(8), "peticao-inicial", peticao)])
+    pergunta = {"entidades": [CNJ, base.numero(7), base.numero(8)], "dias": 30}
+    r = cliente.post("/v1/entidades:frescor", json=pergunta).json()
+    assert [i["estado"] for i in r["itens"]].count("velha") == velhas(30) == 1

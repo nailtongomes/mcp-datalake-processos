@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import __version__, atos, estados, prazos
 from .chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, FONTE_USUARIO
-from .consolidacao import normalizar
+from .consolidacao import cem_vezes, normalizar
+from .entender import reais
 from .pedidos import EM_ABERTO
 from .schema import ARQUIVADO, brutos, entidades, indexado, pedidos, solicitacoes
 
@@ -87,6 +88,19 @@ def prazo_dias(esta_arquivado: bool) -> int:
     return ARQUIVADA_DIAS if esta_arquivado else VELHA_DIAS
 
 
+def sem_ver_desde(limite: float) -> Any:
+    """``velha``, como em ``POST /v1/entidades:frescor``: a última captura é de antes de ``limite``,
+    ou só chegou petição e nunca houve uma (D-329). A mínima fica de fora: tem o filtro dela."""
+    b = brutos.c
+    ultima = select(func.max(b.visto_em)).where(
+        b.entidade == entidades.c.entidade, *captura_que_conta()
+    )
+    return and_(
+        func.coalesce(ultima.correlate(entidades).scalar_subquery(), 0) < limite,
+        func.json(entidades.c.fontes) != json.dumps([FONTE_DESCOBERTA]),
+    )
+
+
 async def ultimas_capturas(conn: AsyncConnection, nomes: list[str]) -> dict[str, float]:
     linhas = await conn.execute(
         select(brutos.c.entidade, func.max(brutos.c.visto_em).label("u"))
@@ -144,13 +158,15 @@ def confianca(
     segredo: bool = False,
     incompleta: list[str] | None = None,
     arquivada: bool = False,
+    suspeitas: list[str] | None = None,
     agora: float | None = None,
 ) -> dict[str, Any]:
     """Dá para usar esta ficha agora? ``situacao`` responde e ``motivos`` explicam.
 
     ``recapturar``: falta dado (``incompleta``: a capa ou os andamentos) ou ele está velho: 30
     dias, ou 180 quando o processo está arquivado em definitivo (``arquivada``, D-291).
-    ``conferir``: há conflito entre fontes e o valor mostrado é provisório. ``restrito``: segredo
+    ``conferir``: há conflito entre fontes e o valor mostrado é provisório; ``suspeitas`` dizem o
+    que o conflito parece ser (D-328). ``restrito``: segredo
     de justiça, só se sabe o número e de onde ele veio. ``em_dia``: nada a apontar. Fala da
     captura, não do processo: andamento novo no tribunal só aparece depois de capturado."""
     agora = time.time() if agora is None else agora
@@ -179,6 +195,7 @@ def confianca(
     recapturar = bool(motivos)
     if conflitos:
         motivos.append(f"as fontes discordam em: {', '.join(conflitos)}")
+    motivos += suspeitas or []
     if minima and segredo:
         situacao, passo = RESTRITO, None
     elif recapturar:
@@ -201,6 +218,15 @@ def confianca(
     }
 
 
+def virgulas_perdidas(conflitos: list[dict[str, Any]]) -> list[str]:
+    return [
+        f"{c['campo']}: {reais(cem[0])} é exatamente 100 vezes {reais(cem[1])}, "
+        "parece vírgula perdida"
+        for c in conflitos
+        if (cem := cem_vezes(c))
+    ]
+
+
 async def confianca_da_nota(
     conn: AsyncConnection, nota: dict[str, Any], cliente: str | None
 ) -> dict[str, Any]:
@@ -215,6 +241,7 @@ async def confianca_da_nota(
         segredo=(c["campos"].get("segredo_justica") or {}).get("valor") is True,
         incompleta=faltam(nome, nota["tipos"]),
         arquivada=arquivado(c.get("indicadores", {})),
+        suspeitas=virgulas_perdidas(c["conflitos"]),
     )
 
 

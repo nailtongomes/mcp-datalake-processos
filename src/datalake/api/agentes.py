@@ -375,12 +375,13 @@ def registrar(
         _: Identidade = ia,
     ) -> dict[str, Any]:
         """O mesmo par de fontes discordando do mesmo campo em muitos processos: vale uma regra ou
-        a correção do script, e não decidir um a um."""
+        a correção do script, e não decidir um a um. ``cem_vezes``: os processos em que um valor é
+        exatamente 100 vezes o outro, sinal de vírgula perdida (D-328)."""
 
-        async def ler(conn: AsyncConnection) -> list[dict[str, Any]]:
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
             return await curadoria.padroes_de_conflito(conn, campo=campo, etiqueta=etiqueta)
 
-        return {"padroes": await db.num_passo(ler)}
+        return await db.num_passo(ler)
 
     @app.post("/v1/conflitos:resolver", tags=["organização"])
     async def resolver_conflitos(corpo: Decisoes, ident: Identidade = ia) -> dict[str, Any]:

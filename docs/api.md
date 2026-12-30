@@ -44,7 +44,7 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 | `POST /v1/etiquetas:filtro` | ia | `{"filtro": {...}, "etiquetas": [...], "remover": false}`: tudo o que o filtro alcança. Filtro vazio ou etiqueta de cliente: `409` com o número, que você repete em `confirmar` |
 | `DELETE /v1/etiquetas/{etiqueta}?forcar=` | ia | Tira a etiqueta da base toda (a de cliente, só o curador, com `forcar=true`) |
 | `GET /v1/etiquetas?limite=&depois_de=&so=` | ia | Etiquetas, quantas entidades e quais clientes as veem; `proximo` |
-| `GET /v1/conflitos?campo=&fonte=&etiqueta=&depois_de=` · `/padroes?campo=&etiqueta=` | ia | Conflitos em aberto, com sugestão · os que se repetem em muitos processos, que demoram mais (D-222) |
+| `GET /v1/conflitos?campo=&fonte=&etiqueta=&depois_de=` · `/padroes?campo=&etiqueta=` | ia | Conflitos em aberto, com sugestão · os que se repetem em muitos processos, que demoram mais (D-222), e `cem_vezes`: os que parecem vírgula perdida num valor (D-328) |
 | `POST /v1/listas` | ia | Relação de casos: `{"etiqueta", "entidades": [...] ou "texto", "dias": 30}`; etiqueta todos e diz atuais, desatualizados e sem dados. `avisar_clientes`, como em `/v1/etiquetas` |
 | `GET /v1/listas/{etiqueta}/consultar?dias=30&formato=txt` | ia | O que o robô precisa buscar, um CNJ por linha |
 | `GET /v1/analises/tabela?<filtro>&campos=&parte=&evidencias=&formato=csv` | leitor, ia | Uma linha por processo: CSV (Excel pt-BR), JSONL ou JSON, em streaming |

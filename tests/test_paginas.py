@@ -215,5 +215,5 @@ def test_audiencias_e_intimacoes(cliente: Cliente) -> None:
 def test_padroes_de_conflito_a_parte(cliente: Cliente) -> None:
     r = cliente.get("/v1/conflitos").json()
     assert r == {"itens": [], "proximo": None, "processos_com_conflito": 0}
-    assert cliente.get("/v1/conflitos/padroes").json() == {"padroes": []}
+    assert cliente.get("/v1/conflitos/padroes").json() == {"padroes": [], "cem_vezes": []}
     assert cliente.get("/v1/conflitos/padroes", "robo").status_code == 403

@@ -195,7 +195,9 @@ TELAS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], bool]]] = {
     ),
     "padroes de conflito": (
         lambda c: curadoria.padroes_de_conflito(c),
-        lambda r: r == [{"campo": "classe", "fontes": ["djen", "pje"], "processos": 300}],
+        lambda r: (
+            r["padroes"] == [{"campo": "classe", "fontes": ["djen", "pje"], "processos": 300}]
+        ),
     ),
     "lista com conflitos": (
         lambda c: consultas.listar_entidades(
