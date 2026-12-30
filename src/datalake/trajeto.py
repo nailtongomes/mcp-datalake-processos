@@ -21,6 +21,9 @@ RESULTADO = "desfecho"
 REVISTA = "sentenca_revista"
 VENCEDOR = "vencedor"
 A_CONFERIR = "a conferir"
+ARQUIVADO, RECURSAL, SENTENCIADO = "Arquivado", "Recursal", "Sentenciado"
+DE_VOLTA = "De volta do recurso"
+MUDARAM = ("reformada", "reformada em parte", "anulada")
 _NOME = 5  # letras: nome curto demais aparece dentro de qualquer frase
 _DEPOIS = "indicador:"
 
@@ -490,6 +493,43 @@ def _caminho(
             continue
         saida.append(trecho)
     return saida
+
+
+def percurso(consolidado: dict[str, Any]) -> dict[str, Any] | None:
+    """As etapas com a data em que cada uma começou, para comparar processos (D-340).
+
+    Sem andamento não há percurso: de quem só se tem publicação, falta saber o que passou em
+    silêncio. Processo em segredo também não entra: nem na conta, nem na comparação."""
+    campos, caminho = consolidado.get("campos") or {}, consolidado.get("caminho") or []
+
+    def campo(nome: str) -> Any:
+        return (campos.get(nome) or {}).get("valor")
+
+    movimentos = (consolidado.get("listas") or {}).get("movimentos")
+    if not caminho or not movimentos or campo("segredo_justica") is True:
+        return None
+    etapas: list[list[str | None]] = []
+    for p in caminho:
+        nome = ARQUIVADO if p.get("situacao") == ARQUIVADO else p["fase"]
+        if nome == SENTENCIADO and any(e[0] == RECURSAL for e in etapas):
+            nome = DE_VOLTA
+        if not etapas or etapas[-1][0] != nome:
+            etapas.append([nome, p.get("desde")])
+    # O andamento mais antigo que se tem pode ser do meio do caminho: vale a distribuição.
+    # Só com o recurso à vista, essa é a data da ação, e a do recurso não se sabe.
+    distribuicao = str(campo("data_distribuicao") or "")[:10] or None
+    etapas[0][1] = None if etapas[0][0] == RECURSAL else distribuicao
+    graus = consolidado.get("instancias") or {}
+    da_origem = [i.get("orgao_julgador") for g in ("G1", "JE") for i in graus.get(g, {}).values()]
+    so_recurso = any(NIVEL.get(g) != 1 for g in graus)
+    original = (consolidado.get("classes") or {}).get("original") or {}
+    dados = {
+        "suspenso": caminho[-1].get("situacao") == "Suspenso",
+        "vara": next(filter(None, da_origem), None if so_recurso else campo("orgao_julgador")),
+        "comarca": campo("comarca"),
+        "classe": original.get("nome"),
+    }
+    return {"etapas": etapas, **{k: v for k, v in dados.items() if v}}
 
 
 # --- Classe -----------------------------------------------------------------------------------

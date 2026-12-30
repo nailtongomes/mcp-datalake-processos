@@ -465,7 +465,7 @@ LIXO = "pagina-lixo"
 
 # Aumente quando o código da consolidação ou dos vínculos mudar o que grava: as fichas são
 # recalculadas ao subir, como já acontece quando muda uma regra do pacote (D-20).
-PROJECAO = 9
+PROJECAO = 10
 
 
 @dataclass

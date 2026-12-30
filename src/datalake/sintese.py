@@ -139,6 +139,8 @@ def sintese(nota: dict[str, Any], agora: float | None = None) -> str:
     linhas = [f"# Processo {nota['entidade']}", "", *_situacao(movimentos, agora, c)]
     if onde := c.get("tramitacao"):
         linhas.append(f"Tramita hoje: {em_palavras(onde)}.")
+    if costuma := nota.get("esperar"):
+        linhas.append(f"O que esperar, pelos parecidos: {_texto(costuma['dito'], 600)}")
     if confianca := nota.get("confianca"):
         linhas.append(_confianca(confianca).removeprefix("> "))
 

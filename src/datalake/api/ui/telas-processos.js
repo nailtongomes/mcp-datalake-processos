@@ -3,6 +3,16 @@ const POR_COLUNA = {"": "sem separar", tribunal: "por tribunal", classe: "por cl
 const pct = (n) => (n == null ? '<span class="apagado">poucos casos</span>' : `${n}%`);
 const linhasDaLista = (r) => r.itens.map((i) => `<div class="campo"><a href="#" data-abrir="${esc(i.numero)}">${esc(i.numero)}</a><div>${esc(i.motivo || i.fase || "")} <span class="apagado">${esc([i.tribunal, i.orgao_julgador, i.valor_causa != null ? emReais(i.valor_causa) : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("");
 const grupoAbrivel = (g, extra = "") => `<details class="lista" data-lista="${esc(g.lista)}"><summary><b>${g.processos}</b> ${esc(g.titulo)} <span class="apagado">${g.valor_causa ? emReais(g.valor_causa) : ""}${extra}</span></summary><div class="dentro"></div><button class="mini" data-planilha="${esc(g.lista)}">baixar planilha</button></details>`;
+const tempoDe = (dias) => { if (dias == null) return "—"; if (dias < 60) return plural(dias, "dia", "dias"); const m = Math.round(dias / 30.44); return m < 24 ? `${m} meses` : `${(m / 12).toLocaleString("pt-BR", {maximumFractionDigits: 1})} anos`; };
+// O que costuma acontecer onde a carteira está (D-340).
+function oQueEsperarDaCarteira(e, minimo) {
+  if (!e.etapas.length && !e.recursos.length) return `<p class="apagado">Ainda não há ${minimo} processos parecidos na base para comparar.</p>`;
+  const depois = (g) => g.depois.map((d) => `${esc(d.etapa.toLowerCase())} ${d.pct}%`).join(", ") || "—";
+  return `${e.demorando.processos ? grupoAbrivel({...e.demorando, lista: "demorando", titulo: "Na etapa há mais tempo que o comum"}) : ""}
+    ${e.etapas.length ? `<div class="rola"><table><thead><tr><th>Onde</th><th>Etapa</th><th>Processos</th><th>Metade sai em até</th><th>3 de cada 4 em até</th><th>Depois costuma vir</th></tr></thead><tbody>${e.etapas.map((g) => `<tr><td>${esc(g.onde)} <span class="apagado">${plural(g.casos, "caso", "casos")}</span></td><td>${esc(g.etapa)}</td><td>${g.processos}</td><td>${tempoDe(g.metade_em_dias)}</td><td>${tempoDe(g.tres_quartos_em_dias)}</td><td>${depois(g)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${e.recursos.map((x) => `<p>${esc(x.onde)}: o recurso mudou a sentença em <b>${x.muda_pct}%</b> de ${plural(x.casos, "caso", "casos")}.</p>`).join("")}
+    <p class="apagado">Compara com todos os processos da base, e não só com os seus. É o que já aconteceu, e não um prazo.</p>`;
+}
 function desenharRelatorio(r, por) {
   if (!r.processos) return `<p class="aviso">Nenhum processo neste recorte com ${esc(r.em_nome_de.join(", "))}.${r.fora ? ` Há ${plural(r.fora, "processo", "processos")} sem essa pessoa: confira o número ou use “parte autora” ou “parte ré”.` : ""}</p>`;
   const a = r.aproveitamento; const c = r.recursos; const olhar = r.atencao.filter((g) => g.processos);
@@ -13,6 +23,7 @@ function desenharRelatorio(r, por) {
     <div class="cartao"><h3>O que pede atenção</h3>${olhar.map((g) => grupoAbrivel(g)).join("") || '<p class="apagado">Nada agora.</p>'}</div>
     <div class="cartao"><h3>Como está indo</h3>${barra}${r.placar.filter((p) => p.processos).map((p) => grupoAbrivel(p, p.definitivos ? ` · ${p.definitivos} em definitivo` : "")).join("")}</div>
     ${c.julgados ? `<div class="cartao"><h3>Recursos</h3><p>De ${plural(c.julgados, "recurso julgado", "recursos julgados")}, <b>${c.mudaram}</b> ${c.mudaram === 1 ? "mudou" : "mudaram"} a sentença${c.mudaram_pct == null ? "" : ` (${c.mudaram_pct}%)`}.</p>${[["recurso_a_favor", "a favor", c.a_favor], ["recurso_contra", "contra", c.contra], ["recurso_a_conferir", "falta ler a decisão", c.a_conferir]].filter(([, , n]) => n).map(([lista, titulo, processos]) => grupoAbrivel({lista, titulo, processos})).join("")}</div>` : ""}
+    <div class="cartao"><h3>O que esperar</h3>${oQueEsperarDaCarteira(r.esperar, r.minimo_para_percentual)}</div>
     ${por ? `<div class="cartao rola"><h3>${esc(POR_COLUNA[por][0].toUpperCase() + POR_COLUNA[por].slice(1))}</h3><table><thead><tr><th></th><th>Processos</th><th>Ganhou</th><th>Em parte</th><th>Perdeu</th><th>% ganhou</th></tr></thead><tbody>${r.por.map((g) => `<tr><td>${esc(g[colunas[0]] || "não informado")}</td><td>${g.processos}</td><td>${g.ganhou}</td><td>${g.em_parte}</td><td>${g.perdeu}</td><td>${pct(g.ganhou_pct)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="cartao"><h3>Onde estão</h3><table><tbody>${r.fases.map((f) => `<tr><td>${esc(f.fase)}</td><td>${f.processos}</td><td>${emReais(f.valor_causa)}</td></tr>`).join("")}</tbody></table></div>
     ${r.avisos.length ? `<ul class="apagado">${r.avisos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}

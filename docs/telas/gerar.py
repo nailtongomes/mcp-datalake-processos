@@ -216,12 +216,13 @@ def ver_o_relatorio(pagina: Any, aba: Any, api: Api) -> None:
     """A carteira vista do lado de um banco de mentira: atenção, placar e a lista de um grupo."""
     hoje = date.today()
     itens = []
-    for i in range(30):
+    for i in range(30 + 24):  # os 24 últimos são de outro banco: servem para comparar
         cnj = _cnj(f"07{i:05d}", "2023.8.20.0001")
         dito = ("improcedente", "improcedente", "procedente", "procedente em parte", "")[i % 5]
         andamentos = [(700, "Distribuído por sorteio", "G1")]
         if dito:
-            andamentos.append((12 if i < 4 else 420, f"Julgado {dito} o pedido", "G1"))
+            quando = 12 if i < 4 else 420 if i < 30 else 640 - 12 * (i - 30)
+            andamentos.append((quando, f"Julgado {dito} o pedido", "G1"))
         else:
             andamentos.append((230 + i, "Conclusos para julgamento", "G1"))
         if i in (5, 6):
@@ -233,10 +234,15 @@ def ver_o_relatorio(pagina: Any, aba: Any, api: Api) -> None:
             "tribunal": "TJRN",
             "classe": "Procedimento Comum Cível",
             "orgao_julgador": f"{i % 3 + 1}ª Vara Cível de Natal",
+            "data_distribuicao": f"{hoje - timedelta(days=1100 if i == 4 else 700)}",
             "valor_causa": 8000.0 + 950 * i,
             "partes": [
                 {"polo": "ativo", "nome": "FULANA DE TAL", "documento": "00000000191"},
-                {"polo": "passivo", "nome": "BANCO EXEMPLO S.A.", "documento": "00000000000191"},
+                {
+                    "polo": "passivo",
+                    "nome": "BANCO EXEMPLO S.A." if i < 30 else "OUTRO BANCO S.A.",
+                    "documento": "00000000000191" if i < 30 else "33000167000101",
+                },
             ],
         }
         movimentos = [
@@ -251,6 +257,7 @@ def ver_o_relatorio(pagina: Any, aba: Any, api: Api) -> None:
         for tipo, dados in (("capa", capa), ("movimentacao", {"movimentos": movimentos})):
             itens.append({"fonte": "jusbr", "entidade": cnj, "tipo": tipo, "dados": dados})
     api("POST", "/v1/classificados:lote", "ia", {"itens": itens})
+    api("POST", "/v1/manutencao", "curador")
     aba("relatorio")
     pagina.fill("#rlQuem", "00.000.000")
     pagina.select_option("#rlPor", "orgao_julgador")
@@ -258,11 +265,26 @@ def ver_o_relatorio(pagina: Any, aba: Any, api: Api) -> None:
     pagina.click('[data-lista="pagar"] summary')
     pagina.wait_for_selector('[data-lista="pagar"] [data-abrir]')
     dito = pagina.locator("#rlSaida").inner_text()
-    for certo in ("35 processos", "prepare o pagamento", "Como está indo", "% ganhou", "Recursos"):
+    for certo in (
+        "35 processos",
+        "prepare o pagamento",
+        "Como está indo",
+        "% ganhou",
+        "Recursos",
+        "O que esperar",
+    ):
         assert certo in dito, (certo, dito)
     with pagina.expect_download() as planilha:
         pagina.click('[data-planilha="pagar"]')
     assert planilha.value.suggested_filename.startswith("carteira-pagar")
+    pagina.click('[data-lista="demorando"] summary')
+    pagina.click('[data-lista="demorando"] [data-abrir] >> nth=0')
+    pagina.click('[data-vista="resumida"]')
+    pagina.wait_for_selector("[data-grupo='O que esperar'] .regua")
+    assert "demora mais que o comum" in pagina.locator("[data-grupo='O que esperar']").inner_text()
+    pagina.click('[data-vista="completa"]')
+    pagina.wait_for_selector("#detalhe >> text=Registros por fonte")
+    pagina.click("#fechar")
     pagina.click('[data-lista="pagar"] [data-abrir] >> nth=0')
     pagina.wait_for_selector("#detalhe:not(:empty)")
     pagina.click("#fechar")

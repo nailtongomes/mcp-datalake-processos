@@ -58,7 +58,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.post("/v1/manutencao", tags=["biblioteca"])
     async def manutencao(ident: Identidade = curador) -> dict[str, Any]:
+        """Aplica a retenção e refaz agora as contas de “o que esperar” (D-340)."""
         resultado = await descartar_corpos(servicos.db)
+        resultado["comparados"] = await servicos.esperar.calcular(servicos.db)
         await auditar(servicos, ident, "manutencao", None, resultado)
         return resultado
 

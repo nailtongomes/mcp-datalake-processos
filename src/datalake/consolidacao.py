@@ -1677,6 +1677,7 @@ def resumo(consolidado: dict[str, Any], bib: Biblioteca) -> dict[str, Any]:
         ],
         "indicadores": consolidado.get("indicadores", {}),
         **({"classes": classe} if (classe := consolidado.get("classes")) else {}),
+        **({"percurso": p} if (p := trajeto.percurso(consolidado)) else {}),
         "ultimos": ultimos,
         "ultimo_marco": (
             {"data": _data(marcos[-1]["data"]), "marco": marcos[-1]["marco"]} if marcos else None

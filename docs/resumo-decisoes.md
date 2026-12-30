@@ -38,7 +38,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
 - Marcos, indicadores, fase e situação são regras declaradas no pacote, com data e trecho; fase e situação são duas perguntas. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-242, D-280, D-288, D-330).
 - Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte. Quem ganhou vem com o porquê e a certeza: lida, deduzida ou a conferir. A classe segue a tabela do CNJ (D-331, D-332, D-334).
-- Quem é o cliente vem de fora, em `em_nome_de`, a cada consulta, e nada fica guardado. Daí sai o relatório: o que pede atenção, uma vez cada processo, e o placar, com percentual só a partir de 20 casos (D-338, D-339).
+- Quem é o cliente vem de fora, em `em_nome_de`, a cada consulta, e nada fica guardado. Daí sai o relatório: o que pede atenção, uma vez cada processo, e o placar, com percentual só a partir de 20 casos. O que esperar compara com os parecidos da base inteira, conta também quem ainda espera e não promete prazo (D-338, D-339, D-341).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem. Tipo inferido tem lista fechada, e o novo entra por regra, com definição e o aval do curador (D-24, D-65, D-152, D-333).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
@@ -60,7 +60,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - O painel oferece quatro tipos de acesso prontos (D-235).
 - Cliente que pede o que a base já tem recebe na hora e ganha a etiqueta. A equipe só aprova o que ocupa robô (D-236).
 - Segredo de justiça nunca abre sozinho: passa pelo curador, e contribuição não o põe na carteira (D-233, D-236).
-- O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado (D-53, D-67, D-197).
+- O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado. Lê só contas da base, com 20 casos ou mais e sem processo em segredo (D-53, D-67, D-197, D-340).
 - Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
 - Mostrar processo a cliente pede confirmação, com quem e quantos, na API, no painel e no MCP. Só o curador tira a etiqueta dele (D-252).
 - Etiqueta, visão e descarte se desfazem pela auditoria por 30 dias (D-253, D-275).

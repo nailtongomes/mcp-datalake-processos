@@ -42,6 +42,15 @@ function aSeguir(a) {
   return `<ul class="pendente">${audiencias.join("")}${prazos.join("")}</ul>${prazos.length ? `<p class="apagado">${AVISO_PRAZO}</p>` : ""}`;
 }
 
+// Quanto tempo a etapa costuma levar onde o processo está (D-340): a régua vai até 3 de cada 4.
+function oQueEsperar(e) {
+  if (!e) return "";
+  const fim = e.tres_quartos_em_dias, meio = e.metade_em_dias; const ate = Math.max(fim || 0, e.ha_dias || 0) || 1; const pos = (n) => `${Math.min(100, (100 * n) / ate).toFixed(1)}%`;
+  const regua = fim && meio != null && e.ha_dias != null ? `<div class="regua${e.demorando ? " passou" : ""}" aria-hidden="true"><i style="width:${pos(e.ha_dias)}"></i><b style="left:${pos(meio)}"></b><b style="left:${pos(fim)}"></b></div>` : "";
+  return `${e.demorando ? '<p><span class="chip conflito">demora mais que o comum</span></p>' : ""}<p>${esc(e.dito)}</p>${regua}
+    <p class="apagado">${regua ? "Barra: o tempo deste processo. Riscos: quando metade, e depois 3 de cada 4, já saíram da etapa. " : ""}Comparado com ${plural(e.casos, "processo", "processos")} de ${esc(e.onde)}. É o que já aconteceu, e não um prazo.</p>`;
+}
+
 function linhaDoTempo(r) {
   const t = r.totais; const lidos = [t.andamentos && plural(t.andamentos, "andamento", "andamentos"), t.publicacoes && plural(t.publicacoes, "publicação", "publicações")].filter(Boolean).join(" e ");
   if (!r.historico.length) return `<p class="apagado">${lidos ? `Li ${lidos}, e nada ali muda o rumo do processo.` : "Nenhum andamento na base ainda."}</p>`;
@@ -76,6 +85,7 @@ function desenharResumida(r) {
       ${passos.length ? `<ol class="passos">${passos.map((p, i) => `<li ${i === passos.length - 1 ? 'aria-current="step"' : ""}><b>${esc(p.etapa || "sem etapa")}</b><span>${p.desde ? diaDe(p.desde) : ""}</span></li>`).join("")}</ol>` : ""}
       <button class="mini opinar" data-opinar="1" aria-expanded="false">opinar</button></div>
     <div class="par">${grupo("Quem ganhou", "ganhou", placar(r.ganhou, r.partes))}${grupo("A seguir", "a_seguir", aSeguir(r.a_seguir))}</div>
+    ${grupo("O que esperar", "esperar", oQueEsperar(r.esperar))}
     ${grupo("O que aconteceu", "historico", linhaDoTempo(r))}
     ${grupo("Partes e advogados", "partes", asPartes(r))}
     <div class="par">${grupo("Valores", "valores", r.valores.map((v) => `<div class="quantia"><span>${esc(v.o_que)}${v.data ? `, ${diaDe(v.data)}` : ""}</span><b>${esc(emReais(v.valor))}</b></div>`).join(""))}${grupo("Posso confiar?", "confianca", daParaConfiar(r))}</div>
