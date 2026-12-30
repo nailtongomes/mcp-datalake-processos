@@ -492,7 +492,7 @@ async def _gravar(
                 )
             )
             if origem[acc.bruto_id] != chave:
-                await _herdar_acessos(conn, origem[acc.bruto_id], chave, agora)
+                await _herdar_acessos(conn, origem[acc.bruto_id], chave)
             gravadas += 1
         for chave, acc, versao in iguais:
             # Conferida com o parser de agora e igual: em dia, sem versão nova (D-149).

@@ -64,6 +64,23 @@ uv run consumir.py "$URL" sincronizar ./processos
 O programa espera e tenta de novo se o serviço estiver em atualização. No seu, faça o mesmo com 429, 502, 503 e conexão recusada: ler
 de novo é seguro, e o pedido repetido devolve o mesmo protocolo.
 
+## A carteira no meu software
+
+Para o sistema do escritório, que mostra o processo ao advogado e não precisa de tudo:
+
+```bash
+curl -fsS "$URL/v1/fichas?formato=resumida&limite=100" -H "Authorization: Bearer $TOKEN"
+```
+
+- **Na primeira vez** vem a carteira toda, em páginas. Guarde o `proximo` e mande em `depois_de`. Repita enquanto `mais` for verdadeiro.
+- **Depois,** a mesma chamada com o último `proximo` traz só o que mudou ou entrou na carteira. Nada mudou? A lista vem vazia.
+- Grave as fichas antes de guardar o `proximo`. Se parar no meio, nada se perde.
+- `na_carteira`, na última página, diz quantos processos são. Você guarda mais do que isso? Algum saiu: confira em `GET /v1/entidades`.
+- O seu acesso vê a base inteira? Avise quem o forneceu antes da primeira vez, para a trava contra cópia não parar você.
+
+Cada ficha traz a situação, quem ganhou, o que vem a seguir, o que aconteceu, os valores e as partes, sem andamento repetido. Para ver
+antes, entre no painel com o mesmo código: a ficha **Resumida** é essa, e **Opinar** diz à equipe o que mudar.
+
 ## Ser avisado quando algo muda
 
 Cadastre um endereço `https://` do seu sistema, e o serviço o chama quando um processo da carteira muda ou um pedido termina.

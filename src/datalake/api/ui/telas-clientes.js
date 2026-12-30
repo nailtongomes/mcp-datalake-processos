@@ -187,7 +187,7 @@ Object.assign(OPERACAO, {
       <button class="primario" id="emitirToken">Criar acesso</button>
       <div id="segredo" aria-live="polite"></div></div>
       <div class="cartao"><h3>Tokens</h3><div id="ativos"></div><div id="contribuicoes"></div></div>`);
-    let contribui = false;
+    let tipo = "consulta", contribui = false;
     const doCliente = () => $("destinoToken").value.trim();
     const geral = () => document.querySelector('input[name="acesso"]:checked').value === "geral";
     const abre = async (cliente, etiqueta) => {
@@ -232,11 +232,11 @@ Object.assign(OPERACAO, {
           ...(geral() ? {acesso: "geral"} : {}), ...(!geral() && !$("etiquetaToken").disabled && $("etiquetaToken").value.trim() ? {etiqueta: $("etiquetaToken").value.trim()} : {}),
           ...($("marcaToken").value.trim() ? {etiqueta_automatica: $("marcaToken").value.trim()} : {}),
           ...($("nomeToken").value.trim() ? {nome: $("nomeToken").value.trim()} : {})});
-        if (!clientes.includes(cliente)) { tipoPedido = contribui ? "software" : "consulta"; await OPERACAO.visoes(); } else await reler();
+        if (!clientes.includes(cliente)) { tipoPedido = tipo; await OPERACAO.visoes(); } else await reler();
         $("segredo").innerHTML = `<p><b>Acesso #${r.id} de ${esc(cliente)}.</b> O código aparece só agora: copie a mensagem e envie por um canal seguro.</p>
           <textarea readonly rows="11" id="valorConexao"></textarea><button id="copiarConexao" class="primario">Copiar mensagem</button>
           <textarea readonly rows="1" id="valorToken" aria-label="Código de acesso" style="min-height:0;margin-top:10px"></textarea><button id="copiarToken">Copiar só o código</button> <button id="ocultarToken">Ocultar</button>`;
-        $("valorToken").value = r.token; $("valorConexao").value = (r.contribuir ? conexaoSoftware : conexao)(r.token);
+        $("valorToken").value = r.token; $("valorConexao").value = MENSAGEM_DO_TIPO[r.contribuir ? "software" : tipo](r.token);
         $("copiarToken").onclick = () => copiarDe($("copiarToken"), $("valorToken"));
         $("copiarConexao").onclick = () => copiarDe($("copiarConexao"), $("valorConexao"));
         $("ocultarToken").onclick = () => { $("segredo").replaceChildren(); };
@@ -277,7 +277,7 @@ Object.assign(OPERACAO, {
     };
     $("destinoToken").oninput = () => { $("segredo").replaceChildren(); document.querySelector('input[name="acesso"][value="etiqueta"]').checked = true; explicar(); };
     $("etiquetaToken").oninput = $("modoPedidos").onchange = explicar;
-    ligarTipos("visoes", "consulta", (k) => { contribui = k === "software"; explicar(); });
+    ligarTipos("visoes", "consulta", (k) => { tipo = k; contribui = k === "software"; explicar(); });
     document.querySelectorAll('input[name="acesso"]').forEach((r) => { r.onchange = explicar; });
     await reler();
     const definir = async (cliente, etiqueta, ativa) => { erro(); try { await enviar("/v1/visoes", {cliente, etiqueta, ativa}, "PUT"); await OPERACAO.visoes(); } catch (e) { erro(e); } };

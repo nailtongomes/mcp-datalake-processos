@@ -10,7 +10,8 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any, NamedTuple
 
-from .biblioteca import NO_TRIBUNAL, Biblioteca, Classe, Estado, Julgamentos
+from .acentos import so_palavras
+from .biblioteca import NO_TRIBUNAL, Biblioteca, Classe, Estado, Julgamentos, Vencedor
 from .tramitacao import CONFIRMADA, INSTANCIA, NIVEL, nivel_do_codigo
 
 DIARIO = "publicacoes"  # chega depois do fato: completa os andamentos, e não reabre o processo
@@ -18,6 +19,9 @@ _IGUAIS = 90  # dias: projeto de sentença e homologação dizem o mesmo resulta
 _FOLGA = 5  # dias: o diário pode sair um pouco antes do andamento
 RESULTADO = "desfecho"
 REVISTA = "sentenca_revista"
+VENCEDOR = "vencedor"
+A_CONFERIR = "a conferir"
+_NOME = 5  # letras: nome curto demais aparece dentro de qualquer frase
 _DEPOIS = "indicador:"
 
 
@@ -159,7 +163,8 @@ def resultado(
     """A última sentença e o que o tribunal fez com ela.
 
     A extinção no cumprimento não troca o resultado da ação; o acordo, sim. O andamento diz que o
-    recurso foi provido, e não quem ganhou: por isso ``sentenca_revista`` é à parte."""
+    recurso foi provido, e não a favor de quem: ``sentenca_revista`` é à parte, e ``vencedor`` diz
+    quem ganhou."""
     das_acoes = [j for j in feitos if j["_indicador"] == RESULTADO]
     # "Extinto o processo" no tribunal é o fim do recurso, quando houve sentença na origem.
     das_acoes = [j for j in das_acoes if (j["_nivel"] or 1) == 1] or das_acoes
@@ -213,6 +218,83 @@ def resultado(
         if revista:
             break
     return sentenca, revista
+
+
+def _quem_recorreu(evidencia: str, partes: list[dict[str, Any]], cfg: Vencedor) -> str:
+    """O lado de quem recorreu, pelo que o andamento diz ou pelo nome da parte. Vazio: não se sabe,
+    ou os dois lados aparecem."""
+    dito = f" {so_palavras(evidencia)} "
+    lados = {lado for lado, padrao in cfg.quem_recorreu if padrao.search(dito)}
+    for p in partes:
+        nome = so_palavras(p.get("nome") or "")
+        if len(nome) < _NOME or cfg.papel_de_recurso.search(so_palavras(p.get("papel") or "")):
+            continue
+        if (lado := cfg.lados.get(str(p.get("polo")))) and f" {nome} " in dito:
+            lados.add(lado)
+    return lados.pop() if len(lados) == 1 else ""
+
+
+def vencedor(
+    feitos: list[dict[str, Any]],
+    sentenca: dict[str, Any] | None,
+    partes: list[dict[str, Any]],
+    cfg: Julgamentos,
+    execucao_desde: str = "",
+) -> dict[str, Any] | None:
+    """A quem o processo deu razão até aqui: a sentença e, por cima dela, cada recurso provido.
+
+    Quem perdeu tudo é quem tinha por que recorrer. Fora isso, sem saber de quem era o recurso, o
+    resultado é ``a conferir``: chutar seria pior que não dizer (D-334). Também quando o pedido foi
+    negado e mesmo assim começou a cobrança: ou são os honorários, ou o andamento da sentença falava
+    de outra coisa."""
+    regra = cfg.vencedor
+    if regra is None or sentenca is None:
+        return None
+    quem = regra.sentenca.get(str(sentenca["valor"]))
+    if quem is None:
+        return None
+    base = sentenca
+    deduzido, recorreu = False, ""
+    providos: list[tuple[dict[str, Any], str, str]] = []
+    for j in feitos:
+        if (
+            j["_indicador"] != regra.recurso
+            or j["data"] < sentenca["data"][:10]
+            or cfg.revisao_ignora.search(j["evidencia"].lower())
+        ):
+            continue
+        fez = cfg.revisao.get(j["_indicador"], {}).get(str(j["_valor"]), "")
+        if fez == regra.anula:
+            quem, base, providos = regra.ninguem, j, []
+            break
+        if fez in regra.recursos:
+            providos.append((j, fez, _quem_recorreu(j["evidencia"], partes, regra)))
+    # O mesmo julgamento volta em outro andamento: conta uma vez em cada tribunal, e vale o que
+    # diz de quem era o recurso.
+    com_lado = {j["_nivel"] for j, _, lado in providos if lado}
+    contados: set[tuple[Any, str]] = set()
+    for j, fez, lado in providos:
+        if (j["_nivel"], lado) in contados or (not lado and j["_nivel"] in com_lado):
+            continue
+        contados.add((j["_nivel"], lado))
+        quem = regra.recursos[fez].get(quem, {}).get(lado, regra.a_conferir)
+        base, deduzido, recorreu = j, not lado, lado
+    if quem == regra.nao_cobra and execucao_desde:
+        quem, deduzido, recorreu = regra.a_conferir, False, ""
+    ganhou = [p for p in partes if regra.lados.get(str(p.get("polo"))) == quem and p.get("nome")]
+    if any(regra.papel_de_recurso.search(so_palavras(p.get("papel") or "")) for p in ganhou):
+        ganhou = []  # a capa é a do recurso: ali, o primeiro polo é quem recorreu
+    return {
+        "valor": quem,
+        "data": base.get("_hora") or base["data"],
+        "evidencia": base["evidencia"],
+        "lista": base["lista"],
+        "ocorrencias": 1,
+        **({"nomes": [str(p["nome"]) for p in ganhou[:3]]} if ganhou else {}),
+        **({"recorreu": recorreu} if recorreu else {}),
+        **({"deduzido": True} if deduzido else {}),
+        **({"inferido": True} if base.get("inferido") or base.get("_inferido") else {}),
+    }
 
 
 # --- Fase e situação --------------------------------------------------------------------------
@@ -462,8 +544,8 @@ def classes(
 ESTADOS = frozenset({"fase", "situacao"})  # dizem onde o processo está, e não um fato achado
 _REVISTA = {
     "mantida": "mantida no recurso",
-    "reformada": "reformada no recurso: leia o acórdão",
-    "reformada em parte": "reformada em parte no recurso: leia o acórdão",
+    "reformada": "reformada no recurso",
+    "reformada em parte": "reformada em parte no recurso",
     "anulada": "anulada no recurso",
     "completada por embargos": "corrigida em embargos de declaração",
 }
@@ -485,7 +567,7 @@ def fase_em_palavras(fase: Any, situacao: Any) -> str | None:
 
 
 def em_palavras(consolidado: dict[str, Any]) -> str | None:
-    """O resultado de hoje. Quem ganhou depois de uma reforma só o acórdão diz: não se adivinha."""
+    """O resultado de hoje. Quando o que chegou não diz quem ganhou a reforma, manda ler."""
     indicadores = consolidado.get("indicadores") or {}
     desfecho = valor(indicadores, "desfecho")
     revista = _REVISTA.get(str(valor(indicadores, "sentenca_revista")))
@@ -496,4 +578,72 @@ def em_palavras(consolidado: dict[str, Any]) -> str | None:
         dito = "Julgado, e o andamento não diz o resultado"
         return f"{dito}: leia a decisão" if revista is None else f"{dito}; sentença {revista}"
     dito = str(desfecho)[:1].upper() + str(desfecho)[1:]
-    return dito if revista is None else f"{dito}, sentença {revista}"
+    if revista is None:
+        return dito
+    ler = ": leia o acórdão" if valor(indicadores, VENCEDOR) == A_CONFERIR else ""
+    return f"{dito}, sentença {revista}{ler}"
+
+
+_GANHOU = {
+    "parte autora": "A parte autora ganhou",
+    "parte ré": "A parte ré ganhou",
+    "em parte": "Cada lado ganhou uma parte",
+    "acordo": "As partes fizeram acordo",
+    "sem vencedor": "Ninguém ganhou",
+    A_CONFERIR: "Falta ler a decisão para saber quem ganhou",
+}
+_RECORREU = {"parte autora": "da parte autora", "parte ré": "da parte ré"}
+_ENCERRAM = frozenset({"acordo"})
+
+
+def quem_ganhou(consolidado: dict[str, Any]) -> dict[str, Any] | None:
+    """Quem ganhou, em palavras, com o porquê, a certeza e se ainda pode mudar (D-334)."""
+    indicadores = consolidado.get("indicadores") or {}
+    info = indicadores.get(VENCEDOR)
+    if not info:
+        return None
+    quem, desfecho = info["valor"], str(valor(indicadores, RESULTADO))
+    revista = str(valor(indicadores, REVISTA) or "")
+    porque = f"Sentença: {desfecho}"
+    if revista in ("reformada", "reformada em parte"):
+        dono = _RECORREU.get(str(info.get("recorreu")))
+        fim = "provido" if revista == "reformada" else "provido em parte"
+        porque += f"; depois, recurso {f'{dono} ' if dono else ''}{fim}"
+        if info.get("deduzido") and quem != A_CONFERIR:
+            porque += ". O andamento não diz de quem era o recurso: deduzido de quem havia perdido"
+    elif revista:
+        porque += f", {_REVISTA[revista]}"
+    if quem == A_CONFERIR:
+        if revista in ("reformada", "reformada em parte"):
+            porque += ". O andamento não diz de quem era o recurso"
+        else:
+            porque += ". Mesmo assim começou a cobrança, que costuma ser de quem ganhou"
+    final = (
+        quem in _ENCERRAM
+        or bool(valor(indicadores, "transito_em_julgado"))
+        or valor(indicadores, "arquivamento") == "definitivo"
+    )
+    return {
+        "quem": quem,
+        "dito": _GANHOU.get(quem, quem),
+        **({"nomes": info["nomes"]} if info.get("nomes") else {}),
+        "por_que": f"{porque}.",
+        "certeza": "a conferir"
+        if quem == A_CONFERIR
+        else "deduzida"
+        if info.get("deduzido")
+        else "lida",
+        "definitivo": final and quem != A_CONFERIR,
+        "data": str(info["data"])[:10],
+        "trecho": info["evidencia"],
+    }
+
+
+def ganhou_em_linha(g: dict[str, Any]) -> str:
+    """Numa frase, para as fichas em texto."""
+    dito = str(g["quem"])  # os nomes já estão nas partes
+    if g["certeza"] == "deduzida":
+        dito += ", deduzido de quem havia perdido"
+    if g["certeza"] != A_CONFERIR and not g["definitivo"]:
+        dito += "; ainda pode mudar"
+    return dito

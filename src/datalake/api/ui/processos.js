@@ -108,7 +108,7 @@ function filtroCorpo() {
   for (const k of ["ano", "nasceu_em"]) if ($(k).value) f[k] = +$(k).value;
   if ($("semEtiqueta").checked) f.sem_etiqueta = true;
   if ($("tem").value) f.tem = [$("tem").value];
-  for (const k of ["fase", "situacao", "desfecho"]) if ($(k).value) f[k] = $(k).value;
+  for (const k of ["fase", "situacao", "desfecho", "vencedor"]) if ($(k).value) f[k] = $(k).value;
   if ($("falta").value) f.falta = $("falta").value;
   if ($("inicial").value) f.inicial = $("inicial").value;
   if ($("novidades").value) f.novidades_desde = $("novidades").value;

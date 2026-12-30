@@ -89,6 +89,8 @@ def test_como_esta_o_processo(agente: Agente) -> None:
     texto = agente.usar("obter_processos", numeros=[CNJ])
     assert "Julgo procedente" in texto or "SENTENÇA" in texto.upper()
     assert "FULANA DE TAL" in texto
+    # A sentença veio do diário: foi lida, e não deduzida.
+    assert "**Quem ganhou:** parte autora; ainda pode mudar." in texto
     agente.gastou(1, 1_400)
 
 

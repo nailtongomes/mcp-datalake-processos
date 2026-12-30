@@ -2,6 +2,52 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.63.0 • A ficha que o seu software recebe
+
+Decisões: D-334 a D-337.
+
+### Quem ganhou
+
+- A ficha diz: parte autora, parte ré, em parte, acordo ou sem vencedor. Vem com o nome, o motivo, o trecho e se já é definitivo.
+- Quando o tribunal muda a sentença, conta quem recorreu. Se o andamento não diz e o pedido tinha sido negado, a ficha avisa que **deduziu**: só o autor tinha por que recorrer. Se os dois podiam recorrer, fica **a conferir**.
+- Dá para filtrar no painel e na API (`vencedor=`) e contar. A planilha ganha `vencedor` e `vencedor_data`, antes de `conflitos`.
+
+### Ficha resumida sem ruído
+
+- **Cada fato uma vez,** com o que foi decidido e quando saiu no diário. Expediente, petição solta e prazo decorrido ficam de fora. São até 12 linhas; a completa continua com tudo.
+- Entram quem ganhou, o caminho com datas, os valores e os advogados de cada parte.
+
+### Para o software do escritório
+
+- **Uma chamada traz a carteira; a seguinte, só o que mudou:** `GET /v1/fichas?formato=resumida`. O processo antigo que entrou hoje na carteira também vem.
+- **Painel, em Clientes › Acessos:** o tipo **Software jurídico** entrega o código e o texto pronto.
+- `consumir.py`: `sincronizar --resumida`, e `mudadas()` para quem programa.
+
+### A tela
+
+- Abrir um processo mostra a **Resumida**: a mesma que o software recebe, com o caminho, quem ganhou, o que vem a seguir e o que aconteceu. **Ver o JSON** mostra a resposta da API.
+- **Opinar** em cada grupo: está errado, faltou algo ou não preciso disto. Chega na lista de problemas com o processo e o grupo.
+- A completa está a um clique, e a escolha fica guardada.
+
+### Muda para o cliente
+
+- Na ficha objetiva, agora também chamada de resumida: `historico` traz cada fato uma vez, com `tipo` e `publicado_em`, e o texto de `o_que` mudou. `a_seguir.prazos` não traz o que já passou com folga.
+- `POST /v1/publicacoes resposta.processos[].ficha.partes[].documento` saiu do contrato. Estava descrito e nunca vinha preenchido; a ficha completa continua com ele.
+- `resultado` só diz “leia o acórdão” quando não dá para saber quem ganhou.
+- `alterado_desde` passa a achar também a ficha que mudou hoje por uma captura antiga.
+
+### Atualização
+
+**Banco:** não muda. As fichas se refazem sozinhas depois, em segundo plano. Até acabar, “quem ganhou” e o filtro dele só estão nas já refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.62.0 • A ficha conta a história certa
 
 Decisões: D-330 a D-333.

@@ -1,30 +1,31 @@
 """O que um software de gestão precisa ler, e só: o que a publicação é e como está o processo.
 
-``ler_publicacao`` classifica uma publicação sozinha (D-308). ``ficha_objetiva`` é a ficha que
-cabe numa tela (D-309): onde o processo está, o que pede ação, o que já aconteceu e o que falta. O
-texto das publicações não volta, porque quem pergunta acabou de mandá-lo.
+``ler_publicacao`` classifica uma publicação sozinha (D-308). ``ficha_objetiva`` é a ficha resumida,
+que cabe numa tela (D-309, D-335): onde o processo está, quem ganhou, o que pede ação, o que já
+aconteceu e o que falta. O texto das publicações não volta, só o trecho em que se decide.
 """
 
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import atos, audiencias, prazos, trajeto
+from . import atos, audiencias, historico, prazos, trajeto
 from .biblioteca import Biblioteca
 from .consolidacao import CANCELADAS, indicadores_da_publicacao
+from .ficha import ROTULOS
 from .numero import tribunal as tribunal_do_numero
 
 TRECHO = 240
 PARTES = 10
-HISTORICO = 12
+ADVOGADOS = 3
+VALORES = 8
+PASSOS = 8
 JULGAMENTOS = 6
 _DO_JULGAMENTO = ("data", "especie", "resultado", "fase", "instancia")
 PRAZOS_RECENTES = 60  # dias: o vencimento não é calculado (D-157), só se deixa de mostrar o velho
 LIGADOS = 5
-# Atos que contam a história do processo; os de expediente ficam só no total.
-_DE_PESO = ("sentenca", "acordao", "decisao", "pauta", "edital")
 
 
 def _curto(texto: Any, limite: int = TRECHO) -> str | None:
@@ -77,31 +78,67 @@ def ler_publicacao(publicacao: dict[str, Any], bib: Biblioteca, numero: str) -> 
     }
 
 
-def _historico(c: dict[str, Any]) -> list[dict[str, Any]]:
-    """Marcos, resultados e atos de peso, do mais novo para o mais antigo, sem repetir."""
-    vistos: dict[tuple[str, str], dict[str, Any]] = {}
+def _prazos(intimacoes: list[dict[str, Any]], hoje: date) -> list[dict[str, Any]]:
+    """Os que ainda podem estar correndo, cada um uma vez: a mesma decisão intima os dois lados.
 
-    def anotar(data: Any, o_que: str, trecho: Any = None) -> None:
-        dia = str(data or "")[:10]
-        if dia:
-            vistos.setdefault(
-                (dia, o_que), _sem_vazio({"data": dia, "o_que": o_que, "trecho": _curto(trecho)})
-            )
+    O vencimento é conta de quem advoga (D-157). Aqui só sai o que passou com folga: o dobro dos
+    dias escritos, que cobre dias úteis e feriado."""
+    saida: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for i in intimacoes:
+        dia = str(i["data"] or "")[:10]
+        for p in i["prazos"]:
+            em_dias = p.get("unidade") == "dias" and p.get("quantidade")
+            limite = min(PRAZOS_RECENTES, 2 * p["quantidade"] + 7) if em_dias else PRAZOS_RECENTES
+            if dia >= (hoje - timedelta(days=limite)).isoformat():
+                saida.setdefault(
+                    (dia, p["prazo"], p["para"], p["trecho"]),
+                    {
+                        "publicado_em": i["data"],
+                        **{k: p[k] for k in ("prazo", "para")},
+                        "trecho": _curto(p["trecho"]),
+                    },
+                )
+    return list(saida.values())[:5]
 
-    for m in reversed(c.get("marcos") or []):
-        anotar(m.get("data"), str(m.get("marco")), m.get("descricao"))
-    for nome, i in c.get("indicadores", {}).items():
-        if nome in trajeto.ESTADOS:
-            continue
-        dito = nome.replace("_", " ")
-        valor = i.get("montante") if i["valor"] is True else i["valor"]
-        dito += "" if valor is None else f": {reais(valor) if i['valor'] is True else valor}"
-        anotar(i.get("data"), dito, i.get("evidencia"))
-    for p in c.get("listas", {}).get("publicacoes", []):
-        if (ato := atos.classificar(p))["tipo"] in _DE_PESO:
-            anotar(p.get("data_disponibilizacao"), f"publicação de {atos.ATOS[ato['tipo']]}")
-    ordem = sorted(vistos.items(), key=lambda x: x[0][0], reverse=True)
-    return [v for _, v in ordem[:HISTORICO]]
+
+def _valores(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """Cada quantia uma vez, com o nome que se usa no dia a dia."""
+    saida: dict[tuple[str, float], dict[str, Any]] = {}
+    for f in c.get("financeiro") or []:
+        nome = ROTULOS.get(f["item"], str(f["item"]).replace("_", " ").capitalize())
+        saida.setdefault(
+            (nome, f["valor"]),
+            _sem_vazio({"o_que": nome, "valor": f["valor"], "data": str(f.get("data") or "")[:10]}),
+        )
+    return list(saida.values())[:VALORES]
+
+
+def _caminho(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """As etapas por que passou, com a data: a primeira e as mais novas."""
+    passos = [
+        _sem_vazio(
+            {
+                "etapa": trajeto.fase_em_palavras(p.get("fase"), p.get("situacao")),
+                "desde": p.get("desde") and str(p["desde"])[:10],
+            }
+        )
+        for p in c.get("caminho") or []
+    ]
+    return passos if len(passos) <= PASSOS else [passos[0], *passos[1 - PASSOS :]]
+
+
+def _parte(p: dict[str, Any]) -> dict[str, Any]:
+    return _sem_vazio(
+        {
+            "nome": _curto(p.get("nome"), 120),
+            "polo": p.get("polo"),
+            "papel": p.get("papel"),
+            "advogados": [
+                _sem_vazio({"nome": a.get("nome"), "oab": a.get("oab")})
+                for a in (p.get("advogados") or [])[:ADVOGADOS]
+            ],
+        }
+    )
 
 
 def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str, Any]:
@@ -110,7 +147,6 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
     hoje = datetime.fromtimestamp(time.time() if agora is None else agora, UTC).date()
     # Um dia de folga: em UTC, a noite daqui já é amanhã.
     ontem = (hoje - timedelta(days=1)).isoformat()
-    desde = (hoje - timedelta(days=PRAZOS_RECENTES)).isoformat()
     c = nota["consolidado"]
     listas = c.get("listas", {})
     indicadores = c.get("indicadores", {})
@@ -141,6 +177,7 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
         key=lambda p: {"ativo": 0, "passivo": 1}.get(str(p.get("polo")), 2),
     )
     confianca = nota.get("confianca") or {}
+    ganhou = trajeto.quem_ganhou(c)
     return {
         "numero": nota["entidade"],
         **_sem_vazio(
@@ -173,18 +210,10 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
                 else None,
             }
         ),
+        "ganhou": ganhou and ganhou | {"trecho": _curto(ganhou["trecho"])},
         "a_seguir": {
             # O que está escrito e quando saiu; o vencimento é conta de quem advoga (D-157).
-            "prazos": [
-                {
-                    "publicado_em": i["data"],
-                    **{k: p[k] for k in ("prazo", "para")},
-                    "trecho": _curto(p["trecho"]),
-                }
-                for i in nota.get("intimacoes", [])
-                if str(i["data"] or "") >= desde
-                for p in i["prazos"]
-            ][:5],
+            "prazos": _prazos(nota.get("intimacoes", []), hoje),
             "audiencias": [
                 _audiencia(a)
                 for a in reversed(nota.get("audiencias", []))
@@ -195,15 +224,17 @@ def ficha_objetiva(nota: dict[str, Any], agora: float | None = None) -> dict[str
             {k: v for k, v in j.items() if k in _DO_JULGAMENTO}
             for j in reversed((c.get("julgamentos") or [])[-JULGAMENTOS:])
         ],
-        "historico": _historico(c),
+        "caminho": _caminho(c),
+        "historico": [
+            f | ({"trecho": _curto(f["trecho"])} if "trecho" in f else {})
+            for f in historico.montar(c, nota.get("audiencias", []), hoje.isoformat(), reais)
+        ],
+        "valores": _valores(c),
         "indicadores": {
             nome: _sem_vazio({k: i.get(k) for k in ("valor", "montante", "data")})
             for nome, i in indicadores.items()
         },
-        "partes": [
-            _sem_vazio({"nome": _curto(p.get("nome"), 120), "polo": p.get("polo")})
-            for p in partes[:PARTES]
-        ],
+        "partes": [_parte(p) for p in partes[:PARTES]],
         "ligados": [
             _sem_vazio({k: x.get(k) for k in ("numero", "relacao", "certeza")})
             for x in nota.get("ligados", [])[:LIGADOS]

@@ -438,7 +438,7 @@ async def _publicar_fragmento(
     return estados.LIMPO, novo_id(res)
 
 
-async def _herdar_acessos(conn: AsyncConnection, origem: str, destino: str, agora: float) -> None:
+async def _herdar_acessos(conn: AsyncConnection, origem: str, destino: str) -> None:
     """Fragmento publicado em outra chave: quem lia a chave do envelope lê o fragmento (D-11)."""
     clientes = (
         await conn.execute(select(acessos.c.cliente).where(acessos.c.chave == origem))
@@ -451,7 +451,7 @@ async def _herdar_acessos(conn: AsyncConnection, origem: str, destino: str, agor
         ).scalar_one()
         if not existe:
             await conn.execute(
-                insert(acessos).values(chave=destino, cliente=cliente, concedido_em=agora)
+                insert(acessos).values(chave=destino, cliente=cliente, concedido_em=time.time())
             )
 
 
@@ -540,7 +540,7 @@ async def _publicar_limpos(
             raise ValueError(f"fragmento {f.tipo}: {exc}") from exc
         estado, limpo_id = await _publicar_fragmento(conn, bruto, chave, fonte, f, r, agora)
         if chave != bruto.chave:
-            await _herdar_acessos(conn, bruto.chave, chave, agora)
+            await _herdar_acessos(conn, bruto.chave, chave)
         resultados.append({"chave": chave, "estado": estado, "limpo_id": limpo_id})
 
     publicados = [x for x in resultados if x["estado"] == estados.LIMPO]

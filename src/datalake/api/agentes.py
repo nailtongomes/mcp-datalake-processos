@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -31,6 +32,7 @@ from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, probl
 from ..entender import Dia, em_ordem
 from ..ficha import ficha_markdown
 from ..ingestao import Entrada, ingerir
+from ..objetiva import ficha_objetiva
 from ..pipeline import NaoEncontrado
 from ..schema import auditoria
 from ..servicos import Servicos
@@ -45,9 +47,33 @@ DATA = r"^\d{4}-\d{2}(-\d{2})?$"
 MAX_FICHAS = 20
 # Vinte fichas inteiras não cabem no contexto de um modelo: o que passar do teto fica em
 # ``faltam`` para a chamada seguinte. Em JSON o teto só protege a memória do serviço.
-TETO = {"md": 60_000, "sintese": 60_000, "simples": 2_000_000, "json": 8_000_000}
+TETO = {
+    "md": 60_000,
+    "sintese": 60_000,
+    "resumida": 1_000_000,
+    "simples": 2_000_000,
+    "json": 8_000_000,
+}
 MAX_DECISOES = 200
 LOTE_RELACAO = 100  # por transação: planilha grande não faz a captura dos robôs esperar
+
+
+def _escrever_cursor(quando: float, nome: str) -> str:
+    return f"{quando!r}~{nome}"
+
+
+def _cursor(texto: str | None) -> tuple[float, str]:
+    """Até onde o cliente já leu. Só o instante não basta: uma carga grava muitas de uma vez."""
+    if not texto:
+        return 0.0, ""
+    quando, _, nome = texto.partition("~")
+    try:
+        instante = float(quando)
+    except ValueError:
+        instante = math.nan
+    if not math.isfinite(instante) or not nome:
+        raise HTTPException(422, "``depois_de`` não é um ``proximo`` desta rota: mande como veio")
+    return instante, nome
 
 
 class Decisao(BaseModel):
@@ -263,30 +289,58 @@ def registrar(
 
     @app.get("/v1/fichas", tags=["consumo"], response_model=None)
     async def varias_fichas(
-        numeros: str = Query(max_length=1000, description=f"até {MAX_FICHAS} CNJs, com vírgula"),
-        formato: Literal["resumo", "sintese", "simples", "md", "json"] = "resumo",
+        numeros: str | None = Query(
+            None,
+            max_length=1000,
+            description=f"até {MAX_FICHAS} CNJs, com vírgula. Sem ele: as que mudaram",
+        ),
+        formato: Literal["resumo", "resumida", "sintese", "simples", "md", "json"] = "resumo",
+        depois_de: str | None = Query(
+            None, max_length=240, description="sem ``numeros``: o ``proximo`` recebido"
+        ),
+        limite: int = Query(MAX_FICHAS, ge=1, le=100, description="sem ``numeros``: por página"),
         ident: Identidade = consumidor,
     ) -> JSONResponse:
-        """Várias fichas numa chamada. ``resumo``: o essencial e se dá para confiar; ``sintese``:
+        """Várias fichas numa chamada: as que você citar ou, sem ``numeros``, as que mudaram.
+
+        Só o que mudou: guarde o ``proximo`` e mande em ``depois_de`` na vez seguinte; na primeira,
+        chame sem ele e vem a carteira toda. Repita enquanto ``mais`` for verdadeiro. O processo
+        antigo que entrou agora na carteira também vem. ``na_carteira`` diz quantos são: se você
+        guarda mais do que isso, algum saiu, e ``GET /v1/entidades`` traz a lista (D-336).
+
+        ``resumida``: uma tela por processo, em JSON, para o software do escritório;
+        ``resumo``: o essencial e se dá para confiar; ``sintese``:
         meia página de texto por processo, com a fonte de cada linha; ``simples``
         (valor direto, fontes à parte), ``md`` e ``json``: a ficha inteira, até o teto de tamanho
         (o que não coube volta em ``faltam``, para a próxima chamada). Número errado ou fora da
         carteira vem com o estado dele, e com o pedido em andamento se houver, e não derruba os
         outros."""
-        pedidos = list(dict.fromkeys(n.strip() for n in numeros.split(",") if n.strip()))
-        if not 1 <= len(pedidos) <= MAX_FICHAS:
+        pedidos = list(dict.fromkeys(n.strip() for n in (numeros or "").split(",") if n.strip()))
+        if numeros is not None and not 1 <= len(pedidos) <= MAX_FICHAS:
             raise HTTPException(422, f"informe de 1 a {MAX_FICHAS} números, separados por vírgula")
+        if numeros is not None and depois_de is not None:
+            raise HTTPException(422, "``depois_de`` é de quem não manda ``numeros``: use um só")
+        cursor = _cursor(depois_de)
 
         async def ler(conn: AsyncConnection) -> Any:
+            quando: dict[str, float] = {}
+            if numeros is None:  # um a mais, para saber se há outra página
+                quando = dict(await conhecimento.mudadas(conn, ident.escopo, cursor, limite + 1))
             itens: list[dict[str, Any]] = []
             faltam: list[str] = []
             gasto = 0
-            nomes = {p: normalizar_entidade(p) for p in pedidos}
-            visiveis = [
-                n
-                for n in dict.fromkeys(nomes.values())
-                if ident.escopo is None or await conhecimento.visivel(conn, n, ident.escopo)
-            ]
+            nomes = {p: normalizar_entidade(p) for p in pedidos} or {
+                n: n for n in list(quando)[:limite]
+            }
+            visiveis = (
+                list(nomes)
+                if quando
+                else [
+                    n
+                    for n in dict.fromkeys(nomes.values())
+                    if ident.escopo is None or await conhecimento.visivel(conn, n, ident.escopo)
+                ]
+            )
             curtos = (
                 await leitura.resumos(conn, visiveis, ident.escopo) if formato == "resumo" else {}
             )
@@ -310,8 +364,9 @@ def registrar(
                             conn, nota, ident.escopo
                         )
                         nota["falta"] = faltas.da_ficha(nota)
-                        if formato == "simples":
-                            conteudo = {"ficha": ficha_simples(nota)}
+                        if formato in ("simples", "resumida"):
+                            montada = ficha_simples if formato == "simples" else ficha_objetiva
+                            conteudo = {"ficha": montada(nota)}
                             tamanho = len(json.dumps(conteudo, default=str))
                         elif formato in ("md", "sintese"):
                             montar = ficha_markdown if formato == "md" else sintese
@@ -337,15 +392,24 @@ def registrar(
                     if motivo
                     else {"numero": nome, "estado": "nao_encontrada", **em_pe.get(nome, {})}
                 )
-            return itens, faltam
+            if numeros is not None:
+                return itens, faltam, {}
+            vieram = [i["numero"] for i in itens]
+            mais = len(quando) > len(vieram)
+            fim = _escrever_cursor(quando[vieram[-1]], vieram[-1]) if vieram else depois_de
+            pagina: dict[str, Any] = {"proximo": fim, "mais": mais}
+            if not mais:
+                pagina["na_carteira"] = await conhecimento.quantos(conn, ident.escopo)
+            return itens, [], pagina
 
-        itens, faltam = await db.num_passo(ler)
+        itens, faltam, pagina = await db.num_passo(ler)
         contagem: dict[str, int] = {}
         for i in itens:
             contagem[i["estado"]] = contagem.get(i["estado"], 0) + 1
-        servicos.leituras.abriu(i["numero"] for i in itens if i["estado"] == "ok")
+        if numeros is not None:  # acompanhar a carteira não é abrir cada processo dela
+            servicos.leituras.abriu(i["numero"] for i in itens if i["estado"] == "ok")
         # Já é JSON puro: passar pelo codificador do FastAPI dobraria o tempo de fichas grandes.
-        return JSONResponse({"contagem": contagem, "itens": itens, "faltam": faltam})
+        return JSONResponse({"contagem": contagem, "itens": itens, "faltam": faltam, **pagina})
 
     @app.get("/v1/conflitos", tags=["organização"])
     async def listar_conflitos(

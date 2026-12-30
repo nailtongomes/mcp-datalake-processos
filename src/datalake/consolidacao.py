@@ -33,7 +33,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 
 from . import classificacao, magistrados, trajeto, tramitacao
-from .acentos import DE_COMPARAR, com_posicoes, sem_acento
+from .acentos import com_posicoes, sem_acento, so_palavras
 from .biblioteca import (
     Biblioteca,
     Campo,
@@ -45,8 +45,6 @@ from .biblioteca import (
     ler_caminho,
 )
 from .chaves import FONTE_USUARIO
-
-_NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
 
 @dataclass(frozen=True)
@@ -67,7 +65,7 @@ def normalizar(valor: Any) -> str:
     if isinstance(valor, int | float):
         return f"{float(valor):.2f}"
     if isinstance(valor, str):
-        return _NAO_ALNUM.sub(" ", valor.translate(DE_COMPARAR)).strip()
+        return so_palavras(valor)
     return repr(valor)
 
 
@@ -819,9 +817,10 @@ def _resultado(
     julgados: list[dict[str, Any]],
     marcos: list[dict[str, Any]],
     trocas_de_classe: list[tuple[str, str, str]],
+    partes: list[dict[str, Any]],
     bib: Biblioteca,
 ) -> None:
-    """O resultado da ação, e à parte o que o tribunal fez com ele (D-331)."""
+    """O resultado da ação, à parte o que o tribunal fez com ele (D-331), e quem ganhou (D-334)."""
     assert bib.julgamentos is not None
     execucao = min(
         [str(m["data"]) for m in marcos if m["marco"] == bib.julgamentos.execucao and m["data"]]
@@ -829,7 +828,11 @@ def _resultado(
         default="",
     )
     sentenca, revista = trajeto.resultado(julgados, bib.julgamentos, execucao)
-    for nome, achado in ((trajeto.RESULTADO, sentenca), (trajeto.REVISTA, revista)):
+    for nome, achado in (
+        (trajeto.RESULTADO, sentenca),
+        (trajeto.REVISTA, revista),
+        (trajeto.VENCEDOR, trajeto.vencedor(julgados, sentenca, partes, bib.julgamentos, execucao)),
+    ):
         indicadores.pop(nome, None)
         if achado:
             indicadores[nome] = achado
@@ -1352,7 +1355,7 @@ def _consolidar(
     julgados: list[dict[str, Any]] = []
     if bib.julgamentos:
         julgados = trajeto.julgamentos(achados, marcos, bib.julgamentos)
-        _resultado(indicadores, julgados, marcos, trocas_de_classe, bib)
+        _resultado(indicadores, julgados, marcos, trocas_de_classe, listas.get("partes", []), bib)
 
     onde = tramitacao.montar(
         next((n for n in sorted(numeros_do(registros)) if len(n) == 20), ""),

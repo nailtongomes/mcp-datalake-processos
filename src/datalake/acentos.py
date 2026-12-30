@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Callable, Sequence
 
@@ -19,6 +20,9 @@ class Tabela(dict[int, str]):
 
 def _sem_marcas(texto: str) -> str:
     return "".join(x for x in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(x))
+
+
+_NAO_ALNUM = re.compile(r"[^0-9a-z]+")
 
 
 def _forma_de_regra(c: str) -> str:
@@ -41,3 +45,8 @@ def com_posicoes(texto: str) -> tuple[str, Sequence[int]]:
 def sem_acento(texto: str) -> str:
     """Minúsculo e sem acento, pontuação preservada (para regex escritas por pessoas)."""
     return com_posicoes(texto)[0]
+
+
+def so_palavras(texto: str) -> str:
+    """Minúsculo, sem acento e sem pontuação: a forma de comparar nomes e textos."""
+    return _NAO_ALNUM.sub(" ", texto.translate(DE_COMPARAR)).strip()

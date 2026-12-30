@@ -37,7 +37,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro. Os magistrados vêm contados por grau, e à parte quem sentenciou (D-146, D-154, D-316).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
 - Marcos, indicadores, fase e situação são regras declaradas no pacote, com data e trecho; fase e situação são duas perguntas. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-242, D-280, D-288, D-330).
-- Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte; quem ganhou depois de uma reforma não se adivinha. A classe segue a tabela do CNJ (D-331, D-332).
+- Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte. Quem ganhou vem com o porquê e a certeza: lida, deduzida ou a conferir. A classe segue a tabela do CNJ (D-331, D-332, D-334).
 - Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem. Tipo inferido tem lista fechada, e o novo entra por regra, com definição e o aval do curador (D-24, D-65, D-152, D-333).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
@@ -86,7 +86,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## Contribuição de software
 
 - O software do cliente manda o que baixou e recebe a ficha na hora. Tudo fica guardado, com cota por usuário e por software. Pode ensaiar sem gravar (D-232, D-310).
-- As publicações do dia têm rota própria: cada uma volta classificada, com a ficha objetiva, e pode pedir a captura junto (D-308, D-309, D-310).
+- As publicações do dia têm rota própria: cada uma volta classificada, com a ficha resumida, e pode pedir a captura junto. A resumida conta cada fato uma vez; em lote, vem a carteira e depois só o que mudou, e a tela mostra a mesma, com lugar para opinar (D-308, D-309, D-310, D-335, D-336, D-337).
 - O software sugere a correção, e o curador decide. O que foi respondido sai pronto para treinar um modelo fora daqui (D-311, D-312).
 - As fontes do curador, da descoberta e do anexo são reservadas (D-233).
 

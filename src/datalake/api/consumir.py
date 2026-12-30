@@ -108,12 +108,27 @@ class Datalake:
         return ficha
 
     def fichas(self, numeros: list[str], formato: str = "json") -> Iterator[dict[str, Any]]:
-        """Várias fichas, na ordem pedida, cada uma com o ``estado`` dela."""
+        """Várias fichas, na ordem pedida, cada uma com o ``estado`` dela. ``resumida``: uma tela
+        por processo, com o que se usa no dia a dia."""
         fila = list(dict.fromkeys(numeros))
         while fila:
             r = self._ler("/v1/fichas", numeros=",".join(fila[:POR_CHAMADA]), formato=formato)
             yield from r["itens"]
             fila = r["faltam"] + fila[POR_CHAMADA:]
+
+    def mudadas(
+        self, depois_de: str | None = None, formato: str = "resumida"
+    ) -> Iterator[tuple[list[dict[str, Any]], str | None]]:
+        """A carteira toda na primeira vez e, depois, só o que mudou ou entrou nela.
+
+        Cada volta traz as fichas de uma página e o cursor novo: grave as fichas, guarde o cursor
+        e mande-o em ``depois_de`` na vez seguinte. Parou no meio? Nada se perde."""
+        while True:
+            r = self._ler("/v1/fichas", formato=formato, depois_de=depois_de, limite=100)
+            depois_de = r["proximo"]
+            yield [i["ficha"] for i in r["itens"] if i["estado"] == "ok"], depois_de
+            if not r["mais"]:
+                return
 
     def andamentos(self, numero: str, **filtros: Any) -> Iterator[dict[str, Any]]:
         """Do mais novo para o mais antigo. Filtros: lista, q, desde, ate."""
@@ -152,8 +167,9 @@ class Datalake:
         r = self._chamar("POST", "/v1/solicitacoes:lote", json={"numeros": numeros, "pecas": pecas})
         return dict(r.raise_for_status().json())
 
-    def sincronizar(self, pasta: Path) -> dict[str, int]:
+    def sincronizar(self, pasta: Path, formato: str = "json") -> dict[str, int]:
         """Mantém uma pasta com um JSON por processo da carteira, baixando só o que mudou.
+        ``formato="resumida"``: a ficha que cabe numa tela. Use uma pasta para cada formato.
 
         Compara a lista com o que já foi baixado, em vez de seguir os eventos: assim entra também
         o processo antigo que só agora foi liberado para este token. Interromper é seguro."""
@@ -172,7 +188,7 @@ class Datalake:
         ]
         baixadas = 0
         for i in range(0, len(pendentes), POR_CHAMADA):
-            for item in self.fichas(pendentes[i : i + POR_CHAMADA]):
+            for item in self.fichas(pendentes[i : i + POR_CHAMADA], formato):
                 numero = item["numero"]
                 if item["estado"] != "ok" or numero not in atuais:
                     continue
@@ -220,7 +236,7 @@ def executar(d: Datalake, args: argparse.Namespace) -> Any:
         return {"itens": itens, "proximo": proximo}
     if args.comando == "solicitar":
         return d.solicitar([_numero(args.cnj)], args.pecas)
-    return d.sincronizar(Path(args.pasta))
+    return d.sincronizar(Path(args.pasta), "resumida" if args.resumida else "json")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("pecas", nargs="+", help="dados, peticao_inicial, copia_integral")
     p = sub.add_parser("sincronizar", help="Um JSON por processo numa pasta, só o que mudou")
     p.add_argument("pasta")
+    p.add_argument("--resumida", action="store_true", help="a ficha que cabe numa tela")
     args = parser.parse_args(argv)
     try:
         with Datalake(args.url, os.getenv("DATALAKE_TOKEN", "")) as d:

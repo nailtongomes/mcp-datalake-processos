@@ -217,6 +217,7 @@ async def nota_entidade(
         onde = nota["consolidado"].get("tramitacao")
         nota["pelo_numero"] = tramitacao.pelo_numero(bib, entidade, onde)
         nota["resultado"] = trajeto.em_palavras(nota["consolidado"])
+        nota["ganhou"] = trajeto.quem_ganhou(nota["consolidado"])
         publicacoes = nota["consolidado"].get("listas", {}).get("publicacoes", [])
         nota["intimacoes"] = prazos.intimacoes(publicacoes, guardar=10)
         nota["audiencias"] = audiencias.montar(
@@ -295,6 +296,7 @@ async def listar_entidades(
             "fase": trajeto.valor(inds, "fase"),
             "situacao": trajeto.valor(inds, "situacao"),
             "resultado": trajeto.em_palavras(res),
+            "vencedor": trajeto.valor(inds, trajeto.VENCEDOR),
             "tramitacao": em_palavras(t) if (t := res.get("tramitacao")) else None,
             "inicial": res.get("inicial"),
         }

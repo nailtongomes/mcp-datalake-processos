@@ -894,7 +894,67 @@
       "mantida",
       "reformada",
       "reformada em parte"
-    ]
+    ],
+    "vencedor": {
+      "recurso": "recurso_julgado",
+      "sentenca": {
+        "procedente": "parte autora",
+        "procedente em parte": "em parte",
+        "improcedente": "parte ré",
+        "extinto sem mérito": "sem vencedor",
+        "acordo": "acordo"
+      },
+      "lados": {
+        "ativo": "parte autora",
+        "passivo": "parte ré"
+      },
+      "ninguem": "sem vencedor",
+      "a_conferir": "a conferir",
+      "quem_recorreu": {
+        "parte autora": "(?:recurso|apelo|apelacao|irresignacao) (?:inominado |principal |adesivo |interpost[oa] )?(?:d[aoe]s?|pel[oa]s?) (?:parte )?(?:autor(?:a|es|as)?|requerentes?|reclamantes?|demandantes?|promoventes?|exequentes?)\\b",
+        "parte ré": "(?:recurso|apelo|apelacao|irresignacao) (?:inominado |principal |adesivo |interpost[oa] )?(?:d[aoe]s?|pel[oa]s?) (?:parte )?(?:reus?|res?|requerid[oa]s?|reclamad[oa]s?|demandad[oa]s?|promovid[oa]s?|executad[oa]s?)\\b"
+      },
+      "papel_de_recurso": "^(?:apela|recorr|agrava|embarga)",
+      "anula": "anulada",
+      "recursos": {
+        "reformada": {
+          "parte ré": {
+            "": "parte autora",
+            "parte autora": "parte autora",
+            "parte ré": "parte ré"
+          },
+          "parte autora": {
+            "parte autora": "parte autora",
+            "parte ré": "parte ré"
+          },
+          "em parte": {
+            "parte autora": "parte autora",
+            "parte ré": "parte ré"
+          },
+          "a conferir": {
+            "parte autora": "parte autora",
+            "parte ré": "parte ré"
+          }
+        },
+        "reformada em parte": {
+          "parte ré": {
+            "": "em parte",
+            "parte autora": "em parte",
+            "parte ré": "parte ré"
+          },
+          "parte autora": {
+            "parte autora": "parte autora",
+            "parte ré": "em parte"
+          },
+          "em parte": {
+            "": "em parte",
+            "parte autora": "em parte",
+            "parte ré": "em parte"
+          }
+        }
+      },
+      "nao_cobra": "parte ré"
+    }
   },
   "fase": {
     "indicador": "fase",
@@ -1190,10 +1250,18 @@
     },
     "sentenca_revista": {
       "anulada": "o tribunal derrubou a sentença",
-      "reformada": "o tribunal mudou a sentença: leia o acórdão para saber quem ganhou",
+      "reformada": "o tribunal mudou a sentença: quem ganhou está em vencedor",
       "reformada em parte": "o tribunal mudou parte da sentença: leia o acórdão",
       "mantida": "o tribunal deixou a sentença como estava",
       "completada por embargos": "a sentença foi corrigida ou completada pelo próprio juiz"
+    },
+    "vencedor": {
+      "parte autora": "ganhou quem entrou com a ação",
+      "parte ré": "ganhou quem foi processado",
+      "em parte": "cada lado ganhou uma parte",
+      "acordo": "as partes se acertaram: ninguém venceu o outro",
+      "sem vencedor": "acabou sem dizer quem tem razão, ou a sentença foi anulada e virá outra",
+      "a conferir": "o que chegou não diz a favor de quem: leia a decisão"
     }
   },
   "pedidos": {

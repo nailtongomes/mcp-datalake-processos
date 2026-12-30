@@ -90,7 +90,13 @@ FASES = (
 )
 SITUACOES = ("Em andamento", "Suspenso", "Arquivado")
 DESFECHOS = ("procedente", "procedente em parte", "improcedente", "extinto sem mérito", "acordo")
-_LISTAS = {"fase": FASES, "situacao": SITUACOES, "desfecho": DESFECHOS}
+VENCEDORES = ("parte autora", "parte ré", "em parte", "acordo", "sem vencedor", "a conferir")
+_LISTAS = {
+    "fase": FASES,
+    "situacao": SITUACOES,
+    "desfecho": DESFECHOS,
+    "vencedor": VENCEDORES,
+}
 
 
 _DATAS = ("novidades_desde", "alterado_desde", "distribuido_desde", "distribuido_ate")
@@ -124,6 +130,7 @@ class Filtro:
     fase: str | None = None  # Conhecimento, Recursal... (D-330)
     situacao: str | None = None  # Em andamento, Suspenso ou Arquivado (D-330)
     desfecho: str | None = None  # procedente, acordo... (D-331)
+    vencedor: str | None = None  # parte autora, parte ré... (D-334)
     distribuido_desde: str | None = None  # AAAA-MM-DD
     distribuido_ate: str | None = None
     valor_min: float | None = None  # valor da causa
@@ -571,7 +578,7 @@ class Colunas:
         self.indicadores = [
             *(e.indicador for e in (bib.fase, bib.situacao) if e),
             *dict.fromkeys(r.indicador for r in regras),
-            *([trajeto.REVISTA] if bib.julgamentos else []),
+            *((trajeto.REVISTA, trajeto.VENCEDOR) if bib.julgamentos else ()),
         ]
         self.booleanos = {
             nome

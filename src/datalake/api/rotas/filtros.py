@@ -49,6 +49,9 @@ def _filtro_query(
     fase: str | None = Query(None, max_length=40, description=" | ".join(analises.FASES)),
     situacao: str | None = Query(None, max_length=40, description=" | ".join(analises.SITUACOES)),
     desfecho: str | None = Query(None, max_length=40, description=" | ".join(analises.DESFECHOS)),
+    vencedor: str | None = Query(
+        None, max_length=40, description="quem ganhou: " + " | ".join(analises.VENCEDORES)
+    ),
     distribuido_desde: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
     distribuido_ate: str | None = Query(None, max_length=25, description="AAAA-MM-DD"),
     valor_min: Valor | None = Query(None, description="valor da causa a partir de"),
@@ -91,6 +94,7 @@ def _filtro_query(
         fase=fase,
         situacao=situacao,
         desfecho=desfecho,
+        vencedor=vencedor,
         distribuido_desde=distribuido_desde,
         distribuido_ate=distribuido_ate,
         valor_min=valor_min,

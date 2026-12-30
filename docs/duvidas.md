@@ -72,8 +72,8 @@ fonte que o mostre ali, a ficha diz “provável”: confira.
 **O que quer dizer “Recursal, suspenso”?** O primeiro é a **fase**: até onde o processo andou. O segundo é a **situação**: se anda, está parado ou foi arquivado. O
 arquivado mantém a fase em que parou. O **Caminho**, na ficha, traz a data de cada mudança.
 
-**O resultado manda ler o acórdão. Por quê?** O andamento diz que o recurso foi provido, e não quem ganhou. A ficha não adivinha: mostra o que a sentença disse
-e que o tribunal a mudou.
+**“Quem ganhou” diz “a conferir” ou “deduzido”. Por quê?** O andamento diz que o recurso foi provido, mas nem sempre de quem era. Se o pedido tinha sido
+negado, só o autor tinha por que recorrer, e a ficha **deduz**. Se os dois podiam, ela não chuta: leia a decisão.
 
 **Falta um tipo na lista, como um desfecho que ninguém previu.** Peça à sua IA uma regra com o valor novo e a definição dele. Você aprova os dois juntos.
 

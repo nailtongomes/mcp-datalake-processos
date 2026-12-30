@@ -75,6 +75,8 @@ def _situacao(movimentos: list[dict[str, Any]], agora: float, c: dict[str, Any])
     linhas = [f"Fase: {fase} (lida dos andamentos)."] if fase else []
     if resultado := trajeto.em_palavras(c):
         linhas.append(f"Resultado: {resultado}.")
+    if ganhou := trajeto.quem_ganhou(c):
+        linhas.append(f"Quem ganhou: {trajeto.ganhou_em_linha(ganhou)}.")
     if aviso := aviso_da_classe(c):
         linhas.append(aviso)
     com_data = sorted(movimentos, key=lambda m: str(m.get("data_hora") or ""))

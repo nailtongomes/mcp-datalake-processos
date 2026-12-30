@@ -65,6 +65,8 @@ def ficha_simples(nota: dict[str, Any]) -> dict[str, Any]:
         "inicial": nota.get("inicial"),
         # O resultado de hoje em palavras, e de onde ele veio (D-331).
         "resultado": trajeto.em_palavras(c),
+        # Autor, réu ou em parte, com o porquê e a certeza (D-334).
+        "ganhou": trajeto.quem_ganhou(c),
         "julgamentos": c.get("julgamentos", []),
         # Cada fase por que passou, com a data; reabertura também (D-330).
         "caminho": c.get("caminho", []),

@@ -107,6 +107,22 @@ def test_sincronizar_baixa_so_o_que_mudou(cliente: Cliente, tmp_path: Path) -> N
     assert (pasta / f"{OUTRO}.json").exists() and not list(pasta.glob("*.parcial"))
 
 
+def test_sincronizar_a_resumida_e_seguir_so_o_que_mudou(cliente: Cliente, tmp_path: Path) -> None:
+    _base(cliente)
+    d = _cliente(cliente)
+    assert d.sincronizar(tmp_path, "resumida")["baixadas"] == 1
+    gravada = json.loads((tmp_path / f"{CNJ}.json").read_text("utf-8"))
+    assert gravada["numero"] == CNJ and "historico" in gravada
+
+    ((primeira, cursor),) = d.mudadas()
+    assert primeira == [gravada]
+    assert list(d.mudadas(cursor)) == [([], cursor)]
+    cliente.enviar(CAPA, HTML.replace("MARIA DE TESTE", "JOANA DE TESTE"))
+    cliente.processar()
+    ((mudou, novo),) = d.mudadas(cursor)
+    assert "JOANA" in json.dumps(mudou) and novo != cursor
+
+
 def test_espera_quando_o_servico_pede(monkeypatch: pytest.MonkeyPatch) -> None:
     pausas: list[float] = []
     monkeypatch.setattr(consumir.time, "sleep", pausas.append)

@@ -312,6 +312,7 @@ class FiltroIn(BaseModel):
     fase: str | None = Field(default=None, max_length=40)
     situacao: str | None = Field(default=None, max_length=40)
     desfecho: str | None = Field(default=None, max_length=40)
+    vencedor: str | None = Field(default=None, max_length=40)
     distribuido_desde: str | None = Field(default=None, max_length=25)
     distribuido_ate: str | None = Field(default=None, max_length=25)
     valor_min: Valor | None = None
