@@ -198,6 +198,27 @@ def enganar_e_desfazer(pagina: Any, aba: Any, ditas: list[str]) -> None:
     desfazer()
 
 
+def sentar_o_fiscal(pagina: Any, aba: Any) -> None:
+    """Cria o acesso do fiscal, escreve no caderno dele e volta, para e religa a esteira (D-324)."""
+    aba("agentes")
+    pagina.click('.tipos [data-tipo="fiscal"]')
+    pagina.fill("#agNome", "fiscal")
+    pagina.click("#agSalvar")
+    pagina.wait_for_selector("#agTexto")
+    assert "fiscal" in pagina.input_value("#agTexto")
+    pagina.click("[data-caderno]")
+    for texto in ("Olhei o TJRN.", "Olhei o TJRJ."):
+        pagina.fill("#cadTexto", texto)
+        pagina.click("#cadSalvar")
+        pagina.wait_for_selector(f'#cadTexto:text-is("{texto}")')
+    pagina.click("#detalhe summary")
+    pagina.click("#detalhe [data-versao]")
+    pagina.wait_for_selector('#cadTexto:text-is("Olhei o TJRN.")')
+    pagina.click('[data-esteira="parar"]')
+    pagina.click('[data-esteira="ligar"]')
+    pagina.wait_for_selector('[data-esteira="parar"]')
+
+
 def descartar_e_tirar(pagina: Any, aba: Any, ditas: list[str]) -> None:
     """A pendência que veio errada sai em Hoje e volta pela Auditoria; o arquivo errado sai da
     ficha depois de a tela dizer o que vai junto (D-275, D-276)."""
@@ -358,6 +379,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         filtrar_pela_inicial(pagina)
         enganar_e_desfazer(pagina, aba, ditas)
         descartar_e_tirar(pagina, aba, ditas)
+        sentar_o_fiscal(pagina, aba)
+        foto("17-fiscal")
         aprender(pagina, aba)
         foto("16-como-fazer")
         cair_e_voltar(pagina)

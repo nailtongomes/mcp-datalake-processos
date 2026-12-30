@@ -25,6 +25,7 @@ from .db import Database, inserir
 from .envios import apagar, soltar
 from .erros import Conflito, NaoEncontrado
 from .executor import Executor
+from .fiscal import CRITERIOS
 from .reanalise import reanalisar
 from .schema import (
     acessos,
@@ -32,6 +33,7 @@ from .schema import (
     anotacoes,
     auditoria,
     brutos,
+    conferencias,
     contatos,
     controles,
     correcoes,
@@ -56,6 +58,7 @@ _LENDO = (estados.RECEBIDO, estados.CLASSIFICANDO)
 _DELE = (
     *(etiquetas, etiquetas_retiradas, anotacoes, resolucoes, contatos, pedidos, respostas),
     *(sinais, acompanhamentos, controles, releituras, ligacoes_decididas, leituras, correcoes),
+    conferencias,
 )
 
 
@@ -155,7 +158,8 @@ async def retirar(
         for tabela in _DELE:
             await conn.execute(delete(tabela).where(tabela.c.entidade == nome))
         await conn.execute(delete(solicitacoes).where(solicitacoes.c.numero == nome))
-        await conn.execute(delete(tarefas).where(tarefas.c.chave == f"leitura:{nome}"))
+        dele = [f"leitura:{nome}", *(f"fiscal:{por}:{nome}" for por in CRITERIOS)]
+        await conn.execute(delete(tarefas).where(tarefas.c.chave.in_(dele)))
         await conn.execute(delete(ligacoes_decididas).where(ligacoes_decididas.c.ligado == nome))
         await conn.execute(delete(acessos).where(acessos.c.chave.in_(chaves)))
         await atualizar_entidade(conn, nome, bib)

@@ -16,15 +16,16 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados, pausas
-from .agentes_ia import CAPTURAR, LER, PROPOR
+from .agentes_ia import CAPTURAR, FISCALIZAR, LER, PROPOR
 from .db import inserir
 from .pedidos import ABERTO
 from .schema import brutos, grupos, propostas, solicitacoes, tarefas
 from .schema import pedidos as fila
 
 PEDIDOS, PARSER, FONTE, LEITURA = "pedidos", "parser", "fonte", "leitura"
-PRECISA = {PEDIDOS: CAPTURAR, PARSER: PROPOR, FONTE: PROPOR, LEITURA: LER}
-PRAZO = {PARSER: 2 * 3600, FONTE: 2 * 3600, LEITURA: 3600}
+FISCAL = "fiscal"
+PRECISA = {PEDIDOS: CAPTURAR, PARSER: PROPOR, FONTE: PROPOR, LEITURA: LER, FISCAL: FISCALIZAR}
+PRAZO = {PARSER: 2 * 3600, FONTE: 2 * 3600, LEITURA: 3600, FISCAL: 2 * 3600}
 DEVOLVIDA = 7 * 86_400  # sem decisão do curador, volta a ser oferecida
 
 
@@ -75,6 +76,15 @@ async def devolver(
     return r.rowcount == 1
 
 
+async def concluir(conn: AsyncConnection, chave: str, quem: str, agora: float) -> bool:
+    """Terminou: sai da lista. Só quem está com ela."""
+    t = tarefas.c
+    r = await conn.execute(
+        delete(tarefas).where(t.chave == chave, t.quem == quem, t.devolvida == 0, t.ate > agora)
+    )
+    return r.rowcount == 1
+
+
 async def reabrir(conn: AsyncConnection, chaves: list[str]) -> int:
     r = await conn.execute(
         delete(tarefas).where(tarefas.c.chave.in_(chaves), tarefas.c.devolvida == 1)
@@ -84,7 +94,11 @@ async def reabrir(conn: AsyncConnection, chaves: list[str]) -> int:
 
 async def devolvidas(conn: AsyncConnection, agora: float) -> list[dict[str, Any]]:
     t = tarefas.c
-    q = select(t.chave, t.quem, t.motivo).where(t.devolvida == 1, t.ate > agora)
+    q = select(t.chave, t.quem, t.motivo).where(
+        t.devolvida == 1,
+        t.ate > agora,
+        t.chave.not_like(f"{FISCAL}:%"),  # outro processo serve: não há o que decidir
+    )
     return [dict(r) for r in (await conn.execute(q.order_by(t.criada_em))).mappings()]
 
 

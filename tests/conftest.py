@@ -166,7 +166,16 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     """O banco de antes da 0028, para um teste que finge um mais antigo."""
     for tabela in ("retirados", "trabalhos", "perguntas", "respostas", "entregas"):  # 0036, 0035
         conn.execute(f"DROP TABLE {tabela}")
-    for tabela in ("sais", "correcoes", "guardados", "leituras", "tamanhos"):  # 0041 a 0038
+    # 0043, 0041 a 0038
+    for tabela in (
+        "conferencias",
+        "cadernos",
+        "sais",
+        "correcoes",
+        "guardados",
+        "leituras",
+        "tamanhos",
+    ):
         conn.execute(f"DROP TABLE {tabela}")
     conn.execute("DROP INDEX ix_limpos_bruto")
     conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")  # 0037

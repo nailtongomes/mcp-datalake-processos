@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 DIA = 86_400
 QUEM = "aprovação automática"
+ESTEIRA = "esteira do fiscal"  # entrou porque o prazo venceu sem recusa (D-326)
+SOZINHAS = (QUEM, ESTEIRA)
+TODA_A_ESTEIRA = "*"
 MIN_CAPTURAS = 5  # sem captura guardada para comparar, quem decide é uma pessoa
 PRIMEIRAS = 20  # capturas lidas sem piora encerram a observação
 A_CADA_CAPTURAS = 5  # confere de novo a cada tantas que chegam
@@ -80,7 +83,18 @@ async def ligar(conn: AsyncConnection, nome: str, ligada: bool, quem: str) -> No
 
 async def ligadas(conn: AsyncConnection) -> list[dict[str, Any]]:
     t = aprovacoes_automaticas
-    return [dict(r) for r in (await conn.execute(select(t).order_by(t.c.script))).mappings()]
+    q = select(t).where(t.c.script != TODA_A_ESTEIRA).order_by(t.c.script)
+    return [dict(r) for r in (await conn.execute(q)).mappings()]
+
+
+async def parar_esteira(conn: AsyncConnection, quem: str, motivo: str) -> None:
+    agora = time.time()
+    dados = {"quem": quem[:40], "desde": agora, "parada_em": agora, "parada_por": motivo[:500]}
+    await conn.execute(
+        inserir(conn, aprovacoes_automaticas)
+        .values(script=TODA_A_ESTEIRA, **dados)
+        .on_conflict_do_update(index_elements=["script"], set_=dados)
+    )
 
 
 async def vale_para(conn: AsyncConnection, nome: str) -> bool:
@@ -101,7 +115,7 @@ def _resumo(p: dict[str, Any]) -> dict[str, Any]:
         "versao": p["versao"],
         "anterior": anterior.get("versao"),
         "em": p["decidido_em"],
-        "automatica": p["decidido_por"] == QUEM,
+        "automatica": p["decidido_por"] in SOZINHAS,
         "desfeita": "reversao" in a,
         "situacao": vigia.get("situacao") or OBSERVANDO,
         "capturas": vigia.get("capturas", 0),
@@ -264,11 +278,14 @@ async def _desfazer(servicos: Servicos, pid: int, vigia: dict[str, Any]) -> dict
         await _gravar(servicos, pid, vigia)
         return vigia
     t = aprovacoes_automaticas
+    motivo = f"v{p['versao']}: {vigia['piora']}"[:500]
     async with servicos.db.escrita(fundo=True) as conn:
+        if p["decidido_por"] == ESTEIRA:
+            await parar_esteira(conn, QUEM, f"{p['nome']} {motivo}")
         await conn.execute(
             update(t)
             .where(t.c.script == p["nome"])
-            .values(parada_em=time.time(), parada_por=f"v{p['versao']}: {vigia['piora']}"[:500])
+            .values(parada_em=time.time(), parada_por=motivo)
         )
     return desfeita
 

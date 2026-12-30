@@ -23,14 +23,15 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     @declarar(servidor, "registro", "proxima_tarefa", perfis="curadoria parsers")
     async def proxima_tarefa(
         ctx: Context,
-        tipo: Literal["pedidos", "parser", "fonte", "leitura"] | None = None,
+        tipo: Literal["pedidos", "parser", "fonte", "leitura", "fiscal"] | None = None,
         sistema: str | None = None,
         n: int = 5,
         exceto: list[str] | None = None,
     ) -> str | CallToolResult:
-        """O trabalho mais útil de agora, reservado para você, com tudo junto e o ``como``:
-        ``pedidos``, ``parser`` quebrado, ``fonte`` que piorou ou ``leitura`` de textos. ``n``:
-        pedidos ou processos por vez; ``exceto``: chaves que não quer. ``tarefa`` nula: pare."""
+        """O trabalho mais útil, reservado para você, com tudo e o ``como``:
+        ``pedidos``, ``parser`` quebrado, ``fonte`` que piorou, ``leitura`` de textos ou
+        ``fiscal``, um processo a conferir. ``n``: quantos por vez; ``exceto``: chaves que não quer.
+        ``tarefa`` nula: pare."""
         return await postar(
             ctx, "/v1/tarefas:proxima", tipo=tipo, sistema=sistema, n=n, exceto=exceto
         )
@@ -47,16 +48,20 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             "fora_do_ar",
             "login_vencido",
             "devolvido",
+            "certo",
+            "defeito",
         ]
         | None = None,
         chave: str | None = None,
         motivo: str | None = None,
         reabrir: list[str] | None = None,
+        caderno: str | None = None,
     ) -> str | CallToolResult:
-        """O que não deu para fazer. Pedidos: ``ids`` e ``resultado``: nao_encontrado tenta outro
-        sistema; sem_acesso (segredo de justiça) e inexistente encerram e avisam o cliente; erro
-        repete; fora_do_ar e login_vencido param a fonte. O resto: ``chave`` e ``motivo``.
-        ``reabrir``: pausa:<sistema> que voltou ou, só curador, tarefa devolvida."""
+        """O que não deu. Pedidos: ``ids`` e ``resultado``: nao_encontrado tenta outro sistema;
+        sem_acesso (segredo) e inexistente encerram; erro repete; fora_do_ar e login_vencido
+        param a fonte. O resto: ``chave`` e ``motivo``.
+        ``reabrir``: pausa:<sistema> que voltou ou, só curador, tarefa devolvida. Fiscal:
+        ``chave``, certo ou defeito, ``motivo``; e o ``caderno`` inteiro."""
         return await postar(
             ctx,
             "/v1/tarefas:devolver",
@@ -65,6 +70,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             chave=chave,
             motivo=motivo,
             reabrir=reabrir,
+            caderno=caderno,
         )
 
     @declarar(

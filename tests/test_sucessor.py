@@ -443,6 +443,7 @@ ROTAS = {
         DELETE /v1/entidades/{entidade}/resolucoes/{campo}  POST /v1/sinais/{sinal_id}/resolver
         POST /v1/propostas/{proposta_id}/aprovar  POST /v1/propostas/{proposta_id}/reverter
         POST /v1/propostas/{proposta_id}/recusar  PUT /v1/trocas/automaticas/{script}
+        PUT /v1/esteira  PUT /v1/compartilhamentos/{codigo}/caderno
         POST /v1/indicadores/propostas/{codigo}/decidir
         POST /v1/indicadores/regras/{indicador}/voltar-ao-pacote
         POST /v1/biblioteca/locais/{nome}/arquivar  POST /v1/referencias/{id}/arquivar

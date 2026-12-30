@@ -167,6 +167,10 @@ def do_pacote(bib: Biblioteca, indicador: str) -> dict[str, Any] | None:
     return {"regras": regras, **({"escolha": escolha} if escolha else {})}
 
 
+def existe(bib: Biblioteca, indicador: str) -> bool:
+    return indicador in bib.trocas or do_pacote(bib, indicador) is not None
+
+
 def _sha(definicao: dict[str, Any] | None) -> str:
     return hashlib.sha256(json.dumps(definicao, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -528,6 +532,12 @@ async def _marcar(conn: AsyncConnection, codigo: int, estado: str, quem: str) ->
 async def pendentes(conn: AsyncConnection) -> list[dict[str, Any]]:
     t = regras_indicadores.c
     linhas = await conn.execute(
-        select(t.id, t.indicador, t.versao).where(t.estado == RASCUNHO).order_by(t.id)
+        select(t.id, t.indicador, t.versao)
+        .where(
+            t.estado == RASCUNHO,
+            # A que tem prazo aparece à parte, com a contagem (D-326).
+            func.json_extract(t.avaliacao, "$.esteira.entra_em").is_(None),
+        )
+        .order_by(t.id)
     )
     return [dict(r) for r in linhas.mappings()]

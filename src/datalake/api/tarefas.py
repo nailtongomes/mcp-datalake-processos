@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 from typing import Annotated, Any, Literal
 
@@ -9,11 +10,11 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from .. import agentes_ia, atendimento, pausas, pedidos, radar, tarefas
-from ..agentes_ia import CAPTURAR
+from .. import agentes_ia, atendimento, fiscal, pausas, pedidos, radar, tarefas
+from ..agentes_ia import CAPTURAR, CONFERIDOS, FISCALIZAR
 from ..pipeline import NaoEncontrado
 from ..schema import limpos
-from ..tarefas import FONTE, LEITURA, PARSER, PEDIDOS, PRECISA, Candidata
+from ..tarefas import FISCAL, FONTE, LEITURA, PARSER, PEDIDOS, PRECISA, Candidata
 from .auth import Identidade, exigir
 from .entradas import _SISTEMA
 from .rotas.apoio import Contexto, auditar
@@ -45,12 +46,29 @@ COMO = {
         "Responda as perguntas pelos trechos, copiando a frase que sustenta cada valor.",
         "Devolva com classificar_processos e aplicar=true. Nada a dizer: sem_achados=true.",
     ],
+    FISCAL: [
+        "Leia o caderno. Depois compare campo a campo: o que o original diz, o que o parser leu "
+        "e o que ficou na ficha. Desconfie também do que falta. O original veio cortado? Leia o "
+        "resto com inspecionar_captura(entidade, bruto_id, sanitizar=false). Nada errado? Vá ao "
+        "último passo.",
+        "Achou um defeito que não está em ja_anotados: procure o mesmo na base inteira, com "
+        "contar_processos, buscar_processos, o_que_falta ou o teste de regra, até ter um número.",
+        "Anote com reportar_problema: o processo, o que esperava, o que veio, onde está no "
+        "original, e em quantos processos o mesmo defeito aparece.",
+        "Dá para corrigir em parser ou regra? consultar_script e testar_script, ou "
+        "propor_regra_de_indicador; depois propor_script ou gravar=true. Só acrescenta: entra "
+        "sozinha em 3 dias, se o dono não recusar. Muda um valor: espera o dono. É do código do "
+        "serviço: o problema anotado basta.",
+        "Encerre com devolver_tarefa: chave, resultado (certo ou defeito) e, em motivo, o que "
+        "conferiu. No último do dia, reescreva o caderno: o que já olhou e descartou, e o que "
+        "olhar amanhã.",
+    ],
 }
 
 
 class ProximaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tipo: Literal["pedidos", "parser", "fonte", "leitura"] | None = None
+    tipo: Literal["pedidos", "parser", "fonte", "leitura", "fiscal"] | None = None
     sistema: str | None = Field(
         default=None, pattern=_SISTEMA, description="só pedidos deste sistema"
     )
@@ -74,15 +92,24 @@ class DevolverIn(BaseModel):
             "fora_do_ar",
             "login_vencido",
             "devolvido",
+            "certo",
+            "defeito",
         ]
         | None
-    ) = None
-    chave: Chave | None = Field(default=None, description="tarefa de parser, fonte ou leitura")
+    ) = Field(default=None, description="dos ``ids``; certo e defeito, da ``chave`` do fiscal")
+    chave: Chave | None = Field(
+        default=None, description="tarefa de parser, fonte, leitura ou fiscal"
+    )
     motivo: str | None = Field(default=None, max_length=1000)
     reabrir: list[Chave] = Field(
         default_factory=list,
         max_length=100,
         description="volta a oferecer: tarefa devolvida ou pausa:<sistema> que já funciona",
+    )
+    caderno: str | None = Field(
+        default=None,
+        max_length=fiscal.CADERNO_MAX,
+        description="do fiscal: o caderno inteiro, reescrito; as versões anteriores ficam",
     )
 
 
@@ -100,6 +127,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             for t, permissao in PRECISA.items()
             if ident.pode(permissao) and (corpo.tipo in (None, t))
         }
+        # Sempre há o que conferir: o token da equipe só recebe se pedir, ou a fila nunca acabaria.
+        if corpo.tipo is None and not ident.agente:
+            quer.discard(FISCAL)
         if corpo.sistema:
             quer &= {PEDIDOS}
         com, sem = await tarefas.de_pedidos(conn, atende, agora) if PEDIDOS in quer else ([], [])
@@ -112,6 +142,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         todas = [*com, *de_codigo, *sem]
         if LEITURA in quer:
             todas.append(Candidata(LEITURA, "leitura", "textos que uma IA pode ler"))
+        if FISCAL in quer:
+            todas += await do_fiscal(conn, ident, atende, fora.union(corpo.exceto), minhas)
         return [
             t
             for t in todas
@@ -119,6 +151,25 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             and t.chave not in corpo.exceto
             and (not corpo.sistema or t.dados.get("sistema") == corpo.sistema)
         ]
+
+    async def do_fiscal(
+        conn: Any, ident: Identidade, atende: Any, fora: set[str], minhas: set[str]
+    ) -> list[Candidata]:
+        """O processo que ele já tem na mão ou, dentro da meta do dia, mais um."""
+        chave = next((k for k in sorted(minhas - fora) if k.startswith(f"{FISCAL}:")), None)
+        if chave is None:
+            a = ident.agente
+            if a and await agentes_ia.restam(conn, a, CONFERIDOS) == 0:
+                return []
+            vez = await agentes_ia.gasto(conn, a, True) if a else random.randrange(3)  # noqa: S311
+            achado = await fiscal.escolher(
+                conn, vez, atende, {k.rpartition(":")[2] for k in fora if k.startswith(FISCAL)}
+            )
+            if achado is None:
+                return []
+            chave = ":".join((FISCAL, *achado))
+        _, por, numero = chave.split(":", 2)
+        return [Candidata(FISCAL, chave, fiscal.POR_QUE[por], {"numero": numero})]
 
     async def pacote(t: Candidata, corpo: ProximaIn, ident: Identidade) -> dict[str, Any] | None:
         """Pega a tarefa e junta tudo o que ela pede. ``None``: alguém chegou antes."""
@@ -140,12 +191,30 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         else:
             chaves = [t.chave]
         async with servicos.db.escrita() as conn:
-            fora, _ = await tarefas.ocupadas(conn, ident.quem, agora)
+            fora, minhas = await tarefas.ocupadas(conn, ident.quem, agora)
             if fora.intersection(chaves):
                 return None
+            if t.tipo == FISCAL and ident.agente and t.chave not in minhas:
+                await agentes_ia.gastar(conn, ident.agente, CONFERIDOS)
             ate = await tarefas.pegar(conn, chaves, t.tipo, ident.quem, agora)
         if t.tipo == LEITURA:
             return {"por": por, "processos": r["itens"], "ate": ate}
+        if t.tipo == FISCAL:
+            numero = t.dados["numero"]
+            async with servicos.db.leitura() as conn:
+                try:
+                    junto = await fiscal.pacote(conn, servicos.biblioteca, numero)
+                except NaoEncontrado:  # o original saiu da base neste instante
+                    return None
+                caderno = await fiscal.caderno(conn, ident.quem)
+                anotados = await fiscal.ja_anotados(conn)
+            return {
+                "numero": numero,
+                "ate": ate,
+                "caderno": caderno or "vazio: é o seu primeiro dia",
+                "ja_anotados": anotados,
+                **junto,
+            }
         if t.tipo == PARSER:
             try:
                 dados = await c.preparar_reparo(t.dados["grupo_id"], 0, ident)
@@ -172,7 +241,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """O trabalho mais útil de agora, só para quem chamou, com tudo o que ele pede junto.
 
         Pedidos de clientes vêm primeiro; depois parser quebrado, fonte que piorou, os outros
-        pedidos e textos para ler. Só vem o que o acesso permite. ``tarefa`` vazia: nada a fazer
+        pedidos e textos para ler. ``fiscal``: um processo para comparar com o original (D-324),
+        até a meta do dia. Só vem o que o acesso permite. ``tarefa`` vazia: nada a fazer
         agora; ``pausas`` diz que fontes estão paradas e até quando."""
         if corpo.tipo and not ident.pode(PRECISA[corpo.tipo]):
             raise HTTPException(403, f"este acesso não faz tarefas de {corpo.tipo}")
@@ -209,6 +279,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 **dados,
             }
             break
+        if saida["tarefa"] is None and ident.agente and ident.pode(FISCALIZAR):
+            saida["aviso"] = "a meta de hoje está feita, ou não há mais processo a conferir"
         if ident.agente:
             paradas = [p for p in paradas if ident.agente.atende(p["sistema"])]
         if paradas:
@@ -222,13 +294,20 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         ``nao_encontrado`` passa ao próximo sistema; ``sem_acesso`` (segredo de justiça) e
         ``inexistente`` encerram e avisam o cliente; ``erro`` tenta de novo; ``fora_do_ar`` para a
         fonte e tenta mais tarde; ``login_vencido`` para a fonte até alguém renovar; ``devolvido``
-        só devolve. Parser, fonte ou leitura: ``chave`` e ``motivo``; o curador vê e decide."""
-        if bool(corpo.ids) != bool(corpo.resultado):
+        só devolve. Parser, fonte ou leitura: ``chave`` e ``motivo``; o curador vê e decide.
+        Fiscal: ``chave``, ``resultado`` certo ou defeito e, em ``motivo``, o que conferiu;
+        ``caderno`` vai junto ou sozinho."""
+        conferido = corpo.resultado if corpo.resultado in (fiscal.CERTO, fiscal.DEFEITO) else None
+        if conferido and (corpo.ids or not (corpo.chave or "").startswith(f"{FISCAL}:")):
+            raise ValueError("certo e defeito são da tarefa de fiscal: mande a chave dela")
+        if not conferido and bool(corpo.ids) != bool(corpo.resultado):
             raise ValueError("pedidos precisam dos ids e do resultado")
         if corpo.chave and not (corpo.motivo or "").strip():
             raise ValueError("diga o motivo: é o que o curador vai ler")
-        if not (corpo.ids or corpo.chave or corpo.reabrir):
-            raise ValueError("informe ids, chave ou reabrir")
+        if not (corpo.ids or corpo.chave or corpo.reabrir or corpo.caderno is not None):
+            raise ValueError("informe ids, chave, caderno ou reabrir")
+        if corpo.caderno is not None and not (ident.agente and ident.pode(FISCALIZAR)):
+            raise HTTPException(403, "só o assento de fiscal tem caderno")
         if corpo.ids and not ident.pode(CAPTURAR):
             raise HTTPException(403, "este acesso não atende pedidos")
         fontes = [k.removeprefix(PAUSA) for k in corpo.reabrir if k.startswith(PAUSA)]
@@ -260,12 +339,26 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                     except (LookupError, pedidos.EstadoInvalido) as exc:
                         r = {"id": codigo, "recusado": str(exc)}
                     saida["pedidos"].append(r)
-            if corpo.chave and not await tarefas.devolver(
-                conn, corpo.chave, ident.quem, corpo.motivo or ""
-            ):
-                raise HTTPException(409, "esta tarefa não está com você: o prazo venceu")
             if corpo.chave:
-                saida["devolvida"] = corpo.chave
+                feita = (
+                    await tarefas.concluir(conn, corpo.chave, ident.quem, time.time())
+                    if conferido
+                    else await tarefas.devolver(conn, corpo.chave, ident.quem, corpo.motivo or "")
+                )
+                if not feita:
+                    raise HTTPException(409, "esta tarefa não está com você: o prazo venceu")
+                saida["conferida" if conferido else "devolvida"] = corpo.chave
+            if conferido:
+                _, por, numero = (corpo.chave or "").split(":", 2)
+                await fiscal.anotar(
+                    conn, ident.quem, numero, por, conferido, (corpo.motivo or "").strip()
+                )
+                if ident.agente:
+                    restam = await agentes_ia.restam(conn, ident.agente, CONFERIDOS)
+                    saida["faltam_hoje"] = restam
+            if corpo.caderno is not None:
+                await fiscal.escrever(conn, ident.quem, corpo.caderno, ident.quem)
+                saida["caderno"] = "guardado"
             if corpo.reabrir:
                 n = await pausas.retomar(conn, fontes) if fontes else 0
                 saida["reabertas"] = n + (await tarefas.reabrir(conn, outras) if outras else 0)

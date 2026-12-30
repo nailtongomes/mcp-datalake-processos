@@ -226,7 +226,7 @@ const FORMULARIOS = ["visoes", "agentes", "formato", "webhook", "saude", "manute
 const trocarConjuntos = () => { if (eu.papel !== "leitor" && painel) desenharConjuntos(daArea(areaAtual), painel); };
 let areaAtual = "hoje";
 
-function trocar(nome) {
+function trocar(nome, item) { // item: o que a tela abre já escolhido
   painel = nome; erro(); trocando++;
   document.body.classList.toggle("formulario", FORMULARIOS.includes(nome));
   atual = null; // sem isto, um botão da tela nova reabriria a ficha da tela anterior por cima
@@ -251,5 +251,5 @@ function trocar(nome) {
   $("segredo")?.replaceChildren(); $("painelOp").onclick = null;
   $("detalhe").innerHTML = "";
   if (nome === "base") buscar(true).finally(() => trocando--); else if (nome === "pendencias") pendencias().finally(() => trocando--);
-  else { op('<p class="apagado">Carregando…</p>'); OPERACAO[nome]().catch(erro).finally(() => trocando--); }
+  else { op('<p class="apagado">Carregando…</p>'); OPERACAO[nome](item).catch(erro).finally(() => trocando--); }
 }

@@ -10,7 +10,8 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 
-from ... import agentes_ia, propostas, radar, reparo, sinais, trocas
+from ... import agentes_ia, esteira, propostas, radar, reparo, sinais, trocas
+from ...agentes_ia import FISCALIZAR
 from ...isolamento import AvaliacaoInterrompida, Isolado
 from ...pipeline import Conflito, NaoEncontrado
 from ...schema import referencias as tabela_referencias
@@ -285,7 +286,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.post("/v1/propostas", status_code=201, tags=["biblioteca"])
     async def propor(corpo: PropostaIn, ident: Identidade = ia) -> dict[str, Any]:
         """Script novo ou corrigido. É avaliado na hora (fixtures, pendências, backtest) sem
-        mudar nada; vale depois que o curador aprova. Se ele ligou a aprovação automática deste
+        mudar nada; vale depois que o curador aprova. A do fiscal que só acrescenta ganha um prazo
+        e entra sozinha se ninguém recusar (D-326). Se ele ligou a aprovação automática deste
         parser e a correção só acrescenta (D-182), vale na hora: ``estado`` vem ``aprovada``. Se
         não couber, ``precisa_do_curador`` diz por quê."""
         script = propostas.ler(corpo.codigo, corpo.nome, servicos.biblioteca)
@@ -305,7 +307,13 @@ def registrar(app: FastAPI, c: Contexto) -> None:
             sinal_id=corpo.sinal_id,
             de_fora=corpo.model_dump(include={"motivo", "comparacao"}, exclude_none=True),
         )
-        return r | await _talvez_aprovar(r["id"], script.nome, r)
+        feito = await _talvez_aprovar(r["id"], script.nome, r)
+        if ident.agente and ident.pode(FISCALIZAR):
+            marca = esteira.marca(trocas.por_que_nao(r, script.nome in servicos.biblioteca.scripts))
+            async with servicos.db.escrita() as conn:
+                await esteira.anotar(conn, esteira.PARSER, r["id"], marca)
+            feito |= marca if feito.get("estado") != propostas.APROVADA else {}
+        return r | feito
 
     async def _talvez_aprovar(pid: int, nome: str, avaliacao: dict[str, Any]) -> dict[str, Any]:
         """Aprovação automática (D-182): mesma reavaliação da aprovação do curador, e só passa o
@@ -356,6 +364,12 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     ) -> dict[str, Any]:
         """Grava no pacote local e recarrega a biblioteca: vale já, sem build nem deploy."""
         return await _aprovar(proposta_id, corpo or DecisaoIn(), ident.impressao)
+
+    async def aprovar_segura(proposta_id: int, quem: str) -> dict[str, Any]:
+        """A da esteira: a mesma reavaliação, e só passa o que continua só acrescentando."""
+        return await _aprovar(proposta_id, DecisaoIn(), quem, so_segura=True)
+
+    c.aprovar_segura = aprovar_segura
 
     async def _aprovar(
         proposta_id: int, decisao: DecisaoIn, quem: str, *, so_segura: bool = False
@@ -408,6 +422,16 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "trocas": await trocas.recentes(conn, dias),
                 "automaticas": await trocas.ligadas(conn),
             }
+
+    @app.put("/v1/esteira", tags=["biblioteca"])
+    async def ligar_esteira(corpo: AutomaticaIn, ident: Identidade = publicador) -> dict[str, Any]:
+        """Para ou religa a entrada automática das correções do fiscal (D-326). Religar devolve o
+        prazo inteiro a quem esperava."""
+        async with servicos.db.escrita() as conn:
+            await esteira.ligar(conn, corpo.ligada, ident.impressao)
+            situacao = await esteira.situacao(conn)
+        await auditar(servicos, ident, "esteira", None, {"ligada": corpo.ligada})
+        return situacao
 
     @app.put("/v1/trocas/automaticas/{script}", tags=["biblioteca"])
     async def aprovar_sozinho(

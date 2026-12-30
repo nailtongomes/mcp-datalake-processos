@@ -160,7 +160,8 @@ class Contexto:
         self.recepcao: Any  # o que os softwares mandam: contribuir.py
         self.preparar_reparo: Callable[..., Awaitable[dict[str, Any]]]
         self.pendentes: Callable[..., Awaitable[dict[str, Any]]]
-        self._trava_publicacao = asyncio.Lock()
+        self.aprovar_segura: Callable[[int, str], Awaitable[dict[str, Any]]]
+        self.trava_publicacao = asyncio.Lock()
         self.vaga_avaliacao = asyncio.Lock()  # um script de fora por vez
 
         self.operacao = self.leitura_operacional("ia")
@@ -173,7 +174,7 @@ class Contexto:
         self.todos = Depends(exigir("robo", "leitor", "ia"))
 
         async def publicar(ident: Identidade = self.curador) -> AsyncIterator[Identidade]:
-            async with self._trava_publicacao:
+            async with self.trava_publicacao:
                 yield ident
 
         self.publicador = Depends(publicar)

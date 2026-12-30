@@ -3568,3 +3568,44 @@ Completa D-318. O caso é o [shutup-and-run](https://github.com/nailtongomes/shu
 - Sem argumento, faz o que o ambiente diz: com `DATALAKE_FONTES`, `DATALAKE_PROCESSOS` ou `DATALAKE_ETIQUETA`, é `consultar`.
 - `coletores(nome=…)` traz o corpo do pedido, com o lugar dos segredos em branco. A IA lê o coletor aqui e manda rodar lá.
 - **O Datalake não chama o shutup-and-run nem guarda a chave dele.** Continua sem executar nada (D-121), e uma falha daqui não vira código rodando no servidor de outro serviço.
+
+## O fiscal de qualidade e a esteira (0.61.0)
+
+O dono quer testar se a base melhora sem ele. Das 12 últimas issues sobre dado errado ou faltando, 5 se resolviam só com parser ou regra. Quem achou todas foi ele, lendo ficha.
+
+**D-324. Um assento de fiscal, que qualquer agente ocupa.**
+Completa D-176 e D-178. A permissão é `fiscalizar`; o acesso é o mesmo dos outros agentes.
+
+- `proxima_tarefa(tipo="fiscal")` traz um processo por vez: a ficha, o que cada parser leu e o texto do original. Revezam-se três critérios: **sorteado**, **com conflito** e **com dado faltando**
+  numa captura que já veio.
+- O sorteado é o que mostra defeito que ninguém procura. Só ele serve para estimar quanto da base está errado.
+- São 10 por dia, ou o limite do acesso. Conferir é contado à parte e não gasta o que ele tem para propor. O processo conferido só volta em 90 dias.
+- Uma amostra de 100 acha 9 em 10 vezes o defeito que está em 2% da base, e só 1 em 4 vezes o que está em 0,3%. Por isso ele desconfia por amostra e **mede na base inteira** antes de anotar.
+- Processo em segredo entra, e o original vai sem máscara: comparar pede o dado. É acesso da equipe, dado pelo curador.
+- O token da equipe só recebe essa tarefa se pedir. Sempre há o que conferir, e a fila nunca acabaria.
+- Ficaram de fora: um segundo assento para vigiar o primeiro, conferência às cegas e conversa entre agentes. O serviço não chama o agente; quem o põe para rodar todo dia é o dono (D-152).
+
+**D-325. O caderno é do assento, e não do agente.**
+
+- Texto livre de até 4.000 caracteres: o que ele já olhou e descartou, e o que vai olhar. Vem com a tarefa e é reescrito inteiro no fim do dia.
+- Fica ligado ao nome do acesso. Trocar de IA, ou criar outro acesso com o mesmo nome, continua do mesmo caderno.
+- O curador lê, corrige e volta a uma das dez últimas versões. Não há busca, pastas nem memória por assunto.
+
+**D-326. A correção do fiscal que só acrescenta entra sozinha em três dias.**
+Muda D-182, que continua valendo para os outros agentes, e D-125 para as regras. Vale só para o que o fiscal propõe, e nasce **ligada**: sem fiscal, nada acontece.
+
+- Parser: as mesmas exigências da D-182. Regra: o indicador já existe, a base **toda** foi medida, ninguém perde, ninguém muda e alguém ganha.
+- Aparece em **Hoje** com a data em que entra. Aprovar ou recusar antes encerra a espera. No prazo, tudo é avaliado de novo com a base de agora: o que deixou de ser seguro vira item comum, com o motivo.
+- A que muda um valor já lido, tira dado ou cria parser ou indicador espera o dono, sem prazo. Descartar captura, apagar e dar acesso continuam fora do alcance dele (D-215).
+- O item novo no meio de uma lista também só acrescenta: cada um dos antigos continua, inteiro e na ordem. Antes contava como troca de valor, porque a comparação era pela posição. Vale também para a
+  D-182.
+- A resposta a quem propôs diz o dia e a hora em que entra, ou por que espera o dono. No ensaio, o agente leu "falta o curador decidir" e desistiu de acompanhar.
+- Uma troca por vez, e a seguinte espera a observação da D-183. Se uma piorar, ela volta e **a esteira inteira para** até alguém religar.
+- Um botão para tudo. Religar devolve o prazo inteiro a quem esperava.
+
+**D-327. O fiscal é medido por processo corrigido sem o dono, ao lado do que ele errou.**
+Completa D-216.
+
+- O número: processos que já estavam na base e ganharam dado porque a correção entrou sozinha. À parte, os que tiveram o sim do dono. Troca desfeita sai da conta.
+- Problema que não procede é fechado como **Não procede**, e não como resolvido. É o que mede se dá para confiar no que ele acha.
+- O combinado do teste: duas semanas, um agente. Continua se ele achar três defeitos que o dono não conhecia e se mais da metade do que apontar proceder.

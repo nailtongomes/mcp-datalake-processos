@@ -2,6 +2,45 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.61.0 • O fiscal de qualidade
+
+Decisões: D-324 a D-327.
+
+### Um assento para a sua IA
+
+- **Fiscal de qualidade:** um tipo novo de acesso. A IA que o ocupa recebe 10 processos por dia, entre sorteados, com conflito e com dado faltando, e compara cada um com o original.
+- **Mede antes de falar:** o defeito achado num processo é contado na base inteira, vira correção testada ou problema anotado para a IA de desenvolvimento.
+- **Caderno:** ela guarda o que já olhou. É do assento, e trocar de IA não o perde. Você lê, corrige e volta a uma versão anterior.
+
+### A esteira
+
+- **A correção que só acrescenta entra sozinha em 3 dias,** se você não recusar. Aparece em Hoje com a data. A que muda um valor já lido espera você.
+- **Tudo volta:** a que piorar sai sozinha e para a esteira. Um botão para quando quiser.
+- Só vale para o que o fiscal propõe.
+- **Menos correção parada à toa:** o dado novo no meio de uma lista contava como valor trocado e esperava você. Agora conta como acréscimo, para o fiscal e para a aprovação automática.
+- A proposta barrada por um caso aprovado diz qual é o caso.
+
+### O resultado
+
+- **Processos corrigidos sem você,** por semana, ao lado do que ele apontou e não procedia. Fica no alto de Agentes de IA.
+- Em Problemas, o botão **Não procede**.
+
+### Como começar
+
+Em **Clientes › Acessos › Agentes de IA**, crie o acesso com o tipo **Fiscal de qualidade** e ponha o texto que aparece para rodar uma vez por dia na sua IA. O serviço não a chama.
+
+### Atualização
+
+**Banco:** muda, até a 0043. Entram duas tabelas vazias. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.60.0 • O que o número já diz
 
 Decisões: D-319 a D-323.

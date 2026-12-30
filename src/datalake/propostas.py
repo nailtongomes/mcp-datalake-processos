@@ -338,7 +338,8 @@ async def avaliar(
     ):
         motivos.append("correção sem fixture própria: envie exemplo com saída esperada")
     if quebradas:
-        motivos.append(f"{len(quebradas)} fixture(s) quebrada(s)")
+        quais = ", ".join(c["caso"] for c in quebradas[:3])
+        motivos.append(f"{len(quebradas)} fixture(s) quebrada(s): {quais}")
     if piorou:
         motivos.append(f"piorou {piorou} captura(s) no backtest")
     if teste_exemplos["falhas"]:
@@ -552,7 +553,9 @@ def _decidivel() -> ColumnElement[bool]:
 
 async def a_decidir(conn: AsyncConnection, limite: int) -> tuple[int, list[int]]:
     """Quantas propostas esperam o curador, e as primeiras."""
-    espera = (propostas.c.estado == AVALIADA) & _decidivel()
+    # A que tem prazo aparece à parte, com a contagem (D-326).
+    com_prazo = func.json_extract(propostas.c.avaliacao, "$.esteira.entra_em").is_not(None)
+    espera = (propostas.c.estado == AVALIADA) & _decidivel() & ~com_prazo
     total = await conn.scalar(select(func.count()).select_from(propostas).where(espera))
     ids = select(propostas.c.id).where(espera).order_by(propostas.c.id).limit(limite)
     return total or 0, list((await conn.execute(ids)).scalars())

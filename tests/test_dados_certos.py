@@ -87,7 +87,7 @@ def test_a_base_que_ja_existe_ganha_a_data_certa(cliente: Cliente) -> None:
         capa, andamentos = (i for (i,) in conn.execute("SELECT id FROM brutos ORDER BY id"))
         conn.executescript(
             "DROP TABLE sais; DROP TABLE correcoes; DROP TABLE guardados; DROP TABLE leituras;"
-            "DROP TABLE tamanhos"
+            "DROP TABLE tamanhos; DROP TABLE conferencias; DROP TABLE cadernos"
         )
         for indice in ("ix_limpos_bruto", "ix_entidades_uf", "ix_entidades_so_numero"):
             conn.execute(f"DROP INDEX {indice}")

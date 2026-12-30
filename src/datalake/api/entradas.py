@@ -707,5 +707,8 @@ class AndamentoSinalIn(BaseModel):
 
 
 class ResolucaoSinalIn(BaseModel):
+    procede: bool = Field(
+        True, description="false: o relato estava errado. É assim que se mede o fiscal (D-327)"
+    )
     resposta_cliente: str | None = Field(None, min_length=3, max_length=2000)
     resolucao: str = Field(min_length=3, max_length=2000)
