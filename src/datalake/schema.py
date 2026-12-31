@@ -653,6 +653,7 @@ vigias = Table(
     Column("alvo", String(140), nullable=False),  # por:valor, para comparar
     Column("cliente", String(80), nullable=False),  # vazio: da equipe (D-144)
     Column("por", String(8), nullable=False),  # oab, cpf, cnpj, nome
+    Column("papel", String(16)),  # representante; NULL: da parte (D-345)
     Column("valor", String(130), nullable=False),
     Column("etiqueta", String(80), nullable=False),  # vai em todo processo achado
     Column("dias", Integer, nullable=False),
@@ -855,7 +856,7 @@ coletores = Table(
     Column("digital", String(12), nullable=False, server_default=""),  # quem rodou o quê
     Column("pecas", JSON, nullable=True),  # peças de pedido que ele traz (D-131)
     Column("sistemas", JSON, nullable=True),  # vazio: qualquer sistema
-    Column("comando", Text, nullable=True),  # com {numero}, {numeros} ou {alvo}
+    Column("comando", Text, nullable=True),  # com {numero} ou {numeros}, {pecas} e {alvo}
     Column("teste", JSON, nullable=True),  # resultado da amostra enviada junto, sem o conteúdo
     Column("buscas", JSON, nullable=True),  # oab, cpf, cnpj ou nome -> comando (D-136)
     UniqueConstraint("nome", "versao", name="uq_coletores_nome_versao"),

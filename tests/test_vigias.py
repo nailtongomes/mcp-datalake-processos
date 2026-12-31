@@ -46,15 +46,21 @@ def _achar(cliente: Cliente, codigo: int, *numeros: str, coletor: str = "djen") 
 @pytest.mark.parametrize(
     ("texto", "alvo"),
     [
-        ("OAB/RN 1.234", ("oab", "RN1234")),
-        ("oab:RN1234", ("oab", "RN1234")),
-        ("529.982.247-25", ("cpf", "52998224725")),
-        ("11.222.333/0001-81", ("cnpj", CNPJ)),
-        ("  Fulana   de Tal ", ("nome", "Fulana de Tal")),
-        ("nome: D'Ávila & Filhos (Natal) Ltda.", ("nome", "D'Ávila & Filhos (Natal) Ltda.")),
+        ("OAB/RN 1.234", ("oab", "RN1234", None)),
+        ("oab:RN1234", ("oab", "RN1234", None)),
+        ("529.982.247-25", ("cpf", "52998224725", None)),
+        ("11.222.333/0001-81", ("cnpj", CNPJ, None)),
+        ("  Fulana   de Tal ", ("nome", "Fulana de Tal", None)),
+        ("nome: D'Ávila & Filhos (Natal) Ltda.", ("nome", "D'Ávila & Filhos (Natal) Ltda.", None)),
+        ("representante:529.982.247-25", ("cpf", "52998224725", "representante")),
+        ("advogada: Fulana de Tal", ("nome", "Fulana de Tal", "representante")),
+        ("nome_representante:Fulana de Tal", ("nome", "Fulana de Tal", "representante")),
+        ("CPF da parte", ("nome", "CPF da parte", None)),
+        ("cpf_parte:529.982.247-25", ("cpf", "52998224725", None)),
+        ("representante:RN1234", ("oab", "RN1234", None)),  # a OAB já é de quem representa
     ],
 )
-def test_reconhece_o_que_vigiar(texto: str, alvo: tuple[str, str]) -> None:
+def test_reconhece_o_que_vigiar(texto: str, alvo: tuple[str, str, str | None]) -> None:
     assert vigias.ler_alvo(texto) == alvo
 
 
@@ -182,6 +188,42 @@ def test_salvar_sem_buscas_mantem_as_de_antes(cliente: Cliente) -> None:
     assert c["versao"] == 2 and c["buscas"] == {"oab": "uv run x.py {valor} --enviar"}
 
 
+def test_parte_e_representante_sao_buscas_diferentes(cliente: Cliente) -> None:
+    """A API do CNJ separa os dois: cada um tem o comando dele (D-345)."""
+    cpf = "52998224725"
+    _salvar(cliente, "curador", buscas={"cpf": "uv run empresa_x.py --cpf-parte {valor}"})
+    parte = _vigiar(cliente, cpf).json()
+    do_advogado = _vigiar(cliente, f"representante:{cpf}").json()
+    assert parte["id"] != do_advogado["id"] and parte["papel"] is None
+    assert do_advogado["papel"] == "representante" and do_advogado["por"] == "cpf"
+    assert "CPF do representante" in do_advogado["aviso"]
+    d = _pendentes(cliente)
+    assert [b["id"] for b in d["buscas"]] == [parte["id"]]
+    [sem] = d["buscas_sem_coletor"]
+    assert sem["id"] == do_advogado["id"] and sem["campo"] == "cpf_representante"
+    texto = _ferramenta(cliente, "ia", "capturas_pendentes")
+    assert "CPF do representante" in texto and "buscas.cpf_representante" in texto
+    _salvar(
+        cliente,
+        "curador",
+        codigo=CODIGO + "\n# v2\n",
+        buscas={
+            "cpf": "uv run empresa_x.py --cpf-parte {valor}",
+            "cpf_representante": "uv run empresa_x.py --cpf-representante {valor}",
+        },
+    )
+    comandos = {b["id"]: b["comando"] for b in _pendentes(cliente)["buscas"]}
+    assert comandos[parte["id"]].endswith(f"--cpf-parte {cpf}")
+    assert comandos[do_advogado["id"]].endswith(f"--cpf-representante {cpf}")
+    _achar(cliente, do_advogado["id"], A, coletor="empresa_x")
+    [busca] = cliente.get(f"/v1/entidades/{A}", "ia").json()["consolidado"]["listas"]["buscas"]
+    assert busca["por"] == "cpf" and busca["valor"] == cpf
+    assert _vigiar(cliente, f"representante:{CNPJ}").status_code == 422
+    # O DJEN separa o nome do advogado do nome da parte.
+    assert _vigiar(cliente, "advogado:Fulana de Tal").json()["coletores"] == ["djen"]
+    assert '--advogado "Fulana de Tal"' in str(_pendentes(cliente)["buscas"][-1]["comando"])
+
+
 def test_quem_pode(cliente: Cliente) -> None:
     assert _vigiar(cliente, papel="robo").status_code == 403
     assert cliente.get("/v1/vigias", "robo").status_code == 403
@@ -198,7 +240,7 @@ def test_pelo_mcp(cliente: Cliente) -> None:
     assert "Ninguém" in _ferramenta(cliente, "ia", "vigiar")
     assert "etiqueta" in _ferramenta(cliente, "ia", "vigiar", alvo="RN1234")
     texto = _ferramenta(cliente, "ia", "vigiar", alvo="RN1234", etiqueta="minha")
-    assert "Vigia 1: oab RN1234, etiqueta minha" in texto and "ainda sem busca" in texto
+    assert "Vigia 1: OAB RN1234, etiqueta minha" in texto and "ainda sem busca" in texto
     assert "nenhum coletor" in _ferramenta(cliente, "ia", "vigiar", alvo=CNPJ, etiqueta="minha")
     assert "removida" in _ferramenta(cliente, "ia", "vigiar", parar=1)
     assert len(cliente.get("/v1/vigias", "ia").json()["itens"]) == 1

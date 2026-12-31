@@ -634,6 +634,10 @@ class Vigia(BaseModel):
 
     id: int
     por: Literal["oab", "cpf", "cnpj", "nome"]
+    papel: Literal["representante"] | None = Field(
+        default=None, description="representante: o CPF ou o nome é do advogado. Vazio: da parte"
+    )
+    busca: str = Field(default="", description="o que se procura, em palavras")
     valor: str
     etiqueta: str
     dias: int = Field(description="busca de novo a cada N dias")

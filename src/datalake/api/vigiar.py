@@ -21,7 +21,9 @@ from .compartilhar import rotulo_da_carteira
 class VigiaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     alvo: str = Field(
-        min_length=3, max_length=140, description="OAB com UF, CPF, CNPJ ou nome; aceita nome:..."
+        min_length=3,
+        max_length=140,
+        description="OAB com UF, CPF, CNPJ ou nome; do advogado, representante:CPF ou nome",
     )
     etiqueta: str | None = Field(
         default=None,
@@ -67,7 +69,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         if not ident.solicitar:
             raise HTTPException(403, "este token não pede captura nem vigia")
         assert ident.escopo is not None
-        por, valor = vigias.ler_alvo(corpo.alvo)
+        por, valor, papel = vigias.ler_alvo(corpo.alvo)
         settings = servicos.settings
         async with db.escrita() as conn:
             rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
@@ -80,6 +82,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                     cliente=ident.escopo,
                     por=por,
                     valor=valor,
+                    papel=papel,
                     etiqueta=rotulo,
                     dias=corpo.dias,
                     desde=corpo.desde,
@@ -97,7 +100,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         if v["estado"] == vigias.EM_ANALISE:
             v["aviso"] = f"espera a aprovação da equipe: {v['motivo']}"
         elif not v["busca_automatica"]:
-            v["aviso"] = f"a equipe ainda não tem busca automática por {por}: pode demorar"
+            v["aviso"] = f"a equipe ainda não tem busca automática por {v['busca']}: pode demorar"
         return v
 
     @app.put("/v1/vigias", tags=["pedidos"])
@@ -108,7 +111,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         na carteira dele: algumas valem na hora, e as demais esperam a aprovação da equipe."""
         if ident.escopo is not None:
             return await do_cliente(corpo, ident)
-        por, valor = vigias.ler_alvo(corpo.alvo)
+        por, valor, papel = vigias.ler_alvo(corpo.alvo)
         if corpo.etiqueta is None:
             raise HTTPException(422, "diga a etiqueta: é ela que marca os processos achados")
         etiqueta = conhecimento.normalizar_etiqueta(corpo.etiqueta)
@@ -117,6 +120,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 conn,
                 por=por,
                 valor=valor,
+                papel=papel,
                 etiqueta=etiqueta,
                 dias=corpo.dias,
                 desde=corpo.desde,
@@ -127,8 +131,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         await auditar(servicos, ident, "vigiar", f"vigia-{codigo}", {"por": por, "dias": v["dias"]})
         if not v["coletores"]:
             v["aviso"] = (
-                f"nenhum coletor em uso busca por {por}: salve um com o campo buscas, ou a busca "
-                "não acontece"
+                f"nenhum coletor em uso busca por {v['busca']}: salve um com o campo buscas, "
+                "ou a busca não acontece"
             )
         return v
 

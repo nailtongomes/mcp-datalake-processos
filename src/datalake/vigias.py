@@ -34,6 +34,16 @@ FOLGA = 2 * 3_600  # rodar às 8h01 num dia e às 8h00 no outro ainda é "todo d
 _NOME = re.compile(r"\w[\w .&/,'()+-]{4,119}")
 
 
+REPRESENTANTE = "representante"
+_PAPEL = re.compile(r"(?i)(?:(cpf|nome)[_ ])?(parte|representante|advogad[oa])")
+_DITO = {
+    "oab": "OAB",
+    "cpf": "CPF",
+    "cnpj": "CNPJ",
+    "nome": "nome",
+    "cpf_representante": "CPF do representante",
+    "nome_representante": "nome do representante",
+}
 ATIVA, EM_ANALISE, RECUSADA, PARADA = "ativa", "em_analise", "recusada", "parada"
 MAX_ESPERANDO = 20  # por cliente: a fila do curador não é lugar para uma lista inteira
 
@@ -46,15 +56,24 @@ class LimiteAtingido(Exception):
     """Pedidos demais esperando decisão (vira 429 na API)."""
 
 
-def ler_alvo(texto: str) -> tuple[str, str]:
-    """``RN1234``, ``cnpj:11.222.333/0001-81`` ou ``FULANO DE TAL`` -> (por, valor)."""
+def ler_alvo(texto: str) -> tuple[str, str, str | None]:
+    """``RN1234``, ``cnpj:11.222.333/0001-81``, ``FULANO DE TAL`` ou ``representante:FULANA`` ->
+    (por, valor, papel). Sem dizer, CPF e nome são da parte (D-345)."""
     texto = " ".join(texto.split())
+    quem, dois_pontos, resto = texto.partition(":")
+    if dois_pontos and (m := _PAPEL.fullmatch(quem.strip())):
+        por, valor, _ = ler_alvo(f"{m[1]}:{resto.strip()}" if m[1] else resto)
+        if m[2].lower() == "parte" or por == "oab":  # a OAB já é de quem representa
+            return por, valor, None
+        if por == "cnpj":
+            raise VigiaInvalida("representante é pessoa: diga o CPF, o nome ou a OAB")
+        return por, valor, REPRESENTANTE
     prefixo, dois_pontos, resto = texto.partition(":")
     prefixo = prefixo.lower() if dois_pontos else ""
     if prefixo != "nome":
         if chave := chave_pessoa(texto):
             por, _, valor = chave.partition(":")
-            return por, valor
+            return por, valor, None
         if prefixo in POR or not re.search(r"[^\W\d_]{3}", texto):
             raise VigiaInvalida("CPF ou CNPJ com dígito errado, ou OAB sem a UF (ex.: RN1234)")
     nome = resto.strip() if prefixo == "nome" else texto
@@ -62,7 +81,7 @@ def ler_alvo(texto: str) -> tuple[str, str]:
         raise VigiaInvalida(
             "nome: de 5 a 120 letras, números, espaço e . & / , ' ( ) + - (sem aspas nem $)"
         )
-    return "nome", nome
+    return "nome", nome, None
 
 
 async def definir(
@@ -70,6 +89,7 @@ async def definir(
     *,
     por: str,
     valor: str,
+    papel: str | None,
     etiqueta: str,
     dias: int,
     desde: date | None,
@@ -85,7 +105,8 @@ async def definir(
     codigo = await conn.scalar(
         inserir(conn, vigias)
         .values(
-            alvo=f"{por}:{valor.casefold()}",
+            alvo=_alvo(por, valor, papel),
+            papel=papel,
             por=por,
             valor=valor,
             cliente="",
@@ -108,6 +129,7 @@ async def do_cliente(
     cliente: str,
     por: str,
     valor: str,
+    papel: str | None,
     etiqueta: str,
     dias: int,
     desde: date | None,
@@ -119,7 +141,7 @@ async def do_cliente(
     """A vigia que o cliente pede. Até ``livres`` começam na hora; o resto espera o curador."""
     v = vigias.c
     agora = time.time()
-    alvo = f"{por}:{valor.casefold()}"
+    alvo = _alvo(por, valor, papel)
     mudaveis: dict[str, Any] = {"etiqueta": etiqueta, "dias": dias, "autor": autor}
     if desde is not None:
         mudaveis |= {"desde": desde.isoformat(), "buscas": {}}
@@ -167,6 +189,7 @@ async def do_cliente(
             alvo=alvo,
             cliente=cliente,
             por=por,
+            papel=papel,
             valor=valor,
             criado_em=agora,
             trazidos=0,
@@ -231,8 +254,21 @@ def _ultima(v: Any) -> float | None:
     return max((b["em"] for b in v["buscas"].values()), default=None)
 
 
+def busca_de(v: Any) -> str:
+    """O nome da busca que o coletor declara: ``cpf`` ou ``cpf_representante``."""
+    return f"{v['por']}_{v['papel']}" if v["papel"] else str(v["por"])
+
+
+def dito(v: Any) -> str:
+    return _DITO[busca_de(v)]
+
+
+def _alvo(por: str, valor: str, papel: str | None) -> str:
+    return f"{busca_de({'por': por, 'papel': papel})}:{valor.casefold()}"
+
+
 def _servem(v: Any, disponiveis: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [c for c in disponiveis if (c["buscas"] or {}).get(v["por"])]
+    return [c for c in disponiveis if (c["buscas"] or {}).get(busca_de(v))]
 
 
 def atrasada(v: Any, agora: float) -> bool:
@@ -254,6 +290,7 @@ async def listar(
     for r in (await conn.execute(q)).mappings():
         fora = ("autor", "alvo", "mudou_em") + (("cliente", "buscas", "teto") if cliente else ())
         v = {k: x for k, x in r.items() if k not in fora}
+        v["busca"] = dito(r)
         v["ultima_em"] = _ultima(r)
         v["atrasada"] = r["estado"] == ATIVA and atrasada(r, agora)
         servem = [c["nome"] for c in _servem(r, disponiveis)]
@@ -287,7 +324,10 @@ async def a_buscar(conn: AsyncConnection, agora: float | None = None) -> dict[st
     for v in linhas:
         servem = _servem(v, disponiveis)
         if not servem:
-            sem.append({k: v[k] for k in ("id", "por", "valor", "etiqueta")})
+            sem.append(
+                {k: v[k] for k in ("id", "por", "valor", "etiqueta")}
+                | {"busca": dito(v), "campo": busca_de(v)}
+            )
         for c in servem:
             feita = (v["buscas"].get(c["nome"]) or {}).get("em")
             if feita is not None and agora - feita < v["dias"] * DIA - FOLGA:
@@ -299,9 +339,10 @@ async def a_buscar(conn: AsyncConnection, agora: float | None = None) -> dict[st
             buscas.append(
                 {
                     **{k: v[k] for k in ("id", "por", "valor", "etiqueta")},
+                    "busca": dito(v),
                     "desde": desde,
                     "coletor": coletores.para_rodar(c),
-                    "comando": _comando(c["buscas"][v["por"]], v, desde),
+                    "comando": _comando(c["buscas"][busca_de(v)], v, desde),
                 }
             )
     return {"buscas": buscas, "buscas_sem_coletor": sem}

@@ -28,6 +28,7 @@ uv run --env-file coleta.env https://SEU-DATALAKE/captura.py consultar
 | `DATALAKE_PROCESSOS` | os números, ou o caminho de um arquivo com eles |
 | `DATALAKE_ETIQUETA` | em vez dos números, os processos desta etiqueta |
 | `DATALAKE_DIAS` | da etiqueta, só o que não foi visto nestes dias |
+| `DATALAKE_PECAS` | peças a pedir junto, como `peticao_inicial`. Vale para os coletores que as oferecem |
 | as da sua API | as que o script lê. Sem nenhuma delas, a fonte fica de fora, com aviso |
 
 O que esperar:
@@ -99,3 +100,43 @@ Receber números de processo e escrever uma linha em JSON por captura:
 ```
 
 Em `conteudo` vai a resposta como veio: quem a entende é o parser. No Datalake, o campo **comando** diz como rodar: `uv run apicnj.py {numero}`, ou `{numeros}` para vários de uma vez.
+
+### Procurar por pessoa
+
+O campo **buscas** diz o comando de cada busca, com `{valor}` e, se servir, `{desde}`. A API do CNJ separa a parte de quem a representa, e aqui também:
+
+| Busca | De quem é | No programa |
+|---|---|---|
+| `cpf`, `cnpj`, `nome` | da parte | `--cpf`, `--cnpj`, `--nome` |
+| `cpf_representante`, `nome_representante` | do advogado ou outro representante | `--cpf-representante`, `--nome-representante` |
+| `oab` | sempre do advogado | `--oab` |
+
+```json
+{"cpf": "uv run apicnj.py --cpf-parte {valor}", "cpf_representante": "uv run apicnj.py --cpf-representante {valor}"}
+```
+
+Na vigia, escreva `representante:` antes do CPF ou do nome do advogado. Sem isso, é da parte.
+
+### Entregar uma peça
+
+Ponha `{pecas}` no comando para receber as que foram pedidas: `uv run apicnj.py {numero} --pecas {pecas}`. Sem pedido, a opção não vai. Os pedidos do mesmo processo
+chegam juntos: `--pecas capa,peticao_inicial`.
+
+```bash
+uv run .datalake/datalake.py coletar apicnj 0801234-12.2024.8.20.0001 --pecas peticao_inicial --enviar
+```
+
+Se o script oferece mais de uma forma, `--pecas peticao_inicial:pdf` chega a ele como foi escrito.
+
+A peça sai numa linha própria. O texto de PDF e de HTML é lido na sua máquina:
+
+```json
+{"entidade": "0801234-12.2024.8.20.0001", "peca": "peticao_inicial", "documento": "77", "pdf": "baixados/77.pdf", "link": "s3://autos/77.pdf"}
+{"entidade": "0801234-12.2024.8.20.0001", "peca": "peticao_inicial", "documento": "77", "html": "baixados/77.html"}
+{"entidade": "0801234-12.2024.8.20.0001", "peca": "peticao_inicial", "documento": "77", "texto": "Excelentíssimo Senhor…"}
+```
+
+- **O Datalake guarda o texto e o `link`, nunca o arquivo.** O arquivo fica onde o script o salvou.
+- `documento` é o id no tribunal: a ficha passa a dizer que aquele foi lido como inicial.
+- Se a fonte manda HTML num arquivo `.pdf`, ou o contrário, vale o que está dentro.
+- Se a fonte já entrega o texto, prefira o `texto`: não baixa nada.

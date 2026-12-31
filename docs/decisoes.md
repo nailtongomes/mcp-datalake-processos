@@ -3788,3 +3788,23 @@ Completa D-151, D-153 e D-285. O tribunal erra o tipo: chama de “Petição Ini
 - No 1º grau do Juizado Especial não há custas (Lei 9.099/1995, art. 54). A gratuidade marcada na capa sem pedido na inicial é o comum, e a ficha diz isso. Não é conflito. Na turma
   recursal, a regra não vale.
 - **Rever quando:** houver casos suficientes de inicial errada para uma regra que acerte sozinha.
+
+**D-345. A busca diz se o CPF ou o nome é da parte ou do representante.**
+Completa D-136. A API de Processos do CNJ separa os dois, e o coletor só podia declarar um comando para `cpf` e um para `nome`.
+
+- Dois tipos novos: `cpf_representante` e `nome_representante`. `cpf`, `cnpj` e `nome` são da parte, e `oab` é sempre do advogado. Coletor e vigia que já existem não mudam.
+- Quem vigia escreve `representante:` antes do CPF ou do nome. Um prefixo, e não mais um campo em cada tela e ferramenta.
+- Quem pede o representante não recebe a busca pela parte por engano: sem coletor que saiba, a vigia diz isso.
+- Na ficha, a origem continua `cpf` ou `nome`. O que a pessoa é no processo está nas partes, e não na busca.
+- CNPJ de representante não existe: escritório se acha pela OAB dos advogados.
+- **Rever quando:** uma fonte separar outro papel, como perito ou administrador judicial.
+
+**D-346. Peça se pede junto da coleta, e chega em PDF, HTML ou só o texto.**
+Completa D-131, D-159 e D-266.
+
+- `{pecas}` no comando recebe as peças pedidas. É o mesmo campo que já ligava o coletor aos pedidos: nada novo para cadastrar. As peças de um processo vão numa consulta só, e isso
+  poupa a cota de uma API privada.
+- Só se pede o que o coletor diz trazer. A forma (`peticao_inicial:pdf`) é assunto do script e passa sem ser interpretada.
+- HTML é reconhecido pelo que está dentro do arquivo, porque há fonte que troca um pelo outro. O texto sai na máquina de quem captura, com a biblioteca do próprio Python.
+- O serviço guarda o texto e o link, nunca o arquivo, mesmo em HTML (D-266). A issue pedia para guardar o arquivo: ele fica onde o script o salvou.
+- **Rever quando:** uma fonte entregar peça em outro formato, como DOCX ou RTF.

@@ -57,6 +57,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -75,7 +76,8 @@ DESCANSO = 86_400  # o que não trouxe resultado só é tentado de novo no dia s
 VALIDADE = 12 * 3_600  # no Jupyter, a mesma consulta reaproveita o que está no disco
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
 TEXTO_MAX = 3_000_000  # caracteres por PDF: o corpo que o serviço aceita
-BUSCAS = ("oab", "nome", "cpf", "cnpj")
+BUSCAS = ("oab", "nome", "cpf", "cnpj", "cpf_representante", "nome_representante")
+PECA = re.compile(r"[a-z][a-z0-9_]{0,39}(?::[a-z]{1,20})?")  # capa, peticao_inicial:pdf
 DESISTIR = 3  # falhas seguidas de uma fonte: ela descansa até a próxima rodada
 IMAGEM = 25  # menos letras que isto por página, em média: é digitalizado
 
@@ -265,7 +267,7 @@ def _entregar_pendentes(servico: Servico, pasta: Path) -> Counter[str]:
     return total
 
 
-# --- PDF ------------------------------------------------------------------------------------
+# --- Documento: PDF, HTML ou só o texto -----------------------------------------------------
 
 
 def ler_pdf(caminho: str | Path) -> dict[str, Any]:
@@ -303,6 +305,70 @@ def ler_pdf(caminho: str | Path) -> dict[str, Any]:
     if len(texto) >= IMAGEM * len(paginas):
         dados |= {"texto": texto[:TEXTO_MAX], "origem": "pdf_texto"}
     return dados
+
+
+class _Texto(HTMLParser):
+    """O texto de uma página, com quebra onde a tela quebra."""
+
+    QUEBRAM = frozenset(
+        ("p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "hr")
+    )
+    FORA = frozenset(("script", "style", "head", "template"))
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.partes: list[str] = []
+        self.fora = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        self.fora += tag in self.FORA
+        if tag in self.QUEBRAM:
+            self.partes.append("\n")
+        elif tag in ("td", "th"):
+            self.partes.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        self.fora = max(0, self.fora - (tag in self.FORA))
+        if tag in self.QUEBRAM:
+            self.partes.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.fora:
+            self.partes.append(re.sub(r"\s+", " ", data))
+
+
+def ler_html(caminho: str | Path) -> dict[str, Any]:
+    """O mesmo que ``ler_pdf``, para a peça que a fonte entrega em HTML."""
+    corpo = Path(caminho).read_bytes()
+    declarado = re.search(rb"charset=[\"\']?([\w-]+)", corpo[:2048], re.I)
+    texto = None
+    for codec in ("utf-8-sig", declarado[1].decode() if declarado else "cp1252", "latin-1"):
+        with contextlib.suppress(UnicodeDecodeError, LookupError):
+            texto = corpo.decode(codec)
+            break
+    leitor = _Texto()
+    leitor.feed(texto or "")
+    leitor.close()
+    linhas = (" ".join(x.split()) for x in "".join(leitor.partes).splitlines())
+    dados: dict[str, Any] = {
+        "sha256": hashlib.sha256(corpo).hexdigest(),
+        "tamanho": len(corpo),
+        "mime": "text/html",
+    }
+    if limpo := "\n".join(x for x in linhas if x):
+        dados |= {"texto": limpo[:TEXTO_MAX], "origem": "html_texto"}
+    return dados
+
+
+def ler_documento(caminho: str | Path) -> dict[str, Any]:
+    """PDF ou HTML, pelo que está dentro: há fonte que manda um no lugar do outro."""
+    with Path(caminho).open("rb") as f:
+        comeco = f.read(1024).lstrip(b"\xef\xbb\xbf \t\r\n")
+    if not comeco.startswith(b"%PDF") and re.match(
+        rb"<(!doctype|html|head|body|[a-z!])", comeco, re.I
+    ):
+        return ler_html(caminho)
+    return ler_pdf(caminho)
 
 
 def titulo(nome: str) -> str:
@@ -350,14 +416,21 @@ def anexo(
 
 
 def _anexo_do_script(item: Item) -> Item | str:
-    """O PDF que o script baixou, com o texto, ou por que não deu."""
-    try:
-        lido = ler_pdf(item["pdf"])
-    except (ValueError, OSError) as exc:
-        return str(exc) or type(exc).__name__
-    link, nome = item.get("link"), item.get("nome") or titulo(Path(item["pdf"]).stem)
+    """O documento que o script trouxe (``pdf``, ``html`` ou o ``texto`` já extraído), ou por que
+    não deu (D-346)."""
+    link, nome = item.get("link"), item.get("nome") or ""
+    if arquivo := item.get("pdf") or item.get("html"):
+        try:
+            lido = ler_documento(arquivo)
+        except (ValueError, OSError) as exc:
+            return str(exc) or type(exc).__name__
+        nome = nome or titulo(Path(arquivo).stem)
+    else:
+        lido = {"texto": str(item["texto"] or "").strip()[:TEXTO_MAX], "origem": "texto_da_fonte"}
+        if not (item.get("peca") or nome):
+            return "diga a peca (ex.: peticao_inicial) ou o nome do documento"
     if not lido.get("texto") and not link:
-        return "é imagem, sem texto: passe por um OCR (ocrmypdf) ou informe o link"
+        return "sem texto: se for imagem, passe por um OCR (ocrmypdf), ou informe o link"
     peca = item.get("peca") or _peca(nome)
     return anexo(
         item["entidade"],
@@ -455,11 +528,11 @@ def _rodar(argumentos: list[str], coletor: dict[str, Any]) -> tuple[list[Item], 
             item = json.loads(linha)
         except ValueError:
             continue
-        if {"entidade", "pdf"} <= set(item) and "conteudo" not in item:
-            # O script baixou o PDF: o texto é lido aqui.
+        if "conteudo" not in item and "entidade" in item and item.keys() & {"pdf", "html", "texto"}:
             lido = _anexo_do_script(item)
             if isinstance(lido, str):
-                avisar(f"  {item['pdf']}: {lido}")
+                de = item.get("pdf") or item.get("html") or f"texto de {item['entidade']}"
+                avisar(f"  {de}: {lido}")
                 continue
             item = lido
         if {"entidade", "conteudo"} <= set(item) or {"chave", "conteudo"} <= set(item):
@@ -674,8 +747,28 @@ def _preencher(modelo: str, valores: dict[str, str | None]) -> list[str]:
     return partes
 
 
+def _pecas(ditas: Iterable[str] | str | None) -> list[str]:
+    """As peças pedidas: ``peticao_inicial``, ou com a forma que o script oferece, como
+    ``peticao_inicial:pdf``."""
+    nomes = re.split(r"[\s,;]+", ditas) if isinstance(ditas, str) else list(ditas or [])
+    nomes = [n for n in nomes if n]
+    if ruins := [n for n in nomes if not PECA.fullmatch(n)]:
+        raise ValueError(f"peça inválida: {', '.join(ruins)}")
+    return nomes
+
+
+def _que_oferece(c: dict[str, Any], pecas: list[str]) -> list[str]:
+    """As que este script traz quando pedidas (``{pecas}`` no comando)."""
+    pede = "{pecas}" in (c.get("comando") or "")
+    return [p for p in pecas if pede and p.partition(":")[0] in c["pecas"]]
+
+
 def _comandos(
-    c: dict[str, Any], numeros: list[str], busca: dict[str, str], desde: str | None
+    c: dict[str, Any],
+    numeros: list[str],
+    busca: dict[str, str],
+    desde: str | None,
+    pecas: list[str] | None = None,
 ) -> list[list[str]]:
     if busca:
         [(por, valor)] = busca.items()
@@ -684,13 +777,14 @@ def _comandos(
             raise Parar(f"{c['nome']} não busca por {por}; busca por: {sabe}")
         return [_preencher(c["buscas"][por], {"valor": valor, "desde": desde})]
     modelo = c.get("comando") or ""
+    fixos = {"pecas": ",".join(pecas) if pecas else None}
     if "{numeros}" in modelo:
-        partes = _preencher(modelo.replace("{numeros}", "\0"), {})
+        partes = _preencher(modelo.replace("{numeros}", "\0"), fixos)
         blocos = [numeros[i : i + 20] for i in range(0, len(numeros), 20)]
         return [[x for p in partes for x in (b if p == "\0" else [p])] for b in blocos]
     if "{numero}" not in modelo or "{alvo}" in modelo:
         raise Parar(f"{c['nome']} não diz como consultar por número (campo comando)")
-    return [_preencher(modelo, {"numero": n}) for n in numeros]
+    return [_preencher(modelo, {"numero": n, **fixos}) for n in numeros]
 
 
 def _preparar_coletor(servico: Servico, pasta: Path, nome: str) -> dict[str, Any]:
@@ -728,6 +822,7 @@ def _coletar(
     numeros: Iterable[str] | str | None = None,
     *,
     desde: str | None = None,
+    pecas: Iterable[str] | str | None = None,
     enviar: bool = False,
     paralelo: int = 3,
     por_minuto: int = 60,
@@ -744,7 +839,12 @@ def _coletar(
     lista = _numeros(" ".join([numeros] if isinstance(numeros, str) else numeros or []))
     if numeros is not None and not lista:
         raise ValueError("nenhum número de processo válido")
+    if (pedidas := _pecas(pecas)) and busca:
+        raise ValueError("peça se pede de um processo: diga os números, e não uma busca")
     c = _preparar_coletor(servico, pasta, nome)
+    if faltam := [p for p in pedidas if p not in _que_oferece(c, pedidas)]:
+        sabe = ", ".join(c["pecas"]) if "{pecas}" in (c["comando"] or "") else "nada"
+        raise Parar(f"{nome} não traz {', '.join(faltam)} sob pedido; traz: {sabe}")
     ritmo = Ritmo(por_minuto)
 
     def fazer(partes: list[str]) -> tuple[list[Item], str | None]:
@@ -753,7 +853,7 @@ def _coletar(
 
     todos: list[Item] = []
     with ThreadPoolExecutor(max_workers=paralelo) as fila:
-        for itens, erro in fila.map(fazer, _comandos(c, lista, busca, desde)):
+        for itens, erro in fila.map(fazer, _comandos(c, lista, busca, desde, pedidas)):
             todos += itens
             if erro:
                 avisar(f"{nome}: {erro}")
@@ -817,6 +917,7 @@ def consultar(
     processos: str = "",
     etiqueta: str = "",
     dias: int = 0,
+    pecas: str = "",
     conferir: bool = False,
     por_minuto: int = 60,
     novo: bool = False,
@@ -825,6 +926,13 @@ def consultar(
     """Cada processo em cada fonte, um por vez. O que chega é entregue antes da consulta seguinte:
     se cair no meio, o que já veio está no Datalake."""
     escolhidas = _fontes(servico, fontes)
+    try:
+        pedidas = _pecas(pecas)
+    except ValueError as exc:
+        raise Parar(str(exc)) from exc
+    trazem = {p for c in escolhidas for p in _que_oferece(c, pedidas)}
+    if faltam := [p for p in pedidas if p not in trazem]:
+        avisar(f"nenhuma fonte escolhida traz {', '.join(faltam)} sob pedido")
     numeros = _processos(servico, processos, etiqueta, dias)
     avisar(f"{len(numeros)} processo(s) em {len(escolhidas)} fonte(s)")
     if conferir:
@@ -842,7 +950,7 @@ def consultar(
             if falhas[nome] >= DESISTIR:
                 continue
             itens: list[Item] = []
-            for partes in _comandos(c, [numero], {}, None):
+            for partes in _comandos(c, [numero], {}, None, _que_oferece(c, pedidas)):
                 novos, erro = _consultar(c, partes, ritmo, pesa=1, novo=novo, pasta=pasta)
                 itens += novos
                 falhas[nome] = falhas[nome] + 1 if erro else 0
@@ -868,11 +976,12 @@ def coletar(nome: str, numeros: Iterable[str] | str | None = None, **opcoes: Any
     """Roda um coletor do Datalake aqui e devolve um DataFrame, uma linha por captura.
 
     ``numeros``, ou uma busca: ``oab="RN1234"``, ``nome="..."``, ``cpf=...``, ``cnpj=...``, com
-    ``desde="2026-01-01"``. ``"apicnj@4"`` roda aquela versão, até um rascunho. Nada é enviado sem
-    ``enviar=True`` (ou ``entregar(df)`` depois). O resultado fica no disco: repetir a mesma
-    consulta nas 12 horas seguintes não consulta a fonte outra vez, a não ser com ``novo=True``.
-    ``paralelo=3`` e ``por_minuto=60`` são o ritmo. Uma publicação do DJEN por linha:
-    ``pd.json_normalize(df.conteudo.str["items"].explode())``.
+    ``desde="2026-01-01"``; do advogado, ``cpf_representante`` e ``nome_representante``.
+    ``pecas="peticao_inicial"`` pede a peça junto, se o coletor a oferece. ``"apicnj@4"`` roda
+    aquela versão, até um rascunho. Nada é enviado sem ``enviar=True`` (ou ``entregar(df)`` depois).
+    O resultado fica no disco: repetir a mesma consulta nas 12 horas seguintes não consulta a fonte
+    outra vez, a não ser com ``novo=True``. ``paralelo=3`` e ``por_minuto=60`` são o ritmo. Uma
+    publicação do DJEN por linha: ``pd.json_normalize(df.conteudo.str["items"].explode())``.
     """
     return _tabela(_coletar(nome, numeros, **opcoes))
 
@@ -908,6 +1017,7 @@ NO_AMBIENTE = {
     "processos": "números, ou um arquivo com eles",
     "etiqueta": "os processos dela",
     "dias": "da etiqueta, só o que não foi visto nestes dias",
+    "pecas": "peças a pedir além do que o coletor sempre traz: peticao_inicial",
 }
 
 
@@ -918,7 +1028,8 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
         parser.add_argument("coletor", help="o nome no Datalake: datajud, djen...")
         parser.add_argument("numeros", nargs="*", help="números CNJ, ou uma das buscas")
         for por in BUSCAS:
-            parser.add_argument(f"--{por}")
+            parser.add_argument(f"--{por.replace('_', '-')}")
+        parser.add_argument("--pecas", help="peças a pedir: peticao_inicial,copia_integral")
         parser.add_argument("--desde", metavar="AAAA-MM-DD")
         parser.add_argument("--novo", action="store_true", help="consulta mesmo que já esteja aqui")
         parser.add_argument("--enviar", action="store_true", help="grava; sem isto, só mostra")
@@ -943,7 +1054,14 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
     ditos: dict[str, Any]
     servico = Servico(args.url, http=http)
     if "coletor" in args:
-        mais = ("pasta", "desde", "novo", "enviar", *(b for b in BUSCAS if getattr(args, b)))
+        mais = (
+            "pasta",
+            "desde",
+            "pecas",
+            "novo",
+            "enviar",
+            *(b for b in BUSCAS if getattr(args, b)),
+        )
         extra = {k: getattr(args, k) for k in mais}
         try:
             itens = _coletar(args.coletor, args.numeros or None, servico=servico, **extra)

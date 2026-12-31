@@ -150,8 +150,8 @@ entrega pelo MCP (`coletores`, `salvar_coletor`), mas não executa. Já vêm `da
 com as fontes escolhidas, e como a IA melhora um coletor: [examples/coleta](../examples/coleta/README.md) (D-317, D-318).
 
 - O coletor só captura e escreve JSON. `datalake.py capturar` roda tudo o que falta, com o `.env`, e entrega; `coletar`
-  faz uma consulta avulsa, também no Jupyter (D-134, D-267).
-- **Vigias** acompanham OAB, CPF, CNPJ ou nome e cadastram processo novo com a etiqueta (D-136).
+  faz uma consulta avulsa, também no Jupyter, e pede peça com `--pecas` (D-134, D-267, D-346).
+- **Vigias** acompanham OAB, CPF, CNPJ ou nome, da parte ou do representante, e cadastram processo novo com a etiqueta (D-136, D-345).
 - `capturas_pendentes` diz o que falta capturar, com o script e o comando (D-131).
 - Uma versão fica em uso e as cinco últimas aprovadas ficam guardadas, para voltar (D-128).
 - **Roteiros** guardam como usar cada fonte e vão junto com o coletor (D-127).

@@ -128,7 +128,7 @@ def _resumo(i: dict[str, Any]) -> str:
 
 def _vigia(v: dict[str, Any]) -> str:
     """Uma vigia: quem, de quanto em quanto tempo e o que a última busca trouxe."""
-    texto = f"Vigia {v['id']}: {v['por']} {v['valor']}, etiqueta {v['etiqueta']}, "
+    texto = f"Vigia {v['id']}: {v['busca']} {v['valor']}, etiqueta {v['etiqueta']}, "
     texto += f"a cada {v['dias']} dia(s)"
     if v.get("cliente"):
         texto += f", do cliente {v['cliente']}"
