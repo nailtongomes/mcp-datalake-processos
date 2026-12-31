@@ -231,6 +231,18 @@ function ondeTramita(t) {
     ${t.evidencia ? `<div class="alt apagado">${esc((t.desde || "").split("-").reverse().join("/"))}: “${esc(t.evidencia)}”</div>` : ""}${antes.length ? `<div class="alt apagado">${esc(antes.join("; "))}</div>` : ""}</div></div></div>`;
 }
 
+function inicialDaFicha(i) {
+  const varios = i && !i.escolhido && (i.documentos || []).length > 1;
+  if (!i || !(i.escolhido || varios || (i.proximos || []).length)) return "";
+  const nome = (d) => `${esc(d.nome || "sem nome")} <span class="apagado">id ${esc(d.id || "")}${d.data_juntada ? " · " + esc(quando(d.data_juntada).slice(0, 10)) : ""}</span>`;
+  const lista = (docs) => docs.map((d) => `<div>${nome(d)}</div>`).join("");
+  return `<div class="cartao"><h3>Petição inicial</h3>
+    ${i.escolhido ? `<div class="campo"><div>lida como inicial</div><div>${nome(i.escolhido)}<div class="alt apagado">quem disse: ${esc(i.escolhido.por)}</div></div></div>` : ""}
+    ${varios ? `<div class="campo"><div>confira qual é</div><div>${lista(i.documentos)}</div></div>` : ""}
+    ${(i.proximos || []).length ? `<div class="campo"><div>entraram no mesmo dia</div><div>${lista(i.proximos)}</div></div>` : ""}
+    <p class="apagado">É outra? Anexe a certa com a peça peticao_inicial e o id dela em documento.</p></div>`;
+}
+
 function desenhar(nota) {
   const c = nota.consolidado || {campos: {}, conflitos: [], listas: {}, marcos: []};
   const listas = c.listas || {};
@@ -297,6 +309,7 @@ function desenhar(nota) {
     ${marcos ? `<div class="cartao"><h3>Marcos (${c.marcos.length} de ${(listas.movimentos || []).length} andamentos)</h3>${marcos}</div>` : ""}
     ${pubs ? `<div class="cartao"><h3>Publicações (${listas.publicacoes.length})</h3>${pubs}</div>` : ""}
     ${canceladas ? `<div class="cartao"><h3>Publicações canceladas (${listas.publicacoes_canceladas.length})</h3><p class="apagado">O diário as retirou: não contam em prazo, audiência nem indicador.</p>${canceladas}</div>` : ""}
+    ${inicialDaFicha(nota.inicial)}
     ${docs ? `<div class="cartao"><h3>Documentos (${listas.documentos.length})</h3><details><summary class="apagado">índice completo</summary>${docs}</details></div>` : ""}
     ${movs ? `<div class="cartao"><h3>Andamentos (${listas.movimentos.length})</h3><details><summary class="apagado">todos, inclusive o ruído</summary>${movs}</details></div>` : ""}
     <div class="cartao"><h3>Registros por fonte (última versão de cada)</h3>${regs}</div>`;

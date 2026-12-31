@@ -223,7 +223,9 @@ async def nota_entidade(
         nota["audiencias"] = audiencias.montar(
             nota["consolidado"].get("listas", {}).get("movimentos", []), publicacoes, guardar=10
         )
-        nota["inicial"] = inicial.situacao(com_texto, nota["consolidado"].get("listas", {}))
+        nota["inicial"] = inicial.situacao(
+            com_texto, nota["consolidado"].get("listas", {}), proximos=True
+        )
         nota["ligados"] = await ligacoes.do_processo(conn, entidade, leitor)
         if leitor is None and (separados := await ligacoes.separados(conn, entidade)):
             nota["separados"] = separados

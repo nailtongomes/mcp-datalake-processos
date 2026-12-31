@@ -1,0 +1,14 @@
+{
+  "truncado": false,
+  "paginas": null,
+  "arquivos": [
+    {
+      "id": "doc:peticao_inicial",
+      "escopo": "documento",
+      "nome": "Petição inicial",
+      "tem_texto": false,
+      "local": "https://arquivos.exemplo.test/inicial.pdf",
+      "documento": "987654"
+    }
+  ]
+}

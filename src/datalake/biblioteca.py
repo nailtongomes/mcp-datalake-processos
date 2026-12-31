@@ -290,6 +290,10 @@ class Decidido:
 
     indicador: str
     valores: dict[str, bool]
+    # Onde a marca sem pedido nem decisão é o esperado, e o que dizer (D-344).
+    esperada: re.Pattern[str] | None = None
+    esperada_graus: tuple[str, ...] = ()
+    esperada_texto: str = ""
 
 
 @dataclass(frozen=True)
@@ -840,7 +844,12 @@ def _ler_pacote(bib: Biblioteca, config: Path) -> None:
         valores = regra.get("valores")
         if not isinstance(valores, dict) or not all(isinstance(v, bool) for v in valores.values()):
             raise BibliotecaInvalida(f"{config}: decididos.{campo}.valores: valor -> true | false")
-        bib.decididos[campo] = Decidido(nome, valores)
+        esperada: tuple[Any, ...] = ()
+        if (e := regra.get("esperada")) is not None:
+            onde = f"decididos.{campo}.esperada"
+            lido = _textos(config, onde, e, ("padrao", "texto"))
+            esperada = (_regex(config, onde, lido["padrao"]), tuple(e["graus"]), lido["texto"])
+        bib.decididos[campo] = Decidido(nome, valores, *esperada)
 
     if (pedidos := dados.get("pedidos")) is not None:
         _ler_pedidos(bib, config, pedidos)

@@ -1,0 +1,168 @@
+[
+  {
+    "numeroProcesso": "0801234-12.2024.8.20.0001",
+    "siglaTribunal": "TJRN",
+    "nivelSigilo": 0,
+    "tramitacaoAtual": {
+      "grau": {
+        "sigla": "G2"
+      },
+      "instancia": "SEGUNDO_GRAU",
+      "sistemaProcessual": "PJe",
+      "idOrigem": "2002",
+      "dataHoraAjuizamento": "2025-05-02T10:00:00",
+      "valorAcao": 0.0,
+      "classe": [
+        {
+          "codigo": 198,
+          "descricao": "Apelação Cível"
+        }
+      ],
+      "assunto": [
+        {
+          "codigo": 10433,
+          "descricao": "Indenização por Dano Moral"
+        }
+      ],
+      "distribuicao": [
+        {
+          "orgaoJulgador": [
+            {
+              "nome": "Gab. 2 da Câmara Cível",
+              "jurisdicao": {
+                "descricao": "Natal"
+              }
+            }
+          ]
+        }
+      ],
+      "partes": [
+        {
+          "polo": "ATIVO",
+          "nome": "Réu Exemplo Ltda",
+          "documentosPrincipais": [
+            {
+              "tipo": "CNPJ",
+              "numero": "00000000000191"
+            }
+          ]
+        },
+        {
+          "polo": "PASSIVO",
+          "nome": "AUTOR EXEMPLO",
+          "documentosPrincipais": [
+            {
+              "tipo": "CPF",
+              "numero": "00000000191"
+            }
+          ]
+        },
+        {
+          "polo": "ATIVO",
+          "nome": "SEGURADORA EXEMPLO S.A.",
+          "documentosPrincipais": [
+            {
+              "tipo": "CNPJ",
+              "numero": "00000000000272"
+            }
+          ]
+        }
+      ],
+      "movimentos": [
+        {
+          "dataHora": "2025-05-02T10:00:00",
+          "descricao": "Distribuído por sorteio"
+        },
+        {
+          "dataHora": "2025-09-01T14:00:00",
+          "descricao": "Conhecido o recurso e não provido"
+        }
+      ]
+    },
+    "tramitacoes": [
+      {
+        "grau": {
+          "sigla": "G1"
+        },
+        "instancia": "PRIMEIRO_GRAU",
+        "sistemaProcessual": "PJe",
+        "idOrigem": "1001",
+        "dataHoraAjuizamento": "2024-02-01T10:00:00",
+        "valorAcao": 12000.0,
+        "classe": [
+          {
+            "codigo": 7,
+            "descricao": "Procedimento Comum Cível"
+          }
+        ],
+        "assunto": [
+          {
+            "codigo": 10433,
+            "descricao": "Indenização por Dano Moral"
+          }
+        ],
+        "distribuicao": [
+          {
+            "orgaoJulgador": [
+              {
+                "nome": "3ª Vara Cível de Natal",
+                "jurisdicao": {
+                  "descricao": "Natal"
+                }
+              }
+            ]
+          }
+        ],
+        "partes": [
+          {
+            "polo": "ATIVO",
+            "nome": "AUTOR EXEMPLO",
+            "documentosPrincipais": [
+              {
+                "tipo": "CPF",
+                "numero": "00000000191"
+              }
+            ],
+            "representantes": [
+              {
+                "tipoRepresentacao": "ADVOGADO",
+                "nome": "ADVOGADA EXEMPLO",
+                "oab": "RN12345"
+              }
+            ]
+          },
+          {
+            "polo": "PASSIVO",
+            "nome": "REU EXEMPLO UM",
+            "documentosPrincipais": [
+              {
+                "tipo": "CPF",
+                "numero": "00000000272"
+              }
+            ]
+          },
+          {
+            "polo": "PASSIVO",
+            "nome": "REU EXEMPLO LTDA.",
+            "documentosPrincipais": [
+              {
+                "tipo": "CNPJ",
+                "numero": "00000000000191"
+              }
+            ]
+          }
+        ],
+        "movimentos": [
+          {
+            "dataHora": "2024-02-01T10:00:00",
+            "descricao": "Distribuído por sorteio"
+          },
+          {
+            "dataHora": "2025-03-10T09:00:00",
+            "descricao": "Julgado procedente o pedido"
+          }
+        ]
+      }
+    ]
+  }
+]

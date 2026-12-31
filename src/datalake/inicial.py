@@ -1,6 +1,11 @@
-"""Onde está a petição inicial de cada processo, e o que fazer quando ela não está (D-285)."""
+"""Onde está a petição inicial de cada processo, e o que fazer quando ela não está (D-285).
 
-from collections.abc import Iterable
+O tribunal erra o tipo: às vezes o que ele chama de “Petição Inicial” é outra peça, e a verdadeira
+ficou como anexo. Por isso a ficha diz qual documento foi lido como inicial e mostra os outros que
+entraram junto com a distribuição (D-344).
+"""
+
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from .pedidos import INICIAL, peca_do_arquivo, solto
@@ -13,10 +18,44 @@ SITUACOES = {
     NAO_LOCALIZADA: "nenhuma fonte mostrou: procure no próprio tribunal",
 }
 CANDIDATOS = 10
+PROXIMOS = 6  # os que entraram com a distribuição, além dos do tipo exato
 
 
-def situacao(registros: Iterable[tuple[str, Any]], listas: dict[str, Any]) -> dict[str, Any]:
-    """``registros``: (tipo, dados) do que está em vigor, ainda com o texto.
+def _resumido(d: dict[str, Any]) -> dict[str, Any]:
+    return {k: d[k] for k in ("id", "nome", "data_juntada") if d.get(k)}
+
+
+def _lido_como_inicial(
+    docs: list[dict[str, Any]], listas: dict[str, Any], e_ela: Callable[[dict[str, Any]], bool]
+) -> dict[str, Any] | None:
+    """O documento que quem entregou a peça disse ser a inicial ou, sem isso, o único que o
+    tribunal chama assim. Com dois ou mais, ninguém escolheu."""
+    for a in listas.get("arquivos", []):
+        if (dito := str(a.get("documento") or "")) and e_ela(a):
+            for d in listas.get("documentos", []):
+                if dito in {str(d.get("id")), *map(str, (d.get("ids") or {}).values())}:
+                    return {**_resumido(d), "por": "quem entregou a peça"}
+            return {"id": dito, "por": "quem entregou a peça"}
+    return {**_resumido(docs[0]), "por": "o tipo que o tribunal deu"} if len(docs) == 1 else None
+
+
+def _da_distribuicao(docs: list[dict[str, Any]], listas: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os documentos do primeiro dia do processo que não têm o tipo exato."""
+    datados = [d for d in listas.get("documentos", []) if d.get("data_juntada")]
+    if not datados:
+        return []
+    primeiro = min(str(d["data_juntada"])[:10] for d in datados)
+    fora = {d.get("id") for d in docs}
+    return [
+        d for d in datados if str(d["data_juntada"])[:10] == primeiro and d.get("id") not in fora
+    ]
+
+
+def situacao(
+    registros: Iterable[tuple[str, Any]], listas: dict[str, Any], *, proximos: bool = False
+) -> dict[str, Any]:
+    """``registros``: (tipo, dados) do que está em vigor, ainda com o texto. ``proximos``: também os
+    que entraram com a distribuição, que só a ficha de um processo mostra.
 
     Só vale o documento do tipo exato: emenda e anexo não são a inicial. Já houve carta precatória
     cadastrada assim antes da verdadeira; por isso vão todos os candidatos."""
@@ -48,9 +87,11 @@ def situacao(registros: Iterable[tuple[str, Any]], listas: dict[str, Any]) -> di
     elif docs:
         saida["situacao"] = LISTADA
     if docs:
-        saida["documentos"] = [
-            {k: d[k] for k in ("id", "nome", "data_juntada") if d.get(k)} for d in docs[:CANDIDATOS]
-        ]
+        saida["documentos"] = [_resumido(d) for d in docs[:CANDIDATOS]]
+    if lido := _lido_como_inicial(docs, listas, e_ela):
+        saida["escolhido"] = lido
+    if proximos and (perto := _da_distribuicao(docs, listas)):
+        saida["proximos"] = [_resumido(d) for d in perto[:PROXIMOS]]
     return saida
 
 
@@ -60,5 +101,12 @@ def em_palavras(i: dict[str, Any]) -> str:
         n = f"{i['caracteres']:,}".replace(",", ".")
         texto += f", cortado: {n} caracteres" if i["truncado"] else f", inteiro: {n} caracteres"
     if len(docs := i.get("documentos", [])) > 1:
-        texto += f". {len(docs)} documentos têm esse tipo: confira qual é"
+        texto += f". {len(docs)} documentos têm esse tipo"
+        if not i.get("escolhido"):
+            texto += ": confira qual é"
+    if lido := i.get("escolhido"):
+        texto += f". Lido como inicial: {lido.get('nome') or lido['id']} ({lido['por']})"
+    if perto := i.get("proximos"):
+        nomes = "; ".join(f"{d.get('nome') or 'sem nome'} ({d['id']})" for d in perto)
+        texto += f". Entraram no mesmo dia, se a inicial for outra: {nomes}"
     return texto

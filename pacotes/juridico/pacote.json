@@ -830,6 +830,11 @@
         "concedida": true,
         "indeferida": false,
         "revogada": false
+      },
+      "esperada": {
+        "padrao": "\\bjuizado",
+        "graus": ["G1", "JE"],
+        "texto": "dispensada: no 1º grau do Juizado Especial não há custas, e a marca da capa não depende de pedido na inicial"
       }
     }
   },
