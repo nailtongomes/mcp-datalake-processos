@@ -236,3 +236,10 @@ def guia(cliente: bool = False, perfil: str = COMPLETO, agente: Iterable[str] | 
         extra = _CLIENTE_COMPLETO if perfil == COMPLETO else ""
         return _ABERTURA + _CLIENTE + extra + _CUIDADOS
     return _ABERTURA + (_CAPACIDADES if perfil != ESSENCIAL else "") + _SECOES[perfil] + _CUIDADOS
+
+
+def fora_do_mcp(nomes: Iterable[str]) -> str:
+    """O guia cita ferramentas pelo nome: diz quais o dono tirou, para o agente não as procurar."""
+    if not (lista := ", ".join(sorted(nomes))):
+        return ""
+    return f"\nO dono tirou do MCP desta instalação: {lista}. Isso a pessoa faz na tela.\n"

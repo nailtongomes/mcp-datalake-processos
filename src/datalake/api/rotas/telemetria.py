@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -13,15 +14,17 @@ from fastapi.routing import APIRoute
 from ... import sinais, telemetria, uso
 from ...agentes_ia import FISCALIZAR
 from ...chaves import normalizar_entidade
+from ...pausas import hoje
 from .. import agentes
 from ..auth import Autenticador, Identidade, bearer, exigir
-from ..declaracao import FERRAMENTAS
+from ..declaracao import CURADORIA, FERRAMENTAS, NA_TELA, faz, nao_sai
 from ..entradas import (
     SINAIS_CLIENTE_POR_DIA,
     SINAL_CONTEXTO_MAX,
     AndamentoSinalIn,
     Categoria,
     Continuar,
+    FerramentasIn,
     ResolucaoSinalIn,
     SinalIn,
 )
@@ -36,6 +39,7 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     leitura_operacional = c.leitura_operacional
     operacao = c.operacao
     ia = c.ia
+    curador = c.curador
 
     async def _publico_ou_ia(request: Request, _credencial: object = bearer) -> None:
         if not settings.telemetria_publica:
@@ -71,7 +75,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         pública: identifica clientes e endereços.
         """
         autenticador: Autenticador = app.state.autenticador
-        ferramentas = {f.nome: f.rotas for f in FERRAMENTAS.values()}
+        fora = servicos.fora_do_mcp.nomes
+        ferramentas = {f.nome: f.rotas for f in FERRAMENTAS.values() if f.nome not in fora}
         rotas = {
             f"{m} {r.path}": r.name
             for r in app.routes
@@ -96,6 +101,67 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 "erro": autenticador.erro_arquivo,
             },
         }
+
+    pesos: dict[str, int] = {}  # tokens que cada ferramenta ocupa em toda conversa
+
+    async def _ferramentas(dias: int) -> dict[str, Any]:
+        if not pesos:
+            for f in await app.state.mcp.list_tools():
+                corpo = f.model_dump(mode="json", by_alias=True, exclude_none=True)
+                pesos[f.name] = len(json.dumps(corpo, ensure_ascii=False)) // 4
+        async with servicos.db.leitura() as conn:
+            desde, usadas = await uso.das_ferramentas(conn, app.state.uso, dias)
+        fora = servicos.fora_do_mcp.linhas
+        itens = [
+            {
+                "nome": f.nome,
+                "faz": faz(f.nome),
+                "na_tela": NA_TELA.get(f.nome),
+                "peso": pesos[f.nome],
+                "chamadas": usadas.get(f.nome, {}).get("n", 0),
+                "acessos": usadas.get(f.nome, {}).get("acessos", 0),
+                "ultimo_dia": usadas.get(f.nome, {}).get("ultimo_dia"),
+                "fixa": nao_sai(f.nome),
+                "fora": fora.get(f.nome),
+            }
+            for f in FERRAMENTAS.values()
+        ]
+        contados = (date.fromisoformat(hoje()) - date.fromisoformat(desde)).days + 1
+        lista = [i for i in itens if i["nome"] not in fora]
+        return {
+            "dias": dias,
+            "contando_desde": desde,
+            "dias_contados": contados,
+            "peso_da_lista": sum(
+                i["peso"] for i in lista if CURADORIA in FERRAMENTAS[i["nome"]].perfis
+            ),
+            "itens": sorted(itens, key=lambda i: (i["chamadas"], -i["peso"], i["nome"])),
+        }
+
+    @app.get("/v1/ferramentas", tags=["telemetria"])
+    async def listar_ferramentas(
+        dias: int = Query(90, ge=1, le=365), _: Identidade = ia
+    ) -> dict[str, Any]:
+        """As ferramentas do MCP, da menos usada para a mais usada (D-351). ``peso``: quantos tokens
+        ocupa em toda conversa de quem a recebe. ``fixa``: faz parte da rotina e não sai. ``fora``:
+        quem a tirou, e quando. ``na_tela``: onde a pessoa faz o mesmo."""
+        return await _ferramentas(dias)
+
+    @app.put("/v1/ferramentas", tags=["telemetria"])
+    async def decidir_ferramentas(
+        corpo: FerramentasIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """Tira ferramentas do MCP desta instalação, ou as devolve. A rota da API e a tela
+        continuam. Vale na hora para a chamada, e em até cinco minutos para a lista de quem já está
+        conectado."""
+        if ruins := sorted(set(corpo.ferramentas) - FERRAMENTAS.keys()):
+            raise HTTPException(422, f"ferramenta que não existe: {', '.join(ruins)[:300]}")
+        if corpo.acao == "tirar" and (fixas := [n for n in corpo.ferramentas if nao_sai(n)]):
+            raise HTTPException(409, f"faz parte da rotina e não sai do MCP: {', '.join(fixas)}")
+        mudou = await servicos.fora_do_mcp.decidir(
+            corpo.ferramentas, corpo.acao, ident.quem, ident.rotulo
+        )
+        return {"mudou": mudou, **await _ferramentas(90)}
 
     @app.get("/v1/eficiencia", tags=["telemetria"], dependencies=[Depends(_publico_ou_ia)])
     async def ver_eficiencia() -> JSONResponse:

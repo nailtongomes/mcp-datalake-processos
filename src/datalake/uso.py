@@ -133,6 +133,23 @@ async def por_acesso(conn: AsyncConnection, contador: Contador) -> dict[str, int
     return total
 
 
+async def das_ferramentas(
+    conn: AsyncConnection, contador: Contador, dias: int
+) -> tuple[str, dict[str, dict[str, Any]]]:
+    """Desde quando se conta e, de cada ferramenta do MCP chamada, quantas vezes, por quantos
+    acessos e o último dia."""
+    primeiro = await conn.scalar(select(func.min(usos.c.dia))) or hoje()
+    itens: dict[str, dict[str, Any]] = {}
+    for (_, canal, nome), s in (await _somas(conn, contador, dias)).items():
+        if canal != MCP:
+            continue
+        i = itens.setdefault(nome, {"n": 0, "acessos": 0, "ultimo_dia": s["dia"]})
+        i["n"] += s["n"]
+        i["acessos"] += 1
+        i["ultimo_dia"] = max(i["ultimo_dia"], s["dia"])
+    return max(primeiro, desde(dias)), itens
+
+
 async def resumo(
     conn: AsyncConnection,
     contador: Contador,

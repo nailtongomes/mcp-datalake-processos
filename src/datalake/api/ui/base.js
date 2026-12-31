@@ -207,7 +207,7 @@ const CONJUNTOS = {
   Processos: ["base", "relatorio"], Novidades: ["eventos"], Acompanhar: ["manter", "vigias", "faltas"],
   Acessos: ["visoes", "agentes", "carteira"], "Integração": ["formato", "webhook"],
   Parsers: ["parsers", "pendencias", "propostas", "regras"], Coletores: ["coletores", "roteiros"],
-  "Como fazer": ["como"], "Saúde": ["saude", "sinais"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
+  "Como fazer": ["como"], "Saúde": ["saude", "sinais", "ferramentas"], "Manutenção": ["manutencao", "amostras", "auditoria", "sql"],
 };
 const ORDEM = Object.values(CONJUNTOS).flat();
 const conjuntoDe = (aba) => Object.keys(CONJUNTOS).find((c) => CONJUNTOS[c].includes(aba));

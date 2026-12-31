@@ -754,6 +754,15 @@ usos = Table(
     Column("erros", Integer, nullable=False),
 )
 
+# Ferramenta que o dono tirou do MCP desta instalação (D-351).
+fora_do_mcp = Table(
+    "fora_do_mcp",
+    metadata,
+    Column("nome", String(80), primary_key=True),
+    Column("desde", Float, nullable=False),
+    Column("por", String(100), nullable=False),
+)
+
 # Cliente travado por extração em lote, ou com a trava desligada (D-247).
 travas = Table(
     "travas",

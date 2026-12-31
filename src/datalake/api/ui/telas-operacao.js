@@ -2,7 +2,7 @@
 const CATEGORIA = {dado_errado: "dado errado", dado_faltando: "dado faltando", desatualizado: "desatualizado", erro: "erro", lento: "lento", sugestao: "sugestão", situacao_incomum: "situação incomum"};
 const CONTROLE = {ok: "como sempre", diferente: "mudou", nao_lida: "não foi lida", sem_captura: "sem captura", esperando: "esperando a primeira captura"};
 // O que cada ação da auditoria quer dizer, para quem acompanha. O resto aparece pelo nome.
-const FEITO = {capturas: "capturas entregues", descartar: "pendências descartadas", manter_pendencia: "pendências deixadas para consertar", tirar_arquivo: "arquivos tirados de fichas", retirar_processo: "processos retirados", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", desfazer_acao: "ações desfeitas", etiquetar: "etiquetas postas", desetiquetar: "etiquetas tiradas", etiquetar_filtro: "etiquetas postas em bloco", desetiquetar_filtro: "etiquetas tiradas em bloco", apagar_etiqueta: "etiquetas tiradas da base", eliminar_contatos: "contatos eliminados", apagar_contato: "contatos apagados", retirar_anotacao: "anotações retiradas", remover_modelo: "formatos removidos", remover_webhook: "webhooks removidos", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
+const FEITO = {capturas: "capturas entregues", descartar: "pendências descartadas", manter_pendencia: "pendências deixadas para consertar", tirar_arquivo: "arquivos tirados de fichas", retirar_processo: "processos retirados", tirar_ferramentas: "ferramentas tiradas do MCP", devolver_ferramentas: "ferramentas devolvidas ao MCP", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", desfazer_acao: "ações desfeitas", etiquetar: "etiquetas postas", desetiquetar: "etiquetas tiradas", etiquetar_filtro: "etiquetas postas em bloco", desetiquetar_filtro: "etiquetas tiradas em bloco", apagar_etiqueta: "etiquetas tiradas da base", eliminar_contatos: "contatos eliminados", apagar_contato: "contatos apagados", retirar_anotacao: "anotações retiradas", remover_modelo: "formatos removidos", remover_webhook: "webhooks removidos", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
 const feito = (acao) => FEITO[acao] || acao.replaceAll("_", " ");
 const QUEM = {curador: ["Curador", "token sem nome"], ia: ["IA da equipe", "token ia"], robo: ["Robôs", "token robo"]};
 const deQuem = (nome, token) => {
@@ -62,6 +62,7 @@ const TAREFAS = {
   "Cuidar do servidor": [
     {t: "Atualizar a versão", p: ["Leia as notas da versão no repositório.", "Na VPS, rode [[/opt/datalake/deploy/atualizar.sh]]. Ele faz a cópia antes e volta sozinho se algo falhar.", "Depois, veja Hoje e Saúde."], ir: ["saude", "abrir Saúde"]},
     {t: "Saber se está tudo bem", p: ["Em Hoje, os seis sinais no topo: verde é bom.", "Em Saúde, os avisos dizem o que houve e o que fazer.", "Uma vez por mês, siga a lista Todo mês do guia do curador."], ir: ["saude", "abrir Saúde"]},
+    {t: "Deixar a conversa da minha IA mais leve", p: ["Em Ferramentas do MCP, veja o que cada uma pesa e quem a chamou.", "Tire a que ninguém usa: a tela e a API continuam.", "Fez falta? Devolver é um clique, no mesmo lugar."], ir: ["ferramentas", "abrir Ferramentas do MCP"]},
   ],
 };
 
@@ -205,11 +206,11 @@ Object.assign(OPERACAO, {
     const { melhorias, ...retrato } = t;
     let consumo = "";
     try {
-      const c = await api("/v1/telemetria/consumo"), u = c.uso, nunca = [...u.sem_uso.ferramentas, ...u.sem_uso.rotas];
+      const c = await api("/v1/telemetria/consumo"), u = c.uso, nunca = u.sem_uso.rotas;
       consumo = `<div class="cartao"><h3>O que cada acesso usa · ${u.dias} dias</h3><p class="apagado">Só contagem, desde ${esc(u.contando_desde.split("-").reverse().join("/"))}. Nunca o número do processo nem a pergunta.</p>
         <div class="rola"><table><thead><tr><th>Quem</th><th>Chamadas</th><th>Com erro</th><th>Mais usados</th></tr></thead><tbody>${u.acessos.map((a) =>
           `<tr><td>${esc(a.nome || a.quem)}${a.nome ? `<br><span class="apagado">${esc(a.quem)}</span>` : ""}</td><td>${a.n}</td><td>${a.erros}</td><td class="apagado">${a.mais_usados.map((i) => `${esc(i.nome)} (${i.n})`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>
-        <details><summary>${nunca.length} que ninguém chamou</summary><p class="apagado">${nunca.map(esc).join("<br>")}</p></details></div>
+        <details><summary>${nunca.length} rotas que ninguém chamou</summary><p class="apagado">${nunca.map(esc).join("<br>")}</p></details></div>
         <div class="cartao"><h3>Ritmo de cada um desde ${esc(quando(c.desde))}</h3><p class="apagado">${c.limite_por_minuto ? `Limite de ${fmt(c.limite_por_minuto)} chamadas por minuto, somando os acessos de um mesmo cliente. Quem passa é atendido devagar e volta ao normal sozinho; acima de três vezes o limite, é recusado.` : "Sem limite por minuto."}</p>
         <div class="rola"><table><thead><tr><th>Quem</th><th>Situação</th><th>Chamadas</th><th>Pico/min</th><th>Atrasadas</th><th>Recusadas</th></tr></thead><tbody>${c.clientes.map((x) =>
           `<tr><td>${esc(x.quem)}</td><td><span class="chip ${x.situacao === "normal" ? "" : "conflito"}">${esc(x.situacao)}</span></td><td>${fmt(x.chamadas)}</td><td>${fmt(x.pico_minuto)}</td><td>${fmt(x.atrasadas)}</td><td>${fmt(x.recusadas)}</td></tr>${x.avisos.length ? `<tr><td colspan="6" class="apagado">${x.avisos.map(esc).join("<br>")} <button class="mini so-curador" data-normal="${esc(x.conta)}">voltar ao normal</button></td></tr>` : ""}`).join("") || `<tr><td colspan="6" class="apagado">ninguém chamou ainda</td></tr>`}</tbody></table></div>
@@ -227,6 +228,32 @@ Object.assign(OPERACAO, {
       const conta = ev.target.dataset.normal;
       if (conta) enviar("/v1/travas/" + encodeURIComponent(conta), {acao: "liberar"}, "PUT").then(() => trocar("saude")).catch(erro);
     };
+  },
+
+  // O que cada ferramenta do MCP custa e quem a usa; o dono tira a que sobra (D-351).
+  async ferramentas() {
+    const dono = eu.papel === "curador", dia = (d) => esc(d.split("-").reverse().join("/"));
+    const desenhar = (d) => {
+      const fora = d.itens.filter((i) => i.fora), dentro = d.itens.filter((i) => !i.fora);
+      const cedo = d.dias_contados < 30, sobram = dentro.filter((i) => !i.chamadas && !i.fixa);
+      const soma = sobram.reduce((t, i) => t + i.peso, 0);
+      const usoDe = (i) => i.chamadas ? `<b>${fmt(i.chamadas)}</b> <span class="apagado">por ${i.acessos} acesso(s), a última em ${dia(i.ultimo_dia)}</span>` : `<span class="apagado">ninguém</span>`;
+      const linha = (i) => `<tr><td><b>${esc(i.nome)}</b><br><span class="apagado">${esc(i.faz)}</span></td><td class="apagado">${i.fixa ? "" : esc(i.na_tela || "só pela API")}</td><td>${usoDe(i)}</td><td>${fmt(i.peso)}</td><td>${i.fixa ? `<span class="chip" title="sem ela, a rotina da IA perde o começo ou o fim">fica</span>` : dono ? `<button class="mini" data-ferramenta="${esc(i.nome)}" data-acao="${i.fora ? "devolver" : "tirar"}">${i.fora ? "devolver" : "tirar"}</button>` : ""}</td></tr>`;
+      const tabela = (itens) => `<div class="rola"><table><thead><tr><th>Ferramenta</th><th>Na tela</th><th>Chamadas</th><th title="tokens que ocupa em toda conversa">Peso</th><th></th></tr></thead><tbody>${itens.map(linha).join("")}</tbody></table></div>`;
+      op(`<p class="apagado">Toda ferramenta ocupa a conversa da sua IA, use ou não. Tire a que sobra: a tela e a API continuam, e ela volta com um clique.</p>
+        <p>A lista da equipe pesa <b>${fmt(d.peso_da_lista)}</b> tokens por conversa. Uso contado desde ${dia(d.contando_desde)}, ${d.dias_contados} dia(s).</p>
+        ${cedo ? `<p class="aviso">Ainda é cedo para decidir pelo uso: espere completar 30 dias.</p>` : sobram.length && dono ? `<p><button class="primario" id="feTirar">Tirar as ${sobram.length} que ninguém chamou</button> <span class="apagado">somam ${fmt(soma)} tokens</span></p>` : ""}
+        ${fora.length ? `<h3>Fora do MCP</h3>${tabela(fora)}<h3>No MCP</h3>` : ""}${tabela(dentro)}`);
+      $("painelOp").onclick = async (ev) => {
+        const b = ev.target.closest("[data-ferramenta]"), todas = ev.target.id === "feTirar";
+        if (!b && !todas) return;
+        const nomes = todas ? sobram.map((i) => i.nome) : [b.dataset.ferramenta], acao = todas ? "tirar" : b.dataset.acao;
+        if (acao === "tirar" && !confirm(`Tirar do MCP: ${nomes.join(", ")}?\n\nNenhuma IA poderá chamar, nem a sua. A tela e a API continuam, e você devolve por aqui.`)) return;
+        try { desenhar(await enviar("/v1/ferramentas", {ferramentas: nomes, acao}, "PUT")); } catch (e) { erro(e); }
+      };
+    };
+    const d = await api("/v1/ferramentas");
+    if (painel === "ferramentas") desenhar(d); // senão, já é outra aba
   },
 
   // Os problemas anotados por clientes, agentes e equipe (D-216), uma página por vez.

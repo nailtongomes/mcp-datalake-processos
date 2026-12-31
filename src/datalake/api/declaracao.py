@@ -21,6 +21,11 @@ from ..biblioteca import DEFEITO
 
 Tipo = Literal["leitura", "registro", "decisao"]
 _PARA_QUEM = re.compile(r"^(?:\((?:robô, )?ia ou curador\)|(?:(?:Robô, )?IA ou c|C)urador\.) ")
+# O mesmo, para resumir em uma frase: aqui entram também os papéis que a lista não corta.
+_DE_QUEM = re.compile(
+    r"^(?:\([^()]*\b(?:ia|curador|supervisor)\b[^()]*\)"
+    r"|(?:Robô, )?(?:IA|Curador)(?: ou curador)?\.) "
+)
 F = TypeVar("F", bound=Callable[..., Any])
 
 ESSENCIAL, CURADORIA, COMPLETO = "essencial", "curadoria", "completo"
@@ -150,6 +155,62 @@ SO_NO_PAINEL = {
 }
 ANTIGAS = SUBSTITUIDAS.keys() | SO_NO_PAINEL.keys()
 
+# Onde a pessoa faz a mesma coisa. Quem não está aqui não tem tela: a rota da API continua.
+ONDE_DEVOLVER = "Operação › Saúde › Ferramentas do MCP"
+NA_TELA = {
+    "agenda": "Processos › Novidades",
+    "coletores": "Scripts › Coletores",
+    "consultar_script": "Scripts › Parsers",
+    "consultar_sql": "Operação › Manutenção › Consulta SQL",
+    "decidir_pendencia": "Scripts › Pendências",
+    "decidir_proposta": "Scripts › Propostas",
+    "decidir_solicitacao": "Hoje › Pedidos",
+    "decidir_versao": "Scripts › Coletores, Roteiros e Regras",
+    "definir_formato": "Clientes › Formato",
+    "enviar_relacao": "Processos, colando a relação",
+    "etiquetar_processos": "Processos, na lista",
+    "ficha_processo": "Processos, abrindo a ficha",
+    "listar_conflitos": "Hoje, no aviso dos conflitos",
+    "listar_sinais": "Operação › Saúde › Problemas",
+    "manter_atualizado": "Processos › Acompanhar › Manter atualizado",
+    "meu_formato": "Clientes › Formato",
+    "o_que_falta": "Processos › Acompanhar › O que falta",
+    "pedir_capturas": "Processos › Acompanhar › O que falta",
+    "pendencias": "Scripts › Pendências",
+    "propor_regra_de_indicador": "Scripts › Regras",
+    "propostas_de_script": "Scripts › Propostas",
+    "regras_de_indicador": "Scripts › Regras",
+    "resolver_conflitos": "Hoje, no aviso dos conflitos",
+    "salvar_coletor": "Scripts › Coletores",
+    "salvar_roteiro": "Scripts › Roteiros",
+    "trabalho": "Hoje › Trabalhos",
+    "ver_operacao": "Operação › Saúde",
+}
+# A rotina de quem trabalha por aqui: sem uma delas, as outras perdem o começo ou o fim. As do
+# cliente (essencial) também não saem.
+_ROTINA = {
+    "minhas_capacidades",
+    "o_que_fazer_hoje",
+    "proxima_tarefa",
+    "devolver_tarefa",
+    "vigiar",
+    "capturas_pendentes",
+    "registrar_busca",
+    "reportar_problema",
+}
+
+
+def faz(nome: str) -> str:
+    return _DE_QUEM.sub("", FERRAMENTAS[nome].resumo)
+
+
+def no_painel(nome: str) -> str:
+    return f"no painel, em {NA_TELA[nome]}" if nome in NA_TELA else "pela API"
+
+
+def nao_sai(nome: str) -> bool:
+    return nome in _ROTINA or ESSENCIAL in FERRAMENTAS[nome].perfis
+
 
 def _descricao(doc: str) -> str:
     """O que o agente carrega em toda conversa: sem o recuo e as quebras de linha do código, e sem
@@ -179,7 +240,9 @@ def declarar(
     def registrar(funcao: F) -> F:
         nome = funcao.__name__
         texto = " ".join((funcao.__doc__ or "").split())
-        resumo = texto.split(". ")[0].rstrip(".") + "."
+        quem = _DE_QUEM.match(texto)
+        quem_e = quem[0] if quem else ""  # “Curador.” sozinho não diz o que ela faz
+        resumo = quem_e + texto[len(quem_e) :].split(". ")[0].rstrip(".") + "."
         FERRAMENTAS[nome] = Ferramenta(nome, tipo, rotas, nomes, resumo, saida, longa)
         servidor.tool(
             title=titulo(nome),
@@ -195,6 +258,8 @@ def declarar(
 # Do token (e do perfil) desta conexão: o que anunciar e o que dizer. Só esconde; quem autoriza
 # continua sendo a rota da API que cada ferramenta chama.
 VISIVEIS: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_visiveis", default=None)
+# O que o dono tirou do MCP desta instalação (D-351). Aqui não é só esconder: a chamada é recusada.
+FORA: ContextVar[frozenset[str]] = ContextVar("ferramentas_fora", default=frozenset())
 DE_AGENTE: ContextVar[bool] = ContextVar("conexao_de_agente", default=False)
 
 

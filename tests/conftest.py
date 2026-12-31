@@ -184,6 +184,7 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     # 0045, 0043, 0041 a 0038
     for tabela in (
         "cotas",
+        "fora_do_mcp",
         "conferencias",
         "cadernos",
         "sais",

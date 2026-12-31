@@ -1,5 +1,6 @@
 """Descoberta das ferramentas MCP pelas dependências de autorização das rotas."""
 
+from collections.abc import Set
 from typing import Any
 
 from fastapi import FastAPI
@@ -47,7 +48,15 @@ def _validade(ident: Identidade) -> dict[str, Any]:
     }
 
 
-def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str, Any]:
+def _nomes(rotas: Set[str], fora: Set[str]) -> list[str]:
+    return sorted(
+        f.nome for f in FERRAMENTAS.values() if rotas & set(f.rotas) and f.nome not in fora
+    )
+
+
+def _do_agente(
+    ident: Identidade, indice: dict[str, frozenset[str]], fora: Set[str]
+) -> dict[str, Any]:
     """Só o que as permissões dele abrem (D-176)."""
     assert ident.agente is not None
     a, rotas = ident.agente, ident.rotas & indice.keys()
@@ -58,7 +67,7 @@ def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str
         "permissoes": sorted(a.permissoes),
         "fontes": list(a.fontes) or "todas",
         "por_dia": a.por_dia,
-        "ferramentas": sorted(f.nome for f in FERRAMENTAS.values() if rotas.intersection(f.rotas)),
+        "ferramentas": _nomes(rotas, fora),
         "restricoes": {"listar_sinais": so_o_seu} if so_o_seu else {},
         "escopo_cliente": False,
         **_validade(ident),
@@ -66,11 +75,15 @@ def _do_agente(ident: Identidade, indice: dict[str, frozenset[str]]) -> dict[str
 
 
 def catalogo(
-    ident: Identidade, settings: Settings, indice: dict[str, frozenset[str]]
+    ident: Identidade,
+    settings: Settings,
+    indice: dict[str, frozenset[str]],
+    fora: Set[str] = frozenset(),
 ) -> dict[str, Any]:
+    """``fora``: o que o dono tirou do MCP desta instalação (D-351)."""
     papel = ident.papel
     if ident.agente:
-        return _do_agente(ident, indice)
+        return _do_agente(ident, indice, fora)
     permitidas = {nome for nome, perfis in indice.items() if papel in perfis}
     # Com a telemetria pública, o leitor também lê; mas a ferramenta tem outras onze visões que não.
     if papel in ("curador", "supervisor", "ia"):
@@ -104,10 +117,9 @@ def catalogo(
         permitidas -= {"solicitar_captura", "solicitar_lote"}
     if ident.escopo is not None and not ident.solicitar:
         permitidas -= {"listar_vigias"}  # quem não pede também não vigia
-    nomes = sorted(f.nome for f in FERRAMENTAS.values() if permitidas.intersection(f.rotas))
     return {
         "papel": papel,
-        "ferramentas": nomes,
+        "ferramentas": _nomes(permitidas, fora),
         "restricoes": limites,
         "escopo_cliente": ident.escopo is not None,
         **(_validade(ident) if ident.compartilhado else {}),

@@ -437,6 +437,7 @@ ROTAS = {
     "volta": """
         POST /v1/etiquetas  POST /v1/etiquetas:filtro  DELETE /v1/etiquetas/{etiqueta}
         PUT /v1/visoes  POST /v1/auditoria/{numero}/desfazer  PUT /v1/travas/{cliente}
+        PUT /v1/ferramentas
         POST /v1/listas  POST /v1/relacoes  POST /v1/anotacoes:lote  POST /v1/ligacoes
         POST /v1/compartilhamentos  PATCH /v1/compartilhamentos/{codigo}  POST /v1/amostras/links
         POST /v1/solicitacoes/{codigo}/decidir  POST /v1/solicitacoes:decidir

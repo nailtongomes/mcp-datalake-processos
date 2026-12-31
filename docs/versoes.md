@@ -2,6 +2,28 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.69.0 • O MCP só com o que você usa
+
+Decisões: D-351.
+
+- **Ferramentas do MCP,** em **Operação › Saúde**: quanto cada uma pesa na conversa da sua IA, quantas vezes foi chamada em 90 dias, por quantos acessos e quando foi a última.
+- **Tire a que sobra,** uma por uma ou todas as que ninguém chamou. Vale na hora, sem atualizar a versão. A tela e a API continuam, e um clique a devolve.
+- A sua contagem não começa do zero: vale o uso guardado desde a 0.38.0.
+- A IA que chamar uma ferramenta tirada recebe onde a pessoa faz aquilo na tela, e para de insistir.
+- As do cliente e as da rotina do dia não saem, para ninguém ficar sem o básico por engano.
+
+### Atualização
+
+**Banco:** muda, até a 0046. Entra uma tabela vazia, a das ferramentas tiradas; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.68.0 • Pedidos de vigilância, do cadastro ao que chegou
 
 Decisões: D-347 a D-350.

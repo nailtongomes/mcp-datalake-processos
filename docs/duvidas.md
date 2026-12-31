@@ -127,6 +127,8 @@ diz o que achou em **contar busca**. Não achou nada? Registre em branco. O que 
 **O token de uma API venceu no meio.** A fonte para sozinha e nada se perde. Renove a credencial na sua máquina e clique em **retomar**. Em **De onde vêm os dados** você também limita as
 consultas por minuto e por dia.
 
+<a id="ferramentas"></a>**A minha IA carrega ferramenta que eu não uso. Dá para tirar?** Dá. Em **Operação › Saúde › Ferramentas do MCP**, veja quanto cada uma pesa e quem a chamou, e tire a que sobra. A tela e a API continuam, e um clique a devolve.
+
 ## Clientes
 
 **Como dou acesso?** **Clientes › Acessos**: escolha o tipo, dê o nome, diga se ele vê tudo ou só a etiqueta dele e mande o texto pronto. **Ver como

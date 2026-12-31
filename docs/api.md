@@ -14,6 +14,8 @@ espere o `Retry-After` e repita: nada foi gravado (D-194, D-196).
 |---|---|---|
 | `GET /v1/telemetria` | **público** | Retrato agregado + melhorias priorizadas, com disco e memória (D-223); `?falhar=true`: 503 no crítico (D-41) |
 | `GET /v1/telemetria.md` | **público** | O mesmo em Markdown, para agentes |
+| `GET /v1/ferramentas` | ia | As ferramentas do MCP, da menos usada para a mais usada: peso na conversa, chamadas em `dias` (90), o que não sai e o que está fora (D-351) |
+| `PUT /v1/ferramentas` | curador | `{"ferramentas": [...], "acao": "tirar"}` ou `"devolver"`. Vale na hora, só para o MCP |
 | `GET /v1/telemetria/consumo` | ia | Uso por token (impressão), pico por minuto, IPs e tokens inválidos (D-55). Em `uso`: o que cada acesso chamou nos últimos `dias` (30), na API e no MCP, e o que ninguém chamou (D-241). Em `clientes`: quem está normal, lento ou travado, e o que repete à toa (D-299, D-300) |
 | `POST /v1/sinais` | robo, leitor, ia | Reportar dado errado, faltando, desatualizado, erro, lentidão, sugestão ou situação incomum (D-42, D-216) |
 | `GET /v1/sinais?estado=&categoria=&entidade=&depois_de=&curto=` · `POST /v1/sinais/{id}/resolver` | ia | A lista de problemas, em páginas, e resolver um |
