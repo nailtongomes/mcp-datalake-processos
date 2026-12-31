@@ -73,7 +73,7 @@ def test_regra_que_tira_dado_para_antes_de_gravar(base: Cliente, pacote: Path) -
     item = _hoje(base, "fichas_pararam")
     assert item and item["prioridade"] == 1 and item["quem_decide"] == "curador"
     assert "De 8 testadas, 8 perderiam: classe (8)" in item["titulo"]
-    assert "PAREI antes de refazer" in _ferramenta(base, "ia", "fichas_em_espera")
+    assert "parei antes de gravar" in _ferramenta(base, "ia", "o_que_fazer_hoje")
 
     # Reiniciar não refaz a amostra nem insiste.
     base.post("/v1/biblioteca/recarregar")
@@ -85,7 +85,7 @@ def test_o_curador_manda_seguir(base: Cliente, pacote: Path) -> None:
     base.post("/v1/biblioteca/recarregar")
     seguir = {"acao": "continuar", "motivo": "a classe saiu de propósito"}
     assert base.post(ESPERA, "ia", json=seguir).status_code == 403
-    assert "continuar" in _ferramenta(base, "curador", "fichas_em_espera", **seguir)
+    assert base.post(ESPERA, "curador", json=seguir).json()["acao"] == "continuar"
     base.http.portal.call(lambda: _fim(base))
     assert not any(_campos(base)) and _parada(base) is None
     assert _hoje(base, "fichas_pararam") is None

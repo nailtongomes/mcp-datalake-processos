@@ -50,7 +50,7 @@ Funciona com modelo pequeno que saiba usar ferramentas (Qwen 3.5 de 2B ou 4B no 
 | Que audiências vêm aí? | Início, Novidades | `agenda` | `GET /v1/audiencias?dias=30` |
 | Que intimações têm prazo? | Novidades | `agenda(ver="prazos")` | `GET /v1/intimacoes` |
 | O que preciso olhar? Ganho ou perco mais? | Relatório | `contar_processos(em_nome_de="...")` | `GET /v1/analises/carteira?em_nome_de=` |
-| Entrou processo novo da minha OAB, CPF, CNPJ ou nome? | Vigiar | `vigiar`, em `/mcp?perfil=completo` | `PUT /v1/vigias` |
+| Entrou processo novo da minha OAB, CPF, CNPJ ou nome? | Vigiar | `o_que_mudou(chegaram=true)`; para pedir, `vigiar`, em `/mcp?perfil=completo` | `GET /v1/chegadas`; para pedir, `PUT /v1/vigias` |
 
 Para manter uma cópia local sem baixar de novo o que não mudou, use o cliente pronto:
 

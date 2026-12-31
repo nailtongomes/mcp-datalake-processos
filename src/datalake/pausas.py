@@ -7,6 +7,7 @@ seguida. Login vencido espera uma pessoa. Uma entrega daquela fonte tira a pausa
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -22,7 +23,19 @@ FORA_DO_AR, LOGIN_VENCIDO = "fora_do_ar", "login_vencido"
 MOTIVOS = (FORA_DO_AR, LOGIN_VENCIDO)
 ESPERA = 15 * 60  # a primeira; dobra a cada queda seguida
 ESPERA_MAX = 6 * 3600
+COLETOR = "coletor:"  # o token vencido é do coletor, e não do tribunal que ele consulta (D-348)
 SEGUIDAS = 86_400  # queda depois de um dia sem nenhuma é a primeira de novo
+
+
+# Em "8.20.0401" e em "line 401" não é resposta de servidor.
+_VENCIDO = re.compile(
+    r"(?i)(?<!line )\b401\b|unauthorized|n[aã]o autorizado|token (?:foi )?(?:expir|venc|inv[aá]lid)"
+)
+
+
+def token_vencido(erro: str) -> bool:
+    """O erro diz que a credencial não vale mais. O 403 sozinho não: pode ser segredo de justiça."""
+    return bool(_VENCIDO.search(erro))
 
 
 def valendo(agora: float) -> ColumnElement[bool]:
@@ -76,6 +89,10 @@ async def atuais(conn: AsyncConnection, agora: float | None = None) -> list[dict
     agora = time.time() if agora is None else agora
     linhas = await conn.execute(select(pausas).where(valendo(agora)).order_by(pausas.c.sistema))
     return [dict(r) for r in linhas.mappings()]
+
+
+def hoje(agora: float | None = None) -> str:
+    return datetime.fromtimestamp(agora or time.time(), UTC).astimezone(BRASIL).date().isoformat()
 
 
 def hora(instante: float) -> str:

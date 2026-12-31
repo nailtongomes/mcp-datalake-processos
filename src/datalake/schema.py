@@ -545,6 +545,17 @@ agentes_dia = Table(
     Column("total", Integer, nullable=False),
 )
 
+# O limite de cada coletor e o que ele já consultou hoje (D-348).
+cotas = Table(
+    "cotas",
+    metadata,
+    Column("coletor", String(80), primary_key=True),
+    Column("por_minuto", Integer),
+    Column("por_dia", Integer),
+    Column("dia", String(10)),  # AAAA-MM-DD, horário de Brasília
+    Column("consultas", Integer, nullable=False),
+)
+
 # O fiscal de qualidade (D-324): cada processo que ele comparou com o original, e no que deu.
 conferencias = Table(
     "conferencias",
@@ -654,14 +665,16 @@ vigias = Table(
     Column("cliente", String(80), nullable=False),  # vazio: da equipe (D-144)
     Column("por", String(8), nullable=False),  # oab, cpf, cnpj, nome
     Column("papel", String(16)),  # representante; NULL: da parte (D-345)
+    Column("entrega", String(12)),  # andamentos, inicial; NULL: só o que chegou (D-347)
+    Column("fontes", JSON),  # onde pesquisar; NULL: todo coletor que sabe
     Column("valor", String(130), nullable=False),
     Column("etiqueta", String(80), nullable=False),  # vai em todo processo achado
     Column("dias", Integer, nullable=False),
     Column("desde", String(10), nullable=False),  # início da primeira busca, AAAA-MM-DD
-    Column("buscas", JSON, nullable=False),  # coletor -> {em, achados, novos}
+    Column("buscas", JSON, nullable=False),  # onde -> {em, achados, novos, erro, historico}
     Column("autor", String(40), nullable=False),
     Column("criado_em", Float, nullable=False),
-    Column("estado", String(12), nullable=False),  # ativa, em_analise, recusada, parada
+    Column("estado", String(12), nullable=False),  # ativa, pausada, em_analise, recusada, parada
     Column("motivo", String(200)),  # por que espera o curador
     Column("teto", Integer),  # processos novos sem aprovação; NULL: sem teto
     Column("trazidos", Integer, nullable=False),  # processos novos até aqui

@@ -148,41 +148,6 @@ Object.assign(OPERACAO, {
     };
   },
 
-  async vigias() {
-    const { itens } = await api("/v1/vigias");
-    const cliente = eu.papel === "leitor", curador = eu.papel === "curador";
-    const rotulo = !cliente || new Set(itens.map((v) => v.etiqueta)).size > 1; // uma só: não ocupa a tela do celular
-    const feitas = (v) => cliente ? `${v.ultima_em ? data(v.ultima_em) : "ainda não"}<br>${v.trazidos} processo(s) trazidos` : Object.entries(v.buscas).map(([c, b]) => `${esc(c)} · ${data(b.em)}: ${b.achados} processo(s), ${b.novos} novo(s)`).join("<br>") || "ainda não";
-    if (painel !== "vigias") return; // já é outra aba
-    op(`<h2>Vigiar</h2><p class="apagado">Acompanhe uma OAB, CPF, CNPJ ou nome. ${cliente ? "Processo novo entra na sua carteira e aparece em Novidades. Há um limite de vigias: as que passarem esperam a aprovação de quem forneceu o acesso." : "A busca entra no que falta capturar, e todo processo achado ganha a etiqueta. Quem busca é o script na sua máquina."}</p>
-      <form class="bloco" id="vgForm" ${cliente && eu.solicitar === false ? "hidden" : ""}><input id="vgAlvo" placeholder="RN1234, CPF, CNPJ ou nome" size="30" required>
-        <select id="vgPapel" aria-label="De quem é o CPF ou o nome"><option value="">da parte</option><option value="representante:">do advogado ou representante</option></select>
-        <input id="vgEtiqueta" list="etiquetasConhecidas" placeholder="${cliente ? "etiqueta, se tiver mais de uma" : "etiqueta"}" ${cliente ? "" : "required"}>
-        <label>a cada <input id="vgDias" type="number" min="1" max="90" value="1" style="width:60px"> dia(s)</label>
-        <label>desde <input id="vgDesde" type="date"></label><button class="primario">Vigiar</button></form>
-      ${itens.length ? `<table><thead><tr><th>Quem</th>${rotulo ? "<th>Etiqueta</th>" : ""}<th>A cada</th><th>Última busca</th><th></th></tr></thead><tbody>${itens.map((v) => `<tr><td>${esc(v.valor)}<div class="apagado">${esc(v.busca)}</div></td>${rotulo ? `<td>${esc(v.etiqueta)}${v.cliente ? `<div class="apagado">cliente ${esc(v.cliente)}</div>` : ""}</td>` : ""}<td>${v.dias} dia(s)</td>
-        <td class="apagado">${v.estado === "em_analise" ? `<span class="chip conflito">espera aprovação</span> ${esc(v.motivo || "")}<br>` : v.estado === "recusada" ? `<span class="chip conflito">recusada</span> ${esc(v.motivo || "")}<br>` : ""}${feitas(v)}${v.atrasada && !cliente ? "<br><b>atrasada</b>" : ""}${(cliente ? v.busca_automatica : v.coletores.length) ? "" : `<br><b>${cliente ? "sem busca automática ainda: pode demorar" : "nenhum coletor sabe buscar isto"}</b>`}</td>
-        <td>${v.cliente && curador && v.estado !== "ativa" ? `<button class="mini primario" data-aprovar="${v.id}">aprovar</button> ` : ""}${v.cliente && curador && v.estado === "em_analise" ? `<button class="mini" data-recusar="${v.id}">recusar</button> ` : ""}${v.estado === "recusada" && cliente ? "" : `<button class="mini" data-parar="${v.id}">parar</button>`}</td></tr>`).join("")}</tbody></table>` : '<p class="apagado">Ninguém vigiado ainda.</p>'}`);
-    $("vgForm").onsubmit = async (ev) => {
-      ev.preventDefault(); erro();
-      try {
-        await enviar("/v1/vigias", {alvo: $("vgPapel").value + $("vgAlvo").value.trim(), etiqueta: $("vgEtiqueta").value.trim() || null, dias: Number($("vgDias").value), desde: $("vgDesde").value || null}, "PUT");
-        trocar("vigias");
-      } catch (e) { erro(e); }
-    };
-    $("painelOp").onclick = async (ev) => {
-      const { aprovar, recusar } = ev.target.dataset;
-      if (aprovar || recusar) {
-        const motivo = recusar ? prompt("Motivo, que o cliente vai ler (opcional):", "") : null;
-        if (recusar && motivo === null) return;
-        try { await enviar(`/v1/vigias/${aprovar || recusar}/decidir`, {acao: aprovar ? "aprovar" : "recusar", motivo: motivo || null}); trocar("vigias"); } catch (e) { erro(e); }
-        return;
-      }
-      const id = ev.target.dataset.parar; if (!id || !confirm("Parar de vigiar? Os processos achados continuam, com a etiqueta.")) return;
-      try { await api("/v1/vigias/" + id, {method: "DELETE"}); trocar("vigias"); } catch (e) { erro(e); }
-    };
-  },
-
   async eventos() {
     op(`<div class="cartao"><h3>Resumo <select id="evPeriodo" aria-label="Período"><option value="24">das últimas 24 horas</option><option value="168">dos últimos 7 dias</option><option value="720">dos últimos 30 dias</option></select></h3><div id="evResumo" class="apagado">Carregando…</div></div>
       <div class="cartao"><h3>Audiências <select id="evAgenda" aria-label="Período"><option value="30">dos próximos 30 dias</option><option value="7">dos próximos 7 dias</option><option value="180">dos próximos 6 meses</option></select></h3><div id="evAudiencias">Carregando…</div></div>

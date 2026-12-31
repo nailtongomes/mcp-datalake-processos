@@ -53,7 +53,7 @@ def test_o_operador_toca_o_dia_sem_decidir(cliente: Cliente, operador: dict[str,
         "reportar_problema",
         "listar_sinais",
     } <= nomes
-    decisao = {"decidir_solicitacao", "decidir_proposta", "compartilhar", "resolver_conflitos"}
+    decisao = {"decidir_solicitacao", "decidir_proposta", "resolver_conflitos"}
     assert not (decisao | {"consultar_sql", "propor_script"}) & nomes
     assert CNJ in chamar(cliente, operador, "obter_processos", numeros=[CNJ])
     for metodo, rota in (

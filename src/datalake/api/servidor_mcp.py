@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import __version__, carteira, entender, esteira, uso
+from .. import __version__, carteira, chegadas, entender, esteira, uso
 from ..analises import FASES, SITUACOES
 from ..chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..consolidacao import comparavel
@@ -43,10 +43,12 @@ from ..trajeto import fase_em_palavras
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
 from .declaracao import (
+    ANTIGAS,
     COMPLETO,
     DE_AGENTE,
     FERRAMENTAS,
     PERFIS,
+    SO_NO_PAINEL,
     SUBSTITUIDAS,
     VISIVEIS,
     com_dados,
@@ -332,11 +334,13 @@ class _Servidor(MCPServer[Any]):
             return r
         finally:
             if contar := uso.NO_MCP.get():
-                contar(name if name in FERRAMENTAS or name in SUBSTITUIDAS else uso.OUTRA, erro)
+                contar(name if name in FERRAMENTAS or name in ANTIGAS else uso.OUTRA, erro)
 
     async def _chamar(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         """Argumento errado volta em uma linha, sem o texto e o link do pydantic. O que não existe
         também é erro (D-142): ignorado em silêncio, um filtro errado devolvia a base inteira."""
+        if onde := SO_NO_PAINEL.get(name):
+            return falha(f"{name} saiu do MCP. Nada foi feito.", f"A pessoa faz no painel: {onde}.")
         if (agora := SUBSTITUIDAS.get(name)) and name not in FERRAMENTAS:
             return falha(
                 f"{name} virou parte de outra ferramenta. Nada foi feito.", f"Use {agora}."
@@ -841,6 +845,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         limite: Limite = 50,
         formato: Literal["texto", "json"] = "texto",
         resumo: bool = False,
+        chegaram: bool = False,
     ) -> str | CallToolResult:
         """O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes ->
         depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu,
@@ -848,7 +853,18 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``pessoa`` (CPF, CNPJ ou OAB), ``etiqueta`` ou ``tipo`` (vírgula). ``desde_data``:
         AAAA-MM-DD. Para continuar, ``depois_de`` = o número que vier no fim.
         ``resumo=true``: o dia numa resposta, uma linha por processo, do mais importante para o
-        menos. Padrão: últimas 24 h; aceita ``desde_data`` e ``etiqueta``."""
+        menos. Padrão: últimas 24 h; aceita ``desde_data`` e ``etiqueta``. ``chegaram=true``: só
+        os processos novos das vigias: por quem se procurava, onde, etapa e o que conferir."""
+        if chegaram:
+            filtros = {"desde_data": desde_data, "etiqueta": etiqueta, "limite": min(limite, 200)}
+            status, r = await api.pagina(
+                ctx, "/v1/chegadas", {k: v for k, v in filtros.items() if v}
+            )
+            if status != 200:
+                return erro(r)
+            if formato == "json":
+                return com_dados(r.text, r.json())
+            return com_link(chegadas.em_texto(r.json()))
         # O resumo é de todos os processos: quem filtra um quer ler o que mudou nele.
         if resumo and not (numero or pessoa or tipo or depois_de):
             filtros = {"desde_data": desde_data, "etiqueta": etiqueta, "limite": min(limite, 200)}
@@ -1427,59 +1443,6 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         alvo = f"brutos/{bruto_id}" if bruto_id is not None else f"grupos/{grupo_id}"
         return await postar(ctx, f"/v1/{alvo}/descartar", motivo=motivo)
 
-    @declarar(
-        servidor,
-        "decisao",
-        "fichas_em_espera",
-        "decidir_fichas_em_espera",
-        perfis="parsers",
-    )
-    async def fichas_em_espera(
-        ctx: Context,
-        acao: Literal["ver", "aceitar", "manter", "continuar"] = "ver",
-        motivo: str | None = None,
-        entidades: list[str] | None = None,
-        limite: Limite = 20,
-    ) -> str | CallToolResult:
-        """Fichas que o parser novo leria com menos dados do que têm hoje: ele não tira nada
-        sozinho. ``ver`` mostra o que sairia de cada uma. (curador) ``aceitar`` grava a leitura
-        nova; ``manter`` deixa como está; ``continuar`` refaz a base quando a amostra parou tudo.
-        Vale para todas, ou só para ``entidades``; precisa de ``motivo``. Mostre à pessoa o que
-        sai antes de aceitar ou continuar."""
-        if acao == "ver":
-            status, r = await api.chamar(
-                ctx, "GET", "/v1/reanalises/em-espera", params={"limite": limite}
-            )
-            if status != 200:
-                return erro(r)
-            d = r.json()
-            linhas = [f"{d['total']} ficha(s) esperando decisão."]
-            if p := d["parada"]:
-                linhas.insert(
-                    0,
-                    f"PAREI antes de refazer as fichas: {p['piores']} das {p['vistas']} da amostra "
-                    f"perderiam dado. Sai: {'; '.join(f'{c} ({n})' for c, n in p['sai'].items())}. "
-                    f"Exemplos: {', '.join(p['exemplos'])}. Nada foi gravado.",
-                )
-            for i in d["itens"]:
-                mais = f" e mais {i['total'] - 8}" if i["total"] > 8 else ""
-                linhas.append(f"- {i['entidade']}: sai {'; '.join(i['perdas'][:8])}{mais}")
-            if (s := d["sem_captura"])["total"]:
-                linhas.append(
-                    f"{s['total']} sem a captura original, só pedindo de novo "
-                    f"({', '.join(s['pecas']) or 'dados'}): {', '.join(s['entidades'][:20])}"
-                )
-            return "\n".join(linhas)
-        if not motivo:
-            return falha("Falta o motivo.", "Diga por que aceitar ou manter: fica na auditoria.")
-        return await postar(
-            ctx,
-            "/v1/reanalises/em-espera",
-            acao=acao,
-            motivo=motivo,
-            entidades=entidades or [],
-        )
-
     @declarar(servidor, "leitura", "testar_script", perfis="parsers")
     async def testar_script(
         ctx: Context,
@@ -1590,79 +1553,6 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 "Erro 422: informe de 1 a 500 IDs.", "Divida a lista em lotes de até 500 IDs."
             )
         return await leitura(ctx, "/v1/operacao/lote", ids=ids)
-
-    @declarar(
-        servidor,
-        "decisao",
-        "criar_compartilhamento",
-        "alterar_compartilhamento",
-        "revogar_compartilhamento",
-        perfis="curadoria",
-    )
-    async def compartilhar(
-        ctx: Context,
-        cliente: str | None = None,
-        codigo: int | None = None,
-        acesso: Literal["etiqueta", "geral"] | None = None,
-        etiqueta: str | None = None,
-        pedidos: Literal["nao", "revisar", "direto"] | None = None,
-        contribuir: bool | None = None,
-        etiqueta_automatica: str | None = None,
-        nome: str | None = None,
-        dias: int | None = None,
-        agente: str | None = None,
-        permissoes: list[Literal["operar", "capturar", "enviar", "propor", "ler", "fiscalizar"]]
-        | None = None,
-        fontes: list[str] | None = None,
-        por_dia: int | None = None,
-        revogar: bool = False,
-    ) -> str | CallToolResult:
-        """Curador. Cria um acesso de leitura (MCP, API e painel), ou muda o de ``codigo``. Só
-        ``cliente`` basta: vê o que tem cliente_<nome>, hoje e depois, por 30 ``dias``.
-        ``etiqueta``: outra. ``acesso="geral"``: a base inteira, em todos os tokens; confirme
-        com o curador. ``pedidos``: pedir captura. ``contribuir``: manda dados.
-        ``etiqueta_automatica``: marca o que ele traz ("": tira); ``abre_para``: quem mais vê.
-        Agente seu: ``agente``, ``permissoes`` e, se quiser, ``fontes`` (tjrn-*; []: todas) e
-        ``por_dia`` (0: sem limite). O segredo sai uma vez: fora de logs.
-        Com ``codigo``: muda o que vier (``dias``: renova), sem trocar o token.
-        ``revogar=true``: encerra na hora."""
-        novo = {
-            "dias": dias,
-            "pedidos": pedidos,
-            "contribuir": contribuir,
-            "etiqueta_automatica": etiqueta_automatica,
-            "nome": nome,
-            "permissoes": permissoes,
-            "fontes": fontes,
-            "por_dia": por_dia,
-        }
-        if codigo is None:
-            if revogar or not (cliente or agente):
-                return falha(
-                    "Diga de quem é o acesso. Nada mudou.",
-                    "Novo: cliente ou agente. Existente: codigo, de listar_compartilhamentos.",
-                )
-            novo |= {"dias": 30 if dias is None else dias}
-            novo |= {"permissoes": permissoes or [], "fontes": fontes or []}
-            novo |= {"contribuir": bool(contribuir)}
-            quem = {"cliente": cliente, "agente": agente, "acesso": acesso, "etiqueta": etiqueta}
-            return await postar(ctx, "/v1/compartilhamentos", **quem, **novo)
-        if cliente or agente or acesso or etiqueta:
-            return falha(
-                "De quem é e o que vê não mudam depois de criado. Nada mudou.",
-                "Tire cliente, agente, acesso e etiqueta, ou crie outro acesso, sem codigo.",
-            )
-        if revogar:
-            if any(v is not None for v in novo.values()):
-                return falha("Revogar vai sozinho. Nada mudou.", "Mande só codigo e revogar=true.")
-            return await postar(ctx, f"/v1/compartilhamentos/{codigo}/revogar")
-        return await mudar(ctx, "PATCH", f"/v1/compartilhamentos/{codigo}", json=novo)
-
-    @declarar(servidor, "leitura", "listar_compartilhamentos", perfis="curadoria")
-    async def listar_compartilhamentos(ctx: Context) -> str | CallToolResult:
-        """Curador. Acessos de clientes, ativos e vencidos, e ``agentes``: o que podem e o que
-        fizeram. ``esteira``: o que o fiscal rendeu. Sem revelar tokens."""
-        return await leitura(ctx, "/v1/compartilhamentos")
 
     @declarar(
         servidor,

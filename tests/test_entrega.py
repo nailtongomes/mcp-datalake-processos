@@ -655,6 +655,7 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         "listar_arquivos": cliente.http.get(f + "/arquivos", headers=h),
         "ver_eventos": cliente.http.get("/v1/eventos", headers=h),
         "resumo_do_dia": cliente.http.get("/v1/eventos/resumo", headers=h),
+        "o_que_chegou": cliente.http.get("/v1/chegadas?horas=744", headers=h),
         "buscar_nos_textos": cliente.http.get("/v1/textos?q=embargos", headers=h),
         "intimacoes": cliente.http.get("/v1/intimacoes?dias=365", headers=h),
         "audiencias": cliente.http.get("/v1/audiencias?dias=365", headers=h),

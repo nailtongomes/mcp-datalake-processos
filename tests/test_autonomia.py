@@ -101,12 +101,12 @@ def test_quem_cura_nao_ve_o_que_e_so_do_cliente(cliente: Cliente) -> None:
     ia, curador = (ferramentas(cliente, TOKENS[p], "completo") for p in ("ia", "curador"))
     assert set(FERRAMENTAS) - curador == {"solicitar_captura"}
     assert {"ingerir_bruto", "propor_script", "decidir_solicitacao", "testar_script"} <= ia
-    assert not {"decidir_proposta", "compartilhar"} & ia
+    assert not {"decidir_proposta", "decidir_versao"} & ia
 
 
 def test_esconder_nao_e_autorizar(cliente: Cliente) -> None:
     """Ferramenta fora da lista continua respondendo pela rota: 403 com o próximo passo."""
-    texto = _ferramenta(cliente, "ia", "compartilhar", cliente="x")
+    texto = _ferramenta(cliente, "ia", "decidir_versao", tipo="coletor", nome="djen", versao=1)
     assert "Sem permissão" in texto and "minhas_capacidades" in texto
 
 

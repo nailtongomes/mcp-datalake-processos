@@ -383,6 +383,8 @@ def test_um_usuario_nao_gasta_a_vez_do_outro(
 ) -> None:
     agora = [1_800_000_000.0]
     monkeypatch.setattr("datalake.api.rotas.contribuir.time.time", lambda: agora[0])
+    minuto = staticmethod(lambda: int(agora[0] // 60))
+    monkeypatch.setattr("datalake.api.auth.PorMinuto.agora", minuto)
     a = software(apertado, dias=365)
     assert chamar(apertado, a, item(), item(NOVO), item(NOVO + " ")).status_code == 200
     antes = contar(apertado, brutos)

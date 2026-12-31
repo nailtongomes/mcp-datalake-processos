@@ -13,7 +13,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 |---|---|---|
 | Clientes esperando | Pedido acima do que o acesso libera | Encaminhar ou recusar |
 | Processo de controle mudou | A página da fonte pode ter mudado | Ver o que sumiu; corrigir o parser ou aceitar o novo |
-| Login vencido numa fonte | Nada é capturado ali | Renovar o login na máquina que captura e clicar em retomar |
+| Login ou token vencido numa fonte | Nada é capturado ali, e a fila espera sem se perder (D-348) | Renovar na máquina que captura e clicar em retomar |
 | Tarefa que um agente devolveu | Ele não conseguiu, e diz por quê | Resolver ou oferecer de novo |
 | Formato sem parser | Captura que ninguém entendeu | Corrigir com a IA e aprovar a proposta. Veio errado? Descartar um ou todos; volta por 30 dias (D-275) |
 | Captura cortada | Outra fonte mostra andamentos que faltam nesta | Pedir de novo, com um botão |
@@ -67,9 +67,9 @@ Crie o acesso com o tipo **Fiscal de qualidade** e ponha o texto que aparece par
 
 - **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
 - **Capturar na sua máquina**, com o seu IP: na pasta ligada, `uv run .datalake/datalake.py capturar` busca o que falta e entrega.
-- **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`.
-- **Robô**: um POST por página. Veja [api.md](api.md).
+- **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`. **Robô**: um POST por página ([api.md](api.md)).
 - **Manter atualizado**: em **Acompanhar**, recaptura de tempos em tempos um processo ou uma etiqueta inteira.
+- **Processo novo de um cliente**: em **Acompanhar › Vigiar** ([como](duvidas.md#vigiar)).
 - **PDF ou texto da petição**: pela ficha, ou `POST /v1/entidades/{numero}/arquivos`.
 
 ## Vigiar as fontes

@@ -1098,8 +1098,8 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
                 "tokens_vencendo",
                 "baixa",
                 f"{vencendo} token(s) de cliente vencem em até {VENCE_EM_DIAS} dias",
-                "Renovar sem trocar o segredo: PATCH /v1/compartilhamentos/{id} com dias, ou "
-                "compartilhar(codigo=...) no MCP.",
+                "Renovar sem trocar o segredo: no painel, em Acessos, ou PATCH "
+                "/v1/compartilhamentos/{id} com dias.",
                 {"vencendo": vencendo},
                 "/v1/compartilhamentos",
             )

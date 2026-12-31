@@ -93,7 +93,7 @@ def test_o_assento_tem_so_as_ferramentas_dele(cliente: Cliente) -> None:
     assert len(nomes) <= 25
     assert {"inspecionar_captura", "propor_script", "propor_regra_de_indicador"} <= nomes
     assert {"reportar_problema", "listar_sinais"} <= nomes
-    assert not nomes & {"ingerir_bruto", "decidir_versao", "compartilhar", "etiquetar_processos"}
+    assert not nomes & {"ingerir_bruto", "decidir_versao", "etiquetar_processos"}
     guia = json.loads(chamar(cliente, a, "minhas_capacidades"))
     assert guia["permissoes"] == ["fiscalizar"]
     from datalake.api import instrucoes

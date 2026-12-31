@@ -11,7 +11,6 @@ import time
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from typing import Any
 
@@ -20,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import estados, pedidos
 from .db import inserir
-from .pausas import BRASIL
+from .pausas import hoje
 from .schema import agentes_dia, brutos, propostas
 from .schema import pedidos as fila
 
@@ -94,10 +93,6 @@ def montar(codigo: int, cliente: str, dados: dict[str, Any]) -> Agente:
         tuple(dados.get("fontes") or ()),
         dados.get("por_dia"),
     )
-
-
-def hoje(agora: float | None = None) -> str:
-    return datetime.fromtimestamp(agora or time.time(), UTC).astimezone(BRASIL).date().isoformat()
 
 
 async def gasto(conn: AsyncConnection, a: Agente, conferidos: bool = False) -> int:

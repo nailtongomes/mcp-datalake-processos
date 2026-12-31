@@ -92,6 +92,7 @@
   .gravidade-alta { border-color:var(--erro); } .gravidade-media { border-color:var(--alerta); }
   .cartao > :first-child { margin-top:0; } .cartao h3 { margin:0 0 8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .tipos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0 12px; } .tipos button { text-align:left; padding:10px 12px; } .tipos :is(b,span) { display:block; } .tipos span { font-size:13px; color:var(--apagado); } .tipos [aria-pressed="true"] { border-color:var(--acao); background:var(--acao-bg); }
+  .onde { flex-basis:100%; border:1px solid var(--borda); border-radius:8px; padding:6px 10px; display:flex; gap:6px 14px; flex-wrap:wrap; align-items:center; margin:0; } .cartao .onde label.opcao, .onde label.opcao { display:inline; margin:0; }
   .campo { display:grid; grid-template-columns:150px 1fr; gap:6px; padding:5px 0; border-bottom:1px solid var(--borda); } .campo > * { overflow-wrap:anywhere; min-width:0; } .campo:last-child { border:0; }
   .alt { margin:6px 0 0; } details { margin:4px 0; } summary { cursor:pointer; }
   .texto { white-space:pre-wrap; font-size:13px; max-height:320px; overflow:auto; background:var(--suave); padding:8px; border-radius:8px; }
@@ -140,7 +141,7 @@
     body.autenticado.equipe { flex-direction:row; } body.equipe header { width:216px; flex:none; flex-direction:column; align-items:stretch; padding:18px 12px; overflow-y:auto; }
     body.equipe #areas { display:flex; flex-direction:column; gap:2px; flex:1; } body.equipe #conjuntos { display:flex; flex-direction:column; margin:0 0 6px 12px; }
     body.equipe .pe { flex-wrap:wrap; font-size:13px; } body.equipe #versao { order:3; flex-basis:100%; overflow-wrap:anywhere; } body.equipe #sair { margin-left:auto; padding:3px 10px; }
-    .campo:has(> a:first-child) { grid-template-columns:190px 1fr; }
+    .campo:has(> a:first-child) { grid-template-columns:205px 1fr; }
     @container lista (max-width:760px) { #tabelaBase :is(th,td):is(:nth-child(4),:nth-child(5)) { display:none; } } /* com a ficha aberta ao lado */
   }
   /* Celular: uma coluna só. Tabela larga rola dentro dela; a página nunca rola para o lado. */

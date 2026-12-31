@@ -21,7 +21,9 @@ from .. import (
     agentes_ia,
     amostras,
     coletores,
+    cotas,
     ensaio,
+    pausas,
     pedidos,
     roteiros,
     sinais,
@@ -40,6 +42,19 @@ PREFIXO = "dla_"
 ROTA_PACOTE = "/v1/amostras/pacote"
 ROTA_PROBLEMAS = "/v1/amostras/problemas"
 Auditar = Callable[..., Awaitable[None]]
+
+
+class CotaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    por_minuto: int | None = Field(default=None, ge=1, le=600, description="vazio: sem limite")
+    por_dia: int | None = Field(default=None, ge=1, le=1_000_000, description="vazio: sem teto")
+
+
+class ConsultasIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantas: int = Field(default=0, ge=0, le=1000)
+    resultado: Literal["ok", "login_vencido", "fora_do_ar"] | None = None
+    motivo: str | None = Field(default=None, max_length=1000)
 
 
 class ColetorIn(BaseModel):
@@ -66,7 +81,8 @@ class ColetorIn(BaseModel):
         default=None,
         max_length=500,
         description="comando que atende um pedido, com {numero} ou {numeros} e, se servir, "
-        "{pecas} e {alvo}",
+        "{pecas}, {alvo} e {documento} (o id da inicial, se a ficha já sabe; senão a opção "
+        "não vai)",
     )
     buscas: (
         dict[
@@ -140,9 +156,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
     async def listar_coletores(ident: Identidade = leitura) -> dict[str, Any]:
         """Scripts de obtenção de dados: os seus e os padrões. Rodam na máquina de quem usa."""
         async with db.leitura() as conn:
-            return {
-                "coletores": await coletores.listar(conn, rascunhos=ident.papel != "robo"),
-            }
+            itens = await coletores.listar(conn, rascunhos=ident.papel != "robo")
+            de_cada = await cotas.situacao(conn)
+            return {"coletores": [c | de_cada.get(c["nome"], {}) for c in itens]}
 
     @app.get("/v1/coletores/{nome}", tags=["coletores"])
     async def ver_coletor(
@@ -154,7 +170,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
             c = await coletores.obter(conn, nome, versao, rascunhos=ve_rascunho)
             # Quem pede o script precisa também do que se aprendeu usando ele (D-127).
             c["roteiros"] = await roteiros.listar(conn, rascunhos=False, coletor=nome, texto=True)
-            return c
+            return c | (await cotas.situacao(conn)).get(nome, {})
 
     @app.get("/v1/coletores/{nome}/diferencas", tags=["coletores"])
     async def comparar_coletor(
@@ -253,6 +269,39 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         await auditar(servicos, ident, "arquivar_coletor", nome)
         return {"nome": nome, "arquivado": True}
 
+    @app.put("/v1/coletores/{nome}/cota", tags=["coletores"])
+    async def limitar_coletor(
+        nome: str, corpo: CotaIn, ident: Identidade = curador
+    ) -> dict[str, Any]:
+        """O ritmo e o teto do dia (D-348). Vale para toda máquina que roda este coletor."""
+        async with db.escrita() as conn:
+            await coletores.obter(conn, nome, rascunhos=False)
+            await cotas.definir(conn, nome, corpo.por_minuto, corpo.por_dia)
+            agora = (await cotas.situacao(conn))[nome]
+        await auditar(servicos, ident, "limitar_coletor", nome, corpo.model_dump())
+        return {"nome": nome, **agora}
+
+    @app.post("/v1/coletores/{nome}/consultas", tags=["coletores"])
+    async def consultar_fonte(
+        nome: str, corpo: ConsultasIn, ident: Identidade = leitura
+    ) -> dict[str, Any]:
+        """Quem roda o coletor avisa: ``quantas`` consultas vai fazer, e só faz se couberem no
+        teto de hoje (``liberadas``). Ou diz no que deu: o token venceu e a fonte para até alguém
+        renovar; voltou a responder e ela segue (D-348)."""
+        async with db.escrita() as conn:
+            await coletores.obter(conn, nome, rascunhos=True)
+            liberadas = await cotas.reservar(conn, nome, corpo.quantas)
+            mudou = corpo.resultado is not None
+            if corpo.resultado == "ok":
+                mudou = await pausas.retomar(conn, [pausas.COLETOR + nome]) > 0
+            elif corpo.resultado:
+                fonte = pausas.COLETOR + nome
+                await pausas.pausar(conn, fonte, corpo.resultado, corpo.motivo, ident.quem)
+            agora = (await cotas.situacao(conn)).get(nome, {})
+        if mudou:
+            await auditar(servicos, ident, "fonte_avisou", nome, {"resultado": corpo.resultado})
+        return {"nome": nome, "liberadas": liberadas, **agora}
+
     # --- Ensaio e pedidos -----------------------------------------------------------------
 
     @app.post("/v1/testes/captura", tags=["coletores"])
@@ -282,7 +331,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         ident: Identidade = leitura,
     ) -> dict[str, Any]:
         """O que falta capturar, com o comando pronto para rodar na sua máquina: ``grupos`` são
-        os pedidos em aberto por coletor; ``buscas``, as vigias que venceram (D-136)."""
+        os pedidos em aberto por coletor; ``buscas``, as vigias que venceram (D-136), e
+        ``buscas_a_mao``, as que se fazem num site. O coletor parado, ou sem cota hoje, vem com o
+        motivo em ``parada`` ou ``cota`` (D-348)."""
         async with db.leitura() as conn:
             saida = await pedidos.a_capturar(
                 conn,
@@ -293,7 +344,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
                 atende=ident.agente.atende if ident.agente and ident.agente.fontes else None,
             )
             if sistema or peca:  # quem filtra quer só os pedidos
-                return saida | {"buscas": [], "buscas_sem_coletor": []}
+                return saida | {"buscas": [], "buscas_a_mao": [], "buscas_sem_coletor": []}
             return saida | await vigias.a_buscar(conn)
 
     # --- Roteiros -------------------------------------------------------------------------

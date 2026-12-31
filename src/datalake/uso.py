@@ -19,8 +19,8 @@ from typing import Any, NamedTuple
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .agentes_ia import hoje
 from .db import Database, inserir
+from .pausas import hoje
 from .schema import compartilhamentos, usos
 
 log = logging.getLogger(__name__)

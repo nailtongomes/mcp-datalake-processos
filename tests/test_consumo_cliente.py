@@ -158,10 +158,8 @@ def test_renova_sem_trocar_o_token(cliente: Cliente) -> None:
     assert cliente.http.patch(url, headers=curador, json={}).status_code == 422
     assert cliente.http.patch(url, headers=cabecalho("ia"), json={"dias": 9}).status_code == 403
     assert cliente.http.patch(url, headers=h, json={"dias": 9}).status_code == 401
-    texto = _ferramenta(
-        cliente, "curador", "compartilhar", codigo=r["id"], dias=90, pedidos="direto"
-    )
-    assert json.loads(texto)["pedidos"] == "direto"
+    corpo = {"dias": 90, "pedidos": "direto"}
+    assert cliente.http.patch(url, headers=curador, json=corpo).json()["pedidos"] == "direto"
     assert cliente.http.get("/v1/quem-sou", headers=h).json()["pedidos"] == "direto"
     assert cliente.http.patch(url, headers=h, json={"dias": 9}).status_code == 403
     cliente.post(f"{url}/revogar", json={}).raise_for_status()

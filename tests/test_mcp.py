@@ -74,11 +74,9 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     }
     # Curador e cliente têm outras; a lista mostra só o que o token pode chamar (D-107).
     so_de_outros = {
-        "compartilhar",
         "consultar_sql",
         "decidir_proposta",
         "decidir_versao",
-        "listar_compartilhamentos",
         "decidir_pendencia",
         "salvar_referencia",
         "solicitar_captura",
@@ -86,7 +84,6 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
     assert not nomes & so_de_outros
     assert nomes | so_de_outros == {
         "capturas_pendentes",
-        "fichas_em_espera",
         "coletores",
         "decidir_versao",
         "propor_regra_de_indicador",
@@ -99,13 +96,12 @@ def test_ferramentas_e_instrucoes(cliente: Cliente) -> None:
         "testar_captura",
         "manter_atualizado",
         "vigiar",
+        "registrar_busca",
         "obter_processos",
         "o_que_falta",
-        "compartilhar",
         "anexar_arquivo",
         "meu_formato",
         "definir_formato",
-        "listar_compartilhamentos",
         "solicitar_captura",
         "listar_solicitacoes",
         "decidir_solicitacao",
@@ -259,9 +255,9 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "etiquetar_processos",
             "manter_atualizado",
             "vigiar",
+            "registrar_busca",
             "pedir_capturas",
             "resolver_conflitos",
-            "compartilhar",
             "anexar_arquivo",
             "definir_formato",
             "proxima_tarefa",
@@ -277,7 +273,6 @@ def test_contrato_operacional(cliente: Cliente) -> None:
             "reportar_problema",
             "decidir_pendencia",
             "reanalisar",
-            "fichas_em_espera",
         }
         assert t["annotations"]["readOnlyHint"] == (not escrita)
         assert t["annotations"].get("destructiveHint", False) == (
@@ -288,10 +283,8 @@ def test_contrato_operacional(cliente: Cliente) -> None:
                 "decidir_versao",
                 "manter_atualizado",
                 "resolver_conflitos",
-                "compartilhar",
                 "decidir_solicitacao",
                 "decidir_proposta",
-                "fichas_em_espera",
                 "decidir_pendencia",
                 "reanalisar",
             }

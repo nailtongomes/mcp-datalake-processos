@@ -8,7 +8,7 @@ import pytest
 
 from .conftest import Cliente, cabecalho
 from .test_agentes_ia import agente
-from .test_autonomia import _cnj, chamar
+from .test_autonomia import _cnj
 from .test_consumo_cliente import abertos, emitir, headers, visao
 from .test_contribuir import em_segredo, item, mandar, software
 from .test_esteira import CNJ, HTML
@@ -193,12 +193,13 @@ def test_etiqueta_invalida_e_recusada(cliente: Cliente, ruim: str) -> None:
     assert cliente.get("/v1/compartilhamentos", "curador").json()["ativos"] == []
 
 
-def test_pelo_mcp(cliente: Cliente) -> None:
-    eu = {"token": cabecalho("curador")["Authorization"].removeprefix("Bearer ")}
-    r = chamar(cliente, eu, "compartilhar", cliente="erp", etiqueta_automatica="fase_1")
-    assert "fase_1" in r
-    [t] = cliente.get("/v1/compartilhamentos", "curador").json()["ativos"]
-    chamar(cliente, eu, "compartilhar", codigo=t["id"], etiqueta_automatica="")
+def test_tirar_a_etiqueta_automatica(cliente: Cliente) -> None:
+    corpo = {"cliente": "erp", "etiqueta_automatica": "fase_1"}
+    t = cliente.post("/v1/compartilhamentos", "curador", json=corpo).json()
+    assert t["etiqueta_automatica"] == "fase_1"
+    rota = f"/v1/compartilhamentos/{t['id']}"
+    h = cabecalho("curador")
+    assert cliente.http.patch(rota, headers=h, json={"etiqueta_automatica": ""}).is_success
     [t] = cliente.get("/v1/compartilhamentos", "curador").json()["ativos"]
     assert t["etiqueta_automatica"] is None
 

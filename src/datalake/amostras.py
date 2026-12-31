@@ -63,6 +63,7 @@ FORA = (
     "acompanhamentos",
     "controles",
     "vigias",
+    "cotas",
     "sinais",
     "trilha_sinais",
     "propostas",

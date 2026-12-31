@@ -152,6 +152,7 @@ As imagens são refeitas sozinhas, com dados sintéticos, e ficam no site do pro
 | Eventos (o que mudou) ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/07-eventos.png) | Hoje: o que é seu, da sua IA e da IA de desenvolvimento ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/11-hoje.png) |
 | O que falta, e pedir só isso ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/12-o-que-falta.png) | Coletores: scripts que rodam na sua máquina ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/14-coletores.png) |
 | Trabalhos: a lista do cliente, o que falta e as entregas ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/15-trabalhos.png) | Como fazer: as tarefas do dia a dia, passo a passo ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/16-como-fazer.png) |
+| Vigiar: quem procurar, onde, o que entregar e o que chegou ![](https://nailtongomes.github.io/mcp-datalake-processos/telas/19-vigiar.png) | |
 
 | Cliente (token `leitor@a`) | |
 |---|---|

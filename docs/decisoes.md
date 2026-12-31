@@ -3808,3 +3808,43 @@ Completa D-131, D-159 e D-266.
 - HTML é reconhecido pelo que está dentro do arquivo, porque há fonte que troca um pelo outro. O texto sai na máquina de quem captura, com a biblioteca do próprio Python.
 - O serviço guarda o texto e o link, nunca o arquivo, mesmo em HTML (D-266). A issue pedia para guardar o arquivo: ele fica onde o script o salvou.
 - **Rever quando:** uma fonte entregar peça em outro formato, como DOCX ou RTF.
+
+**D-347. O pedido de vigilância diz o que entregar e onde pesquisar.**
+Completa D-136, D-144 e D-345, e muda D-114: a vigia pode pedir a captura do que chega. Cada cliente contrata uma coisa: um só quer saber o que chegou, outro quer os andamentos, outro também a petição inicial.
+
+- `entrega`: `chegada` (o padrão, e o que as vigias de hoje fazem), `andamentos` ou `inicial`. Ao chegar um processo novo na etiqueta, o serviço pede só as peças prometidas.
+- Não há encadeamento geral. Planilha, descoberta avulsa e contribuição continuam sem pedir nada: uma lista de 5 mil linhas não ocupa os robôs por descuido.
+- O que a base já tem não é pedido: capa e andamentos do último mês, e a inicial de qualquer data. A captura mínima da busca não apaga o que a ficha já sabe.
+- `fontes`: coletores ou lugares que se consultam à mão, como o site de certidões de um tribunal. O lugar que nenhum coletor atende vira uma busca à mão na lista do dia. O serviço continua sem buscar nada.
+- O cadastro do achado é o número, a chave pesquisada e onde. Nada mais é obrigatório.
+- A equipe pausa e retoma sem perder as buscas feitas. A que falhou continua por fazer e aparece em **Hoje**; ficam guardadas as 10 últimas de cada lugar.
+- O cliente escolhe o que recebe, na carteira dele. Onde pesquisar é assunto da equipe, e o que gasta captura além do limite espera o curador.
+- `{documento}` no comando leva o id da petição inicial quando a ficha já sabe qual é: a peça vem sem outra consulta ao processo.
+- **Rever quando:** um cliente contratar um conjunto de peças que não seja um destes três.
+
+**D-348. Token vencido para o coletor, e o teto do dia vale para todas as máquinas.**
+Completa D-131 e D-177, e atende o que se recusou na 0.51.0 (limite de capturas por dia), agora por fonte e a pedido do dono. A API privada tem token de minutos e cobra por consulta.
+
+- Um 401 para a fonte na hora. O 403 e a queda só na terceira vez seguida: um processo proibido ou uma página fora do ar não é a fonte inteira.
+- Parada por token não volta sozinha. Depois de renovar a credencial, o primeiro comando serve de teste: deu certo, a fonte volta. Nenhum pedido se perde nem conta tentativa.
+- O ritmo por minuto e o teto por dia são do coletor, e a conta fica no servidor. A máquina reserva antes de consultar; se não cabe, não consulta. Sem limite dito, nada muda.
+- A resposta para a IA começa com “NÃO INSISTA” e o motivo. Repetir a chamada não ajuda, e isso é dito.
+- O dia da conta é o de Brasília.
+- **Rever quando:** uma fonte tiver mais de uma credencial, cada uma com a cota dela.
+
+**D-349. “O que chegou” é uma consulta, e a etapa não é guardada.**
+Completa D-156 e D-347.
+
+- `GET /v1/chegadas` traz um processo por linha: por quem se procurava, onde se achou, em que etapa estão os dados, a petição inicial e o que conferir.
+- As etapas: só o número, captura pedida, a captura não deu certo, chegou parte, completa, ou segredo de justiça. Saem da ficha e dos pedidos na hora da leitura, e por isso não ficam erradas.
+- Sem dizer a etiqueta, vêm as das vigias. Carga de planilha noutra etiqueta não é o que se pergunta.
+- O cliente vê só a carteira dele. A ficha é uma só, e por quem outro cliente procurava não aparece.
+- **Rever quando:** a leitura de um dia com milhares de chegadas passar de um segundo.
+
+**D-350. O que é melhor na tela sai do MCP.**
+Completa D-219, e muda D-149 e D-205 no que toca ao MCP. O dono não precisa de tudo por conversa.
+
+- Saem `compartilhar`, `listar_compartilhamentos` e `fichas_em_espera`. Credencial não deve passar por uma conversa com IA, e quem aceita perder dado de uma ficha precisa ver antes o que sai. As rotas da API e as telas continuam.
+- Entra `registrar_busca`, e `vigiar` passa a mudar, pausar e retomar: é o que se delega a uma rotina.
+- Quem chamar o nome antigo recebe onde fazer no painel, e não “ferramenta desconhecida”.
+- **Rever quando:** uma rotina de IA precisar de uma delas sem ninguém na tela.

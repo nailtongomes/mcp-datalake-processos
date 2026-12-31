@@ -14,6 +14,7 @@ from mcp.server.mcpserver.tools.base import Tool
 from sqlalchemy.engine import make_url
 
 from datalake import db, troca
+from datalake.api import auth
 from datalake.api.app import create_app
 from datalake.config import Settings
 from datalake.db import migrate
@@ -63,6 +64,13 @@ def _migrar_por_copia(banco_pronto: Path, monkeypatch: pytest.MonkeyPatch) -> No
         return None
 
     monkeypatch.setattr("datalake.servicos.troca.atualizar", migrar)
+
+
+@pytest.fixture(autouse=True)
+def _minuto_parado(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Os limites contam por minuto cheio do relógio: o teste que faz 40 chamadas na virada via a
+    conta recomeçar no meio."""
+    monkeypatch.setattr(auth.PorMinuto, "agora", staticmethod(lambda: 1_000))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -173,8 +181,9 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     """O banco de antes da 0028, para um teste que finge um mais antigo."""
     for tabela in ("retirados", "trabalhos", "perguntas", "respostas", "entregas"):  # 0036, 0035
         conn.execute(f"DROP TABLE {tabela}")
-    # 0043, 0041 a 0038
+    # 0045, 0043, 0041 a 0038
     for tabela in (
+        "cotas",
         "conferencias",
         "cadernos",
         "sais",
@@ -184,7 +193,8 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
         "tamanhos",
     ):
         conn.execute(f"DROP TABLE {tabela}")
-    conn.execute("ALTER TABLE vigias DROP COLUMN papel")  # 0044
+    for coluna in ("papel", "entrega", "fontes"):  # 0044, 0045
+        conn.execute(f"ALTER TABLE vigias DROP COLUMN {coluna}")
     conn.execute("DROP INDEX ix_limpos_bruto")
     conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")  # 0037
     conn.execute("DROP TABLE etiquetas_retiradas")  # 0034

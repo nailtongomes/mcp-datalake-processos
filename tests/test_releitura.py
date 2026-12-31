@@ -14,7 +14,6 @@ from datalake.reanalise import perdas, perdas_da_saida
 
 from .conftest import PACOTE, Cliente, sem_o_original
 from .test_esteira import HTML
-from .test_mcp import _ferramenta
 from .test_propostas import CAPA
 from .test_qualidade import CHAVE, CNJ, M1, M2, X1, _capa, _captura, _movimentos, _script
 
@@ -71,7 +70,7 @@ def test_atualiza_o_que_nao_tira_nada_e_guarda_o_resto(cliente: Cliente, pacote:
     assert d["itens"] == [esperado]
     item = _hoje(cliente, "releituras")
     assert item and item["total"] == 1 and "movimentos (1)" in item["titulo"]
-    assert item["quem_decide"] == "curador" and item["ferramenta"] == "fichas_em_espera"
+    assert item["quem_decide"] == "curador" and item["ferramenta"] is None
 
     # Subir de novo não refaz nada nem pergunta duas vezes.
     assert _reler(cliente) == {}
@@ -151,20 +150,18 @@ def test_desligada_nao_rele(cliente: Cliente, pacote: Path) -> None:
     assert cliente.servicos._relendo is None and _total(cliente) == 2
 
 
-def test_decidir_pelo_mcp(cliente: Cliente, pacote: Path) -> None:
+def test_quem_decide_e_o_curador(cliente: Cliente, pacote: Path) -> None:
     _duas_fichas(cliente, pacote)
     _script(pacote, 2, corrigido=True)
     _reler(cliente)
 
-    def usar(papel: str, **args: Any) -> str:
-        return _ferramenta(cliente, papel, "fichas_em_espera", **args)
+    def aceitar(papel: str, **args: Any) -> Any:
+        return cliente.post(ESPERA, papel, json={"acao": "aceitar", **args})
 
-    assert f"{CNJ}: sai movimentacao: movimentos[{LIXO}]" in usar("ia")
-    assert "motivo" in usar("curador", acao="aceitar")
+    assert aceitar("curador").status_code == 422  # falta o motivo
+    assert aceitar("ia", motivo="a IA não decide isto").status_code == 403
     assert _movimentos(cliente) == [M1, X1, M2]
-    usar("ia", acao="aceitar", motivo="a IA não decide isto")
-    assert _movimentos(cliente) == [M1, X1, M2]
-    assert '"fichas": 1' in usar("curador", acao="aceitar", motivo="era lixo").replace(":1", ": 1")
+    assert aceitar("curador", motivo="era lixo").json()["fichas"] == 1
     assert _movimentos(cliente) == [M1, M2]
 
 

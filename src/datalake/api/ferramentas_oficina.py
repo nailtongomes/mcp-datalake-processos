@@ -12,7 +12,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import esteira
+from .. import cotas, esteira, pausas
 from ..coletores import Busca
 from .declaracao import declarar
 from .respostas import BASE
@@ -425,25 +425,46 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
     ) -> str | CallToolResult:
         """(robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia
-        que venceram, já com o coletor e o comando. Para rodar tudo e entregar, na sua máquina, na
-        pasta ligada por ``uv run <endereço do serviço>/datalake.py ligar``:
-        ``uv run .datalake/datalake.py capturar``. O pedido fecha quando a captura chega."""
+        que venceram, já com o coletor e o comando, e as que se fazem à mão. Para rodar tudo e
+        entregar, na sua máquina, na pasta ligada por ``uv run <endereço do
+        serviço>/datalake.py ligar``: ``uv run .datalake/datalake.py capturar``. O pedido fecha
+        quando a captura chega."""
         r = await ler(ctx, "/v1/pedidos/a-capturar", sistema=sistema, peca=peca, limite=limite)
         if r.status_code != 200:
             return erro(r)
         d = r.json()
         linhas = []
+        paradas: dict[str, str] = {}
         for b in d["buscas"]:
-            linhas.append(
-                f"\nVigia {b['id']}, {b['busca']} {b['valor']} (etiqueta {b['etiqueta']}), "
-                f"com {b['coletor']['nome']} v{b['coletor']['versao']}:"
-            )
+            quem = f"Vigia {b['id']}, {b['busca']} {b['valor']} (etiqueta {b['etiqueta']})"
+            nome = b["coletor"]["nome"]
+            if por_que := cotas.em_palavras(b["coletor"]):
+                paradas[nome] = por_que
+                linhas.append(f"\n{quem}: espera {nome}.")
+                continue
+            linhas.append(f"\n{quem}, com {nome} v{b['coletor']['versao']}:")
             linhas += [f"{CERCA}bash", b["comando"], CERCA]
+        for b in d["buscas_a_mao"]:
+            como = f"; como fazer: coletores(roteiro={b['roteiro']!r})" if b["roteiro"] else ""
+            linhas.append(
+                f"\nÀ mão: vigia {b['id']}, {b['busca']} {b['valor']} em {b['onde']}, desde "
+                f"{b['desde']}{como}. Conte em registrar_busca(vigia={b['id']}, "
+                f"onde={b['onde']!r}, numeros=[...]), também se não achar."
+            )
         for b in d["buscas_sem_coletor"]:
             linhas.append(
                 f"\nVigia {b['id']}, {b['busca']} {b['valor']}: nenhum coletor busca assim "
                 f"(campo buscas.{b['campo']} em salvar_coletor)."
             )
+        for g in d["grupos"]:
+            if por_que := cotas.em_palavras(g["coletor"]):
+                paradas[g["coletor"]["nome"]] = por_que
+        if paradas:
+            linhas[:0] = [
+                "NÃO INSISTA: "
+                + "; ".join(f"{n}: {p}" for n, p in paradas.items())
+                + ". Avise a pessoa; o que é dessas fontes espera, sem se perder."
+            ]
         if not d["total"]:
             return "\n".join(["Nenhum pedido de captura em aberto.", *linhas])
         linhas.append(f"{d['total']} pedido(s) em aberto; abaixo, os {d['lidos']} primeiros.")
@@ -452,6 +473,12 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             linhas.append(f"\n{c['nome']} v{c['versao']}: {len(g['pedidos'])} pedido(s)")
             if c["variaveis"]:
                 linhas.append(f"Lê do .env: {', '.join(c['variaveis'])}")
+            if c["nome"] in paradas:
+                linhas.append(f"Parado: {paradas[c['nome']]}")
+                if (c.get("parada") or {}).get("motivo") == pausas.LOGIN_VENCIDO:
+                    linhas.append("Renovou? Rode só este, de teste; se der certo, a fonte volta:")
+                    linhas += [f"{CERCA}bash", *g["comandos"][:1], CERCA]
+                continue
             linhas += [f"{CERCA}bash", *g["comandos"], CERCA]
         if d["sem_coletor"]:
             linhas.append("\nSem coletor que diga trazer isto (campo pecas em salvar_coletor):")

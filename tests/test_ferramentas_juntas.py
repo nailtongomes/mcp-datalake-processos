@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from datalake.api.declaracao import FERRAMENTAS, SUBSTITUIDAS
+from datalake.api.declaracao import FERRAMENTAS, SO_NO_PAINEL, SUBSTITUIDAS
 from datalake.api.ferramentas_operacao import VISOES
 
 from .conftest import Cliente
@@ -35,6 +35,15 @@ def test_nome_antigo_ensina_o_novo(cliente: Cliente) -> None:
         r = _rpc(cliente, "ia", "tools/call", {"name": antigo, "arguments": {"horas": 1}})
         r = r.json()["result"]
         assert r["isError"] and novo in r["content"][0]["text"], antigo
+
+
+def test_o_que_saiu_do_mcp_diz_onde_fica(cliente: Cliente) -> None:
+    """A credencial de um cliente não passa pela conversa com a IA (D-347)."""
+    assert not SO_NO_PAINEL.keys() & (FERRAMENTAS.keys() | SUBSTITUIDAS.keys())
+    for nome, onde in SO_NO_PAINEL.items():
+        texto = _ferramenta(cliente, "curador", nome, cliente="acme")
+        assert f"no painel: {onde}" in texto and "Nada foi feito" in texto
+    assert cliente.get("/v1/compartilhamentos").json()["ativos"] == []
 
 
 def test_a_equipe_ve_menos_ferramentas(cliente: Cliente) -> None:
@@ -81,17 +90,6 @@ def test_ficha_de_um_ou_de_varios(cliente: Cliente) -> None:
     # O cliente continua vendo só o que é dele, na lista também.
     dele = _ferramenta(cliente, "leitor_a", "ficha_processo", numero=[CNJ, OUTRO])
     assert f"{OUTRO}: sem ficha para este token" in dele
-
-
-def test_revogar_vai_sozinho(cliente: Cliente) -> None:
-    r = json.loads(_ferramenta(cliente, "curador", "compartilhar", cliente="acme"))
-    args = {"codigo": r["id"], "revogar": True}
-    misturado = _ferramenta(cliente, "curador", "compartilhar", dias=90, **args)
-    assert "Nada mudou" in misturado
-    ativos = _ferramenta(cliente, "curador", "listar_compartilhamentos")
-    assert "acme" in ativos
-    _ferramenta(cliente, "curador", "compartilhar", **args)
-    assert cliente.get("/v1/auditoria?acao=revogar_compartilhamento").json()
 
 
 @pytest.mark.parametrize("args", [{}, {"numero": CNJ, "defasadas": True}, {"fonte": "eproc"}])
@@ -192,27 +190,6 @@ def test_o_que_falta_na_carteira_ou_numa_lista(cliente: Cliente) -> None:
         ({"numeros": []}, "1 a 5000"),
     ):
         assert falta in _ferramenta(cliente, "ia", "o_que_falta", **args)
-
-
-def test_compartilhar_nao_confunde_criar_com_mudar(cliente: Cliente) -> None:
-    def c(**args: Any) -> str:
-        return _ferramenta(cliente, "curador", "compartilhar", **args)
-
-    def acessos() -> list[Any]:
-        return cliente.get("/v1/compartilhamentos").json()["ativos"]
-
-    assert "Diga de quem" in c(dias=90) and "Diga de quem" in c(cliente="acme", revogar=True)
-    assert not acessos()
-    codigo = json.loads(c(cliente="acme"))["id"]
-    antes = acessos()
-    for args in ({"cliente": "outro"}, {"acesso": "geral"}, {"etiqueta": "x"}, {"agente": "y"}):
-        assert "Nada mudou" in c(codigo=codigo, **args)
-    assert acessos() == antes
-    # Renovar não mexe no que não foi dito.
-    c(codigo=codigo, nome="celular")
-    [depois] = acessos()
-    assert depois["nome"] == "celular" and depois["expira"] == antes[0]["expira"]
-    assert "Sem permissão" in _ferramenta(cliente, "ia", "compartilhar", cliente="x")
 
 
 @pytest.mark.parametrize(

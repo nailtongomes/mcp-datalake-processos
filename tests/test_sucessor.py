@@ -429,6 +429,7 @@ ROTAS = {
         POST /v1/indicadores/regras/{indicador}  POST /v1/indicadores/regras/{indicador}/testar
         POST /v1/pedidos:lote  POST /v1/pedidos:reservar  POST /v1/pedidos/{pedido_id}/responder
         POST /v1/tarefas:proxima  POST /v1/tarefas:devolver  POST /v1/vigias/{codigo}/achados
+        POST /v1/coletores/{nome}/consultas
         POST /v1/grupos/{grupo_id}/reservar  POST /v1/pendencias/devolver
         POST /v1/biblioteca/recarregar  POST /v1/webhook:testar
         POST /v1/trabalhos/{nome}/entregas
@@ -454,6 +455,7 @@ ROTAS = {
         POST /v1/roteiros/{nome}/arquivar  PUT /v1/controles  DELETE /v1/controles/{fonte}
         PUT /v1/acompanhamentos  DELETE /v1/acompanhamentos/{codigo}  PUT /v1/vigias
         DELETE /v1/vigias/{codigo}  POST /v1/vigias/{codigo}/decidir  PUT /v1/webhook
+        PATCH /v1/vigias/{codigo}  PUT /v1/coletores/{nome}/cota
         POST /v1/entidades/{entidade}/reanalisar  POST /v1/reanalises:lote
         POST /v1/reanalises/em-espera  POST /v1/grupos/{grupo_id}/reprocessar
         POST /v1/grupos/{grupo_id}/manter

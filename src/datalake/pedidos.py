@@ -37,7 +37,7 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import atendimento, coletores, estados, eventos, numero, pausas, tramitacao
+from . import atendimento, coletores, cotas, estados, eventos, numero, pausas, tramitacao
 from .biblioteca import NOME_SISTEMA, Biblioteca, Peca, Schema
 from .chaves import FONTE_USUARIO
 from .conhecimento import retirados_de
@@ -774,6 +774,17 @@ async def reservar(
     return saida
 
 
+async def _iniciais(conn: AsyncConnection, numeros: list[str]) -> dict[str, str]:
+    """O id do documento que é a petição inicial, dos processos em que a ficha já sabe."""
+    dito = func.json_extract(entidades.c.resumo, "$.inicial.escolhido.id")
+    achadas = await conn.execute(
+        select(entidades.c.entidade, dito).where(
+            entidades.c.entidade.in_(set(numeros)), dito.is_not(None)
+        )
+    )
+    return {numero: str(codigo) for numero, codigo in achadas}
+
+
 async def a_capturar(
     conn: AsyncConnection,
     bib: Biblioteca,
@@ -800,6 +811,7 @@ async def a_capturar(
         )
     ).all()
     disponiveis = await coletores.que_atendem(conn)
+    de_cada = await cotas.situacao(conn)
     grupos: dict[str, dict[str, Any]] = {}
     alvos: dict[str, list[tuple[str, str, str | None]]] = {}
     sem: dict[tuple[str, str], dict[str, Any]] = {}
@@ -827,7 +839,7 @@ async def a_capturar(
         g = grupos.setdefault(
             c["nome"],
             {
-                "coletor": coletores.para_rodar(c),
+                "coletor": coletores.para_rodar(c) | de_cada.get(c["nome"], {}),
                 "pedidos": [],
                 "comandos": [],
             },
@@ -835,8 +847,18 @@ async def a_capturar(
         g["pedidos"].append(item)
         alvos.setdefault(c["nome"], []).append((p.entidade, p.peca, p.alvo or None))
     por_nome = {c["nome"]: c for c in disponiveis}
+    iniciais = await _iniciais(
+        conn,
+        [
+            numero
+            for nome, ditos in alvos.items()
+            if "{documento}" in por_nome[nome]["comando"]
+            for numero, da_peca, _ in ditos
+            if da_peca == "peticao_inicial"
+        ],
+    )
     for nome, g in grupos.items():
-        g["comandos"] = coletores.comandos(por_nome[nome], alvos[nome])
+        g["comandos"] = coletores.comandos(por_nome[nome], alvos[nome], iniciais)
     return {
         "total": total or 0,
         "lidos": len(linhas),

@@ -126,22 +126,36 @@ def _resumo(i: dict[str, Any]) -> str:
     return f"- {i['numero']} [{confia}] — " + "; ".join(partes)
 
 
+ENTREGA = {
+    "chegada": "só o que chegou",
+    "andamentos": "o que chegou, com os andamentos",
+    "inicial": "o que chegou, com os andamentos e a petição inicial",
+}
+
+
 def _vigia(v: dict[str, Any]) -> str:
     """Uma vigia: quem, de quanto em quanto tempo e o que a última busca trouxe."""
     texto = f"Vigia {v['id']}: {v['busca']} {v['valor']}, etiqueta {v['etiqueta']}, "
-    texto += f"a cada {v['dias']} dia(s)"
+    texto += f"a cada {v['dias']} dia(s), entrega {ENTREGA[v['entrega']]}"
     if v.get("cliente"):
         texto += f", do cliente {v['cliente']}"
     if v["estado"] != "ativa":
-        situacao = "ESPERA APROVAÇÃO" if v["estado"] == "em_analise" else "RECUSADA"
+        situacao = {"em_analise": "ESPERA APROVAÇÃO", "pausada": "PAUSADA"}.get(
+            v["estado"], "RECUSADA"
+        )
         return f"{texto}; {situacao}" + (f": {v['motivo']}" if v["motivo"] else "")
     for nome, b in v.get("buscas", {}).items():
-        texto += f"; {nome} em {_dia(b['em'])}: {b['achados']} processo(s), {b['novos']} novo(s)"
+        if b.get("em"):
+            texto += f"; {nome} em {_dia(b['em'])}: {b['achados']} achado(s), {b['novos']} novo(s)"
+        if b.get("erro"):
+            texto += f"; {nome} FALHOU em {_dia(b['erro_em'])}: {b['erro']}"
     if v["ultima_em"] is None:
         texto += "; ainda sem busca"
     elif "buscas" not in v:
         texto += f"; última busca em {_dia(v['ultima_em'])}, {v['trazidos']} processo(s) trazidos"
-    if v.get("coletores") == []:
+    if fazer := v.get("vencidas"):
+        texto += f"; por fazer: {', '.join(fazer)}"
+    if v.get("coletores") == [] and not v["a_mao"]:
         texto += "; nenhum coletor em uso sabe buscar isto"
     return texto + (" (ATRASADA)" if v["atrasada"] else "")
 
@@ -424,6 +438,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         "registro",
         "vigiar",
         "listar_vigias",
+        "mudar_vigia",
         "parar_de_vigiar",
         perfis="curadoria",
         saida=objeto(itens="array", id="integer", estado="string", aviso="string"),
@@ -434,14 +449,23 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         dias: int = 1,
         desde: str | None = None,
         etiqueta: str | None = None,
+        entrega: Literal["chegada", "andamentos", "inicial"] | None = None,
+        onde: list[str] | None = None,
+        pausar: int | None = None,
+        voltar: int | None = None,
         parar: int | None = None,
     ) -> str | CallToolResult:
         """Acompanha uma OAB (RN1234), CPF, CNPJ ou nome: a cada ``dias`` alguém busca, e o processo
-        achado entra na carteira. Sem argumentos: as vigias que existem e em que pé estão. Os
-        processos novos aparecem em o_que_mudou. ``desde`` (AAAA-MM-DD): busca a partir daí.
-        ``parar`` = o id de uma vigia: encerra, e os processos ficam. Nome traz homônimos: prefira
-        OAB ou documento. O que passar do limite do cliente espera o curador. ``etiqueta``: a
-        equipe sempre informa; o cliente, só se tiver mais de uma."""
+        achado entra na carteira (veja em o_que_mudou). Sem argumentos: as vigias e em que pé
+        estão. ``entrega``: só o número (chegada, o padrão), com andamentos, ou também a inicial.
+        ``onde``: coletores ou sites que se consultam à mão (certidao_tjrn); vazio: todo coletor
+        que sabe. ``desde``: AAAA-MM-DD. ``pausar``, ``voltar`` e ``parar`` = o id da vigia. Nome
+        traz homônimos: prefira OAB ou documento. O que passar do limite do cliente espera o
+        curador. ``etiqueta``: a equipe sempre informa; o cliente, só se tiver mais de uma."""
+        if (codigo := pausar or voltar) is not None:
+            mudar = {"pausar": pausar is not None}
+            _, r = await api.chamar(ctx, "PATCH", f"/v1/vigias/{codigo}", json=mudar)
+            return com_dados(_vigia(r.json()), r.json()) if r.is_success else erro(r)
         if parar is not None:
             _, r = await api.chamar(ctx, "DELETE", f"/v1/vigias/{parar}")
             if not r.is_success:
@@ -461,13 +485,44 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 if "manter_atualizado" in (VISIVEIS.get() or ())
                 else "Processo da carteira já é acompanhado: veja em o_que_mudou.",
             )
-        corpo = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
+        corpo: dict[str, Any] = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
+        corpo |= {k: v for k, v in (("entrega", entrega), ("fontes", onde)) if v is not None}
         _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
         if r.status_code != 200:
             return erro(r)
         v = r.json()
         aviso = f"\nAviso: {v['aviso']}." if v.get("aviso") else ""
         return com_dados(_vigia(v) + aviso, v)
+
+    @declarar(servidor, "registro", "achados", perfis="curadoria")
+    async def registrar_busca(
+        ctx: Context,
+        vigia: int,
+        onde: str,
+        numeros: list[str] | None = None,
+        erro_da_busca: str | None = None,
+    ) -> str | CallToolResult:
+        """Conta o que uma busca de vigia deu, feita à mão num site ou por script: ``onde``, como
+        está em capturas_pendentes, e os ``numeros`` CNJ achados. Não achou nada? Mande sem
+        números: a busca fica feita. ``erro_da_busca``: não deu para consultar; continua por
+        fazer. O que a vigia entrega é pedido sozinho."""
+        corpo: dict[str, Any] = {"coletor": onde, "numeros": numeros or []}
+        if erro_da_busca:
+            corpo["erro"] = erro_da_busca
+        _, r = await api.chamar(ctx, "POST", f"/v1/vigias/{vigia}/achados", json=corpo)
+        if r.status_code != 200:
+            return erro(r)
+        d = r.json()
+        if d.get("suspensa"):
+            return f"Vigia {vigia} não está ativa: {d['suspensa']}. Nada foi gravado."
+        if d.get("erro"):
+            return f"Anotado que a busca em {onde} falhou. Ela continua por fazer."
+        texto = f"{d['achados']} processo(s), {len(d['novos'])} novo(s) na etiqueta"
+        if d["capturas_pedidas"]:
+            texto += f", {d['capturas_pedidas']} captura(s) pedida(s)"
+        if d["recusados"]:
+            texto += f". Recusados, confira o número: {str(d['recusados'])[:500]}"
+        return texto + "."
 
     @declarar(servidor, "leitura", "andamentos", perfis="essencial consulta")
     async def andamentos_processo(
