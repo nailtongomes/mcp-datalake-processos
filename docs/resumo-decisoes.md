@@ -76,8 +76,8 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
-- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). Vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante (D-136, D-345).
-- O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
+- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). A vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante, e diz onde pesquisar e o que entregar: só o que chegou, com andamentos ou com a inicial. Só ela pede captura sozinha. “O que chegou” sai da ficha e dos pedidos, na hora (D-136, D-345, D-347, D-349).
+- O motivo da falha decide o próximo passo; previsão só com a fila andando. Token vencido para o coletor até alguém renovar, e o teto do dia vale para todas as máquinas (D-177, D-181, D-348).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
 - O pedido já vem com o comando, com as peças do processo numa consulta só. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente e com ou sem o uv; quem dispara é o dono, não o serviço (D-131, D-134, D-186, D-206, D-207, D-267, D-318, D-323, D-346).
@@ -132,7 +132,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 - O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
 - Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
-- Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre (D-219).
+- Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre, e o que é melhor na tela fica no painel, como acesso e ficha em espera (D-219, D-350).
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).

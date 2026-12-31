@@ -56,6 +56,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "o_que_falta",
         "ver_eventos",
         "resumo_do_dia",
+        "o_que_chegou",
         "buscar_nos_textos",
         "intimacoes",
         "audiencias",
@@ -172,6 +173,11 @@ ROTAS_DO_AGENTE = {
             "resumo_pedidos",
             "o_que_capturar",
             "a_consultar",
+            # A rotina de vigilância: o que vence, o que se achou e o que chegou (D-347).
+            "listar_vigias",
+            "achados",
+            "consultar_fonte",
+            "o_que_chegou",
             *_ENTREGA,
             *_OFICINA,
         }
@@ -252,6 +258,8 @@ ROTAS_DO_AGENTE = {
             *_CONSULTA,
             "fazer_hoje",
             "listar_conflitos",
+            "listar_vigias",
+            "o_que_chegou",
             "frescor",
             "o_que_falta",
             "colunas",
@@ -402,8 +410,12 @@ class PorMinuto:
         self._minuto = 0
         self._usos: Counter[Any] = Counter()
 
+    @staticmethod
+    def agora() -> int:
+        return int(time.time() // 60)
+
     def n(self, chave: Any) -> int:
-        if (minuto := int(time.time() // 60)) != self._minuto:
+        if (minuto := self.agora()) != self._minuto:
             self._minuto = minuto
             self._usos.clear()
         return self._usos.get(chave, 0)

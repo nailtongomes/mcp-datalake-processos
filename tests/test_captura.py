@@ -247,14 +247,15 @@ def test_o_token_nao_vai_sem_https(mundo: Mundo, url: str) -> None:
     assert mundo.rodar("capturar", "--url", url) == 2
 
 
-def test_o_ritmo_e_por_fonte(sem_env: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_o_ritmo_e_por_fonte(mundo: Mundo, sem_env: pytest.MonkeyPatch) -> None:  # noqa: F811
     esperas: list[float] = []
     sem_env.setattr(captura.time, "sleep", esperas.append)
     sem_env.setattr(captura.time, "monotonic", lambda: 1000.0)
-    ritmo = captura.Ritmo(30)
-    for fonte, n in (("a", 10), ("a", 1), ("b", 1), ("a", 1)):
-        ritmo.esperar(fonte, n)
-    assert esperas == [0, 20, 0, 22]
+    fontes = captura.Fontes(mundo.servico, 30)
+    lenta = {"nome": "b", "cota": {"por_minuto": 6, "por_dia": None}}
+    for c, n in (({"nome": "a"}, 10), ({"nome": "a"}, 1), (lenta, 1), (lenta, 1)):
+        assert fontes.liberar(c, n) is None
+    assert esperas == [0, 20, 0, 10]  # o mais lento entre o da linha de comando e o do Datalake
 
 
 # --- Jupyter --------------------------------------------------------------------------------

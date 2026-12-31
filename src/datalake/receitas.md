@@ -27,8 +27,8 @@ Regras que valem sempre:
 
 ## `onboarding` — Ligar um software ou agente novo
 
-Todo acesso nasce no painel, em **Clientes › Acessos**, ou em `POST /v1/compartilhamentos` (MCP:
-`compartilhar`). A resposta traz o código, uma vez, e o texto pronto para configurar. Um
+Todo acesso nasce no painel, em **Clientes › Acessos**, ou em `POST /v1/compartilhamentos`.
+A resposta traz o código, uma vez, e o texto pronto para configurar. Um
 acesso por software, para dar para limitar e revogar um sem mexer nos outros.
 
 1. **Cliente**, que só consome: `{"cliente": "acme"}`. Ele vê o que tiver a etiqueta `cliente_acme`;
@@ -626,14 +626,26 @@ curl -s "$URL/v1/pedidos/a-capturar?peca=movimentos" -H "$AUTH"
 
 ```bash
 curl -X PUT "$URL/v1/vigias" -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"alvo": "RN1234", "etiqueta": "adv_rn1234"}'
+  -d '{"alvo": "RN1234", "etiqueta": "cliente_silva", "entrega": "andamentos", "fontes": ["djen", "certidao_tjrn"]}'
 ```
 
-2. Quando vence, a busca aparece em `capturas_pendentes` com o comando pronto. `datalake.py capturar` já a roda.
-3. Cada processo achado ganha a etiqueta. O que não existia entra só com o número e a origem (D-136).
-4. Busca sem coletor aparece em `buscas_sem_coletor`: salve um que declare `buscas` para aquele tipo.
+2. `entrega` é o que o cliente recebe: `chegada` (só o número, o padrão), `andamentos` ou `inicial`. `fontes`
+   são coletores ou sites que se consultam à mão; vazio, todo coletor que sabe (D-347).
+3. Quando vence, a busca aparece em `capturas_pendentes` com o comando pronto. `datalake.py capturar` já a roda.
+   A que é à mão, faça no site e conte o resultado, também quando não achar nada:
 
-No MCP, `vigiar`. Uma vigia atrasada aparece em **Hoje**.
+```bash
+curl -X POST "$URL/v1/vigias/7/achados" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"coletor": "certidao_tjrn", "numeros": ["0801234-12.2024.8.20.0001"]}'
+```
+
+4. Cada processo achado ganha a etiqueta, e a captura do que a vigia promete é pedida. Não deu para
+   consultar? Mande `erro` no lugar de `numeros`: a busca continua por fazer.
+5. O que chegou, em que etapa está e o que conferir: `GET /v1/chegadas?horas=24&etiqueta=cliente_silva`.
+6. Pausar, retomar ou mudar: `PATCH /v1/vigias/7` com `{"pausar": true}`, `entrega`, `fontes` ou `dias`.
+
+No MCP, a rotina do dia é `capturas_pendentes`, `registrar_busca` e `o_que_mudou(chegaram=true)`. Se a
+resposta disser **NÃO INSISTA**, a fonte está parada ou sem cota: avise a pessoa (D-348).
 
 O cliente também vigia, sem dizer a etiqueta: o achado entra na carteira dele (D-144). Acima do limite de
 vigias ou de processos trazidos, o `estado` fica `em_analise` até o curador decidir:
@@ -860,7 +872,7 @@ curl -s -X POST "$URL/v1/consultas:sql" -H "$AUTH" -H 'Content-Type: application
 ## `replay` — Script corrigido: refazer o que já foi publicado
 
 - Depois de atualizar o serviço ou aprovar um script, as fichas antigas são relidas sozinhas. O que
-  tiraria dado espera o curador em `GET /v1/reanalises/em-espera` (MCP: `fichas_em_espera`, D-149).
+  tiraria dado espera o curador em `GET /v1/reanalises/em-espera` (no painel, em Hoje, D-149).
 - Simular um processo: `POST /v1/entidades/{cnj}/reanalisar` (sem corpo: só a diferença).
   Aplicar (somente curador, inclusive em lote): `{"aplicar": true}`.
 - Em lote, tudo que veio de versão velha de um script:

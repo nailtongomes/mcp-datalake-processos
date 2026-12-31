@@ -571,6 +571,29 @@ class ResumoDoDia(BaseModel):
     proximo: int = Field(description="mande em desde de /v1/eventos para seguir daqui")
 
 
+class Chegada(BaseModel):
+    numero: str
+    etiqueta: str
+    chegou_em: float
+    procurado: str | None = Field(description="CPF, CNPJ, OAB ou nome que levou até ele")
+    onde: str | None = Field(description="onde a busca foi feita")
+    classe: str | None
+    etapa: Literal[
+        "so_numero", "captura_pedida", "captura_falhou", "incompleta", "completa", "segredo"
+    ]
+    inicial: Literal["pedida", "falhou", "na_ficha", "listada", "sem_pedido"]
+    conferir: list[str] = Field(description="o que uma pessoa precisa olhar")
+
+
+class Chegadas(BaseModel):
+    desde: float
+    ate: float
+    total: int
+    cortado: bool = Field(description="há mais do que o limite: diminua o período")
+    etapas: dict[str, int]
+    itens: list[Chegada]
+
+
 class Evento(BaseModel):
     id: int
     quando: float
@@ -642,7 +665,10 @@ class Vigia(BaseModel):
     etiqueta: str
     dias: int = Field(description="busca de novo a cada N dias")
     desde: str
-    estado: Literal["ativa", "em_analise", "recusada"]
+    estado: Literal["ativa", "pausada", "em_analise", "recusada"]
+    entrega: Literal["chegada", "andamentos", "inicial"] = Field(
+        default="chegada", description="o que vem de cada processo que chegar"
+    )
     motivo: str | None = Field(description="por que espera a equipe, ou por que foi recusada")
     trazidos: int = Field(description="processos novos até aqui")
     criado_em: float
@@ -980,6 +1006,7 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "ler_arquivo": TextoDoArquivo,
     "baixar_arquivo": None,
     "resumo_do_dia": ResumoDoDia,
+    "o_que_chegou": Chegadas,
     "ver_eventos": Eventos,
     "buscar_nos_textos": AchadosNosTextos,
     "intimacoes": Intimacoes,

@@ -118,6 +118,15 @@ não apaga nem bloqueia.
 **O programa disse para recapturar.** Esses arquivos são resposta de erro do tribunal, quase sempre login vencido. Os números estão em
 `.datalake/recapturar.txt`: entre de novo e capture só eles.
 
+<a id="vigiar"></a>**Um cliente quer saber de processo novo. Como faço?** Em **Processos › Acompanhar › Vigiar**, diga quem procurar, a etiqueta dele e o que ele recebe: só o que chegou, também os
+andamentos, ou também a petição inicial. Marque onde pesquisar. Se é um site sem coletor, como o de certidões, escreva o nome dele: a busca entra na lista do dia, e você
+diz o que achou em **contar busca**. Não achou nada? Registre em branco. O que veio aparece em **O que chegou**.
+
+**Posso deixar isso com uma IA?** Sim. Dê a ela um acesso com **Atender pedidos** e peça, uma vez por dia: “veja o que falta buscar, faça, registre e me diga o que chegou”.
+
+**O token de uma API venceu no meio.** A fonte para sozinha e nada se perde. Renove a credencial na sua máquina e clique em **retomar**. Em **De onde vêm os dados** você também limita as
+consultas por minuto e por dia.
+
 ## Clientes
 
 **Como dou acesso?** **Clientes › Acessos**: escolha o tipo, dê o nome, diga se ele vê tudo ou só a etiqueta dele e mande o texto pronto. **Ver como

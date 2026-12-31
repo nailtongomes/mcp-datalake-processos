@@ -218,6 +218,10 @@ def _desde_data(texto: str) -> float:
     return data.timestamp()
 
 
+def desde_data_ou(desde_data: str | None, horas: int) -> float:
+    return _desde_data(desde_data) if desde_data else time.time() - horas * 3600
+
+
 def _escopo(cliente: str) -> Any:
     """Leitor: eventos dos processos que enxerga; os de pessoa (contato, varredura) quando a
     pessoa aparece num processo da carteira dele; e os que são só dele (D-108)."""

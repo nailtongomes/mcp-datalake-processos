@@ -287,7 +287,9 @@ async def comparar(
 # O que uma busca procura. CPF e nome são da parte, a não ser que digam o representante; a OAB é
 # sempre dele (D-345). A API do CNJ separa os dois, e o comando é outro.
 Busca = Literal["oab", "cpf", "cnpj", "nome", "cpf_representante", "nome_representante"]
-_CAMPOS_COMANDO = {"numero", "numeros", "alvo", "pecas"}
+_CAMPOS_COMANDO = {"numero", "numeros", "alvo", "pecas", "documento"}
+# Sem saber qual é o documento, a opção inteira sai: ``--documento {documento}``.
+_SEM_DOCUMENTO = re.compile(r"\s+(?:--?[\w-]+[ =])?\{documento\}")
 _CAMPOS_BUSCA = {"valor", "desde", "vigia", "etiqueta"}
 
 
@@ -301,8 +303,11 @@ def _conferir(dados: dict[str, Any], codigo: str) -> None:
         if not campos & {"numero", "numeros"} or campos - _CAMPOS_COMANDO:
             raise ColetorInvalido(
                 "comando: escreva {numero} (um processo por vez) ou {numeros} (vários) onde o "
-                "número entra e, se servir, {pecas} (as peças pedidas) e {alvo} (o documento)"
+                "número entra e, se servir, {pecas} (as peças pedidas), {alvo} (o documento) e "
+                "{documento} (o id da inicial, quando a ficha já sabe)"
             )
+        if {"numeros", "documento"} <= campos:
+            raise ColetorInvalido("comando: {documento} é de um processo; use com {numero}")
     for por, busca in (dados["buscas"] or {}).items():
         campos = set(re.findall(r"\{(\w*)\}", busca))
         if "valor" not in campos or campos - _CAMPOS_BUSCA:
@@ -568,10 +573,15 @@ def para_rodar(coletor: dict[str, Any]) -> dict[str, Any]:
     return {k: coletor[k] for k in nomes}
 
 
-def comandos(coletor: dict[str, Any], pedidos: list[tuple[str, str, str | None]]) -> list[str]:
+def comandos(
+    coletor: dict[str, Any],
+    pedidos: list[tuple[str, str, str | None]],
+    iniciais: dict[str, str] | None = None,
+) -> list[str]:
     """As linhas de comando para estes pedidos (número, peça, alvo). As peças do mesmo processo vão
     numa consulta só. O alvo pode ter vindo de um cliente: com caractere que o terminal
-    interprete, fica de fora."""
+    interprete, fica de fora. ``iniciais``: o id da petição inicial, por número: com
+    ``{documento}``, o script vai direto a ela, sem consultar o processo de novo (D-347)."""
     modelo = coletor["comando"]
     juntos: dict[tuple[str, str | None], list[str]] = {}
     for numero, peca, alvo in pedidos:
@@ -581,8 +591,17 @@ def comandos(coletor: dict[str, Any], pedidos: list[tuple[str, str, str | None]]
         if "{pecas}" in modelo and peca not in pecas:
             pecas.append(peca)
     if "{numeros}" not in modelo:
+        com_mais = {numero for numero, peca, _ in pedidos if peca != "peticao_inicial"}
+
+        def com_documento(numero: str) -> str:
+            dito = (iniciais or {}).get(numero, "")
+            if numero not in com_mais and _ALVO_SEGURO.fullmatch(dito):
+                return str(modelo).replace("{documento}", dito)
+            return _SEM_DOCUMENTO.sub("", modelo)
+
         return [
-            modelo.replace("{numero}", numero)
+            com_documento(numero)
+            .replace("{numero}", numero)
             .replace("{alvo}", alvo or "")
             .replace("{pecas}", ",".join(pecas))
             for (numero, alvo), pecas in juntos.items()

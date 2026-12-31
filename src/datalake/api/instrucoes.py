@@ -54,9 +54,8 @@ receitas traz o passo a passo pela API, e minhas_capacidades, tudo o que este to
 """
 
 _COMPARTILHAR = """\
-Compartilhamento: o curador cria o acesso de um cliente numa chamada só, com
-compartilhar(cliente="acme"): só a etiqueta dele ou, com acesso="geral", a base toda.
-compartilhar(codigo=...) renova sem trocar o token, ou revoga. Nunca repita credenciais.
+Compartilhamento: quem cria, renova e revoga acesso de cliente ou de agente é o curador, no
+painel, em Acessos. Nunca repita credenciais.
 O cliente pede com o token dele; listar_solicitacoes mostra os pedidos e decidir_solicitacao
 encaminha ou recusa (vários de uma vez com codigos). O que passou do limite do cliente só o curador
 aprova. liberar=true põe o processo na carteira.
@@ -76,13 +75,15 @@ só grava com aplicar=true (parciais=true refaz as incompletas). etiquetar_proce
 etiqueta abre o processo a um cliente. anotar_processos devolve à ficha o que você concluiu, com
 evidência.
 o_que_falta mostra os dados ausentes por carteira; manter_atualizado recaptura uma etiqueta a cada
-N dias (sempre simula antes). vigiar acompanha uma OAB, CPF, CNPJ ou nome: a busca entra na lista
-do que capturar, e o processo novo já vem com a etiqueta. O cliente também cria vigias: a que passa
-do limite dele espera decidir_solicitacao(vigia=...), que é só do curador.
+N dias (sempre simula antes).
+Vigilância: vigiar acompanha uma OAB, CPF, CNPJ ou nome, com o que entregar e onde pesquisar. Rotina
+do dia: capturas_pendentes diz as buscas que venceram; faça as que são à mão e conte o que achou em
+registrar_busca, também quando não achar nada; o_que_mudou(chegaram=true) mostra o que chegou e o
+que conferir. Fonte parada ou sem cota: não insista, avise a pessoa. O cliente também cria vigias: a
+que passa do limite dele espera decidir_solicitacao(vigia=...), que é só do curador.
 Vários processos de uma vez (planilha, CSV, resultado de busca): enviar_relacao, no formato que
 vier. Ela simula primeiro; não pede captura.
-proxima_tarefa entrega o trabalho mais útil, reservado, com tudo junto. Para um agente que trabalha
-sozinho, compartilhar(agente=..., permissoes=[...]) dá um acesso só dele.
+proxima_tarefa entrega o trabalho mais útil, reservado, com tudo junto.
 Cliente mandou uma lista com perguntas? trabalho() mostra as perguntas já guardadas; com nome,
 processos e perguntas, abre, diz o que já está respondido e o que falta.
 ver_operacao(visao="situacao", resumida=true) diz em seis sinais se o serviço está eficiente.

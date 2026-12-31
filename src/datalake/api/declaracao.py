@@ -89,10 +89,8 @@ FERRAMENTAS: dict[str, Ferramenta] = {}
 # Nome antigo -> como se chama agora (D-161). Quem guardou o nome recebe o caminho certo em vez
 # de "ferramenta desconhecida"; um teste confere se cada caminho existe.
 SUBSTITUIDAS = {
-    "alterar_compartilhamento": "compartilhar(codigo=...)",
     "buscar_pessoa": "processos_da_pessoa(nome=...)",
     "conferir_base": "o_que_falta(numeros=[...])",
-    "criar_compartilhamento": "compartilhar(cliente=...)",
     "decidir_vigia": 'decidir_solicitacao(vigia=..., acao="aprovar")',
     "perfil_pessoa": 'processos_da_pessoa(documento_ou_oab=..., formato="perfil")',
     "registrar_diagnostico": "reportar_problema(sinal_id=..., texto=...)",
@@ -135,9 +133,22 @@ SUBSTITUIDAS = {
     "resumo_operacional": 'ver_operacao(visao="resumo")',
     "resumo_plantao": "o_que_fazer_hoje()",
     "reverter_parser": 'decidir_proposta(id=..., acao="reverter", motivo=...)',
-    "revogar_compartilhamento": "compartilhar(codigo=..., revogar=true)",
     "testar_adaptador": "definir_formato(exemplo={...}): ensaia por padrão",
 }
+
+
+# O que saiu do MCP por ser melhor na tela (D-350): a credencial não passa pela conversa, e quem
+# aceita perder dado de uma ficha vê antes o que sai.
+_ACESSOS = "Clientes › Acessos"
+SO_NO_PAINEL = {
+    "compartilhar": _ACESSOS,
+    "listar_compartilhamentos": _ACESSOS,
+    "criar_compartilhamento": _ACESSOS,
+    "alterar_compartilhamento": _ACESSOS,
+    "revogar_compartilhamento": _ACESSOS,
+    "fichas_em_espera": "Hoje, no aviso das fichas que esperam",
+}
+ANTIGAS = SUBSTITUIDAS.keys() | SO_NO_PAINEL.keys()
 
 
 def _descricao(doc: str) -> str:

@@ -2,6 +2,38 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.68.0 • Pedidos de vigilância, do cadastro ao que chegou
+
+Decisões: D-347 a D-350.
+
+- **O que entregar.** Cada vigia diz o que o cliente recebe: só o que chegou, também os andamentos, ou também a petição inicial. A captura do prometido é pedida sozinha, e só dele.
+- **Onde pesquisar.** Coletores (API do CNJ, DJEN) ou um site que se consulta à mão, como o de certidões. A busca à mão entra na lista do dia, e basta dizer os números que achou.
+- **Tudo pela tela,** em **Processos › Acompanhar › Vigiar**: criar, mudar, pausar, retomar, contar uma busca, ver o histórico e **O que chegou**, com a etapa de cada processo e o que conferir.
+- **Token vencido.** Um 401 para aquela fonte na hora; o resto da fila espera, sem falhar em série. Renovou? Clique em **retomar**: a primeira consulta serve de teste.
+- **Ritmo e teto por dia** de cada coletor, contados no servidor para todas as máquinas. Sem limite dito, nada muda.
+- **Para a sua IA:** `registrar_busca` é nova; `vigiar`, `capturas_pendentes` e `o_que_mudou` cobrem a rotina do dia. Quando a fonte está parada, a resposta manda não insistir.
+- **Só no painel e na API:** criar, renovar e revogar acesso, e decidir as fichas em espera. As ferramentas `compartilhar`, `listar_compartilhamentos` e `fichas_em_espera` saíram do MCP; quem chamar recebe onde fazer.
+- `{documento}` no comando do coletor leva o id da petição inicial, quando a ficha já sabe qual é.
+- As vigias que já existem continuam como estão: entregam só o que chegou, por todo coletor que sabe.
+
+### Atualização
+
+**Banco:** muda, até a 0045. Entram duas colunas vazias nas vigias e uma tabela, a dos limites de cada coletor; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
+Depois, na pasta ligada do seu computador, atualize o programa de captura:
+
+```bash
+uv run https://SEU-DATALAKE/datalake.py ligar
+```
+
 ## 0.67.0 • Coletor pede a peça e sabe de quem é o CPF
 
 Decisões: D-345 e D-346.

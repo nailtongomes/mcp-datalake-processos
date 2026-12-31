@@ -445,20 +445,110 @@ def _anexo_do_script(item: Item) -> Item | str:
 # --- Rodar os scripts -----------------------------------------------------------------------
 
 
-class Ritmo:
-    """No máximo ``por_minuto`` consultas em cada fonte, somando tudo o que roda em paralelo."""
+LOGIN_VENCIDO, FORA_DO_AR = "login_vencido", "fora_do_ar"
+SEGUIDAS = 3  # recusas ou quedas seguidas para parar a fonte; o 401 para na primeira
+# Em "8.20.0401" e em "line 401" não é resposta de servidor.
+VENCIDO = re.compile(
+    r"(?i)(?<!line )\b401\b|unauthorized|n[aã]o autorizado|token (?:foi )?(?:expir|venc|inv[aá]lid)"
+)
+PROIBIDO = re.compile(r"(?i)(?<!line )\b403\b|forbidden")
+CAIU = re.compile(r"(?i)\b(?:429|50[234])\b|timed? ?out|connect(?:ion|error|timeout)")
+POR_QUE = {
+    LOGIN_VENCIDO: "o token venceu: renove a credencial aqui e rode de novo",
+    FORA_DO_AR: "a fonte não responde: fica para a próxima rodada",
+}
 
-    def __init__(self, por_minuto: int) -> None:
-        self.intervalo = 60 / por_minuto if por_minuto else 0.0
+
+class Fontes:
+    """O ritmo de cada fonte, somando tudo o que roda em paralelo, o teto do dia que o dono pôs no
+    Datalake e a parada: token vencido não gasta o resto da fila (D-348)."""
+
+    def __init__(self, servico: Servico, por_minuto: int) -> None:
+        self.servico = servico
+        self.por_minuto = por_minuto
         self.proxima: dict[str, float] = defaultdict(float)
+        self.paradas: dict[str, str] = {}  # nome -> por quê
+        self.testando: set[str] = set()  # estava com o token vencido: a primeira consulta diz
+        self.recusas: Counter[str] = Counter()
+        self.quedas: Counter[str] = Counter()
         self.trava = threading.Lock()
 
-    def esperar(self, fonte: str, consultas: int) -> None:
+    def conhecer(self, c: dict[str, Any]) -> bool:
+        """O que o Datalake já sabe. ``False``: não adianta consultar agora."""
+        nome, parada, cota = c["nome"], c.get("parada"), c.get("cota") or {}
+        if parada and parada["motivo"] == LOGIN_VENCIDO:
+            self.testando.add(nome)
+        elif parada:
+            self.parar(nome, POR_QUE[FORA_DO_AR])
+        if cota.get("restam") == 0:
+            self.parar(nome, f"o teto de hoje acabou ({cota['por_dia']} consultas)")
+        return nome not in self.paradas
+
+    def parar(self, nome: str, por_que: str) -> None:
+        with self.trava:
+            nova = nome not in self.paradas
+            self.paradas.setdefault(nome, por_que)
+        if nova:
+            avisar(f"{nome} parado: {por_que}")
+
+    def liberar(self, c: dict[str, Any], consultas: int) -> str | None:
+        """Conta no teto e espera a vez. Devolve por que não consultar, se for o caso."""
+        nome, cota = c["nome"], c.get("cota") or {}
+        if nome not in self.paradas and cota.get("por_dia"):
+            r = self._dizer(nome, quantas=consultas)
+            if r is not None and r["liberadas"] < consultas:
+                self.parar(nome, f"o teto de hoje acabou ({cota['por_dia']} consultas)")
+        if nome in self.paradas:
+            return self.paradas[nome]
+        ritmo = min((x for x in (self.por_minuto, cota.get("por_minuto")) if x), default=0)
         with self.trava:
             agora = time.monotonic()
-            vez = max(agora, self.proxima[fonte])
-            self.proxima[fonte] = vez + consultas * self.intervalo
+            vez = max(agora, self.proxima[nome])
+            self.proxima[nome] = vez + consultas * (60 / ritmo if ritmo else 0)
         time.sleep(max(0.0, vez - agora))
+        return self.paradas.get(nome)  # pode ter parado enquanto esperava
+
+    def resultado(self, c: dict[str, Any], erro: str | None) -> None:
+        """Depois de cada consulta. O 403 sozinho pode ser segredo de justiça: só para a fonte se
+        vier em seguida."""
+        nome = c["nome"]
+        motivo = None
+        with self.trava:
+            if erro is None:
+                self.recusas[nome] = self.quedas[nome] = 0
+                voltou = nome in self.testando
+                self.testando.discard(nome)
+            else:
+                voltou = False
+                self.recusas[nome] += bool(PROIBIDO.search(erro))
+                self.quedas[nome] += bool(CAIU.search(erro))
+                if VENCIDO.search(erro):
+                    motivo = LOGIN_VENCIDO
+                elif self.recusas[nome] >= SEGUIDAS:
+                    # A fonte pública não tem token: recusa seguida é bloqueio.
+                    motivo = LOGIN_VENCIDO if c["acesso"] == "privada" else FORA_DO_AR
+                elif self.quedas[nome] >= SEGUIDAS:
+                    motivo = FORA_DO_AR
+        if voltou:
+            self._dizer(nome, resultado="ok")
+        if motivo and nome not in self.paradas:
+            self._dizer(nome, resultado=motivo, motivo=_sem_endereco(erro or ""))
+            self.parar(nome, POR_QUE[motivo])
+
+    def _dizer(self, nome: str, **corpo: Any) -> dict[str, Any] | None:
+        """``None``: o Datalake está fora do ar, ou é de antes da 0.68. Segue sem ele."""
+        try:
+            r = self.servico.chamar(
+                "POST", f"/v1/coletores/{quote(nome, safe='')}/consultas", json=corpo
+            )
+        except ForaDoAr:
+            return None
+        return r.json() if r.is_success else None
+
+
+def _sem_endereco(erro: str) -> str:
+    """O erro que vai para o Datalake não leva o que vem depois do ``?``: pode ter credencial."""
+    return re.sub(r"\?\S+", "", erro)[:500]
 
 
 def _baixar_script(servico: Servico, pasta: Path, coletor: dict[str, Any]) -> Path:
@@ -580,7 +670,7 @@ def _tarefas(d: dict[str, Any], tentados: dict[str, float], so: str | None) -> l
     tarefas = []
     for b in d["buscas"]:
         if so in (None, b["coletor"]["nome"]):
-            rotulo = f"vigia {b['id']}, {b['por']} {b['valor']}"
+            rotulo = f"vigia {b['id']}, {b.get('busca', b['por'])} {b['valor']}"
             tarefas.append({**b, "vigia": b["id"], "pedidos": [], "rotulo": rotulo})
     for g in d["grupos"]:
         c = g["coletor"]
@@ -611,9 +701,32 @@ def _conferir(d: dict[str, Any], tarefas: list[dict[str, Any]]) -> None:
         print(
             f"sem script: {g['total']} pedido(s) de {g['peca']} em {g['sistema'] or 'sem sistema'}"
         )
+    for b in d.get("buscas_a_mao", []):
+        print(f"à mão: vigia {b['id']}, {b['busca']} {b['valor']} em {b['onde']}")
     for b in d["buscas_sem_coletor"]:
         print(f"sem script: vigia {b['id']}, busca por {b['por']}")
     print(f"{len(tarefas)} comando(s) para {d['total']} pedido(s) em aberto")
+
+
+def _da_vez(tarefas: list[dict[str, Any]], fontes: Fontes) -> list[dict[str, Any]]:
+    """As de fonte que responde. A que parou por token vencido roda uma só, de teste: se der certo,
+    o Datalake a libera e as outras vêm na próxima leva."""
+    saida, testadas = [], set()
+    for t in tarefas:
+        c = t["coletor"]
+        if not fontes.conhecer(c) or c["nome"] in testadas:
+            continue
+        if c["nome"] in fontes.testando:
+            testadas.add(c["nome"])
+        saida.append(t)
+    return saida
+
+
+def _avisar_da_vigia(servico: Servico, t: dict[str, Any], erro: str) -> None:
+    """A busca que falhou fica escrita na vigia, e continua por fazer."""
+    corpo = {"coletor": t["coletor"]["nome"], "erro": _sem_endereco(erro) or "falhou"}
+    with contextlib.suppress(ForaDoAr):
+        servico.chamar("POST", f"/v1/vigias/{t['vigia']}/achados", json=corpo)
 
 
 def capturar(
@@ -640,13 +753,13 @@ def capturar(
     if total:  # o que acabou de ser entregue pode ter fechado pedido
         d = servico.ler("/v1/pedidos/a-capturar", **filtros)
     tentados = {} if insistir else _tentados(pasta)
-    ritmo = Ritmo(por_minuto)
-    falhas = fora = vazias = feitas = 0
+    fontes = Fontes(servico, por_minuto)
+    falhas = fora = vazias = feitas = adiadas = 0
     scripts: dict[tuple[str, int], Path] = {}
     vistas: set[tuple[str, int | None]] = set()  # nesta volta, nenhum comando roda duas vezes
-    while tarefas := [
-        t for t in _tarefas(d, tentados, so) if (t["comando"], t["vigia"]) not in vistas
-    ]:
+    while tarefas := _da_vez(
+        [t for t in _tarefas(d, tentados, so) if (t["comando"], t["vigia"]) not in vistas], fontes
+    ):
         prontas = []
         for t in tarefas:
             vistas.add((t["comando"], t["vigia"]))
@@ -666,18 +779,26 @@ def capturar(
             )
             avisar(f"Rodando {len(prontas)} comando(s), {paralelo} por vez: {', '.join(nomes)}")
 
-        def fazer(t: dict[str, Any], argumentos: list[str]) -> tuple[list[Item], str | None]:
+        def fazer(t: dict[str, Any], argumentos: list[str]) -> tuple[list[Item], str | None] | None:
             consultas = len({p["numero"] for p in t["pedidos"]}) or 1
-            ritmo.esperar(t["coletor"]["nome"], consultas)
-            return _rodar(argumentos, t["coletor"])
+            if fontes.liberar(t["coletor"], consultas):
+                return None  # a fonte parou: fica para a próxima, sem contar como falha
+            feito = _rodar(argumentos, t["coletor"])
+            fontes.resultado(t["coletor"], feito[1])
+            return feito
 
         fila = ThreadPoolExecutor(max_workers=paralelo)
         try:
             futuros = {fila.submit(fazer, t, a): t for t, a in prontas}
             for futuro in as_completed(futuros):
                 t = futuros[futuro]
-                itens, erro = futuro.result()
+                if (feito := futuro.result()) is None:
+                    adiadas += 1
+                    continue
+                itens, erro = feito
                 c = t["coletor"]
+                if erro and t["vigia"]:
+                    _avisar_da_vigia(servico, t, erro)
                 feitas += 1
                 falhas += erro is not None
                 vazias += not itens and erro is None
@@ -706,13 +827,16 @@ def capturar(
         d = servico.ler("/v1/pedidos/a-capturar", **filtros)
     partes = [f"{n} {s}" for s, n in total.most_common()]
     avisar(f"{feitas} comando(s). Entregue: {', '.join(partes) or 'nada'}.")
+    if adiadas or fontes.paradas:
+        quais = "; ".join(f"{n}: {p}" for n, p in fontes.paradas.items())
+        avisar(f"{adiadas} comando(s) para depois. {quais}")
     if vazias:
         avisar(f"{vazias} sem resultado: tento de novo amanhã, ou já com --insistir.")
     if sem := sum(g["total"] for g in d["sem_coletor"]):
         avisar(f"{sem} pedido(s) sem script que os atenda: veja com --conferir.")
     if fora:
         avisar(f"O que falta enviar está em {pasta / 'a-enviar'}: rode de novo para entregar.")
-    return int(bool(falhas or fora))
+    return int(bool(falhas or fora or adiadas))
 
 
 # --- Números --------------------------------------------------------------------------------
@@ -777,7 +901,7 @@ def _comandos(
             raise Parar(f"{c['nome']} não busca por {por}; busca por: {sabe}")
         return [_preencher(c["buscas"][por], {"valor": valor, "desde": desde})]
     modelo = c.get("comando") or ""
-    fixos = {"pecas": ",".join(pecas) if pecas else None}
+    fixos = {"pecas": ",".join(pecas) if pecas else None, "documento": None}
     if "{numeros}" in modelo:
         partes = _preencher(modelo.replace("{numeros}", "\0"), fixos)
         blocos = [numeros[i : i + 20] for i in range(0, len(numeros), 20)]
@@ -800,7 +924,7 @@ def _preparar_coletor(servico: Servico, pasta: Path, nome: str) -> dict[str, Any
 
 
 def _consultar(
-    c: dict[str, Any], partes: list[str], ritmo: Ritmo, *, pesa: int, novo: bool, pasta: Path
+    c: dict[str, Any], partes: list[str], fontes: Fontes, *, pesa: int, novo: bool, pasta: Path
 ) -> tuple[list[Item], str | None]:
     """Uma linha de comando. A mesma, nas 12 horas seguintes, sai do disco."""
     resumo = hashlib.sha256(json.dumps([c["nome"], c["versao"], partes]).encode()).hexdigest()[:16]
@@ -810,8 +934,10 @@ def _consultar(
     argumentos = _argumentos(shlex.join(partes), c, c["script"])
     if argumentos is None:
         raise Parar(f"não sei rodar: {shlex.join(partes)}")
-    ritmo.esperar(c["nome"], pesa)
+    if por_que := fontes.liberar(c, pesa):
+        return [], por_que
     itens, erro = _rodar(argumentos, c)
+    fontes.resultado(c, erro)
     if erro is None:
         _gravar(guardado, itens)
     return itens, erro
@@ -845,11 +971,13 @@ def _coletar(
     if faltam := [p for p in pedidas if p not in _que_oferece(c, pedidas)]:
         sabe = ", ".join(c["pecas"]) if "{pecas}" in (c["comando"] or "") else "nada"
         raise Parar(f"{nome} não traz {', '.join(faltam)} sob pedido; traz: {sabe}")
-    ritmo = Ritmo(por_minuto)
+    fontes = Fontes(servico, por_minuto)
+    if c.get("parada"):  # quem consulta à mão quer tentar; se der certo, a fonte volta para todos
+        fontes.testando.add(c["nome"])
 
     def fazer(partes: list[str]) -> tuple[list[Item], str | None]:
         pesa = sum(n in lista for n in partes) or 1
-        return _consultar(c, partes, ritmo, pesa=pesa, novo=novo, pasta=pasta)
+        return _consultar(c, partes, fontes, pesa=pesa, novo=novo, pasta=pasta)
 
     todos: list[Item] = []
     with ThreadPoolExecutor(max_workers=paralelo) as fila:
@@ -942,16 +1070,18 @@ def consultar(
     _preparar(pasta)
     prontas = [_preparar_coletor(servico, pasta, c["pedido"]) for c in escolhidas]
     _entregar_pendentes(servico, pasta)
-    ritmo, falhas, total = Ritmo(por_minuto), Counter[str](), Counter[str]()
+    estado, falhas, total = Fontes(servico, por_minuto), Counter[str](), Counter[str]()
+    for c in prontas:
+        estado.conhecer(c)
     for i, numero in enumerate(numeros, 1):
         resumo = []
         for c in prontas:
             nome = c["nome"]
-            if falhas[nome] >= DESISTIR:
+            if falhas[nome] >= DESISTIR or nome in estado.paradas:
                 continue
             itens: list[Item] = []
             for partes in _comandos(c, [numero], {}, None, _que_oferece(c, pedidas)):
-                novos, erro = _consultar(c, partes, ritmo, pesa=1, novo=novo, pasta=pasta)
+                novos, erro = _consultar(c, partes, estado, pesa=1, novo=novo, pasta=pasta)
                 itens += novos
                 falhas[nome] = falhas[nome] + 1 if erro else 0
                 if erro:
@@ -963,10 +1093,10 @@ def consultar(
                 total += _entregar_arquivo(servico, pasta, _guardar(pasta, itens, nome))
             resumo.append(f"{nome} {len(itens)}")
         avisar(f"{i}/{len(numeros)} {numero}: {', '.join(resumo) or 'nenhuma fonte respondendo'}")
-        if all(falhas[c["nome"]] >= DESISTIR for c in prontas):
+        if all(falhas[c["nome"]] >= DESISTIR or c["nome"] in estado.paradas for c in prontas):
             break
     avisar("; ".join(f"{k}: {v}" for k, v in sorted(total.items())) or "nada veio")
-    return int(bool(total["falhas"]))
+    return int(bool(total["falhas"] or estado.paradas))
 
 
 # --- Jupyter --------------------------------------------------------------------------------

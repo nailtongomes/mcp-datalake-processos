@@ -12,8 +12,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .agentes_ia import hoje
 from .db import Database, inserir
+from .pausas import hoje
 from .schema import entidades, leituras, tamanhos
 from .uso import INTERVALO_SECONDS, desde
 

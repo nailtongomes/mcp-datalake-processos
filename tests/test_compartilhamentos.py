@@ -18,15 +18,10 @@ FILA = "/v1/solicitacoes"
 
 
 def emitir(c: Cliente, nome: str = "a", solicitar: bool = False) -> dict[str, Any]:
-    return json.loads(
-        _ferramenta(
-            c,
-            "curador",
-            "compartilhar",
-            cliente=nome,
-            pedidos="revisar" if solicitar else "nao",
-        )
-    )
+    r = c.post(URL, json={"cliente": nome, "pedidos": "revisar" if solicitar else "nao"})
+    assert r.status_code == 201, r.text
+    dados: dict[str, Any] = r.json()
+    return dados
 
 
 def headers(r: dict[str, Any]) -> dict[str, str]:

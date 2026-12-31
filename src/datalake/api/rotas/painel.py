@@ -23,6 +23,7 @@ SCRIPTS = (
     "telas-processos",
     "telas-clientes",
     "telas-agentes",
+    "telas-vigilancia",
     "telas-scripts",
     "telas-operacao",
     "partida",

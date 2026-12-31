@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ... import conhecimento, consultas, eventos
+from ... import chegadas, conhecimento, consultas, eventos
 from ...chaves import CNJ_FORMATADO, normalizar_entidade, problema_cnj
 from ..auth import Identidade
 from ..entradas import Continuar, FrescorIn
@@ -65,6 +65,36 @@ def registrar(app: FastAPI, c: Contexto) -> None:
                 desde_data=desde_data,
                 etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
                 tipos=tipos_de_evento(None, ident) or None,
+                limite=limite,
+            )
+
+        return await servicos.db.num_passo(ler)
+
+    @app.get("/v1/chegadas", tags=["consumo"])
+    async def o_que_chegou(
+        horas: int = Query(24, ge=1, le=24 * 31, description="período, a contar de agora"),
+        desde_data: str | None = Query(
+            None, max_length=25, description="AAAA-MM-DD; no lugar de horas"
+        ),
+        etiqueta: str | None = Query(None, max_length=80, description="vazio: as das vigias"),
+        limite: int = Query(200, ge=1, le=1000),
+        ident: Identidade = leitor,
+    ) -> dict[str, Any]:
+        """Os processos que entraram na etiqueta no período (D-349): quem se procurava, onde se
+        achou, em que etapa estão os dados e a petição inicial, e o que conferir. Do mais novo para
+        o mais antigo."""
+
+        async def ler(conn: AsyncConnection) -> dict[str, Any]:
+            await conferir_etiqueta(conn, etiqueta, ident)
+            proprias = None
+            if ident.escopo is not None:
+                proprias = await conhecimento.etiquetas_do_cliente(conn, ident.escopo)
+            return await chegadas.listar(
+                conn,
+                cliente=ident.escopo,
+                proprias=proprias,
+                etiqueta=conhecimento.normalizar_etiqueta(etiqueta) if etiqueta else None,
+                desde=eventos.desde_data_ou(desde_data, horas),
                 limite=limite,
             )
 

@@ -313,7 +313,7 @@ def test_token_vencendo_avisa_cliente_e_curador(cliente: Cliente) -> None:
 
     # A fila do curador traz de quem é; a da IA, só quantos (D-41).
     (item,) = _itens(cliente, "tokens_vencendo")
-    assert item["exemplos"][0]["cliente"] == "a" and item["argumentos"]["codigo"] == r["id"]
+    assert item["exemplos"][0]["cliente"] == "a" and item["exemplos"][0]["id"] == r["id"]
     (item,) = _itens(cliente, "tokens_vencendo", "ia")
     assert item["total"] == 1 and not item["exemplos"] and not item["argumentos"]
 
@@ -387,6 +387,8 @@ def test_fila_do_dia_aponta_ferramentas_que_existem(
         for t in _rpc(cliente, "curador", "tools/list", {}, "completo").json()["result"]["tools"]
     }
     for i in itens:
+        if i["ferramenta"] is None:  # é do painel: o título diz onde
+            continue
         esquema = esquemas[i["ferramenta"]]
         assert set(i["argumentos"]) <= set(esquema["properties"]), i
     texto = _ferramenta(cliente, "curador", "o_que_fazer_hoje")

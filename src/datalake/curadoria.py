@@ -588,7 +588,7 @@ async def hoje(
         )
 
     if sem_login := [p for p in paradas if p["motivo"] == pausas.LOGIN_VENCIDO]:
-        nomes = ", ".join(p["sistema"] for p in sem_login)
+        nomes = ", ".join(p["sistema"].removeprefix(pausas.COLETOR) for p in sem_login)
         itens.append(
             _item(
                 "login_vencido",
@@ -734,7 +734,7 @@ async def hoje(
                 f"{parada['vistas']} testadas, {parada['piores']} perderiam: {sai}",
                 parada["piores"],
                 parada["exemplos"],
-                "fichas_em_espera",
+                None,
                 {},
                 decide="curador",
             )
@@ -749,7 +749,7 @@ async def hoje(
                 f"Fichas que o parser novo leria com menos dados. Sai: {sai}",
                 espera["total"],
                 [i["entidade"] for i in espera["itens"]],
-                "fichas_em_espera",
+                None,
                 {},
                 decide="curador",
             )
@@ -762,7 +762,7 @@ async def hoje(
                 "Fichas de parser antigo sem a captura original: só pedindo de novo",
                 espera["sem_captura"]["total"],
                 espera["sem_captura"]["entidades"],
-                "fichas_em_espera",
+                None,
                 {},
             )
         )
@@ -786,8 +786,26 @@ async def hoje(
             )
         )
 
+    if com_erro := [
+        (v, onde, b)
+        for v in todas
+        for onde, b in v["buscas"].items()
+        if v["estado"] == vigias.ATIVA and b.get("erro_em", 0) > agora - DIA
+    ]:
+        itens.append(
+            _item(
+                "vigias_com_erro",
+                2,
+                f"{len(com_erro)} busca(s) de vigia não deram certo: continuam por fazer",
+                len(com_erro),
+                [{"vigia": v["id"], "onde": onde, "erro": b["erro"]} for v, onde, b in com_erro],
+                "vigiar",
+                {},
+            )
+        )
+
     if atrasadas := [v for v in todas if v["atrasada"]]:
-        sem_coletor = sum(not v["coletores"] for v in atrasadas)
+        sem_coletor = sum(not v["coletores"] and not v["a_mao"] for v in atrasadas)
         itens.append(
             _item(
                 "vigias_atrasadas",
@@ -918,11 +936,11 @@ async def hoje(
             _item(
                 "tokens_vencendo",
                 1 if vencendo[0]["dias_restantes"] <= 3 else 3,
-                f"Acessos que vencem em até {VENCE_EM_DIAS} dias",
+                f"Acessos que vencem em até {VENCE_EM_DIAS} dias: renove no painel, em Acessos",
                 len(vencendo),
                 vencendo if curador else [],
-                "compartilhar",
-                {"codigo": vencendo[0]["id"], "dias": 90} if curador else {},
+                None,
+                {},
                 decide="curador",
             )
         )

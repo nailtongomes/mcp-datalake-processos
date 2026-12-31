@@ -456,6 +456,47 @@ def corrigir_a_leitura(pagina: Any, aba: Any, api: Api) -> None:
     pagina.click("#fechar")
 
 
+def vigiar_pela_tela(pagina: Any, aba: Any, api: Api) -> None:
+    """O pedido inteiro pela tela: criar, contar a busca feita num site, ver o que chegou, pausar,
+    mudar, limitar a fonte e retomar a que parou (D-347 a D-349)."""
+    api(
+        "PUT",
+        "/v1/vigias",
+        "curador",
+        {"alvo": "RN1234", "etiqueta": "cliente_a", "entrega": "andamentos"},
+    )
+    vencido = {"resultado": "login_vencido", "motivo": "HTTP 401: token expirado"}
+    api("POST", "/v1/coletores/djen/consultas", "robo", vencido)
+    aba("vigias")
+    pagina.fill("#vgAlvo", "11.222.333/0001-81")
+    pagina.fill("#vgEtiqueta", "cliente_b")
+    pagina.select_option("#vgEntrega", "inicial")
+    pagina.fill("#vgOnde [data-outros]", "Certidão do TJRN")
+    pagina.click("#vgForm button.primario")
+    pagina.wait_for_selector("text=certidao_do_tjrn")
+    pagina.click('[data-contar="2"]')
+    novos = [_cnj(f"08001{i:02d}", "2025.8.20.0001") for i in range(3)]
+    pagina.fill("#cbNumeros", "\n".join(novos))
+    pagina.click("#cbForm button.primario")
+    pagina.wait_for_selector("text=3 achado(s), 3 novo(s)")
+    pagina.wait_for_timeout(1500)
+    aba("vigias")
+    pagina.wait_for_selector(f"#vgChegou >> text={novos[0]}")
+    dito = pagina.locator("#vgChegou").inner_text()
+    assert "captura pedida" in dito and "em certidao_do_tjrn" in dito, dito
+    pagina.click('[data-pausar="1"]')
+    pagina.wait_for_selector('[data-voltar="1"]')
+    pagina.click('[data-voltar="1"]')
+    pagina.click('[data-mudar="1"]')
+    pagina.select_option("#mdEntrega", "chegada")
+    pagina.click("#mdForm button.primario")
+    pagina.wait_for_selector('#painelOp td:text-is("só o que chegou")')
+    pagina.click('[data-limitar="djen"]')
+    pagina.fill("#ctDia", "200")
+    pagina.click("#ctForm button.primario")
+    pagina.wait_for_selector("text=0 de 200 hoje")
+
+
 def aprender(pagina: Any, aba: Any) -> None:
     """Como fazer: cada botão leva a uma tela que existe, e o pedido da IA se copia (D-277)."""
     aba("como")
@@ -527,9 +568,10 @@ def capturar(url: str, pasta: Path) -> list[str]:
         pagina.on("request", lambda r: chamadas.append(r.url) if "/v1/" in r.url else None)
 
         def entrar(papel: str) -> None:
-            pagina.goto(url + "/ui")
+            # Com o código na aba, a página já entra sozinha, e guarda o código de novo ao terminar:
+            # só depois disso dá para limpar.
+            pagina.goto(url + "/ui", wait_until="networkidle")
             pagina.evaluate("sessionStorage.clear()")
-            # Com o código na aba, a página acima já entrou: espera as chamadas dela acabarem.
             pagina.goto("about:blank")
             chamadas.clear()
             pagina.goto(url + "/ui")
@@ -604,6 +646,10 @@ def capturar(url: str, pasta: Path) -> list[str]:
         aba("coletores")
         pagina.click('[data-coletor="datajud"]')
         foto("14-coletores")
+        vigiar_pela_tela(pagina, aba, Api(url))
+        foto("19-vigiar")
+        pagina.click('[data-retomar="djen"]')
+        pagina.wait_for_selector("[data-retomar]", state="detached")
         ver_o_relatorio(pagina, aba, Api(url))
         foto("18-relatorio")
         entrar("leitor@a")

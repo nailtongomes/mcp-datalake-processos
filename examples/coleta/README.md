@@ -126,6 +126,9 @@ chegam juntos: `--pecas capa,peticao_inicial`.
 uv run .datalake/datalake.py coletar apicnj 0801234-12.2024.8.20.0001 --pecas peticao_inicial --enviar
 ```
 
+Quando a ficha já sabe qual documento é a inicial, `{documento}` leva o id e o script não consulta o processo de novo: `uv run apicnj.py {numero} --pecas {pecas} --documento {documento}`.
+Sem o id, a opção não vai.
+
 Se o script oferece mais de uma forma, `--pecas peticao_inicial:pdf` chega a ele como foi escrito.
 
 A peça sai numa linha própria. O texto de PDF e de HTML é lido na sua máquina:
