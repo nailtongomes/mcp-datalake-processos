@@ -594,7 +594,9 @@ def ficha_markdown(nota: dict[str, Any], agora: float | None = None) -> str:
                     f" | {_celula(d.get('nome', ''))} | {texto} |"
                 )
         linhas.append("")
-    if (peca := nota.get("inicial")) and peca["situacao"] != inicial.NAO_LOCALIZADA:
+    if (peca := nota.get("inicial")) and (
+        peca["situacao"] != inicial.NAO_LOCALIZADA or peca.get("proximos")
+    ):
         linhas += [f"Petição inicial: {inicial.em_palavras(peca)}.", ""]
 
     if pendentes := nota.get("pendentes"):

@@ -3764,3 +3764,27 @@ Completa D-338, D-340 e D-341, com o que apareceu ao conferir a 0.65.0 em produ�
 - O relatório da carteira saiu fechado para o acesso criado por **Compartilhar**: a lista do que ele pode ler é escrita à mão, e os testes usavam outro tipo de acesso. Um teste agora recusa rota de leitor que não esteja nessa lista nem na das que o cliente não lê.
 - Depois de atualizar, as fichas se refazem em segundo plano. A conta de “o que esperar” rodava antes e só voltava uma hora depois. Agora roda de novo assim que elas acabam.
 - Com menos de 5 processos ainda na etapa, um só que sai decidia o prazo. Dali em diante o prazo vem nulo.
+
+**D-343. Autor e réu são os do 1º grau, e “INCONSISTENTE” não é nome de vara.**
+Completa D-154 e D-334. A API do CNJ devolve o mesmo processo no 1º e no 2º grau. A ficha lia as partes da primeira tramitação da resposta: quando era a do
+recurso, o réu que apelou virava autor, ou todos ficavam no polo ativo. O “quem ganhou” sai daí.
+
+- Vale o polo do 1º grau. Do recurso só entra quem não estava, do lado de quem o acompanha. Lado que não dá para saber fica em `outros`.
+- A mesma pessoa nas duas é a do mesmo CPF ou CNPJ, ou do mesmo nome só com letras. Isso vale dentro de uma resposta; entre processos, nome continua não juntando ninguém (D-57).
+- Se o 1º grau pôs todos de um lado só e o recurso separa, vale a separação.
+- O item da consulta por CPF, CNPJ, nome ou OAB traz o órgão em `tramitacoes[].orgaoJulgador`; a resposta por número, em `distribuicoes[]`. Os dois são lidos.
+- “INCONSISTENTE” no órgão ou na comarca é falta de informação: não entra, e o nome certo que já estava na ficha fica. No tipo do andamento ele continua como veio: tirá-lo
+  pararia a atualização de muitas fichas à espera do curador, sem ganho.
+- Na produção, em 1.850 processos comuns com os dois polos, nenhum tinha sinal de lado trocado. O defeito cresceria com o volume dessa fonte.
+- **Rever quando:** uma fonte disser quem é o recorrente. Aí o recurso pode ter o polo dele, à parte.
+
+**D-344. A ficha diz qual documento foi lido como petição inicial, e no Juizado a gratuidade é esperada.**
+Completa D-151, D-153 e D-285. O tribunal erra o tipo: chama de “Petição Inicial” outra peça, e a verdadeira entra como anexo.
+
+- `inicial.escolhido` traz o documento e quem disse: **quem entregou a peça** (o campo `documento` ao anexar) ou o tribunal, se só um tem o tipo. Com dois ou mais e ninguém
+  dizendo, fica vazio e a ficha manda conferir.
+- `inicial.proximos` traz até 6 outros documentos do primeiro dia do processo. Só na ficha de um processo: nas listas pesaria à toa.
+- O serviço não escolhe pelo texto. Trocar a peça é anexar a certa com o `documento` dela.
+- No 1º grau do Juizado Especial não há custas (Lei 9.099/1995, art. 54). A gratuidade marcada na capa sem pedido na inicial é o comum, e a ficha diz isso. Não é conflito. Na turma
+  recursal, a regra não vale.
+- **Rever quando:** houver casos suficientes de inicial errada para uma regra que acerte sozinha.

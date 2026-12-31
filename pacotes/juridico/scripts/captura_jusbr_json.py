@@ -49,6 +49,11 @@ valem, e o que a origem não trouxe aparece em "O que falta".
 
 (v16) Item do DJEN que o diário cancelou leva ``cancelada``, e a capa não sai dele.
 
+(v18) Processo com 1º e 2º grau: quem é autor e quem é réu vem do 1º grau. No recurso, o polo é de
+quem recorreu, e às vezes todos vêm como ``ATIVO``; dali só entra quem falta. O item da consulta por
+CPF, CNPJ, nome ou OAB traz o órgão na própria tramitação, e também é lido. ``INCONSISTENTE``, que
+a origem escreve no lugar do nome, é falta de informação (D-343).
+
 (v4) Documentos guardam os ids em cada sistema (``ids``: origem, codex) e os links estáveis
 (``links``: binário, texto) para o robô ir direto ao arquivo. Parâmetro de sessão em link
 (``jsessionid``, ``token``, assinatura...) é removido: expira e é credencial.
@@ -62,7 +67,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TIPO = "captura"
-VERSAO = 17
+VERSAO = 18
 FORMATOS = ("json",)
 MOTORES = ("jusbr", "n8n")
 
@@ -78,6 +83,7 @@ _CAMPOS_PUB = {
     "tribunal",
 }
 _POLOS = {"ATIVO": "ativo", "PASSIVO": "passivo"}
+_OPOSTO = {"ATIVO": "PASSIVO", "PASSIVO": "ATIVO"}
 _DOC = re.compile(r"^\s*(CPF|CNPJ)?\s*([\d./-]+)\s*$", re.I)
 _DATA = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 _DATA_BR = re.compile(r"^(\d{2})/(\d{2})/(\d{4})")
@@ -755,8 +761,20 @@ def _nome(x):
     return _texto(x.get("nome") or x.get("descricao")) if isinstance(x, dict) else _texto(x)
 
 
+def _lugar(x):
+    """O nome do órgão ou da comarca. ``INCONSISTENTE`` é o que a origem põe no que não sabe."""
+    nome = _nome(x)
+    return "" if nome.upper() == "INCONSISTENTE" else nome
+
+
 def _ultimo(lista):
     return lista[-1] if isinstance(lista, list) and lista else {}
+
+
+def _um(x):
+    """O último de uma lista, o próprio objeto, ou o nome solto como objeto."""
+    x = _ultimo(x) if isinstance(x, list) else x
+    return x if isinstance(x, dict) else {"nome": x}
 
 
 def _parte_pdpj(p):
@@ -785,6 +803,57 @@ def _parte_pdpj(p):
         "documento_tipo": doc.get("tipo"),
         "advogados": advogados,
     }
+
+
+def _chaves(p):
+    """O que diz que é a mesma pessoa em duas tramitações: o documento e o nome só com letras."""
+    lida = _parte_pdpj(p)
+    doc = re.sub(r"\D", "", str(lida["documento"] or "")).lstrip("0")
+    nome = re.sub(r"[^a-z0-9]", "", _chave_nome(p.get("nome")))
+    return {x for x in (doc and f"{str(lida['documento_tipo']).upper()}:{doc}", nome) if x}
+
+
+def _partes_pdpj(tramitacoes):
+    """As partes com o polo do 1º grau (D-343).
+
+    No recurso o polo é de quem recorreu: o réu que apelou vem como ``ATIVO``. A comparação de quem
+    está nas duas diz se o recurso manteve ou inverteu os lados, e por ela entra quem só aparece lá.
+    Lado que não dá para saber fica em ``outros``."""
+    listas = [
+        (_NIVEL.get(_grau(t), "1g"), [p for p in t["partes"] if isinstance(p, dict)])
+        for t in tramitacoes
+        if isinstance(t.get("partes"), list)
+    ]
+    listas = sorted((x for x in listas if x[1]), key=lambda x: x[0])
+    if not listas:
+        return []
+    nivel, base = listas[0]
+    base = [dict(p) for p in base]
+    for outro, partes in listas[1:]:
+        if outro == nivel:  # o mesmo grau em dois sistemas: a mesma lista, escrita de outro jeito
+            continue
+        polos = {c: p.get("polo") for p in base for c in _chaves(p)}
+        novas, pares = [], []
+        for p in partes:
+            antes = next((polos[c] for c in _chaves(p) if c in polos), None)
+            if antes is None:
+                novas.append(p)
+            elif antes in _OPOSTO and p.get("polo") in _OPOSTO:
+                pares.append(antes == p["polo"])
+        misturou = len(set(pares)) == 2
+        if misturou and len({p.get("polo") for p in base}) == 1:
+            # O 1º grau pôs todos de um lado só, e o recurso separa: vale a separação.
+            if len({p.get("polo") for p in partes} & set(_OPOSTO)) == 2:
+                base = [dict(p) for p in partes]
+            continue
+        for p in novas:
+            polo = p.get("polo")
+            if not pares or misturou:
+                polo = None
+            elif not pares[0]:
+                polo = _OPOSTO.get(polo)
+            base.append({**p, "polo": polo})
+    return base
 
 
 def _documentos_pdpj(docs):
@@ -955,11 +1024,11 @@ def _pdpj(itens):
     classe = _nome(_ultimo(atual.get("classe")))
     distribuicao = _ultimo(atual.get("distribuicao") or atual.get("distribuicoes"))
     local = distribuicao.get("orgaoJulgadorLocal") or {}
-    orgao = _nome(local) or _nome(_ultimo(distribuicao.get("orgaoJulgador")))
-    comarca = _nome(local.get("jurisdicaoLocal") or {}) or _texto(
-        (_ultimo(distribuicao.get("orgaoJulgador")).get("jurisdicao") or {}).get("descricao")
-    )
-    partes = next((t["partes"] for t in tramitacoes if t.get("partes")), [])
+    # Na resposta por número, o órgão está na distribuição; no item de busca, na tramitação.
+    orgaos = [_um(distribuicao.get("orgaoJulgador")), _um(atual.get("orgaoJulgador"))]
+    orgao = next((n for n in map(_lugar, [local, *orgaos]) if n), "")
+    lugares = [local.get("jurisdicaoLocal"), *(o.get("jurisdicao") for o in orgaos)]
+    comarca = next((n for n in map(_lugar, lugares) if n), "")
     # No recurso o Jus.br costuma mandar 0.0: vale o da outra tramitação, que é o da causa.
     valores = [t.get("valorAcao") for t in (atual, *tramitacoes)]
     valor = next((v for v in valores if v), valores[0])
@@ -974,7 +1043,7 @@ def _pdpj(itens):
             "grau": _grau(atual),
             "data_ajuizamento": atual.get("dataHoraAjuizamento"),
             "valor_acao": valor,
-            "partes": [_parte_pdpj(p) for p in partes if isinstance(p, dict)],
+            "partes": [_parte_pdpj(p) for p in _partes_pdpj(tramitacoes)],
             # A resposta não diz quando foi consultada: o andamento mais recente é a melhor data
             # da "foto" que existe nela (D-22).
             "consultado_em": lista[-1]["data_hora"] if lista else None,

@@ -1,0 +1,77 @@
+[
+  {
+    "numeroProcesso": "0801234-12.2024.8.20.0001",
+    "siglaTribunal": "TJRN",
+    "nivelSigilo": 0,
+    "tramitacoes": [
+      {
+        "grau": {
+          "sigla": "G1"
+        },
+        "instancia": "PRIMEIRO_GRAU",
+        "sistemaProcessual": "PJe",
+        "idOrigem": "1001",
+        "dataHoraAjuizamento": "2024-02-01T10:00:00",
+        "valorAcao": 12000.0,
+        "classe": [
+          {
+            "codigo": 7,
+            "descricao": "Procedimento Comum Cível"
+          }
+        ],
+        "assunto": [
+          {
+            "codigo": 10433,
+            "descricao": "Indenização por Dano Moral"
+          }
+        ],
+        "partes": [
+          {
+            "polo": "ATIVO",
+            "nome": "AUTOR EXEMPLO",
+            "documentosPrincipais": [
+              {
+                "tipo": "CPF",
+                "numero": "00000000191"
+              }
+            ],
+            "representantes": [
+              {
+                "tipoRepresentacao": "ADVOGADO",
+                "nome": "ADVOGADA EXEMPLO",
+                "oab": "RN12345"
+              }
+            ]
+          },
+          {
+            "polo": "PASSIVO",
+            "nome": "REU EXEMPLO UM",
+            "documentosPrincipais": [
+              {
+                "tipo": "CPF",
+                "numero": "00000000272"
+              }
+            ]
+          },
+          {
+            "polo": "PASSIVO",
+            "nome": "REU EXEMPLO LTDA.",
+            "documentosPrincipais": [
+              {
+                "tipo": "CNPJ",
+                "numero": "00000000000191"
+              }
+            ]
+          }
+        ],
+        "orgaoJulgador": {
+          "id": 77,
+          "nome": "3ª Vara Cível de Natal",
+          "jurisdicao": {
+            "descricao": "Natal"
+          }
+        }
+      }
+    ]
+  }
+]

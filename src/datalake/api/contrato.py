@@ -305,6 +305,10 @@ class DocumentoInicial(BaseModel):
     data_juntada: str | None = None
 
 
+class InicialEscolhida(DocumentoInicial):
+    por: str = Field(description="quem disse que é a inicial: quem entregou a peça ou o tribunal")
+
+
 class PeticaoInicial(BaseModel):
     situacao: Literal["texto", "link", "listada", "nao_localizada"] = Field(
         description="listada: aparece nos documentos, dá para pedir peticao_inicial"
@@ -313,7 +317,14 @@ class PeticaoInicial(BaseModel):
     caracteres: int | None = None
     caracteres_originais: int | None = None
     documentos: list[DocumentoInicial] = Field(
-        default=[], description="os candidatos: mais de um pede conferência"
+        default=[], description="os que o tribunal chama de petição inicial: mais de um, confira"
+    )
+    escolhido: InicialEscolhida | None = Field(
+        default=None, description="o documento lido como inicial; vazio: ninguém disse qual é"
+    )
+    proximos: list[DocumentoInicial] = Field(
+        default=[],
+        description="os outros do primeiro dia: o tribunal erra o tipo, e a inicial pode ser um",
     )
 
 

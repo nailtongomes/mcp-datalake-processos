@@ -1,0 +1,68 @@
+{
+  "fragmentos": [
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Procedimento Comum Cível",
+        "assuntos": [
+          "Indenização por Dano Moral"
+        ],
+        "comarca": null,
+        "grau": "G1",
+        "data_distribuicao": "2024-02-01",
+        "valor_causa": 12000.0,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "AUTOR EXEMPLO",
+            "papel": null,
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": [
+              {
+                "nome": "ADVOGADA EXEMPLO",
+                "oab": "RN12345"
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "REU EXEMPLO LTDA.",
+            "papel": null,
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "REU EXEMPLO UM",
+            "papel": null,
+            "documento": "00000000272",
+            "tipo_documento": "cpf",
+            "advogados": []
+          }
+        ],
+        "classe_codigo": "7",
+        "segredo_justica": false
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "acesso",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "acessos": [
+          {
+            "id": "tjrn-1g-pje@g1",
+            "sistema": "tjrn-1g-pje",
+            "grau": "G1",
+            "id_interno": "1001"
+          }
+        ]
+      }
+    }
+  ]
+}

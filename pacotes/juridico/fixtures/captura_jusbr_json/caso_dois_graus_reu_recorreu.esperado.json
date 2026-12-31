@@ -1,0 +1,123 @@
+{
+  "fragmentos": [
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Apelação Cível",
+        "assuntos": [
+          "Indenização por Dano Moral"
+        ],
+        "orgao_julgador": "Gab. 2 da Câmara Cível",
+        "comarca": "Natal",
+        "grau": "G2",
+        "data_distribuicao": "2025-05-02",
+        "valor_causa": 12000.0,
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "AUTOR EXEMPLO",
+            "papel": null,
+            "documento": "00000000191",
+            "tipo_documento": "cpf",
+            "advogados": [
+              {
+                "nome": "ADVOGADA EXEMPLO",
+                "oab": "RN12345"
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "REU EXEMPLO LTDA.",
+            "papel": null,
+            "documento": "00000000000191",
+            "tipo_documento": "cnpj",
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "REU EXEMPLO UM",
+            "papel": null,
+            "documento": "00000000272",
+            "tipo_documento": "cpf",
+            "advogados": []
+          },
+          {
+            "polo": "passivo",
+            "nome": "SEGURADORA EXEMPLO S.A.",
+            "papel": null,
+            "documento": "00000000000272",
+            "tipo_documento": "cnpj",
+            "advogados": []
+          }
+        ],
+        "consultado_em": "2025-09-01T14:00:00",
+        "classe_codigo": "198",
+        "segredo_justica": false
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "m0303956382eaf5be",
+            "data_hora": "2024-02-01T10:00:00",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G1"
+          },
+          {
+            "id": "mb079d1fb9db79877",
+            "data_hora": "2025-03-10T09:00:00",
+            "descricao": "Julgado procedente o pedido",
+            "grau": "G1"
+          },
+          {
+            "id": "m521198349902f3e8",
+            "data_hora": "2025-05-02T10:00:00",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G2"
+          },
+          {
+            "id": "m746cea78cf5ad387",
+            "data_hora": "2025-09-01T14:00:00",
+            "descricao": "Conhecido o recurso e não provido",
+            "grau": "G2"
+          }
+        ]
+      }
+    },
+    {
+      "fonte_sugerida": "pdpj",
+      "tipo": "acesso",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "acessos": [
+          {
+            "id": "tjrn-2g-pje@g2",
+            "sistema": "tjrn-2g-pje",
+            "grau": "G2",
+            "id_interno": "2002",
+            "extras": {
+              "ultimo_andamento": "2025-09-01T14:00:00"
+            }
+          },
+          {
+            "id": "tjrn-1g-pje@g1",
+            "sistema": "tjrn-1g-pje",
+            "grau": "G1",
+            "id_interno": "1001",
+            "extras": {
+              "ultimo_andamento": "2025-03-10T09:00:00"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

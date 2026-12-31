@@ -80,6 +80,11 @@ negado, só o autor tinha por que recorrer, e a ficha **deduz**. Se os dois podi
 **Posso confiar no que está aqui?** A ficha diz: **em dia**, **conferir** (fontes discordam) ou **recapturar** (velha ou incompleta). A idade é a do dia em que o
 tribunal foi visto: arquivo antigo mandado hoje continua antigo.
 
+**A inicial da ficha não é a verdadeira. O que faço?** A ficha mostra os outros documentos que entraram no mesmo dia. Anexe o texto ou o link do certo, com a peça
+`peticao_inicial` e o id dele em `documento`: a ficha passa a dizer que foi você quem escolheu.
+
+**A capa marca gratuidade e a inicial não pede. É erro?** No 1º grau do Juizado Especial, não: ali não há custas, e o sistema marca assim mesmo. Fora dele, é só a marca, até o juiz decidir.
+
 **Quais processos já têm a petição inicial?** Em **Processos**, abra **Mais filtros** e escolha a situação: texto na base, só o link, dá para pedir ou não
 localizada. “Dá para pedir” quer dizer que ela está nos documentos do processo.
 

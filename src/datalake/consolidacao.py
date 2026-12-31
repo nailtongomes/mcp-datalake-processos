@@ -1025,7 +1025,19 @@ def _decidido_pelo_juiz(
         ind = indicadores.get(regra.indicador)
         if ind is None:
             if info is not None and info["valor"] is True:
-                info["decisao"] = "não encontrada: a fonte pode estar marcando só o pedido"
+                onde = " ".join(
+                    normalizar((campos.get(c) or {}).get("valor") or "")
+                    for c in ("classe", "orgao_julgador")
+                )
+                grau = (campos.get("grau") or {}).get("valor")
+                if (
+                    regra.esperada
+                    and regra.esperada.search(onde)
+                    and grau in (None, *regra.esperada_graus)
+                ):
+                    info["decisao"] = regra.esperada_texto  # no Juizado não há custas (D-344)
+                else:
+                    info["decisao"] = "não encontrada: a fonte pode estar marcando só o pedido"
             continue
         if ind["valor"] not in regra.valores:
             continue

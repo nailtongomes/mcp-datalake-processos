@@ -34,19 +34,19 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Listas acumulam por identidade do item. Andamento repetido entre fontes conta uma vez, e tirar repetição não é perda (D-19, D-51, D-102, D-145, D-166).
 - Captura parcial não apaga o que já se sabia, e pessoa que não veio nela não saiu do processo (D-90).
 - Publicação é reconhecida por data e texto, e o ato tem um nome só para todos os tribunais. A cancelada não vale e fica à parte (D-123, D-306, D-307).
-- Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro. Os magistrados vêm contados por grau, e à parte quem sentenciou (D-146, D-154, D-316).
+- Comarca e vara escritas de outro jeito são a mesma quando o nome bate inteiro. Os magistrados vêm contados por grau, e à parte quem sentenciou. Autor e réu são os do 1º grau: no recurso, o polo é de quem recorreu (D-146, D-154, D-316, D-343).
 - OAB de outra UF é a mesma pessoa. Só CPF, CNPJ ou OAB junta pessoas, nunca o nome. O CPF do advogado leva a OAB dele a outros processos, e não aparece em lugar nenhum (D-57, D-72, D-109, D-315).
 - Marcos, indicadores, fase e situação são regras declaradas no pacote, com data e trecho; fase e situação são duas perguntas. Documento só completa o que andamento nenhum diz, e a capa só exige a classe (D-23, D-27, D-242, D-280, D-288, D-330).
 - Cada julgamento conta uma vez. O resultado é o da última sentença, com o que o tribunal fez dela à parte. Quem ganhou vem com o porquê e a certeza: lida, deduzida ou a conferir. A classe segue a tabela do CNJ (D-331, D-332, D-334).
 - Quem é o cliente vem de fora, em `em_nome_de`, a cada consulta, e nada fica guardado. Daí sai o relatório: o que pede atenção, uma vez cada processo, e o placar, com percentual só a partir de 20 casos. O que esperar compara com os parecidos da base inteira, conta também quem ainda espera e não promete prazo (D-338, D-339, D-341, D-342).
-- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314).
+- Indicador lido de texto só vale no trecho que decide. Valor em execução exige contexto de execução. A citação diz se foi realizada, deduzida, ordenada ou frustrada. Marca de gratuidade na capa não é gratuidade concedida, e no Juizado ela é esperada. Dinheiro vai para uma seção só, com a origem, sem somar (D-33, D-124, D-148, D-153, D-314, D-344).
 - Dado que a IA classificou fica abaixo do que veio de parser; ela completa o vazio e explica a origem. Tipo inferido tem lista fechada, e o novo entra por regra, com definição e o aval do curador (D-24, D-65, D-152, D-333).
 - Anotação não vira fato (D-32). Contato só por chave forte, com fonte e leitura auditada (D-58).
 - DataJud completa e não substitui. Fica abaixo de toda outra fonte, listada ou não, e o coletor dele é o último da fila (D-135, D-313).
 - Arquivo anexado por usuário só preenche o que nenhuma outra fonte trouxe (D-233).
 - A ficha diz se dá para confiar: `em_dia`, `conferir` ou `recapturar`. Em dia exige capa e andamentos vistos há 30 dias, ou 180 se a situação é arquivado (D-110, D-155, D-291).
 - O que falta é dito e guardado, e só se pede a peça que pode trazer o dado. Valor da causa zero é falta (D-116, D-201, D-281).
-- Cada processo diz onde está a petição inicial, e dá para filtrar por isso (D-285).
+- Cada processo diz onde está a petição inicial, qual documento foi lido como inicial e quais outros entraram no mesmo dia; dá para filtrar pela situação (D-285, D-344).
 - Prazo e audiência são o que está escrito. O serviço não calcula vencimento. Audiência só sai da agenda quando o texto fala dela (D-157, D-170, D-282).
 - Processos ligados aparecem nos dois sentidos; a correção da equipe vale mais que a fonte. O que falta é pedido por gente (D-159, D-226, D-228).
 - O caso inteiro vem numa chamada, até 3 níveis e 50 processos (D-227).

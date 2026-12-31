@@ -7,6 +7,7 @@ Aceita o texto puro (OCR ou extraído do PDF), o objeto da extração (``{"statu
 
 O texto sai sem o ruído do OCR e, se for longo, com o início e o fim: é onde estão a
 qualificação, os pedidos, o valor da causa e a assinatura. O resto é lido por quem classifica.
+``documento`` é o id, no tribunal, do documento lido como inicial: a ficha mostra qual foi (D-344).
 Mesmas regras do ``captura_jusbr_json``: o bloco do texto é igual nos dois, e um teste confere.
 """
 
@@ -15,7 +16,7 @@ import re
 import unicodedata
 
 TIPO = "peticao-inicial"
-VERSAO = 3
+VERSAO = 4
 FORMATOS = ("json", "texto")
 
 _LOCAL = re.compile(r"^(https?|s3|file|smb)://\S+$", re.I)
@@ -237,6 +238,7 @@ def extrai(item):
     for campo, valor in (
         ("mime", d.get("mime") or d.get("mime_type")),
         ("origem", d.get("origem")),
+        ("documento", d.get("documento")),
     ):
         if valor:
             arquivo[campo] = str(valor)[:100]

@@ -17,11 +17,12 @@ from datalake.consolidacao import cem_vezes
 from datalake.db import migrate
 
 from . import carteira_sintetica as base
-from .conftest import Cliente
+from .conftest import FIXTURES, Cliente
 from .test_consumo_cliente import visao
 from .test_mcp import _ferramenta
 
 CNJ = base.numero(700)
+PDPJ = "0801234-12.2024.8.20.0001"  # o das amostras fictícias da API do CNJ
 DIA = 86_400
 
 
@@ -385,3 +386,102 @@ def test_ficha_velha_e_a_que_o_tribunal_nao_ve_ha_tempo(cliente: Cliente) -> Non
     pergunta = {"entidades": [CNJ, base.numero(7), base.numero(8)], "dias": 30}
     r = cliente.post("/v1/entidades:frescor", json=pergunta).json()
     assert [i["estado"] for i in r["itens"]].count("velha") == velhas(30) == 1
+
+
+# --- A resposta da API do CNJ (D-343) e qual documento é a inicial (D-344) -----------------------
+
+
+def _pdpj(nome: str) -> str:
+    return (FIXTURES / f"captura_jusbr_json/{nome}.json").read_text(encoding="utf-8")
+
+
+def _polos(nota: dict[str, Any]) -> dict[str, str]:
+    return {p["nome"]: p["polo"] for p in nota["consolidado"]["listas"]["partes"]}
+
+
+def test_o_polo_e_o_do_primeiro_grau_e_quem_recorreu_nao_vira_autor(cliente: Cliente) -> None:
+    cliente.enviar(f"apicnj:{PDPJ}:captura", json.loads(_pdpj("caso_dois_graus_reu_recorreu")))
+    cliente.processar()
+    nota = base.ficha(cliente, PDPJ)
+    assert _polos(nota) == {
+        "AUTOR EXEMPLO": "ativo",
+        "REU EXEMPLO UM": "passivo",
+        "REU EXEMPLO LTDA.": "passivo",
+        "SEGURADORA EXEMPLO S.A.": "passivo",  # só está no recurso, do lado de quem apelou
+    }
+    assert nota["ganhou"]["quem"] == "parte autora"
+
+
+def test_a_busca_de_todo_dia_nao_estraga_a_ficha_completa(cliente: Cliente) -> None:
+    detalhe, busca = _pdpj("caso_detalhe_por_numero"), _pdpj("caso_busca_inconsistente")
+    for texto in (_pdpj("caso_item_de_busca"), detalhe, busca):
+        cliente.enviar(f"apicnj:{PDPJ}:captura", json.loads(texto))
+        cliente.processar()
+        nota = base.ficha(cliente, PDPJ)
+        campos = nota["consolidado"]["campos"]
+        assert campos["orgao_julgador"]["valor"] == "3ª Vara Cível de Natal"
+        assert campos["comarca"]["valor"] == "Natal" and not campos["orgao_julgador"]["conflito"]
+    assert len(nota["consolidado"]["listas"]["movimentos"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("capa", "dito"),
+    [
+        ({"classe": "Procedimento do Juizado Especial Cível", "grau": "G1"}, "dispensada"),
+        ({"classe": "Execução", "orgao_julgador": "2º Juizado Especial Cível"}, "dispensada"),
+        ({"classe": "Procedimento do Juizado Especial Cível", "grau": "TR"}, "não encontrada"),
+        ({"classe": "Procedimento Comum Cível", "grau": "G1"}, "não encontrada"),
+    ],
+)
+def test_gratuidade_sem_pedido_e_esperada_no_juizado(
+    cliente: Cliente, capa: dict[str, str], dito: str
+) -> None:
+    dados = {"numero": CNJ, "justica_gratuita": True, **capa}
+    base.gravar(cliente, [("apicnj", CNJ, "capa", dados)])
+    _anexar(cliente, CNJ, texto=TEXTO)
+    nota = base.ficha(cliente, CNJ)
+    campos = nota["consolidado"]["campos"]
+    assert campos["pedido_gratuidade_inicial"]["valor"] is False
+    assert campos["justica_gratuita"]["valor"] is True
+    assert campos["justica_gratuita"]["decisao"].startswith(dito)
+    assert not campos["justica_gratuita"]["conflito"]
+    assert nota["consolidado"]["conflitos"] == []
+
+
+def test_a_ficha_diz_qual_documento_foi_lido_como_inicial(cliente: Cliente) -> None:
+    dia, depois = "2026-03-04", "2026-05-10"
+    _com_documentos(
+        cliente,
+        CNJ,
+        _doc("Petição inicial", 1, dia),
+        _doc("Outros documentos", 2, dia),
+        _doc("Petição inicial", 3, depois),
+        _doc("Certidão", 4, depois),
+    )
+    i = base.ficha(cliente, CNJ)["inicial"]
+    assert "escolhido" not in i and [d["id"] for d in i["proximos"]] == ["d2"]
+    assert "confira qual é" in inicial.em_palavras(i) and "(d2)" in inicial.em_palavras(i)
+    assert "Outros documentos (d2)" in cliente.get(f"/v1/entidades/{CNJ}?formato=md").text
+    # A lista é da ficha: na busca de muitos processos ela não vai.
+    [linha] = cliente.get("/v1/entidades?inicial=listada").json()["itens"]
+    assert "proximos" not in linha["inicial"]
+
+    _anexar(cliente, CNJ, texto=TEXTO, documento="d2")
+    i = base.ficha(cliente, CNJ)["inicial"]
+    assert i["situacao"] == "texto"
+    assert i["escolhido"] == {
+        "id": "d2",
+        "nome": "Outros documentos",
+        "data_juntada": "2026-03-04T10:00:00",
+        "por": "quem entregou a peça",
+    }
+    assert "confira" not in inicial.em_palavras(i)
+
+
+def test_com_um_documento_so_a_escolha_e_do_tribunal(cliente: Cliente) -> None:
+    _com_documentos(cliente, CNJ, _doc("Petição inicial"))
+    lido = base.ficha(cliente, CNJ)["inicial"]["escolhido"]
+    assert lido["id"] == "d1" and lido["por"] == "o tipo que o tribunal deu"
+    _anexar(cliente, CNJ, link=LINK, documento="fora-do-indice")
+    lido = base.ficha(cliente, CNJ)["inicial"]["escolhido"]
+    assert lido == {"id": "fora-do-indice", "por": "quem entregou a peça"}

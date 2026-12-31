@@ -2,6 +2,27 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.66.0 • Autor e réu certos com recurso
+
+Decisões: D-343 e D-344.
+
+- **Processo com 1º e 2º grau vindo da API do CNJ:** o réu que recorreu não vira mais autor, e o polo passivo não some. O “quem ganhou” e o relatório usam os lados certos.
+- **Busca por CPF, CNPJ, nome ou OAB:** a ficha mínima já nasce com a vara e a comarca. “INCONSISTENTE” não apaga mais a vara certa.
+- **Petição inicial:** a ficha diz qual documento foi lido como inicial e mostra os outros que entraram no mesmo dia, para quando o tribunal erra o tipo.
+- **Gratuidade no Juizado Especial:** a ficha explica que a marca sem pedido é esperada no 1º grau.
+
+### Atualização
+
+**Banco:** não muda. As capturas da API do CNJ são lidas de novo em segundo plano, e as fichas que têm algo a corrigir se refazem.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.65.1 • O relatório abre para o cliente
 
 Decisões: D-342.
