@@ -3848,3 +3848,13 @@ Completa D-219, e muda D-149 e D-205 no que toca ao MCP. O dono não precisa de 
 - Entra `registrar_busca`, e `vigiar` passa a mudar, pausar e retomar: é o que se delega a uma rotina.
 - Quem chamar o nome antigo recebe onde fazer no painel, e não “ferramenta desconhecida”.
 - **Rever quando:** uma rotina de IA precisar de uma delas sem ninguém na tela.
+
+**D-351. O uso medido diz o que sobra no MCP, e o dono tira com um clique.**
+Completa D-241 e D-350. Toda ferramenta ocupa a conversa de todo agente, use ou não: a lista da equipe pesa perto de 9 mil tokens. Quem escreve o código não vê o uso de cada instalação; o dono vê.
+
+- **Operação › Saúde › Ferramentas do MCP** mostra, da menos usada à mais usada, o peso, as chamadas em 90 dias, a última e onde a pessoa faz o mesmo na tela.
+- O curador tira uma, ou todas as que ninguém chamou, e devolve quando quiser. Vale na hora, sem versão nova, e fica na auditoria. O botão de todas só aparece com 30 dias contados.
+- Tirada, ela some da lista e do guia, e a chamada é recusada com o endereço na tela. Esconder só não bastava: o agente que decorou o nome continuaria chamando. A rota da API continua.
+- **O que não sai:** o que o cliente usa e a rotina de quem trabalha pelo MCP (a fila do dia, a próxima tarefa, os pedidos de vigilância, anotar problema). Sem uma delas, as outras perdem o começo ou o fim.
+- O serviço não tira nada sozinho: ferramenta rara, como a de consertar parser, pode ser a que faz falta no dia ruim.
+- **Rever quando:** a mesma ferramenta ficar fora por 90 dias sem ninguém pedir de volta. Aí ela sai do código.

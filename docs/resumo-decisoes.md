@@ -132,7 +132,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 - O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
 - Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
-- Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre, e o que é melhor na tela fica no painel, como acesso e ficha em espera (D-219, D-350).
+- Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre, e o que é melhor na tela fica no painel, como acesso e ficha em espera; o que ninguém chama o dono tira, e devolve, pela tela (D-219, D-350, D-351).
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).

@@ -636,6 +636,15 @@ class VisaoIn(BaseModel):
     ativa: bool = True
 
 
+class FerramentasIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    ferramentas: list[str] = Field(min_length=1, max_length=100, description="nomes, como no MCP")
+    acao: Literal["tirar", "devolver"] = Field(
+        description="tirar: some da lista de todo agente e recusa a chamada; devolver: volta"
+    )
+
+
 class TravaIn(BaseModel):
     model_config = {"extra": "forbid"}
 

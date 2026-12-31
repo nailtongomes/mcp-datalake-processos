@@ -550,6 +550,9 @@ def registrar(
                 webhooks=await servicos.webhooks.parados(conn),
                 parada=parada,
             )
+            for i in fila["itens"]:
+                if i["ferramenta"] in servicos.fora_do_mcp.nomes:  # tirada do MCP: é da pessoa
+                    i["ferramenta"] = None
             decisoes = sum(i["quem_decide"] == "curador" for i in fila["itens"])
             aviso = await atualizacao.aviso(conn, relendo, decisoes, faltam=faltam, parada=parada)
             return {**fila, "atualizacao": aviso}

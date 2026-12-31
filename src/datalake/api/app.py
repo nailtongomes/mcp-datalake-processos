@@ -230,6 +230,7 @@ def create_app(
 
     # MCP (D-49): /mcp, com o token de leitor ou ia; cada ferramenta chama a rota da API.
     mcp = criar_servidor_mcp(app)
+    app.state.mcp = mcp
     app.router.routes.append(
         RotaMcp(
             mcp.streamable_http_app(
@@ -242,9 +243,12 @@ def create_app(
             ),
             app.state.autenticador,
             lambda ident: frozenset(
-                capacidades.catalogo(ident, settings, c.indice_perfis)["ferramentas"]
+                capacidades.catalogo(ident, settings, c.indice_perfis, servicos.fora_do_mcp.nomes)[
+                    "ferramentas"
+                ]
             ),
             contador,
+            lambda: servicos.fora_do_mcp.nomes,
         ),
     )
 

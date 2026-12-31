@@ -46,7 +46,8 @@ def registrar(app: FastAPI, c: Contexto) -> None:
         """Ferramentas MCP do token atual, sujeitas ao escopo e às condições de cada recurso."""
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Authorization"
-        return capacidades.catalogo(ident, settings, c.indice_perfis)
+        fora = c.servicos.fora_do_mcp.nomes
+        return capacidades.catalogo(ident, settings, c.indice_perfis, fora)
 
     @app.get("/v1/quem-sou", tags=["saúde"])
     async def quem_sou(

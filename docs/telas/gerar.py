@@ -456,6 +456,16 @@ def corrigir_a_leitura(pagina: Any, aba: Any, api: Api) -> None:
     pagina.click("#fechar")
 
 
+def tirar_do_mcp(pagina: Any, aba: Any) -> None:
+    """Tira duas ferramentas do MCP pela tela e devolve uma (D-351)."""
+    aba("ferramentas")
+    for nome in ("casos_para_ia", "consultar_sql"):
+        pagina.click(f'[data-ferramenta="{nome}"][data-acao="tirar"]')
+        pagina.wait_for_selector(f'[data-ferramenta="{nome}"][data-acao="devolver"]')
+    pagina.click('[data-ferramenta="casos_para_ia"]')
+    pagina.wait_for_selector('[data-ferramenta="casos_para_ia"][data-acao="tirar"]')
+
+
 def vigiar_pela_tela(pagina: Any, aba: Any, api: Api) -> None:
     """O pedido inteiro pela tela: criar, contar a busca feita num site, ver o que chegou, pausar,
     mudar, limitar a fonte e retomar a que parou (D-347 a D-349)."""
@@ -650,6 +660,8 @@ def capturar(url: str, pasta: Path) -> list[str]:
         foto("19-vigiar")
         pagina.click('[data-retomar="djen"]')
         pagina.wait_for_selector("[data-retomar]", state="detached")
+        tirar_do_mcp(pagina, aba)
+        foto("20-ferramentas")
         ver_o_relatorio(pagina, aba, Api(url))
         foto("18-relatorio")
         entrar("leitor@a")

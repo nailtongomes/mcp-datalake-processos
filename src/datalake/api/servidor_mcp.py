@@ -47,6 +47,8 @@ from .declaracao import (
     COMPLETO,
     DE_AGENTE,
     FERRAMENTAS,
+    FORA,
+    ONDE_DEVOLVER,
     PERFIS,
     SO_NO_PAINEL,
     SUBSTITUIDAS,
@@ -54,12 +56,13 @@ from .declaracao import (
     com_dados,
     declarar,
     do_perfil,
+    no_painel,
     objeto,
     perfil_padrao,
     scripts_locais,
 )
 from .entradas import Categoria
-from .instrucoes import guia
+from .instrucoes import fora_do_mcp, guia
 from .mensagens import curtos, parecido
 from .oauth import origem
 from .respostas import BASE, TETO, com_link, em_partes, na_parte
@@ -341,6 +344,11 @@ class _Servidor(MCPServer[Any]):
         também é erro (D-142): ignorado em silêncio, um filtro errado devolvia a base inteira."""
         if onde := SO_NO_PAINEL.get(name):
             return falha(f"{name} saiu do MCP. Nada foi feito.", f"A pessoa faz no painel: {onde}.")
+        if name in FORA.get():
+            return falha(
+                f"{name} está fora do MCP nesta instalação. Nada foi feito; não insista.",
+                f"A pessoa faz {no_painel(name)}, ou a devolve em {ONDE_DEVOLVER}.",
+            )
         if (agora := SUBSTITUIDAS.get(name)) and name not in FERRAMENTAS:
             return falha(
                 f"{name} virou parte de outra ferramenta. Nada foi feito.", f"Use {agora}."
@@ -1830,11 +1838,13 @@ class _Protegido:
         autenticador: Autenticador,
         listar: Callable[[Identidade], frozenset[str]],
         contador: uso.Contador,
+        fora: Callable[[], frozenset[str]],
     ) -> None:
         self.app = app
         self.contador = contador
         self.autenticador = autenticador
         self.listar = listar
+        self.fora = fora
 
     @staticmethod
     def _onde_entrar(scope: Scope, recusado: bool) -> bytes:
@@ -1877,6 +1887,7 @@ class _Protegido:
             # A lista de um agente já é curta: aparece tudo o que ele pode.
             nome = nome or (COMPLETO if ident.agente else perfil_padrao(cliente, ident.papel))
             base = BASE.set(origem(Request(scope)))
+            fora = FORA.set(self.fora() & FERRAMENTAS.keys())
             de_agente = DE_AGENTE.set(ident.agente is not None)
             antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
             contar = uso.NO_MCP.set(partial(self.contador.contar, ident, uso.MCP))
@@ -1884,13 +1895,16 @@ class _Protegido:
             validade = ident.aviso_validade
             permitido = ident.agente.permissoes if ident.agente else None
             texto = _guia.set(
-                guia(cliente, nome, permitido) + (f"\nAviso: {validade}\n" if validade else "")
+                guia(cliente, nome, permitido)
+                + ("" if cliente else fora_do_mcp(FORA.get()))
+                + (f"\nAviso: {validade}\n" if validade else "")
             )
             try:
                 await self.app(scope, receive, send)
             finally:
                 BASE.reset(base)
                 DE_AGENTE.reset(de_agente)
+                FORA.reset(fora)
                 VISIVEIS.reset(antes)
                 _guia.reset(texto)
                 _avisos.reset(avisos)
@@ -1909,6 +1923,7 @@ class RotaMcp(Route):
         autenticador: Autenticador,
         listar: Callable[[Identidade], frozenset[str]],
         contador: uso.Contador,
+        fora: Callable[[], frozenset[str]],
     ) -> None:
-        protegido = _Protegido(app, autenticador, listar, contador)
+        protegido = _Protegido(app, autenticador, listar, contador, fora)
         super().__init__("/mcp", protegido, methods=["GET", "POST", "DELETE"])

@@ -35,6 +35,7 @@ from .crescimento import Leituras
 from .db import COMO_VOLTAR, Database, com_defeito
 from .esperar import Esperar
 from .executor import Executor
+from .fora_do_mcp import ForaDoMcp
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
 from .ritmo import Ritmo
@@ -114,6 +115,7 @@ class Servicos:
         self._relendo: asyncio.Task[dict[str, int]] | None = None  # parser novo (D-149)
         self.webhooks = Despachante(self.db, settings)
         self.travas = Travas(self.db, settings.processos_por_dia)
+        self.fora_do_mcp = ForaDoMcp(self.db)
         self.ritmo = Ritmo(settings.limite_por_minuto)
         self.leituras = Leituras()
         self.esperar = Esperar()
@@ -138,6 +140,7 @@ class Servicos:
         await guardados.conferir_arquivo(self.db)
         await self.recuperar_publicacao()
         await self.travas.carregar()
+        await self.fora_do_mcp.carregar()
         async with self.db.escrita() as conn:
             await atualizacao.registrar(conn)
         return await self.recarregar_biblioteca()
