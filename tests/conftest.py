@@ -162,6 +162,13 @@ _DV_CORRIGIDO = {
 }
 
 
+# A migration mais nova: os testes que conferem a revisão do banco não mudam a cada uma.
+ULTIMA = max(
+    p.name[:4]
+    for p in (Path(__file__).parents[1] / "src/datalake/migrations/versions").glob("0*.py")
+)
+
+
 def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     """O banco de antes da 0028, para um teste que finge um mais antigo."""
     for tabela in ("retirados", "trabalhos", "perguntas", "respostas", "entregas"):  # 0036, 0035
@@ -177,6 +184,7 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
         "tamanhos",
     ):
         conn.execute(f"DROP TABLE {tabela}")
+    conn.execute("ALTER TABLE vigias DROP COLUMN papel")  # 0044
     conn.execute("DROP INDEX ix_limpos_bruto")
     conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")  # 0037
     conn.execute("DROP TABLE etiquetas_retiradas")  # 0034

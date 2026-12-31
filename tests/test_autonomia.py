@@ -22,7 +22,7 @@ from datalake.db import current_revision, make_sync_engine, migrate
 from datalake.schema import pedidos as fila
 from datalake.schema import solicitacoes
 
-from .conftest import TOKENS, Cliente
+from .conftest import TOKENS, ULTIMA, Cliente
 from .test_compartilhamentos import FILA, headers, rpc
 from .test_consumo_cliente import abertos, emitir, pedir, visao
 from .test_esteira import CAPA, CNJ, HTML
@@ -622,6 +622,6 @@ def test_banco_da_060_sobe_com_os_eventos(settings: Settings) -> None:
         with engine.connect() as conn:
             linha = conn.execute(text("SELECT tipo, entidade, cliente FROM eventos")).one()
         assert tuple(linha) == ("processo_novo", "x", None)
-        assert current_revision(settings) == "0043"
+        assert current_revision(settings) == ULTIMA
     finally:
         engine.dispose()

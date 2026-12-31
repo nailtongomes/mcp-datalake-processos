@@ -19,7 +19,7 @@ import time
 from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import case, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -69,6 +69,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         "buscas": {
             "oab": "uv run djen.py --oab {valor} --desde {desde}",
             "nome": "uv run djen.py --parte {valor} --desde {desde}",
+            "nome_representante": "uv run djen.py --advogado {valor} --desde {desde}",
         },
     },
     "modelo_privado": {
@@ -283,7 +284,10 @@ async def comparar(
     }
 
 
-_CAMPOS_COMANDO = {"numero", "numeros", "alvo"}
+# O que uma busca procura. CPF e nome são da parte, a não ser que digam o representante; a OAB é
+# sempre dele (D-345). A API do CNJ separa os dois, e o comando é outro.
+Busca = Literal["oab", "cpf", "cnpj", "nome", "cpf_representante", "nome_representante"]
+_CAMPOS_COMANDO = {"numero", "numeros", "alvo", "pecas"}
 _CAMPOS_BUSCA = {"valor", "desde", "vigia", "etiqueta"}
 
 
@@ -297,7 +301,7 @@ def _conferir(dados: dict[str, Any], codigo: str) -> None:
         if not campos & {"numero", "numeros"} or campos - _CAMPOS_COMANDO:
             raise ColetorInvalido(
                 "comando: escreva {numero} (um processo por vez) ou {numeros} (vários) onde o "
-                "número entra e, se a peça pedir, {alvo}"
+                "número entra e, se servir, {pecas} (as peças pedidas) e {alvo} (o documento)"
             )
     for por, busca in (dados["buscas"] or {}).items():
         campos = set(re.findall(r"\{(\w*)\}", busca))
@@ -564,22 +568,32 @@ def para_rodar(coletor: dict[str, Any]) -> dict[str, Any]:
     return {k: coletor[k] for k in nomes}
 
 
-def comandos(coletor: dict[str, Any], alvos: list[tuple[str, str | None]]) -> list[str]:
-    """As linhas de comando para estes pedidos (número, alvo). O alvo pode ter vindo de um
-    cliente: com caractere que o terminal interprete, fica de fora."""
+def comandos(coletor: dict[str, Any], pedidos: list[tuple[str, str, str | None]]) -> list[str]:
+    """As linhas de comando para estes pedidos (número, peça, alvo). As peças do mesmo processo vão
+    numa consulta só. O alvo pode ter vindo de um cliente: com caractere que o terminal
+    interprete, fica de fora."""
     modelo = coletor["comando"]
-    if "{numeros}" in modelo:
-        numeros = list(dict.fromkeys(n for n, _ in alvos))
+    juntos: dict[tuple[str, str | None], list[str]] = {}
+    for numero, peca, alvo in pedidos:
+        if "{alvo}" in modelo and (not alvo or not _ALVO_SEGURO.fullmatch(alvo)):
+            continue
+        pecas = juntos.setdefault((numero, alvo if "{alvo}" in modelo else None), [])
+        if "{pecas}" in modelo and peca not in pecas:
+            pecas.append(peca)
+    if "{numeros}" not in modelo:
         return [
-            modelo.replace("{numeros}", " ".join(numeros[i : i + POR_COMANDO]))
-            for i in range(0, len(numeros), POR_COMANDO)
+            modelo.replace("{numero}", numero)
+            .replace("{alvo}", alvo or "")
+            .replace("{pecas}", ",".join(pecas))
+            for (numero, alvo), pecas in juntos.items()
         ]
-    linhas = []
-    for numero, alvo in alvos:
-        linha = modelo.replace("{numero}", numero)
-        if "{alvo}" in linha:
-            if not alvo or not _ALVO_SEGURO.fullmatch(alvo):
-                continue
-            linha = linha.replace("{alvo}", alvo)
-        linhas.append(linha)
-    return list(dict.fromkeys(linhas))
+    iguais: dict[str, list[str]] = {}
+    for (numero, _), pecas in juntos.items():
+        iguais.setdefault(",".join(sorted(pecas)), []).append(numero)
+    return [
+        modelo.replace("{numeros}", " ".join(numeros[i : i + POR_COMANDO])).replace(
+            "{pecas}", pecas
+        )
+        for pecas, numeros in iguais.items()
+        for i in range(0, len(numeros), POR_COMANDO)
+    ]

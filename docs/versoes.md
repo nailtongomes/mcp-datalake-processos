@@ -2,6 +2,27 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.67.0 • Coletor pede a peça e sabe de quem é o CPF
+
+Decisões: D-345 e D-346.
+
+- **Parte ou representante.** Vigia e coleta dizem de quem é o CPF ou o nome. Escreva `representante:` antes do CPF ou do nome do advogado; sem isso, é da parte. No painel, há um campo.
+- **Peça junto da coleta.** `coletar apicnj NUMERO --pecas peticao_inicial`, também no job (`DATALAKE_PECAS`) e no Jupyter. O coletor oferece isso com `{pecas}` no comando.
+- **Peça em HTML ou só o texto.** O script entrega `pdf`, `html` ou `texto`. O Datalake guarda o texto e o link, nunca o arquivo.
+- Os coletores que você já tem continuam como estão. Como escrever um: [examples/coleta](../examples/coleta/README.md#o-que-um-coletor-precisa-fazer).
+
+### Atualização
+
+**Banco:** muda, até a 0044. Só acrescenta uma coluna vazia às vigias; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.66.0 • Autor e réu certos com recurso
 
 Decisões: D-343 e D-344.

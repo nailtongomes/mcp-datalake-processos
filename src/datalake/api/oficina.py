@@ -65,18 +65,20 @@ class ColetorIn(BaseModel):
     comando: str | None = Field(
         default=None,
         max_length=500,
-        description="comando que atende um pedido, com {numero}, {numeros} ou {alvo}",
+        description="comando que atende um pedido, com {numero} ou {numeros} e, se servir, "
+        "{pecas} e {alvo}",
     )
     buscas: (
         dict[
-            Literal["oab", "cpf", "cnpj", "nome"],
+            coletores.Busca,
             Annotated[str, Field(min_length=5, max_length=500)],
         ]
         | None
     ) = Field(
         default=None,
         description="comando que busca processos por OAB, CPF, CNPJ ou nome, com {valor} e, se "
-        "servir, {desde}, {vigia} e {etiqueta}: atende as vigias (D-136)",
+        "servir, {desde}, {vigia} e {etiqueta}: atende as vigias (D-136). CPF e nome são da "
+        "parte; os do advogado, em cpf_representante e nome_representante",
     )
     versao_base: int | None = Field(
         default=None, ge=1, description="a versão de onde você partiu: se já houver outra, 409"

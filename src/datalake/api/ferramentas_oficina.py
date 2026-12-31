@@ -13,6 +13,7 @@ from mcp_types import CallToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import esteira
+from ..coletores import Busca
 from .declaracao import declarar
 from .respostas import BASE
 from .servidor_mcp import Api, Limite, erro, falha
@@ -294,7 +295,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         pecas: list[str] | None = None,
         sistemas: list[str] | None = None,
         comando: str | None = None,
-        buscas: dict[Literal["oab", "cpf", "cnpj", "nome"], str] | None = None,
+        buscas: dict[Busca, str] | None = None,
         amostra: list[Captura] | None = None,
     ) -> str | CallToolResult:
         """(ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina.
@@ -302,10 +303,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         recusa se já houver outra. Credencial sai do código e vem do ambiente
         (``os.environ["NOME"]``): código com segredo é recusado. ``amostra``: a saída do
         script, para saber se algum parser entende (não é gravada). ``pecas`` e ``comando`` (com
-        {numero} ou {numeros}) ligam o script aos pedidos de captura; ``buscas`` (comando com
-        {valor} e {desde}), às vigias de OAB, CPF, CNPJ e nome. Salvo pela ia, fica em rascunho
-        até o curador aprovar. O que não for informado fica como na versão anterior. Para começar,
-        veja coletores(nome="modelo_privado")."""
+        {numero} ou {numeros} e, para receber as peças pedidas, {pecas}) ligam o script aos
+        pedidos; ``buscas`` (comando com {valor} e {desde}), às vigias; CPF e nome são da parte.
+        Salvo pela ia, fica em rascunho até o curador aprovar. O que não for informado fica como na
+        versão anterior. Para começar, veja coletores(nome="modelo_privado")."""
         r = await mandar(
             ctx,
             "PUT",
@@ -434,14 +435,14 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         linhas = []
         for b in d["buscas"]:
             linhas.append(
-                f"\nVigia {b['id']}, {b['por']} {b['valor']} (etiqueta {b['etiqueta']}), "
+                f"\nVigia {b['id']}, {b['busca']} {b['valor']} (etiqueta {b['etiqueta']}), "
                 f"com {b['coletor']['nome']} v{b['coletor']['versao']}:"
             )
             linhas += [f"{CERCA}bash", b["comando"], CERCA]
         for b in d["buscas_sem_coletor"]:
             linhas.append(
-                f"\nVigia {b['id']}, {b['por']} {b['valor']}: nenhum coletor busca por "
-                f"{b['por']} (campo buscas em salvar_coletor)."
+                f"\nVigia {b['id']}, {b['busca']} {b['valor']}: nenhum coletor busca assim "
+                f"(campo buscas.{b['campo']} em salvar_coletor)."
             )
         if not d["total"]:
             return "\n".join(["Nenhum pedido de captura em aberto.", *linhas])

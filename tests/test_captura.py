@@ -463,3 +463,110 @@ def test_e_servido_e_esta_no_programa(mundo: Mundo, capsys: pytest.CaptureFixtur
     assert "1 comando(s) para 1 pedido(s)" in capsys.readouterr().out
     assert datalake.main(["importar", "acervo"], mundo.http) == 2
     assert "olhar" in capsys.readouterr().err
+
+
+# --- Peça sob demanda, e peça em HTML ou só o texto (D-345, D-346) ----------------------------
+
+TEXTO_LONGO = "Excelentíssimo Senhor Doutor Juiz de Direito da Vara Cível. " * 10
+QUE_TRAZ_PECA = """
+import json, os, sys, pathlib
+args = sys.argv[1:]
+with open(os.environ["DIARIO"], "a") as f:
+    f.write(" ".join(args) + "\\n")
+pecas = args[args.index("--pecas") + 1].split(",") if "--pecas" in args else []
+for numero in [a for a in args if len(a) == 25]:
+    if any(p.startswith("peticao_inicial") for p in pecas):
+        print(json.dumps({"entidade": numero, "peca": "peticao_inicial", "documento": "77",
+            **json.loads(pathlib.Path("peca.json").read_text())}))
+"""
+COM_PECAS = "uv run traz_peca.py {numero} --pecas {pecas}"
+
+
+def _que_traz(mundo: Mundo, linha: dict[str, Any], **extra: Any) -> None:
+    (mundo.pasta / "peca.json").write_text(json.dumps(linha), encoding="utf-8")
+    ficha = {"pecas": ["capa", "peticao_inicial"], "comando": COM_PECAS, "buscas": {}, **extra}
+    r = _salvar(mundo.cliente, "curador", nome="traz_peca", codigo=QUE_TRAZ_PECA, **ficha)
+    assert r.status_code == 200, r.text
+
+
+def _inicial(mundo: Mundo) -> dict[str, Any]:
+    return dict(mundo.ficha()["inicial"])
+
+
+def test_a_peca_se_pede_junto_da_coleta(mundo: Mundo, capsys: pytest.CaptureFixture[str]) -> None:
+    _que_traz(mundo, {"texto": TEXTO_LONGO})
+    assert mundo.rodar("coletar", "traz_peca", CNJ, "--enviar") == 0  # sem peça, a opção sai
+    assert mundo.rodar("coletar", "traz_peca", CNJ, "--pecas", "peticao_inicial", "--enviar") == 0
+    assert mundo.rodou == [CNJ, f"{CNJ} --pecas peticao_inicial"]
+    lido = _inicial(mundo)
+    assert lido["situacao"] == "texto" and lido["escolhido"]["id"] == "77"
+    # A forma, se o script oferece mais de uma, passa como foi escrita.
+    captura.coletar("traz_peca", CNJ, pecas=["peticao_inicial:pdf"], servico=mundo.servico)
+    assert mundo.rodou[-1].endswith("peticao_inicial:pdf")
+    capsys.readouterr()
+    for ruins in (
+        ["traz_peca", CNJ, "--pecas", "copia_integral"],
+        ["empresa_x", CNJ, "--pecas", "publicacoes"],  # traz sempre, mas não sob pedido
+        ["traz_peca", CNJ, "--pecas", "x;rm -rf"],
+        ["empresa_x", "--oab", "RN1234", "--pecas", "capa"],
+    ):
+        assert mundo.rodar("coletar", *ruins) == 2, ruins
+    assert "não traz copia_integral sob pedido" in capsys.readouterr().err
+    assert len(mundo.rodou) == 3
+
+
+def test_as_pecas_de_um_processo_vao_numa_consulta_so(mundo: Mundo) -> None:
+    _que_traz(mundo, {"texto": TEXTO_LONGO})
+    _pedir(mundo.cliente, (CNJ, "capa"), (CNJ, "peticao_inicial"))
+    [g] = mundo.cliente.get("/v1/pedidos/a-capturar", "robo").json()["grupos"]
+    assert len(g["pedidos"]) == 2
+    assert g["comandos"] == [f"uv run traz_peca.py {CNJ} --pecas capa,peticao_inicial"]
+    assert mundo.rodar() == 0
+    assert mundo.rodou == [f"{CNJ} --pecas capa,peticao_inicial"] and mundo.abertos() == 1
+
+
+def test_o_job_pede_a_peca_a_quem_a_traz(
+    mundo: Mundo,
+    sem_env: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _que_traz(mundo, {"texto": TEXTO_LONGO})
+    sem_env.setenv("DATALAKE_FONTES", "empresa_x,traz_peca")
+    sem_env.setenv("DATALAKE_PROCESSOS", CNJ)
+    sem_env.setenv("DATALAKE_PECAS", "peticao_inicial,copia_integral")
+    assert mundo.rodar() == 0
+    assert mundo.rodou == [CNJ, f"{CNJ} --pecas peticao_inicial"]
+    assert "nenhuma fonte escolhida traz copia_integral" in capsys.readouterr().err
+    assert _inicial(mundo)["situacao"] == "texto"
+
+
+HTML = """<!DOCTYPE html><html><head><title>fora</title><style>p {color: red}</style>
+<meta charset="iso-8859-1"></head><body><script>var fora = 1;</script>
+<p>Excelent&iacute;ssimo Senhor</p><p>João   move
+ação<br>contra o Banco.</p><table><tr><td>Valor</td><td>R$ 10,00</td></tr></table></body></html>"""
+
+
+@pytest.mark.parametrize("chave", ["html", "pdf"])
+def test_a_peca_em_html_e_lida(mundo: Mundo, chave: str) -> None:
+    """Há fonte que manda HTML onde diz PDF: vale o que está dentro do arquivo."""
+    (mundo.pasta / "inicial.bin").write_bytes(HTML.encode("latin-1"))
+    lido = captura.ler_documento(mundo.pasta / "inicial.bin")
+    assert lido["mime"] == "text/html" and lido["origem"] == "html_texto"
+    assert lido["texto"] == (
+        "Excelentíssimo Senhor\nJoão move ação\ncontra o Banco.\nValor R$ 10,00"
+    )
+    _que_traz(mundo, {chave: "inicial.bin", "link": "https://arquivos.exemplo.test/1.html"})
+    assert mundo.rodar("coletar", "traz_peca", CNJ, "--pecas", "peticao_inicial", "--enviar") == 0
+    assert _inicial(mundo)["situacao"] == "texto"
+    [arquivo] = mundo.ficha()["consolidado"]["listas"]["arquivos"]
+    assert arquivo["mime"] == "text/html" and arquivo["local"].endswith("1.html")
+
+
+def test_o_texto_de_outra_peca_e_o_que_nao_serve() -> None:
+    item = captura._anexo_do_script({"entidade": CNJ, "texto": "Vistos.", "nome": "Sentença"})
+    assert isinstance(item, dict) and item["tipo"] == "arquivo"
+    [arquivo] = item["conteudo"]["arquivos"]
+    assert arquivo["nome"] == "Sentença" and arquivo["origem"] == "texto_da_fonte"
+    sem_nome = captura._anexo_do_script({"entidade": CNJ, "texto": "Vistos."})
+    vazio = captura._anexo_do_script({"entidade": CNJ, "texto": " ", "peca": "peticao_inicial"})
+    assert "diga a peca" in sem_nome and "sem texto" in vazio

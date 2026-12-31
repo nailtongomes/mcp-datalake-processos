@@ -98,7 +98,7 @@ Object.assign(OPERACAO, {
       <div class="filtros"><button class="primario" id="colNovo">Novo coletor</button></div>
       ${coletores.map((c) => `<div class="grupo" data-coletor="${esc(c.nome)}" style="cursor:pointer"><b>${esc(c.nome)}</b> v${c.versao} <span class="chip">${c.acesso === "publica" ? "API pública" : "API privada"}</span>${c.origem === "padrao" ? ' <span class="chip">padrão</span>' : ""}${c.rascunho ? ` <span class="chip conflito">rascunho v${c.rascunho}</span>` : ""}
         <div class="apagado">${esc(c.descricao)}</div>${c.saude ? `<div>${saudeHtml(c.saude)}</div>` : ""}</div>`).join("")}`);
-    const BUSCAS = ["oab", "cpf", "cnpj", "nome"];
+    const BUSCAS = {oab: "OAB", cpf: "CPF da parte", cnpj: "CNPJ", nome: "nome da parte", cpf_representante: "CPF do representante", nome_representante: "nome do representante"};
     // ``c``: ponto de partida. Sem ``c.nome`` é um coletor novo (em branco ou cópia de um padrão).
     const editar = (c) => {
       det(`<div class="cartao"><h3${c?.nome ? ' class="nome"' : ""}>${c?.nome ? `Nova versão de ${esc(c.nome)}` : "Novo coletor"}</h3>
@@ -110,9 +110,9 @@ Object.assign(OPERACAO, {
         <label>Como rodar<br><input id="colUso" style="width:100%" value="${esc(c?.uso || "")}" placeholder="uv run minha_api.py NUMERO"></label>
         <details style="margin-top:8px" ${c?.pecas?.length || c?.buscas ? "open" : ""}><summary>Atender pedidos de captura e vigias</summary>
           <label style="display:block;margin-top:8px">Peças que ele traz<br><input id="colPecas" style="width:100%" value="${esc((c?.pecas || []).join(", "))}" placeholder="capa, movimentos, publicacoes, documentos, peticao_inicial"></label>
-          <label style="display:block;margin-top:8px">Comando para um pedido<br><input id="colComando" style="width:100%" value="${esc(c?.comando || "")}" placeholder="uv run minha_api.py {numero}"></label>
+          <label style="display:block;margin-top:8px">Comando para um pedido<br><input id="colComando" style="width:100%" value="${esc(c?.comando || "")}" placeholder="uv run minha_api.py {numero} --pecas {pecas}"></label>
           <label style="display:block;margin-top:8px">Só destes sistemas (vazio: qualquer um)<br><input id="colSistemas" style="width:100%" value="${esc((c?.sistemas || []).join(", "))}" placeholder="tjrn-1g-pje"></label>
-          <fieldset style="margin-top:8px"><legend>Comando para uma vigia (vazio: não busca assim)</legend>${BUSCAS.map((b) => `<label style="display:block;margin-top:4px">${b.toUpperCase()}<br><input data-busca="${b}" style="width:100%" value="${esc(c?.buscas?.[b] || "")}" placeholder="uv run minha_api.py --${b} {valor} --desde {desde}"></label>`).join("")}</fieldset></details>
+          <fieldset style="margin-top:8px"><legend>Comando para uma vigia (vazio: não busca assim)</legend>${Object.entries(BUSCAS).map(([b, nome]) => `<label style="display:block;margin-top:4px">${nome}<br><input data-busca="${b}" style="width:100%" value="${esc(c?.buscas?.[b] || "")}" placeholder="uv run minha_api.py --${b.replace("_", "-")} {valor} --desde {desde}"></label>`).join("")}</fieldset></details>
         <label style="display:block;margin-top:8px">Código<br><textarea id="colCodigo" class="sql" spellcheck="false" style="min-height:320px">${esc(c?.codigo || "")}</textarea></label>
         <p class="apagado">Senha, token e chave ficam no .env da sua máquina. Código com segredo escrito é recusado.</p>
         <button class="primario" id="colSalvar">Salvar${curador ? "" : " rascunho"}</button></div>`);
@@ -138,7 +138,7 @@ Object.assign(OPERACAO, {
           <p>${esc(c.descricao)}</p>
           ${c.uso ? `<div class="campo"><span>como rodar</span><code>${esc(c.uso)}</code></div>` : ""}
           ${c.pecas.length ? `<div class="campo"><span>atende pedidos de</span><span>${c.pecas.map((p) => `<span class="chip">${esc(p)}</span>`).join("")} ${c.sistemas.length ? `<span class="apagado">só em ${esc(c.sistemas.join(", "))}</span>` : ""}<br><code>${esc(c.comando)}</code></span></div>` : ""}
-          ${Object.keys(c.buscas || {}).length ? `<div class="campo"><span>atende vigias por</span><span>${Object.entries(c.buscas).map(([por, cmd]) => `<span class="chip">${esc(por)}</span> <code>${esc(cmd)}</code>`).join("<br>")}</span></div>` : ""}
+          ${Object.keys(c.buscas || {}).length ? `<div class="campo"><span>atende vigias por</span><span>${Object.entries(c.buscas).map(([por, cmd]) => `<span class="chip">${esc(BUSCAS[por] || por)}</span> <code>${esc(cmd)}</code>`).join("<br>")}</span></div>` : ""}
           <div class="campo"><span>lê do .env</span><span>${c.variaveis.map((v) => `<span class="chip">${esc(v)}</span>`).join("") || "nada"}</span></div>
           ${t ? `<div class="campo"><span>amostra testada</span><span><span class="chip ${t.entendidas === t.total ? "confirmado" : "conflito"}">${t.entendidas} de ${t.total} entendida(s)</span> <span class="apagado">${esc([...t.parsers, ...t.motivos.map((m) => m === "sem_script" ? "nenhum parser lê este formato" : m.replaceAll("_", " "))].join(", "))}</span></span></div>` : ""}
           ${c.roteiros.length ? `<div class="campo"><span>roteiros</span><span>${c.roteiros.map((r) => `<b>${esc(r.nome)}</b> <span class="apagado">${esc(r.titulo)}</span>`).join("<br>")}</span></div>` : ""}

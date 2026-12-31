@@ -18,7 +18,7 @@ from datalake.consolidacao import Registro, consolidar
 from datalake.db import current_revision, make_sync_engine, migrate
 from datalake.pessoas import vinculos_de
 
-from .conftest import PACOTE, Cliente, cabecalho, fixture_texto
+from .conftest import PACOTE, ULTIMA, Cliente, cabecalho, fixture_texto
 from .test_descoberta import _capa
 from .test_mcp import _ferramenta
 
@@ -168,7 +168,7 @@ def test_migracao_0011_preserva_vinculos(settings: Settings) -> None:
     with engine.connect() as conn:
         linha = conn.execute(text("SELECT entidade, chave, principal FROM vinculos")).one()
     engine.dispose()
-    assert tuple(linha) == ("x", "k", None) and current_revision(settings) == "0043"
+    assert tuple(linha) == ("x", "k", None) and current_revision(settings) == ULTIMA
 
 
 # --- Rótulo de documento -----------------------------------------------------------------------

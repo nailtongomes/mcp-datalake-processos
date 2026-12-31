@@ -25,7 +25,7 @@ from datalake.anonimizar import dados_que_parecem_reais
 from datalake.api.app import create_app
 from datalake.schema import links_amostras
 
-from .conftest import FIXTURES, PACOTE, Cliente, cabecalho
+from .conftest import FIXTURES, PACOTE, ULTIMA, Cliente, cabecalho
 from .test_esteira import CAPA, CNJ, HTML, HTML_NOVO, SCRIPT_NOVO
 
 OUTRO = "0805678-25.2023.8.20.0001"
@@ -145,7 +145,7 @@ def test_pacote_traz_os_processos_inteiros_e_sem_mascara(
     m = desenvolvimento.ler_manifesto(pacote_baixado)
     assert (m["processos"], m["processos_na_base"]) == (2, 2)
     assert m["capturas"] == m["capturas_com_conteudo"] == 3
-    assert m["pacote_local"] == "pacote-local" and m["migration"] == "0043"
+    assert m["pacote_local"] == "pacote-local" and m["migration"] == ULTIMA
     assert {c["script"] for c in m["cobertura"]} == {"pje_capa_html", "capa_nova", None}
     ficha = producao.get(f"/v1/entidades/{CNJ}").json()["consolidado"]
     ((la,),) = _linhas(

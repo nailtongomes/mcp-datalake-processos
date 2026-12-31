@@ -766,7 +766,9 @@ async def reservar(
             item["coletor"] = {
                 "nome": c["nome"],
                 "versao": c["versao"],
-                "comando": next(iter(coletores.comandos(c, [(p.entidade, p.alvo or None)])), None),
+                "comando": next(
+                    iter(coletores.comandos(c, [(p.entidade, p.peca, p.alvo or None)])), None
+                ),
             }
         saida.append(item)
     return saida
@@ -799,7 +801,7 @@ async def a_capturar(
     ).all()
     disponiveis = await coletores.que_atendem(conn)
     grupos: dict[str, dict[str, Any]] = {}
-    alvos: dict[str, list[tuple[str, str | None]]] = {}
+    alvos: dict[str, list[tuple[str, str, str | None]]] = {}
     sem: dict[tuple[str, str], dict[str, Any]] = {}
     for p in linhas:
         sistemas = (
@@ -831,7 +833,7 @@ async def a_capturar(
             },
         )
         g["pedidos"].append(item)
-        alvos.setdefault(c["nome"], []).append((p.entidade, p.alvo or None))
+        alvos.setdefault(c["nome"], []).append((p.entidade, p.peca, p.alvo or None))
     por_nome = {c["nome"]: c for c in disponiveis}
     for nome, g in grupos.items():
         g["comandos"] = coletores.comandos(por_nome[nome], alvos[nome])

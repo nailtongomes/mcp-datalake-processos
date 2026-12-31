@@ -76,11 +76,11 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
-- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). Vigia acompanha OAB, CPF, CNPJ ou nome (D-136).
+- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). Vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante (D-136, D-345).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando (D-177, D-181).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
-- O pedido já vem com o comando. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente e com ou sem o uv; quem dispara é o dono, não o serviço (D-131, D-134, D-186, D-206, D-207, D-267, D-318, D-323).
+- O pedido já vem com o comando, com as peças do processo numa consulta só. Na máquina da equipe, um programa só: pasta, captura, parsers e trabalho. Ele registra o enviado e espera quando o serviço pede. Um job roda pela URL, com as fontes escolhidas no ambiente e com ou sem o uv; quem dispara é o dono, não o serviço (D-131, D-134, D-186, D-206, D-207, D-267, D-318, D-323, D-346).
 - Uma chamada dá ao agente a próxima tarefa, já reservada (D-178). O fiscal recebe 10 processos por dia para comparar com o original, e tem um caderno que fica no assento (D-324, D-325).
 
 ## Contribuição de software
@@ -121,7 +121,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Análise em massa lê o resumo, e exporta em tabela, linhas ou fichas (D-28, D-30, D-34, D-60).
 - Filtros iguais em toda parte; o que não existe é erro, também para a equipe. Processo com duas etiquetas conta em cada uma. A fonte aceita a família. O filtro também serve para pedir captura, nunca vazio (D-70, D-126, D-285, D-320, D-321).
 - Retrato da pessoa: números da base por polo, tribunal e desfecho. Busca de palavras nos textos, no próprio SQLite (D-59, D-158).
-- Do PDF, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
+- Do PDF ou HTML, só o link: o serviço não o guarda nem o entrega. O texto é lido fora e continua aceito (D-36, D-61, D-106, D-151, D-160, D-266).
 - A planilha do trabalho leva o link da cópia integral e da inicial. Acesso e prazo são do armazenamento (D-266).
 - A trilha de eventos diz o que mudou, e o resumo do dia, o que importa (D-66, D-156). Toda lista continua com
   `depois_de` = o `proximo` recebido, e `desde` é sempre data (D-221, D-239).
