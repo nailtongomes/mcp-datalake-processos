@@ -37,12 +37,12 @@ def test_vale_a_ultima_decisao_sobre_a_gratuidade(cliente: Cliente, base: dict[s
     assert "decisão de 2024-09-28: concedida" in md
 
 
-def test_marca_da_capa_sem_decisao_e_dita_como_marca(
+def test_marca_da_capa_sem_decisao_no_juizado_e_a_dispensa_de_custas(
     cliente: Cliente, base: dict[str, str]
 ) -> None:
     c = ficha(cliente, base["juizado"])["consolidado"]
     campo = c["campos"]["justica_gratuita"]
-    assert campo["valor"] is True and "não encontrada" in campo["decisao"]
+    assert campo["valor"] is True and campo["decisao"].startswith("dispensada: no 1º grau")
     assert "gratuidade" not in c["indicadores"]
 
 
