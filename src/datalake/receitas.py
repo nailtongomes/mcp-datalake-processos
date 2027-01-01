@@ -38,7 +38,15 @@ def _secoes() -> dict[str, tuple[str, str]]:
 
 
 # O que serve a um cliente (D-107): o resto cita rotas que o token dele não alcança.
-CLIENTE = ("cliente", "carteira", "solicitar", "formato", "novidades", "problema")
+CLIENTE = (
+    "cliente",
+    "carteira",
+    "solicitar",
+    "formato",
+    "formato-padrao",
+    "novidades",
+    "problema",
+)
 
 
 def do_cliente() -> str:

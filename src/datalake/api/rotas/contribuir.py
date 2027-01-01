@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import delete, exists, select
 from sqlalchemy.exc import DBAPIError
 
-from ... import conhecimento, consultas, djen, ensaio, envios, estados, faltas, leitura
+from ... import conhecimento, consultas, djen, ensaio, envios, estados, faltas, leitura, padrao
 from ...chaves import FONTE_DESCOBERTA, FONTE_USUARIO, documento_forte, normalizar_entidade
 from ...config import DIA
 from ...ingestao import CONTRIBUICAO, Entrada, Preparado, ingerir
@@ -63,7 +63,9 @@ class ItemIn(BaseModel):
         description="sistema de origem: tjrn-pje-1g, tjsc-eproc-1g, djen",
     )
     conteudo: str | dict[str, Any] | list[Any] = Field(
-        description="HTML, texto ou JSON (texto ou objeto), sem recortar"
+        description="HTML, texto ou JSON (texto ou objeto), sem recortar. Dado já estruturado "
+        'vai no formato padrão: {"formato": "padrao/1", "numero": ..., "classe": ...} (receita '
+        "formato-padrao)"
     )
     anexo_do_usuario: bool = Field(
         default=False,
@@ -195,6 +197,7 @@ class Recepcao:
         bib = self.servicos.biblioteca
         if item.tipo and item.tipo not in {s.tipo for s in bib.scripts.values()}:
             raise ValueError(f"tipo {item.tipo!r} não existe: omita, ou use peticao-inicial")
+        padrao.conferir(item.conteudo)
         origem = item.url
         if item.anexo_do_usuario:
             origem = f"anexo de usuário, que diz ser de {fonte}"

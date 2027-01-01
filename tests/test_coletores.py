@@ -354,3 +354,26 @@ def test_padrao_espera_o_minuto(nome: str, sem_env: pytest.MonkeyPatch) -> None:
     assert pausas == [33]
     codigo = (coletores._PASTA / f"{nome}.py").read_text(encoding="utf-8")
     assert "DATALAKE_TOKEN" not in codigo  # o coletor só captura; quem entrega é o programa
+
+
+def test_djen_diz_que_procurou_e_nao_ha_publicacao(
+    cliente: Cliente, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def vazio() -> httpx.Client:
+        resposta = {"status": "success", "count": 0, "items": []}
+        return httpx.Client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=resposta))
+        )
+
+    djen = _modulo("djen")
+    assert djen.main(["--processo", CNJ], vazio()) == 0
+    item = json.loads(capsys.readouterr().out)
+    cliente.post("/v1/pedidos:lote", "ia", json={"numeros": [CNJ], "pecas": ["publicacoes"]})
+    assert cliente.post("/v1/brutos", "robo", json=item).status_code == 202
+    cliente.processar()
+    [pedido] = cliente.get("/v1/pedidos", "ia").json()["pedidos"]
+    assert pedido["estado"] == "atendido"
+    # Com período, ou por pessoa, vazio não diz nada sobre o processo.
+    for filtro in (["--processo", CNJ, "--desde", "2026-12-01"], ["--oab", "RN1234"]):
+        assert djen.main(filtro, vazio()) == 0
+        assert capsys.readouterr().out == ""

@@ -679,6 +679,9 @@ vigias = Table(
     Column("teto", Integer),  # processos novos sem aprovação; NULL: sem teto
     Column("trazidos", Integer, nullable=False),  # processos novos até aqui
     Column("mudou_em", Float, nullable=False),
+    Column("ate", String(10)),  # último dia de busca, AAAA-MM-DD; NULL: sem fim (D-357)
+    Column("empresa", String(130)),  # razão social do CNPJ, para buscar onde só há nome (D-359)
+    Column("mantida", Integer),  # 1: a equipe manteve, mesmo sem acesso do cliente (D-357)
     UniqueConstraint("cliente", "alvo", name="uq_vigias_cliente_alvo"),
 )
 

@@ -3900,3 +3900,55 @@ Completa D-111 e D-204. O aviso que se repete todo dia, e que o dono já decidiu
 - Só se aceita o que não atrasa ninguém nem perde dado. Cliente esperando, erro, servidor em risco, login vencido e ficha que perderia dados não têm o botão.
 - O alerta de configuração se aceita um a um. `DATALAKE_AVISOS_ACEITOS` continua valendo, e tira também do log.
 - **Rever quando:** um aviso aceito esconder um problema real.
+
+## Vigia com fim, trabalho só com publicações e formato padrão (0.71.0)
+
+**D-357. A vigia do cliente termina com o acesso dele, ou no dia combinado.**
+Completa D-144 e D-347. O cliente revogado continuava na lista do dia, e a busca gastava a cota da equipe.
+
+- A vigia busca enquanto o cliente tem algum acesso valendo. Revogado ou vencido o último, ela para; com um acesso novo, volta de onde parou, recuperando os dias.
+- Isso é calculado na hora, e não gravado: não há rotina que pare vigias, nem estado para ficar errado. Cliente com código no `DATALAKE_TOKENS` tem acesso.
+- `ate` é o último dia de busca. **Hoje** avisa uma semana antes. Pedir de novo a mesma vigia, sem data, a traz de volta.
+- A que parou por falta de acesso aparece em **Hoje**, e dá para conviver com ela. **Retomar** a mantém mesmo sem acesso, por decisão da equipe.
+- A vigia da equipe não depende de acesso. Processo já achado fica na base.
+- **Rever quando:** o monitoramento for vendido em plano, com renovação própria.
+
+**D-358. Uma busca por alvo, qualquer que seja o número de clientes.**
+Completa D-136 e D-144. Cada cliente continua com a vigia dele: etiqueta, prazo, entrega e limite são dele. O que se junta é a busca.
+
+- A lista do dia traz uma linha por alvo e lugar, na vigia que precisa de mais dias; `tambem` diz as outras. O resultado, contado uma vez, chega a cada uma na sua etiqueta.
+- Vale a frequência mais curta. Sai um cliente, e a busca continua para os outros; sai o último, e ela para.
+- Quem nunca buscou ali só se junta a quem começa no mesmo dia. Senão, um receberia o passado que o outro pediu. Depois da primeira, são uma só.
+- A contagem feita numa vigia que cobriu menos dias não fecha a que precisava de mais.
+- O limite é de cada um: o que passa do teto de um espera o curador, e os outros recebem.
+- O cliente nunca sabe que outro vigia o mesmo alvo. Só a equipe vê `tambem`.
+- O coletor cujo comando marca `{etiqueta}` por conta própria atende uma por vez.
+- **Rever quando:** um coletor passar a cobrar por alvo, e não por consulta.
+
+**D-359. O CNPJ é procurado também pela razão social.**
+Completa D-136 e D-347. O diário só se pesquisa por nome e OAB, e a vigia de CNPJ ficava sem busca automática.
+
+- `empresa` guarda a razão social junto do CNPJ. O coletor que sabe buscar CNPJ usa o CNPJ; o que só sabe nome usa a razão social.
+- Para a equipe, o serviço sugere a que mais aparece nas fichas com aquele CNPJ. Para o cliente, não: seria contar o que a base tem.
+- O achado pelo nome cujo processo não traz o CNPJ, nem outro da mesma raiz, sai com **conferir**: pode ser homônimo. Nada é descartado.
+- Só CNPJ. Nome de pessoa tem homônimo demais, e quem quiser vigia o nome sabendo disso.
+- **Rever quando:** uma fonte pública passar a buscar por CNPJ.
+
+**D-360. Trabalho que só lê publicações pede só publicações.**
+Completa D-264. O serviço contratado às vezes é só o diário, e o trabalho pedia capa e andamentos de todos.
+
+- `publicacoes` entra em `le`. Se todas as perguntas leem só isso, a captura pedida é só a do diário, e a situação do trabalho é a da busca no diário. Com outras perguntas, as duas.
+- O diário que respondeu “nada publicado” atende o pedido e conta como procurado: “não houve” também é resposta. O coletor `djen` passa a mandar essa captura vazia.
+- Andamento novo não pede revisão dessa resposta; publicação nova, sim.
+- Processo que só tem o número, vindo de planilha, é “nunca capturado”, e não “velho”: a IA não recebe pergunta sem ter o que ler.
+- **Rever quando:** houver pergunta sobre outro diário que não o DJEN.
+
+**D-361. Um formato padrão para quem já tem o dado estruturado.**
+Completa D-232. Cada software mandava o JSON dele, e a ficha esperava um parser.
+
+- `"formato": "padrao/1"`, com capa, partes, andamentos, publicações e documentos. Só o número é obrigatório; da capa, pelo menos a classe, ou o órgão com as partes.
+- Serve em `/v1/contribuicoes` e `/v1/brutos`: é uma captura como as outras, lida pelo parser `padrao_json`. Não há rota nova.
+- Na contribuição, o campo errado volta com o nome e o motivo, e o item não é gravado. Os outros itens entram.
+- A fonte é a de quem mandou. O tribunal vale mais, e a divergência aparece na ficha.
+- O marcador é obrigatório: adivinhar que um JSON parecido é deste formato esconderia campo trocado.
+- **Rever quando:** um parceiro precisar de um campo que a ficha tem e o formato não.

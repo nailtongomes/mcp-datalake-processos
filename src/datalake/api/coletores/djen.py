@@ -8,7 +8,8 @@
     uv run djen.py --oab RN1234 --desde 2026-01-01 > publicacoes.jsonl
     uv run djen.py --parte "EMPRESA EXEMPLO LTDA" --tribunal TJRN --desde 2026-01-01
 
-A saída tem uma captura por processo. Para o Datalake receber, rode por ele:
+A saída tem uma captura por processo. Procurou um processo e não há publicação? Sai uma captura
+vazia, que diz ao Datalake que a busca foi feita. Para ele receber, rode por ele:
 
     uv run .datalake/datalake.py coletar djen --oab RN1234 --desde 2026-01-01 --enviar
 
@@ -28,6 +29,7 @@ import httpx
 API = "https://comunicaapi.pje.jus.br/api/v1/comunicacao"
 POR_PAGINA = 100
 TENTATIVAS = 4
+SO_NUMERO = "numeroProcesso"
 
 
 def chamar(http: httpx.Client, metodo: str, url: str, **kw: Any) -> httpx.Response:
@@ -67,22 +69,23 @@ def buscar(http: httpx.Client, filtros: dict[str, Any], maximo: int) -> list[dic
         pagina += 1
 
 
+def captura(numero: str, lista: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "fonte": "djen",
+        "entidade": numero,
+        "tipo": "publicacao" if lista else "captura",
+        "motor": "djen",
+        "origem": API,
+        "conteudo": {"status": "success", "count": len(lista), "items": lista},
+    }
+
+
 def por_processo(itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grupos: dict[str, list[dict[str, Any]]] = {}
     for i in itens:
         if numero := i.get("numeroprocessocommascara") or i.get("numero_processo"):
             grupos.setdefault(str(numero), []).append(i)
-    return [
-        {
-            "fonte": "djen",
-            "entidade": numero,
-            "tipo": "publicacao",
-            "motor": "djen",
-            "origem": API,
-            "conteudo": {"status": "success", "count": len(lista), "items": lista},
-        }
-        for numero, lista in grupos.items()
-    ]
+    return [captura(numero, lista) for numero, lista in grupos.items()]
 
 
 def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int:
@@ -99,7 +102,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     if not (args.processo or args.oab or args.advogado or args.parte):
         parser.error("informe --processo, --oab, --advogado ou --parte")
     filtros = {
-        "numeroProcesso": re.sub(r"\D", "", args.processo or ""),
+        SO_NUMERO: re.sub(r"\D", "", args.processo or ""),
         "nomeAdvogado": args.advogado,
         "nomeParte": args.parte,
         "siglaTribunal": args.tribunal,
@@ -119,6 +122,8 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
                 sys.exit("O DJEN recusou (403): ele só atende acesso a partir do Brasil.")
             raise
         itens = por_processo(achados)
+        if args.processo and not itens and [k for k, v in filtros.items() if v] == [SO_NUMERO]:
+            itens = [captura(args.processo, [])]
         print(f"{len(achados)} publicação(ões) de {len(itens)} processo(s)", file=sys.stderr)
         for item in itens:
             print(json.dumps(item, ensure_ascii=False))

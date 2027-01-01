@@ -163,7 +163,14 @@ def test_pausar_e_voltar_sem_perder_as_buscas(cliente: Cliente) -> None:
     assert v["buscas"]["djen"]["achados"] == 1
     assert _mudar(cliente, 999, pausar=True).status_code == 404
     assert _mudar(cliente, codigo, outra=1).status_code == 422
-    assert set(MudancaIn.model_fields) == {"pausar", "entrega", "fontes", "dias"}
+    assert set(MudancaIn.model_fields) == {
+        "pausar",
+        "entrega",
+        "fontes",
+        "dias",
+        "ate",
+        "empresa",
+    }
 
 
 def test_a_busca_que_falhou_continua_por_fazer(cliente: Cliente) -> None:

@@ -9,16 +9,20 @@ passar do limite, em vigias ou em processos trazidos, espera a aprovação do cu
 
 Cada uma diz o que entregar e onde pesquisar (D-347): um coletor, com comando, ou um lugar que se
 consulta à mão, como o site de certidões de um tribunal.
+
+Cada cliente tem a sua vigia, e ela para quando ele perde o último acesso ou no dia combinado
+(D-357). A busca é uma só para todas as do mesmo alvo, e o que ela acha chega a cada uma (D-358).
 """
 
 from __future__ import annotations
 
 import re
 import time
+from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import coletores, cotas, pedidos
@@ -28,8 +32,10 @@ from .chaves import chave_pessoa
 from .db import inserir
 from .erros import Conflito
 from .leitura import VELHA_DIAS
-from .schema import etiquetas, roteiros, vigias
+from .pausas import BRASIL
+from .schema import etiquetas, roteiros, vigias, vinculos
 from .versionados import NOME
+from .webhooks import com_acesso
 
 DIA = 86_400
 POR = ("oab", "cpf", "cnpj", "nome")
@@ -53,6 +59,9 @@ _DITO = {
 }
 ATIVA, EM_ANALISE, RECUSADA, PARADA = "ativa", "em_analise", "recusada", "parada"
 PAUSADA = "pausada"  # volta com um clique, sem perder as buscas feitas
+# Estas duas não ficam gravadas: saem do acesso e da data, e a vigia volta sozinha (D-357).
+ENCERRADA, SEM_ACESSO = "encerrada", "sem_acesso"
+AVISA_ANTES_DIAS = 7
 CHEGADA = "chegada"
 # O que o cliente recebe de cada processo achado: as peças pedidas quando ele chega (D-347).
 ENTREGAS: dict[str, tuple[str, ...]] = {
@@ -113,9 +122,31 @@ def ler_fontes(ditas: list[str] | None) -> list[str] | None:
     return list(dict.fromkeys(nomes))[:MAX_FONTES]
 
 
-def _pedido(entrega: str | None, fontes: list[str] | None) -> dict[str, Any]:
-    """O que mudar na linha: só o que foi dito."""
-    dito_: dict[str, Any] = {}
+def ler_empresa(nome: str | None, por: str) -> str | None:
+    """A razão social, que só faz sentido junto do CNPJ."""
+    if not (nome or "").strip():
+        return None
+    if por != "cnpj":
+        raise VigiaInvalida("empresa é a razão social de um CNPJ: neste alvo, não se usa")
+    return ler_alvo(f"nome:{nome}")[1]
+
+
+def hoje(agora: float | None = None) -> str:
+    return (
+        datetime.fromtimestamp(time.time() if agora is None else agora, BRASIL).date().isoformat()
+    )
+
+
+def conferir_fim(ate: date | None) -> None:
+    if ate is not None and ate.isoformat() < hoje():
+        raise VigiaInvalida("a data de término já passou")
+
+
+def _pedido(
+    entrega: str | None, fontes: list[str] | None, fim: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """O que mudar na linha: só o que foi dito. ``fim``: ``ate`` e ``empresa``, quando vieram."""
+    dito_: dict[str, Any] = dict(fim or {})
     if entrega is not None:
         dito_["entrega"] = None if entrega == CHEGADA else entrega
     if fontes is not None:
@@ -135,11 +166,12 @@ async def definir(
     autor: str,
     entrega: str | None = None,
     fontes: list[str] | None = None,
+    fim: dict[str, Any] | None = None,
 ) -> int:
     """Da equipe. Uma por alvo: enviar de novo muda o que for dito, sem esquecer as buscas."""
     agora = time.time()
     mudaveis: dict[str, Any] = {"etiqueta": etiqueta, "dias": dias, "autor": autor}
-    mudaveis |= _pedido(entrega, fontes)
+    mudaveis |= _pedido(entrega, fontes, fim)
     if desde is not None:
         mudaveis["desde"] = desde.isoformat()
         mudaveis["buscas"] = {}  # voltar no tempo é buscar tudo de novo
@@ -158,11 +190,26 @@ async def definir(
             mudou_em=agora,
             **{"desde": inicio.isoformat(), "buscas": {}, **mudaveis},
         )
-        .on_conflict_do_update(index_elements=["cliente", "alvo"], set_=mudaveis)
+        .on_conflict_do_update(index_elements=["cliente", "alvo"], set_=_ao_repetir(mudaveis))
         .returning(vigias.c.id)
     )
     assert codigo is not None
     return int(codigo)
+
+
+def _ao_repetir(mudaveis: dict[str, Any]) -> dict[str, Any]:
+    """Pedir de novo a que já terminou é querer que ela volte; trocar a razão social é outra busca,
+    que começa do início."""
+    v = vigias.c
+    extra: dict[str, Any] = {}
+    if "ate" not in mudaveis:
+        extra["ate"] = case((v.ate < hoje(), None), else_=v.ate)
+    if mudaveis.get("empresa") and "buscas" not in mudaveis:
+        extra["buscas"] = case(
+            (or_(v.empresa.is_(None), v.empresa == mudaveis["empresa"]), v.buscas),
+            else_=literal({}, v.buscas.type),
+        )
+    return mudaveis | extra
 
 
 PEDE_CAPTURA = "pede a captura de tudo o que chegar"
@@ -188,13 +235,14 @@ async def do_cliente(
     teto: int,
     revisar: bool,
     entrega: str | None = None,
+    fim: dict[str, Any] | None = None,
 ) -> int:
     """A vigia que o cliente pede. Até ``livres`` começam na hora; o resto espera o curador."""
     v = vigias.c
     agora = time.time()
     alvo = _alvo(por, valor, papel)
     mudaveis: dict[str, Any] = {"etiqueta": etiqueta, "dias": dias, "autor": autor}
-    mudaveis |= _pedido(entrega, None)
+    mudaveis |= _pedido(entrega, None, fim)
     if desde is not None:
         mudaveis |= {"desde": desde.isoformat(), "buscas": {}}
     meu = (
@@ -212,7 +260,8 @@ async def do_cliente(
             estado, mudou = EM_ANALISE, {"motivo": PEDE_CAPTURA}
         if estado != meu["estado"]:
             mudou |= {"estado": estado, "mudou_em": agora}
-        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**mudaveis, **mudou))
+        valores = _ao_repetir(mudaveis) | mudou | {"mantida": None}
+        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**valores))
         return int(meu["id"])
     # Parar e trocar o alvo não abre vaga na hora: senão o limite não limitaria nada.
     ocupadas = await conn.scalar(
@@ -220,7 +269,10 @@ async def do_cliente(
             v.cliente == cliente,
             v.alvo != alvo,
             v.teto.is_not(None),
-            or_(v.estado == ATIVA, (v.estado == PARADA) & (v.mudou_em > agora - DIA)),
+            or_(
+                (v.estado == ATIVA) & or_(v.ate.is_(None), v.ate >= hoje(agora)),
+                (v.estado == PARADA) & (v.mudou_em > agora - DIA),
+            ),
         )
     )
     motivo = None
@@ -238,7 +290,8 @@ async def do_cliente(
             raise LimiteAtingido(f"já há {esperando} vigias suas esperando a aprovação da equipe")
     estados = {"estado": EM_ANALISE if motivo else ATIVA, "motivo": motivo, "mudou_em": agora}
     if meu is not None:
-        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**mudaveis, **estados))
+        valores = _ao_repetir(mudaveis) | estados | {"mantida": None}
+        await conn.execute(update(vigias).where(v.id == meu["id"]).values(**valores))
         return int(meu["id"])
     inicio = desde or datetime.now(UTC).date() - timedelta(days=DESDE_PADRAO_DIAS)
     codigo = await conn.scalar(
@@ -308,15 +361,26 @@ async def mudar(
     entrega: str | None = None,
     fontes: list[str] | None = None,
     dias: int | None = None,
+    fim: dict[str, Any] | None = None,
+    fixos: Collection[str] = (),
 ) -> bool:
-    """Da equipe, em qualquer vigia. Pausar só vale para a que está ativa, e voltar, para a pausada:
-    a que espera aprovação tem a decisão dela."""
+    """Da equipe, em qualquer vigia. Pausar só vale para a que está ativa, e voltar, para a que
+    parou: a pausada, a que terminou e a do cliente que perdeu o acesso. A que espera aprovação tem
+    a decisão dela."""
     v = vigias.c
     q = update(vigias).where(v.id == codigo, v.estado != PARADA)
-    valores = _pedido(entrega, fontes) | ({} if dias is None else {"dias": dias})
+    valores = _pedido(entrega, fontes, fim) | ({} if dias is None else {"dias": dias})
+    if valores.get("empresa"):
+        valores["buscas"] = _ao_repetir(valores)["buscas"]
     if pausar is not None:
         q = q.where(v.estado.in_((ATIVA, PAUSADA)))
         valores |= {"estado": PAUSADA if pausar else ATIVA, "mudou_em": time.time()}
+        valores["mantida"] = None
+        if not pausar:
+            dono = await conn.scalar(select(v.cliente).where(v.id == codigo))
+            if dono and dono not in await com_acesso(conn, set(fixos)):
+                valores["mantida"] = 1
+            valores["ate"] = valores.get("ate") or _ao_repetir({})["ate"]
     return (await conn.execute(q.values(**(valores or {"id": codigo})))).rowcount > 0
 
 
@@ -326,6 +390,23 @@ async def suspender(conn: AsyncConnection, codigo: int, motivo: str) -> None:
         .where(vigias.c.id == codigo)
         .values(estado=EM_ANALISE, motivo=motivo, mudou_em=time.time())
     )
+
+
+def parou(v: Any, valendo: Collection[str], dia: str) -> str | None:
+    """Por que a vigia ativa não busca: passou do último dia, ou o cliente ficou sem acesso."""
+    if v["ate"] and v["ate"] < dia:
+        return ENCERRADA
+    if v["cliente"] and not v["mantida"] and v["cliente"] not in valendo:
+        return SEM_ACESSO
+    return None
+
+
+async def _rodando(conn: AsyncConnection, fixos: Collection[str], agora: float) -> list[Any]:
+    """As que buscam hoje. ``fixos``: os clientes com código no ``DATALAKE_TOKENS``."""
+    ativas = select(vigias).where(vigias.c.estado == ATIVA).order_by(vigias.c.id)
+    linhas = (await conn.execute(ativas)).mappings().all()
+    valendo = await com_acesso(conn, set(fixos)) if any(v["cliente"] for v in linhas) else set()
+    return [v for v in linhas if parou(v, valendo, hoje(agora)) is None]
 
 
 def _ultima(v: Any) -> float | None:
@@ -345,12 +426,17 @@ def _alvo(por: str, valor: str, papel: str | None) -> str:
     return f"{busca_de({'por': por, 'papel': papel})}:{valor.casefold()}"
 
 
+def _como(v: Any, c: dict[str, Any]) -> tuple[str, str] | None:
+    """(busca, valor) com que este coletor atende a vigia. O CNPJ vai pela razão social onde só se
+    busca por nome (D-359)."""
+    sabe = c["buscas"] or {}
+    if sabe.get(busca_de(v)):
+        return busca_de(v), v["valor"]
+    return ("nome", v["empresa"]) if v["empresa"] and sabe.get("nome") else None
+
+
 def _servem(v: Any, disponiveis: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        c
-        for c in disponiveis
-        if (c["buscas"] or {}).get(busca_de(v)) and (not v["fontes"] or c["nome"] in v["fontes"])
-    ]
+    return [c for c in disponiveis if _como(v, c) and (not v["fontes"] or c["nome"] in v["fontes"])]
 
 
 def _a_mao(v: Any, disponiveis: list[dict[str, Any]]) -> list[str]:
@@ -371,6 +457,63 @@ def _desde(v: Any, onde: str) -> str:
     return (datetime.fromtimestamp(feita, UTC).date() - timedelta(days=RECUO_DIAS)).isoformat()
 
 
+def _mesma_busca(v: Any, onde: str, c: dict[str, Any] | None) -> tuple[str, ...]:
+    """As vigias com a mesma chave cabem numa consulta só (D-358). A que nunca buscou ali só se
+    junta a outra que começa no mesmo dia: senão, uma receberia o passado que a outra pediu."""
+    como = _como(v, c) if c else None
+    busca, valor = como or (busca_de(v), v["valor"])
+    nova = "" if (v["buscas"].get(onde) or {}).get("em") else str(v["desde"])
+    # O coletor que marca sozinho a etiqueta atende uma por vez.
+    rotulo = v["etiqueta"] if c and como and "{etiqueta}" in c["buscas"][busca] else ""
+    return onde, busca, valor.casefold(), nova, rotulo
+
+
+async def da_mesma_busca(
+    conn: AsyncConnection, v: dict[str, Any], onde: str, fixos: Collection[str]
+) -> list[dict[str, Any]]:
+    """Quem recebe o que a busca da vigia ``v`` trouxe: ela e as do mesmo alvo que pesquisam ali.
+    Fica fora a que precisava de mais dias do que esta busca cobriu."""
+    disponiveis = {c["nome"]: c for c in await coletores.listar(conn, rascunhos=False)}
+    c = disponiveis.get(onde)
+    saida = []
+    for w in await _rodando(conn, fixos, time.time()):
+        if w["id"] != v["id"]:
+            pesquisa = bool(_servem(w, [c])) if c else onde in (w["fontes"] or [])
+            if not pesquisa or _mesma_busca(w, onde, c) != _mesma_busca(v, onde, c):
+                continue
+            if _desde(w, onde) < _desde(v, onde):
+                continue
+        saida.append(dict(w))
+    return saida
+
+
+async def pesquisado(conn: AsyncConnection, v: dict[str, Any], onde: str) -> dict[str, str]:
+    """O que se procurou de verdade naquele lugar: vai para a origem do processo."""
+    c = next((c for c in await coletores.listar(conn, rascunhos=False) if c["nome"] == onde), None)
+    como = _como(v, c) if c else None
+    if como and como[0] == "nome" and v["por"] == "cnpj":
+        return {"por": "nome", "valor": como[1]}
+    return {"por": v["por"], "valor": v["valor"]}
+
+
+async def _nomes_na_base(conn: AsyncConnection, cnpjs: list[str]) -> dict[str, str]:
+    """A razão social que mais aparece nas fichas com cada CNPJ."""
+    if not cnpjs:
+        return {}
+    n = func.count()
+    linhas = await conn.execute(
+        select(vinculos.c.chave, vinculos.c.nome, n)
+        .where(vinculos.c.chave.in_([f"cnpj:{c}" for c in cnpjs]), vinculos.c.papel == "parte")
+        .group_by(vinculos.c.chave, vinculos.c.nome)
+        .order_by(n.desc(), vinculos.c.nome)
+    )
+    saida: dict[str, str] = {}
+    for chave, nome, _ in linhas:
+        if nome and _NOME.fullmatch(nome := " ".join(nome.split())):
+            saida.setdefault(chave.removeprefix("cnpj:"), nome)
+    return saida
+
+
 def atrasada(v: Any, agora: float) -> bool:
     """Passou de dois prazos sem busca: alguém deixou de rodar."""
     referencia = _ultima(v) or v["criado_em"]
@@ -378,30 +521,51 @@ def atrasada(v: Any, agora: float) -> bool:
 
 
 async def listar(
-    conn: AsyncConnection, agora: float | None = None, cliente: str | None = None
+    conn: AsyncConnection,
+    agora: float | None = None,
+    cliente: str | None = None,
+    *,
+    fixos: Collection[str],
 ) -> list[dict[str, Any]]:
-    """``cliente``: só as dele, sem falar de coletor, que é assunto da equipe."""
+    """``cliente``: só as dele, sem falar de coletor, que é assunto da equipe. O ``estado`` da que
+    parou pela data ou por falta de acesso sai daqui, e não do banco."""
     agora = time.time() if agora is None else agora
     disponiveis = await coletores.listar(conn, rascunhos=False)
     saida = []
     q = select(vigias).where(vigias.c.estado != PARADA).order_by(vigias.c.id)
     if cliente is not None:
         q = q.where(vigias.c.cliente == cliente)
-    for r in (await conn.execute(q)).mappings():
-        fora = ("autor", "alvo", "mudou_em") + (("cliente", "buscas", "teto") if cliente else ())
+    linhas = (await conn.execute(q)).mappings().all()
+    valendo = await com_acesso(conn, set(fixos)) if cliente is None and linhas else {cliente}
+    sem_nome = [
+        r["valor"]
+        for r in linhas
+        if cliente is None
+        and r["por"] == "cnpj"
+        and not r["empresa"]
+        and not any((c["buscas"] or {}).get("cnpj") for c in disponiveis)
+    ]
+    sugeridos = await _nomes_na_base(conn, sem_nome)
+    for r in linhas:
+        fora: tuple[str, ...] = ("autor", "alvo", "mudou_em", "mantida")
+        fora += ("cliente", "buscas", "teto") if cliente else ()
         v = {k: x for k, x in r.items() if k not in fora}
         v["entrega"] = r["entrega"] or CHEGADA
         v["busca"] = dito(r)
         v["ultima_em"] = _ultima(r)
-        v["atrasada"] = r["estado"] == ATIVA and atrasada(r, agora)
+        if r["estado"] == ATIVA:
+            v["estado"] = parou(r, valendo, hoje(agora)) or ATIVA  # type: ignore[arg-type]
+        v["atrasada"] = v["estado"] == ATIVA and atrasada(r, agora)
         servem = [c["nome"] for c in _servem(r, disponiveis)]
         if cliente is None:
             v["coletores"], v["a_mao"] = servem, _a_mao(r, disponiveis)
             v["vencidas"] = [
                 onde
                 for onde in (*servem, *v["a_mao"])
-                if r["estado"] == ATIVA and _venceu(r, onde, agora)
+                if v["estado"] == ATIVA and _venceu(r, onde, agora)
             ]
+            if r["valor"] in sugeridos:
+                v["empresa_sugerida"] = sugeridos[r["valor"]]
         else:
             v["busca_automatica"] = bool(servem)
             v.pop("fontes")
@@ -409,8 +573,13 @@ async def listar(
     return saida
 
 
-def _comando(modelo: str, v: Any, desde: str) -> str:
-    valor = f'"{v["valor"]}"' if v["por"] == "nome" else v["valor"]
+def _comando(c: dict[str, Any], v: Any, desde: str) -> str:
+    como = _como(v, c)
+    assert como is not None
+    busca, valor = como
+    modelo = str(c["buscas"][busca])
+    if busca.startswith("nome"):
+        valor = f'"{valor}"'
     return (
         modelo.replace("{desde}", desde)
         .replace("{vigia}", str(v["id"]))
@@ -419,40 +588,57 @@ def _comando(modelo: str, v: Any, desde: str) -> str:
     )
 
 
-async def a_buscar(conn: AsyncConnection, agora: float | None = None) -> dict[str, Any]:
+def _identifica(v: Any) -> dict[str, Any]:
+    return {k: v[k] for k in ("id", "por", "valor", "etiqueta")} | {"busca": dito(v)}
+
+
+async def a_buscar(
+    conn: AsyncConnection, agora: float | None = None, *, fixos: Collection[str]
+) -> dict[str, Any]:
     """As buscas que venceram: uma por coletor que sabe fazê-la, as que são à mão e as que ninguém
-    sabe. O coletor parado vem com o motivo, para ninguém insistir (D-348)."""
+    sabe. O coletor parado vem com o motivo, para ninguém insistir (D-348). As vigias do mesmo alvo
+    saem juntas, na que precisa de mais dias; ``tambem`` diz as outras (D-358)."""
     agora = time.time() if agora is None else agora
-    ativas = select(vigias).where(vigias.c.estado == ATIVA).order_by(vigias.c.id)
-    linhas = (await conn.execute(ativas)).mappings().all()
+    linhas = await _rodando(conn, fixos, agora)
     if not linhas:
         return {"buscas": [], "buscas_a_mao": [], "buscas_sem_coletor": []}
     disponiveis = await coletores.listar(conn, rascunhos=False)
     de_cada = await cotas.situacao(conn, agora)
     ensinados = set(await conn.scalars(select(roteiros.c.nome).where(roteiros.c.em_uso == 1)))
-    buscas, a_mao, sem = [], [], []
+    sem = []
+    juntas: dict[tuple[str, ...], list[Any]] = {}
+    quem_faz: dict[tuple[str, ...], dict[str, Any] | None] = {}
     for v in linhas:
-        dela = {k: v[k] for k in ("id", "por", "valor", "etiqueta")} | {"busca": dito(v)}
-        servem = _servem(v, disponiveis)
-        sites = _a_mao(v, disponiveis)
-        if not servem and not sites:
-            sem.append(dela | {"campo": busca_de(v)})
-        for c in servem:
-            nome = c["nome"]
-            if _venceu(v, nome, agora):
-                desde = _desde(v, nome)
-                buscas.append(
-                    {
-                        **dela,
-                        "desde": desde,
-                        "coletor": coletores.para_rodar(c) | de_cada.get(nome, {}),
-                        "comando": _comando(c["buscas"][busca_de(v)], v, desde),
-                    }
-                )
-        for onde in sites:
-            if _venceu(v, onde, agora):
-                roteiro = onde if onde in ensinados else None
-                a_mao.append({**dela, "onde": onde, "desde": _desde(v, onde), "roteiro": roteiro})
+        onde_buscar: list[tuple[str, dict[str, Any] | None]] = [
+            (c["nome"], c) for c in _servem(v, disponiveis)
+        ]
+        onde_buscar += [(site, None) for site in _a_mao(v, disponiveis)]
+        if not onde_buscar:
+            sem.append(_identifica(v) | {"campo": busca_de(v)})
+        for onde, c in onde_buscar:
+            chave = _mesma_busca(v, onde, c)
+            juntas.setdefault(chave, []).append(v)
+            quem_faz[chave] = c
+    buscas, a_mao = [], []
+    for chave, turma in juntas.items():
+        onde, c = chave[0], quem_faz[chave]
+        if not any(_venceu(v, onde, agora) for v in turma):
+            continue
+        da_vez = min(turma, key=lambda v: (_desde(v, onde), v["id"]))
+        desde = _desde(da_vez, onde)
+        item = {**_identifica(da_vez), "desde": desde}
+        item["tambem"] = [
+            {"id": v["id"], "etiqueta": v["etiqueta"]} for v in turma if v is not da_vez
+        ]
+        if c is None:
+            a_mao.append({**item, "onde": onde, "roteiro": onde if onde in ensinados else None})
+            continue
+        if chave[1] != busca_de(da_vez):
+            item["pelo_nome"] = da_vez["empresa"]
+        coletor = coletores.para_rodar(c) | de_cada.get(onde, {})
+        buscas.append({**item, "coletor": coletor, "comando": _comando(c, da_vez, desde)})
+    buscas.sort(key=lambda b: (b["id"], b["coletor"]["nome"]))
+    a_mao.sort(key=lambda b: (b["id"], b["onde"]))
     return {"buscas": buscas, "buscas_a_mao": a_mao, "buscas_sem_coletor": sem}
 
 

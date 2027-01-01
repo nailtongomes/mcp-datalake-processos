@@ -615,7 +615,8 @@ async def _encerrar(
                 for f in r.fragmentos or []
                 # Dado incompleto da pessoa completa a ficha e não encerra o pedido (D-188).
                 if not (externo and f.schema.sem_minimo(f.dados))
-            ],
+            ]
+            or (pedidos.nada_publicado(bruto.fonte) if r.fragmentos == [] else []),
             agora,
         )
     if bruto.grupo_id is not None:

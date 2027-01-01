@@ -502,11 +502,38 @@ uv run .datalake/datalake.py parsers ler paginas/
 Sistema novo: ponha o sistema no nome do parser (`esaj_capa_html`) e mande um `exemplo` anonimizado.
 Caderno e passo a passo: <https://github.com/nailtongomes/mcp-datalake-processos/tree/main/examples/parsers>
 
+## `formato-padrao` — Mandar dado já estruturado, sem escrever um parser
+
+O seu software já tem classe, partes, andamentos, publicações ou a lista de documentos? Este JSON entra na ficha na hora (D-361).
+Só `formato` e `numero` são obrigatórios; da capa, diga pelo menos a `classe`:
+
+```json
+{
+  "formato": "padrao/1",
+  "numero": "0801234-12.2024.8.20.0001",
+  "consultado_em": "2026-12-15T09:30:00",
+  "classe": "Execução de Título Extrajudicial", "assuntos": ["Cheque"],
+  "tribunal": "TJRN", "orgao_julgador": "1ª Vara Cível de Natal", "grau": "G1",
+  "data_distribuicao": "2024-03-05", "valor_causa": 15000.50, "segredo_justica": false,
+  "partes": [{"polo": "ativo", "nome": "EMPRESA EXEMPLO LTDA", "documento": "11.222.333/0001-81",
+              "advogados": [{"nome": "CICLANA ADVOGADA", "oab": "RN1234"}]}],
+  "andamentos": [{"data": "2026-12-01T10:00:00", "descricao": "Penhora realizada"}],
+  "publicacoes": [{"data": "2026-12-10", "texto": "Fica a parte ré intimada...", "orgao": "1ª Vara Cível de Natal"}],
+  "documentos": [{"id": "9001", "nome": "Petição inicial", "data": "2024-03-05", "link": "https://..."}]
+}
+```
+
+- Cliente com permissão de contribuir: vai em `conteudo`, em `POST /v1/contribuicoes`. Robô e equipe: é o `conteudo`
+  da receita `enviar`, com `"tipo": "captura"`.
+- Datas `AAAA-MM-DD`, ou `AAAA-MM-DDTHH:MM:SS` na hora de Brasília. `polo`: `ativo`, `passivo`, `outros`. `grau`: `G1`, `JE`, `G2`, `TR`, `SUP`.
+- Mande só o que tem: um andamento novo basta. Repetir não duplica.
+- Campo errado volta em `dica`, com o nome dele. O dado do tribunal vale mais; se o seu for diferente, a ficha mostra os dois.
+
 ## `trabalho` — Responder as perguntas de um cliente sobre uma lista de processos
 
 O que já foi respondido, neste ou em outro trabalho, não se pergunta de novo enquanto o processo e a pergunta não mudarem (D-264).
 Uma pergunta: `nome` (vira a coluna), `texto` (o prompt), `tipo` (`texto`, `sim_nao`, `numero`, `data`, `opcao` com `opcoes`), `le` (`ficha`,
-`andamentos`, `inicial`, `documentos`) e `usa` (as perguntas anteriores cuja resposta entra nesta).
+`andamentos`, `publicacoes`, `inicial`, `documentos`) e `usa` (as perguntas anteriores cuja resposta entra nesta).
 
 1. Veja as perguntas guardadas, para usar pelo nome: `GET /v1/trabalhos`. MCP: `trabalho()`.
 2. Abra. Repetir muda só o que vier:
@@ -520,6 +547,8 @@ curl -s -X POST "$URL/v1/trabalhos" -H "$AUTH" -H 'Content-Type: application/jso
      "opcoes": ["Juros", "Dano moral"], "le": ["inicial"], "usa": ["pedido"]}]}'
 ```
 
+   Só quer as publicações? Ponha `"le": ["publicacoes"]` em todas as perguntas: `pedir` busca só no diário, sem capa nem
+   andamentos. Processo procurado e sem publicação também é respondido (D-360).
 3. Na máquina da pessoa, na pasta ligada (receita `pasta`):
 
 ```bash
@@ -642,7 +671,13 @@ curl -X POST "$URL/v1/vigias/7/achados" -H "$AUTH" -H 'Content-Type: application
 4. Cada processo achado ganha a etiqueta, e a captura do que a vigia promete é pedida. Não deu para
    consultar? Mande `erro` no lugar de `numeros`: a busca continua por fazer.
 5. O que chegou, em que etapa está e o que conferir: `GET /v1/chegadas?horas=24&etiqueta=cliente_silva`.
-6. Pausar, retomar ou mudar: `PATCH /v1/vigias/7` com `{"pausar": true}`, `entrega`, `fontes` ou `dias`.
+6. Pausar, retomar ou mudar: `PATCH /v1/vigias/7` com `{"pausar": true}`, `entrega`, `fontes`, `dias`, `ate` ou `empresa`.
+7. **Prazo:** `"ate": "2027-06-30"` é o último dia de busca. A vigia do cliente também para quando ele perde o último acesso, e
+   volta sozinha com um acesso novo. `{"pausar": false}` retoma qualquer uma delas (D-357).
+8. **CNPJ:** mande a razão social junto, `"empresa": "EMPRESA EXEMPLO LTDA"`. O diário só se pesquisa por nome, e o que vier sem o
+   CNPJ na ficha sai em `conferir` (D-359).
+9. **Vários clientes no mesmo alvo:** cada um tem a sua vigia, e a busca é uma só. Conte o resultado uma vez: ele chega a todos, e
+   nenhum sabe do outro (D-358).
 
 No MCP, a rotina do dia é `capturas_pendentes`, `registrar_busca` e `o_que_mudou(chegaram=true)`. Se a
 resposta disser **NÃO INSISTA**, a fonte está parada ou sem cota: avise a pessoa (D-348).

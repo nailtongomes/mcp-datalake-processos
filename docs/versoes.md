@@ -2,6 +2,33 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.71.0 • Vigia com fim, só publicações e formato padrão
+
+Decisões: D-357 a D-361.
+
+- **A vigia termina com o cliente.** Perdeu o último acesso, a busca dele para; ganhou outro, volta de onde parou. Para contrato com prazo, há a data **até**, e **Hoje** avisa uma semana antes.
+- **Uma busca por alvo.** Dois clientes no mesmo CPF, CNPJ ou nome: uma consulta, o resultado para cada um, e nenhum sabe do outro. Saiu um, continua para o outro.
+- **CNPJ pelo nome.** Diga a razão social junto do CNPJ, e o DJEN passa a ser pesquisado. O que vier sem o CNPJ na ficha sai marcado para conferir.
+- **Trabalho só com publicações.** Com `"le": ["publicacoes"]`, só o diário é capturado. O processo sem publicação nenhuma também é dado por procurado, e o pedido fecha.
+- **Formato padrão.** O software que já tem classe, partes, andamentos, publicações ou documentos manda um JSON documentado, e a ficha muda na hora, sem parser. Campo errado volta com a explicação.
+- Processo que só tem o número, vindo de planilha, aparece como nunca capturado, e não como velho.
+
+### Atualização
+
+**Banco:** muda, até a 0048. Entram três colunas vazias nas vigias; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+**Vigias de cliente sem acesso param ao subir.** Elas aparecem em **Hoje**. Alguma devia continuar? **Retomar**, em **Acompanhar › Vigiar**.
+
+Quem captura pela pasta ligada recebe o `djen` novo sozinho. Quem copiou o programa de trabalhos para outro lugar deve baixá-lo de novo antes de usar `publicacoes`.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.70.0 • Só avisa do que importa, e a IA acha os guias
 
 Decisões: D-352 a D-356.

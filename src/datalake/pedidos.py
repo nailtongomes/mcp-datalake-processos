@@ -353,6 +353,12 @@ async def avisar_solicitantes(conn: AsyncConnection, ids: Iterable[int], estado:
         )
 
 
+def nada_publicado(fonte: str) -> list[tuple[str, Any, str]]:
+    """O diário respondeu que não há publicação: o pedido foi atendido, e não fica na fila para
+    sempre (D-360)."""
+    return [("publicacao", {}, fonte)] if fonte == "djen" else []
+
+
 async def atender_repetido(conn: AsyncConnection, bib: Biblioteca, bruto: Any, agora: float) -> int:
     """Captura idêntica à anterior (``repetido``): não passa de novo pela esteira, mas confirma
     o que já está publicado daquela fonte. Ainda não processada: a esteira atende depois."""
@@ -372,6 +378,8 @@ async def atender_repetido(conn: AsyncConnection, bib: Biblioteca, bruto: Any, a
         )
     )
     fragmentos = [(r.tipo, r.dados, r.fonte) for r in linhas.all()]
+    if not fragmentos and bruto.estado == estados.SEM_MUDANCA:
+        fragmentos = nada_publicado(bruto.fonte)
     if not fragmentos:
         return 0
     return await atender(conn, bib, bruto.entidade, agora, bruto.chave, fragmentos, agora)

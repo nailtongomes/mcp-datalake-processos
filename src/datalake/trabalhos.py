@@ -20,17 +20,28 @@ from typing import Any
 from sqlalchemy import and_, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from . import analises, entender
+from . import analises, entender, estados
 from .biblioteca import Biblioteca
 from .compactado import em_texto
 from .conhecimento import anotar
 from .consolidacao import comparavel
-from .pedidos import peca_do_arquivo
-from .schema import entidades, entregas, etiquetas, limpos, perguntas, respostas, trabalhos
+from .pedidos import ATENDIDO, peca_do_arquivo
+from .schema import (
+    brutos,
+    entidades,
+    entregas,
+    etiquetas,
+    limpos,
+    pedidos,
+    perguntas,
+    respostas,
+    trabalhos,
+)
 from .textos import COM_TEXTO
 
 NOME = r"^[a-z][a-z0-9_]{0,59}$"
-LE = ("ficha", "andamentos", "inicial", "documentos")
+LE = ("ficha", "andamentos", "publicacoes", "inicial", "documentos")
+PECAS = ("inicial", "documentos", "publicacoes")  # o que se pede à parte, além da ficha
 TIPOS = ("texto", "sim_nao", "numero", "data", "opcao")
 LINKS = ("copia_integral", "peticao_inicial")  # a coluna leva ao arquivo no storage (D-266)
 COLUNAS = ("classe", "tribunal", "orgao_julgador", "polo_ativo", "polo_passivo", *LINKS)
@@ -157,20 +168,79 @@ async def _lidos(
     return versao, textos
 
 
+async def _publicacoes(
+    conn: AsyncConnection, nomes: list[str], dias: int
+) -> tuple[dict[str, str], dict[str, str]]:
+    """De cada processo: a situação da busca no diário, com as palavras de ``analises.situacao``, e
+    a marca das publicações. Quem buscou e não achou nada também está em dia: é resposta (D-360)."""
+    limite = time.time() - dias * 86400
+    situacao = dict.fromkeys(nomes, "sem_dados")
+    marcas: dict[str, str] = {}
+    lista = func.json_extract(em_texto(entidades.c.consolidado), "$.listas.publicacoes")
+    origem, vista = brutos.alias("origem"), brutos.alias("vista")
+    for parte in analises._pedacos(nomes):
+        com_publicacao = select(limpos.c.entidade).where(
+            limpos.c.entidade.in_(parte), limpos.c.tipo == "publicacao"
+        )
+        for nome, itens in await conn.execute(
+            select(entidades.c.entidade, lista).where(entidades.c.entidade.in_(com_publicacao))
+        ):
+            situacao[nome] = "desatualizado"
+            marcas[nome] = _marca(sorted(str(p.get("id")) for p in json.loads(itens or "[]")))
+        vistas = await conn.execute(
+            select(limpos.c.entidade, func.max(vista.c.visto_em))
+            .join(origem, origem.c.id == limpos.c.bruto_id)
+            .join(vista, vista.c.chave == origem.c.chave)
+            .where(
+                limpos.c.entidade.in_(parte),
+                limpos.c.tipo == "publicacao",
+                vista.c.historico == 0,
+                vista.c.estado.in_(estados.TRATADOS),
+            )
+            .group_by(limpos.c.entidade)
+        )
+        atendidos = await conn.execute(
+            select(pedidos.c.entidade, func.max(pedidos.c.atendido_em))
+            .where(
+                pedidos.c.entidade.in_(parte),
+                pedidos.c.peca == "publicacoes",
+                pedidos.c.estado == ATENDIDO,
+            )
+            .group_by(pedidos.c.entidade)
+        )
+        for nome, quando in (*vistas, *atendidos):
+            marcas.setdefault(nome, _marca([]))
+            if (quando or 0) >= limite:
+                situacao[nome] = "atual"
+            elif situacao[nome] == "sem_dados":
+                situacao[nome] = "desatualizado"
+    return situacao, marcas
+
+
 async def estado(
     conn: AsyncConnection, trabalho: dict[str, Any], so: set[str] | None = None
 ) -> list[dict[str, Any]]:
     """Processo a processo: a captura e a situação de cada pergunta.
 
     ``respondida``; ``falta`` ou ``rever``; ``espera`` (a resposta que ela usa); ``sem_texto`` (a
-    peça que ela lê não chegou) e ``sem_dados`` (o processo não foi capturado)."""
+    peça que ela lê não chegou, ou ninguém buscou no diário) e ``sem_dados`` (o processo não
+    foi capturado)."""
     nomes = await analises.entidades_da_etiqueta(conn, etiqueta(trabalho["nome"]))
     if so is not None:  # quem grava um lote não relê o trabalho inteiro
         nomes = [n for n in nomes if n in so]
-    captura = await analises.situacao(conn, nomes, trabalho["dias"])
     ordem = await _guardadas(conn, trabalho["perguntas"])
+    le_diario = any("publicacoes" in p["le"] for p in ordem.values())
+    # Quem só lê o diário não espera a capa nem os andamentos, e eles não são pedidos (D-360).
+    so_diario = bool(ordem) and all(p["le"] == ["publicacoes"] for p in ordem.values())
+    diario: dict[str, str] = {}
+    publicadas: dict[str, str] = {}
+    if le_diario:
+        diario, publicadas = await _publicacoes(conn, nomes, trabalho["dias"])
+    captura = diario if so_diario else await analises.situacao(conn, nomes, trabalho["dias"])
     le_arquivos = any({"inicial", "documentos"} & set(p["le"]) for p in ordem.values())
     versao, textos = await _lidos(conn, nomes, le_arquivos)
+    for nome, marca in publicadas.items():
+        textos.setdefault(nome, {})["publicacoes"] = marca
     dadas: dict[tuple[str, str], Any] = {}
     for parte in analises._pedacos(nomes):
         linhas = await conn.execute(
@@ -186,7 +256,7 @@ async def estado(
         for pergunta, p in ordem.items():
             dada = dadas.get((nome, pergunta))
             item: dict[str, Any] = {"resposta": dada, "marca": None}
-            pecas = [x for x in p["le"] if x in ("inicial", "documentos")]
+            pecas = [x for x in p["le"] if x in PECAS]
             if captura[nome] == "sem_dados":
                 item["estado"] = "sem_dados"
             elif falta := [x for x in pecas if x not in textos.get(nome, {})]:
@@ -206,7 +276,9 @@ async def estado(
         # Texto que não mudou não precisa ser baixado de novo por quem responde.
         leitura = _marca(versao.get(nome), textos.get(nome))
         dado = {"captura": captura[nome], "versao": leitura}
-        saida.append({"numero": nome, **dado, "perguntas": itens})
+        if le_diario:
+            dado |= {"diario": diario[nome]}
+        saida.append({"numero": nome, **dado, "so_diario": so_diario, "perguntas": itens})
     return saida
 
 
@@ -220,7 +292,7 @@ def resumo(trabalho: dict[str, Any], linhas: list[dict[str, Any]]) -> dict[str, 
     )
     sem_texto = {
         peca: sum(any(i.get("peca") == peca for i in x["perguntas"].values()) for x in linhas)
-        for peca in ("inicial", "documentos")
+        for peca in PECAS
     }
     a_responder = sum(por[e] for e in A_RESPONDER)
     a_capturar = captura["sem_dados"] + captura["desatualizado"]
@@ -229,7 +301,9 @@ def resumo(trabalho: dict[str, Any], linhas: list[dict[str, Any]]) -> dict[str, 
     elif not trabalho["perguntas"]:
         proximo = "mande as perguntas, ou entregue só com os dados da ficha"
     elif a_capturar or any(sem_texto.values()):
-        proximo = "busque o que falta capturar; o resto já dá para responder"
+        proximo = "busque o que falta capturar"
+        if a_responder:
+            proximo += "; o resto já dá para responder"
     elif a_responder or por["espera"]:
         proximo = "responda o que falta"
     else:
@@ -257,10 +331,16 @@ def a_capturar(linhas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """O que buscar: processo que nunca veio ou envelheceu, e peça sem o texto."""
     saida = []
     for x in linhas:
-        pecas = sorted({i["peca"] for i in x["perguntas"].values() if i.get("peca")})
+        quais = {i["peca"] for i in x["perguntas"].values() if i.get("peca")}
+        if x.get("diario", "atual") != "atual":
+            quais.add("publicacoes")
+        pecas = sorted(quais)
         if x["captura"] != "atual" or pecas:
             motivo = {"sem_dados": "nunca", "desatualizado": "velha", "atual": "em_dia"}
-            saida.append({"numero": x["numero"], "captura": motivo[x["captura"]], "pecas": pecas})
+            # ``dados``: se também é para buscar a capa e os andamentos.
+            dados = x["captura"] != "atual" and not x["so_diario"]
+            item = {"numero": x["numero"], "captura": motivo[x["captura"]], "dados": dados}
+            saida.append({**item, "pecas": pecas})
     return saida
 
 

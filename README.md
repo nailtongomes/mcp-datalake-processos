@@ -84,6 +84,29 @@ curl -X POST "$URL/v1/contribuicoes" -H "Authorization: Bearer $TOKEN" \
 
 Um item ruim não derruba os outros, e repetir a mesma chamada não duplica nada. Guarde o código em `contribuicao`.
 
+**Já tem o dado estruturado?** Mande no formato padrão, e ele entra na ficha na hora, sem ninguém escrever um parser. Só `formato` e
+`numero` são obrigatórios; da capa, diga pelo menos a `classe`. É o que vai em `conteudo`:
+
+```json
+{
+  "formato": "padrao/1",
+  "numero": "0801234-12.2024.8.20.0001",
+  "consultado_em": "2026-12-15T09:30:00",
+  "classe": "Execução de Título Extrajudicial", "assuntos": ["Cheque"],
+  "tribunal": "TJRN", "orgao_julgador": "1ª Vara Cível de Natal", "grau": "G1",
+  "data_distribuicao": "2024-03-05", "valor_causa": 15000.50, "segredo_justica": false,
+  "partes": [{"polo": "ativo", "nome": "EMPRESA EXEMPLO LTDA", "documento": "11.222.333/0001-81",
+              "advogados": [{"nome": "CICLANA ADVOGADA", "oab": "RN1234"}]}],
+  "andamentos": [{"data": "2026-12-01T10:00:00", "descricao": "Penhora realizada"}],
+  "publicacoes": [{"data": "2026-12-10", "texto": "Fica a parte ré intimada...", "orgao": "1ª Vara Cível de Natal"}],
+  "documentos": [{"id": "9001", "nome": "Petição inicial", "data": "2024-03-05", "link": "https://..."}]
+}
+```
+
+Datas em `AAAA-MM-DD`, com `THH:MM:SS` se souber a hora, a de Brasília. `polo` é `ativo`, `passivo` ou `outros`; `grau`, `G1`, `JE`, `G2`, `TR` ou
+`SUP`. Campo errado volta em `dica`, com o nome dele, e não atrapalha os outros itens. O que o tribunal disse continua valendo: se o seu
+dado for diferente, a ficha mostra os dois.
+
 **Quer separar o que veio dele?** Em **Mais opções**, ponha uma **etiqueta automática**, como `parceiro_gestor`: tudo o que entrar por
 esse acesso sai marcado. Veja as [boas práticas de etiquetas](docs/etiquetas.md).
 

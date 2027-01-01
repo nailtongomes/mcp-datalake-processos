@@ -69,7 +69,11 @@ DESISTE = 5  # falhas seguidas sem nenhuma resposta: o defeito é um só
 CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 TITULOS = {"numero": "Número", "orgao_julgador": "Órgão julgador", "confianca": "Confiança"}
 TITULOS |= {"copia_integral": "Cópia integral", "peticao_inicial": "Petição inicial"}
-PECAS = {"inicial": "peticao_inicial", "documentos": "copia_integral"}
+PECAS = {
+    "inicial": "peticao_inicial",
+    "documentos": "copia_integral",
+    "publicacoes": "publicacoes",
+}
 VALOR = {
     "texto": "um texto curto",
     "sim_nao": "true ou false",
@@ -179,11 +183,11 @@ class Caso:
                     if not r.is_success:
                         raise ValueError(f"a ficha não veio ({r.status_code})")
                     partes.append(r.text)
-                elif fonte == "andamentos":
-                    for nome, itens in (
-                        ("Andamentos", self.andamentos),
-                        ("Publicações", self.publicacoes),
-                    ):
+                elif fonte in ("andamentos", "publicacoes"):
+                    listas = [("Publicações", self.publicacoes)]
+                    if fonte == "andamentos":
+                        listas.insert(0, ("Andamentos", self.andamentos))
+                    for nome, itens in listas:
                         linhas = [f"- {(i.get('data') or '')[:10]} {i['texto']}" for i in itens]
                         partes.append("\n".join([f"# {nome}", *linhas]))
                 elif fonte == "inicial":
@@ -348,10 +352,10 @@ class Trabalho:
         return r
 
     def pedir(self) -> dict[str, int]:
-        """Põe na fila de captura o que falta: processo novo ou velho, inicial e autos."""
+        """Põe na fila de captura o que falta: processo novo ou velho, inicial, autos e diário."""
         grupos: defaultdict[tuple[str, ...], list[str]] = defaultdict(list)
         for i in self.faltam("capturas")["itens"]:
-            pecas = [] if i["captura"] == "em_dia" else ["dados"]
+            pecas = ["dados"] if i["dados"] else []
             grupos[(*pecas, *(PECAS[p] for p in i["pecas"]))].append(i["numero"])
         total: Counter[str] = Counter()
         for juntas, numeros in grupos.items():
