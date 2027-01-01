@@ -466,6 +466,18 @@ def tirar_do_mcp(pagina: Any, aba: Any) -> None:
     pagina.wait_for_selector('[data-ferramenta="casos_para_ia"][data-acao="tirar"]')
 
 
+def conviver_com_aviso(pagina: Any) -> None:
+    """Aceita um aviso em Hoje, acha-o na lista do que se aceita e o traz de volta (D-356)."""
+    pagina.click('[data-convivo="conflitos"]')
+    pagina.click("summary:has-text('Com o que você convive')")
+    volta = '[data-voltar="conflitos"]'
+    pagina.wait_for_selector(volta)
+    assert not pagina.locator('[data-convivo="conflitos"]').count()
+    pagina.click(volta)
+    pagina.wait_for_selector('[data-convivo="conflitos"]')
+    assert not pagina.locator("[data-voltar]").count()
+
+
 def vigiar_pela_tela(pagina: Any, aba: Any, api: Api) -> None:
     """O pedido inteiro pela tela: criar, contar a busca feita num site, ver o que chegou, pausar,
     mudar, limitar a fonte e retomar a que parou (D-347 a D-349)."""
@@ -604,6 +616,7 @@ def capturar(url: str, pasta: Path) -> list[str]:
         entrar("curador")
         aba("hoje")
         foto("11-hoje")
+        conviver_com_aviso(pagina)
         for botao in ('[data-pedido="ia"]', '[data-pedido="dev"]', "[data-conflitos]"):
             if pagina.locator(botao).count():  # o detalhe abre sem erro
                 pagina.click(botao)

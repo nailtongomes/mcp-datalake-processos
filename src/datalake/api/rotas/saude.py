@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Query, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from ... import receitas, sobreposicao
@@ -14,6 +14,9 @@ from ...pipeline import NaoEncontrado
 from .. import capacidades
 from ..auth import Identidade, exigir
 from .apoio import Contexto, versao
+
+# Quem lê também os guias de quem cuida do serviço (D-352).
+EQUIPE = ("ia", "curador", "supervisor", "agente")
 
 
 def registrar(app: FastAPI, c: Contexto) -> None:
@@ -101,10 +104,23 @@ def registrar(app: FastAPI, c: Contexto) -> None:
 
     @app.get("/v1/receitas", tags=["saúde"], response_model=None)
     async def ver_receitas(
-        formato: Literal["md", "json"] = "md", ident: Identidade = todos
+        formato: Literal["md", "json"] = "md",
+        q: str | None = Query(
+            None, min_length=2, max_length=200, description="o que se quer fazer, em palavras"
+        ),
+        ident: Identidade = todos,
     ) -> PlainTextResponse | dict[str, Any]:
         """Como fazer cada tarefa comum (enviar dados, cadastrar lote, descoberta, pessoa,
-        advogado, IA, exportar e devolver, links...), com o pedido pronto para copiar."""
+        advogado, IA, exportar e devolver, links...), com o pedido pronto para copiar.
+
+        ``q``: procura por palavras, também nos guias, e traz os cinco mais perto (D-352). O
+        ``caso`` de cada um se lê em ``/v1/receitas/{caso}``."""
+        if q is not None:
+            achadas = receitas.buscar(q, ident.compartilhado, ident.papel in EQUIPE)
+            if formato == "json":
+                return {"receitas": achadas}
+            linhas = [f"- {i['caso']}: {i['titulo']}" for i in achadas] or ["Nada encontrado."]
+            return PlainTextResponse("\n".join(linhas) + "\n", media_type="text/markdown")
         if formato == "json":
             return {"receitas": receitas.indice(ident.compartilhado)}
         guia = receitas.do_cliente() if ident.compartilhado else receitas.texto()
@@ -113,7 +129,9 @@ def registrar(app: FastAPI, c: Contexto) -> None:
     @app.get("/v1/receitas/{caso}", tags=["saúde"], response_model=None)
     async def ver_receita(caso: str, ident: Identidade = todos) -> PlainTextResponse:
         """Uma receita só (o ``caso`` vem do índice de ``/v1/receitas?formato=json``)."""
-        trecho = receitas.receita(caso, ident.compartilhado)
+        trecho = receitas.receita(caso, ident.compartilhado, ident.papel in EQUIPE)
         if trecho is None:
-            raise NaoEncontrado(f"receita {caso!r}: veja /v1/receitas?formato=json")
+            raise NaoEncontrado(
+                f"receita {caso!r}: procure com /v1/receitas?q=o que você quer fazer"
+            )
         return PlainTextResponse(trecho, media_type="text/markdown")

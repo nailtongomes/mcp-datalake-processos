@@ -65,6 +65,7 @@ FORA = (
     "vigias",
     "cotas",
     "fora_do_mcp",
+    "aceitos",
     "sinais",
     "trilha_sinais",
     "propostas",

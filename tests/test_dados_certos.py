@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from datalake import inicial, telemetria
+from datalake import acompanhar, inicial
 from datalake.api.auth import ip_de
 from datalake.consolidacao import cem_vezes
 from datalake.db import migrate
@@ -51,9 +51,14 @@ def _idade(cliente: Cliente) -> tuple[str, int]:
     r = cliente.post("/v1/entidades:frescor", json={"entidades": [CNJ], "dias": 30}).json()
     fresca = r["itens"][0]["estado"] == "fresca"
 
+    # Só se cobra o que tem regra (D-354).
+    regra: dict[str, Any] = {"etiqueta": None, "numero": CNJ, "dias": 30, "pecas": ["dados"]}
+    regra["autor"] = "curador"
+
     async def contar() -> dict[str, int]:
-        async with cliente.servicos.db.leitura() as conn:
-            return await telemetria.atualidade(conn, time.time())
+        async with cliente.servicos.db.escrita() as conn:
+            await acompanhar.definir(conn, **regra)
+            return await acompanhar.em_dia(conn, time.time())
 
     t = cliente.http.portal.call(contar)  # type: ignore[union-attr]
     assert fresca is (c["situacao"] == "em_dia") is (t["em_dia"] == 1), (c, r, t)
@@ -98,6 +103,7 @@ def test_a_base_que_ja_existe_ganha_a_data_certa(cliente: Cliente) -> None:
             conn.execute(f"ALTER TABLE vigias DROP COLUMN {coluna}")
         conn.execute("DROP TABLE cotas")
         conn.execute("DROP TABLE fora_do_mcp")
+        conn.execute("DROP TABLE aceitos")
         # Repetida, sem se saber de quando era a repetição: fica como estava.
         conn.execute("UPDATE brutos SET repeticoes = 3 WHERE id = ?", (andamentos,))
         conn.execute("UPDATE alembic_version SET version_num = '0036'")

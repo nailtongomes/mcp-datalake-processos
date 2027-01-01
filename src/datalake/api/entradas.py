@@ -645,6 +645,18 @@ class FerramentasIn(BaseModel):
     )
 
 
+class AceiteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    tipo: str = Field(
+        min_length=3, max_length=100, description="o ``tipo`` do item, ou configuracao.<código>"
+    )
+    acao: Literal["aceitar", "voltar"] = Field(
+        description="aceitar: sai da fila do dia; voltar: aparece de novo"
+    )
+    total: int = Field(default=1, ge=0, description="quantos havia na tela ao aceitar")
+
+
 class TravaIn(BaseModel):
     model_config = {"extra": "forbid"}
 

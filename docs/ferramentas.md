@@ -13,8 +13,9 @@ O token decide o que se pode usar. O perfil, no endereço, decide o que aparece:
 | `/mcp?perfil=parsers` | pendências, testes e propostas de script |
 | `/mcp?perfil=completo` | tudo o que o token pode usar |
 
-Sem perfil, o cliente recebe o essencial, e a IA da equipe e o curador, a curadoria. Uma
-ferramenta que não aparece continua respondendo a quem tem permissão.
+Sem perfil, o cliente recebe o essencial, e a IA da equipe, o agente que opera e o
+curador, a curadoria. O agente que só captura, lê ou propõe vê tudo o que pode.
+Ferramenta que não aparece continua respondendo a quem tem permissão.
 
 | Ferramenta | Faz | Perfis | O que é |
 | --- | --- | --- | --- |
@@ -28,6 +29,7 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `o_que_mudou` | lê | essencial, consulta, curadoria | O que mudou na base, sem baixar fichas: processo novo, campo que mudou (antes -> depois), marco, andamentos e publicações novos, conflito, pessoa que entrou ou saiu, busca feita e pedido_concluido (veja listar_solicitacoes). |
 | `obter_processos` | lê | essencial, consulta, curadoria | Lê até 100 processos pelo CNJ: comece por aqui quando já tiver o número. |
 | `processos_da_pessoa` | lê | essencial, consulta, curadoria | Processos de pessoa ou advogado, por CPF, CNPJ ou OAB com UF (RN12345). |
+| `receitas` | lê | essencial, consulta, curadoria, parsers | Como fazer cada tarefa pela API, e o que dizem os guias. |
 | `solicitar_captura` | grava | essencial, consulta, curadoria | Pede a captura de até 100 processos, que entram na carteira, pelo CNJ (`numeros`; o errado volta como invalido e os outros seguem) ou de uma `publicacao` do DJEN. |
 | `acompanhar_lote` | grava | completo | O destino do que foi enviado: na ficha (e o que falta nela), pendente e por quê. |
 | `anexar_arquivo` | grava | curadoria | Robô, IA ou curador. Liga à ficha um arquivo do processo e atende quem pediu a peça: o `link` do PDF já baixado (https, s3, file ou smb), o `texto` extraído, ou os dois. |
@@ -65,7 +67,6 @@ ferramenta que não aparece continua respondendo a quem tem permissão.
 | `propostas_de_script` | lê | parsers | Lista por estado. |
 | `proxima_tarefa` | grava | curadoria, parsers | O trabalho mais útil, reservado para você, com tudo e o `como`: `pedidos`, `parser` quebrado, `fonte` que piorou, `leitura` de textos ou `fiscal`, um processo a conferir. |
 | `reanalisar` | decide | parsers | Lê de novo as capturas guardadas, com os parsers em uso. |
-| `receitas` | lê | consulta, curadoria, parsers | Como fazer cada tarefa comum pela API, com o pedido pronto: sem `caso`, o índice; com `caso` (o nome que vier no índice; para clientes, comece por "cliente"), a receita. |
 | `registrar_busca` | grava | curadoria | Conta o que uma busca de vigia deu, feita à mão num site ou por script: `onde`, como está em capturas_pendentes, e os `numeros` CNJ achados. |
 | `regras_de_indicador` | lê | parsers | (ia ou curador) As regras que tiram indicadores (desfecho, liminar, acordo...) dos textos. |
 | `reportar_problema` | grava | consulta, curadoria, parsers | Registra algo errado, faltando ou desatualizado numa ficha (ou no serviço), com a `categoria`; `situacao_incomum`: nada quebrou, mas alguém precisa olhar. |

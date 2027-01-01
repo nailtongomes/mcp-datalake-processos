@@ -76,7 +76,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
-- Manter atualizado é uma regra por processo ou etiqueta. O velho é pedido do mais importante ao menos (D-117, D-292). A vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante, e diz onde pesquisar e o que entregar: só o que chegou, com andamentos ou com a inicial. Só ela pede captura sozinha. “O que chegou” sai da ficha e dos pedidos, na hora (D-136, D-345, D-347, D-349).
+- Manter atualizado é uma regra por processo ou etiqueta, com a frequência. Só se cobra frescor do que tem regra (D-354). O velho é pedido do mais importante ao menos (D-117, D-292). A vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante, e diz onde pesquisar e o que entregar: só o que chegou, com andamentos ou com a inicial. Só ela pede captura sozinha. “O que chegou” sai da ficha e dos pedidos, na hora (D-136, D-345, D-347, D-349).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando. Token vencido para o coletor até alguém renovar, e o teto do dia vale para todas as máquinas (D-177, D-181, D-348).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
@@ -131,19 +131,19 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## MCP e agentes
 
 - O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
-- Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218).
+- Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218). O agente que opera começa pela curadoria (D-353).
 - Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre, e o que é melhor na tela fica no painel, como acesso e ficha em espera; o que ninguém chama o dono tira, e devolve, pela tela (D-219, D-350, D-351).
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).
-- Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99).
+- Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99). A busca por palavras acha também os guias, cada um só os seus (D-352).
 - O link da ficha não dá acesso a ninguém (D-220).
 
 ## Painel
 
 - Cinco áreas e doze abas, uma por assunto; **Como fazer** ensina as tarefas. O cliente vê só a parte dele (D-76, D-78, D-118, D-173, D-277).
 - **Hoje** separa o que é seu, da IA do dia a dia e da IA de desenvolvimento, diz quando chamar esta e quem fez o quê (D-245).
-- Avisos de configuração e de atualização também ficam em Hoje (D-190, D-191, D-204).
+- Avisos de configuração e de atualização também ficam em Hoje (D-190, D-191, D-204). O aviso que não atrasa ninguém o curador aceita ali, e ele volta se crescer (D-356).
 - Página única, sem nada de fora, em tema claro e escuro. O código fica só na aba: recarregar continua, fechar sai (D-77, D-245, D-261).
 - As telas do README são geradas sozinhas e ficam no site, fora do repositório (D-79, D-243).
 
@@ -162,7 +162,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Sem código, o limite é baixo e por endereço, e o corpo é descartado. Código errado em série tem freio (D-196, D-246).
 - O Caddy decide o endereço de quem chama. Se chega um interno, vale o que a Cloudflare disse (D-246, D-286).
 - Quem copia a base em lote é travado até o curador liberar; a própria carteira não conta. Programa que repete à toa recebe o motivo, e **Hoje** mostra (D-247, D-300).
-- Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203).
+- Telemetria pública só com agregados; eficiência em seis sinais (D-13, D-41, D-113, D-203). Robô parado só é urgente com pedido esperando (D-355).
 - As respostas são conferidas com perguntas de gente; o que faz um agente errar vira jornada nos testes (D-142, D-242).
 - O uso é contado por dia, acesso e rota ou ferramenta, sem conteúdo. É o que diz o que sai na próxima limpeza. De cada ficha, só o último dia em que foi aberta (D-241, D-301).
 - Problemas ficam numa lista só, que a IA de desenvolvimento lê pelo link do dia. Consulta lenta entra sozinha. O fiscal é medido por processo corrigido sem o dono e pelo que não procedia (D-42, D-81, D-216, D-229, D-327).

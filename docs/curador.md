@@ -7,7 +7,7 @@ Para quem mantém a base: o que olhar por dia, como atender os clientes e como c
 
 Abra **Hoje**. Há três filas, cada uma na ordem do que mais atrasa o cliente, e cada item abre a tela que o resolve:
 **Você decide**; **Peça à sua IA**, com um botão que copia o pedido pronto; e **IA de desenvolvimento**, que diz se vale chamar
-agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfil=parsers`.
+agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. Aviso que não atrasa ninguém tem o botão **convivo com isso**: sai da fila, fica numa lista e volta se crescer muito (D-356). A IA conecta em `/mcp`; para corrigir parser, em `/mcp?perfil=parsers`.
 
 | Item | O que é | O que fazer |
 |---|---|---|
@@ -25,7 +25,7 @@ agora ou deixar juntar (D-245). Embaixo, quem trabalhou nos últimos 7 dias. A I
 | Cliente travado | Tirou processos demais da base | Liberar, se for alarme falso ([como](#cliente-travado-d-247)) |
 | Programa fora do ritmo | Passa do limite toda hora, ou repete a mesma chamada à toa | Avisar quem cuida dele: o motivo e o conserto estão em **Operação › Saúde** (D-299, D-300) |
 | Cliente sem receber o aviso | O mensageiro recusou o endereço ou o token | Ler o motivo e corrigir em **Integração** |
-| Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou aceitar com `DATALAKE_AVISOS_ACEITOS` |
+| Configuração arriscada | Algo no `.env` deixa o serviço exposto | Copiar a correção mostrada, ou **convivo com isso** |
 
 ## Onde está cada coisa
 
@@ -68,7 +68,7 @@ Crie o acesso com o tipo **Fiscal de qualidade** e ponha o texto que aparece par
 - **Uma pasta do seu computador**: em Agentes de IA, crie um acesso com “Enviar meus dados” e siga o texto que aparece. A IA mostra como ficaria, envia com o seu sim e desfaz se precisar. Passo a passo em [versoes.md](versoes.md).
 - **Capturar na sua máquina**, com o seu IP: na pasta ligada, `uv run .datalake/datalake.py capturar` busca o que falta e entrega.
 - **Relação de processos** em planilha, CSV ou texto: **Processos › Etiquetar, cadastrar relação**, ou `POST /v1/relacoes`. **Robô**: um POST por página ([api.md](api.md)).
-- **Manter atualizado**: em **Acompanhar**, recaptura de tempos em tempos um processo ou uma etiqueta inteira.
+- **Manter atualizado**: em **Acompanhar**, recaptura de tempos em tempos um processo ou uma etiqueta inteira. Sem regra, nada é recapturado nem cobrado ([como](duvidas.md#acompanhar)).
 - **Processo novo de um cliente**: em **Acompanhar › Vigiar** ([como](duvidas.md#vigiar)).
 - **PDF ou texto da petição**: pela ficha, ou `POST /v1/entidades/{numero}/arquivos`.
 

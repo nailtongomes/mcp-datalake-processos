@@ -171,11 +171,14 @@ def _atualidade(t: dict[str, Any]) -> dict[str, Any]:
     if total:
         pct = round(100 * em_dia / total, 1)
         situacao = _maior_melhor(pct, 80, 50)
-        texto = f"{_pct(pct)} das fichas com captura recente"
+        quantos = f"{total} processos acompanhados" if total > 1 else "1 processo acompanhado"
+        texto = f"{_pct(pct)} em dia, de {quantos}"
+    else:  # não falta volume: ninguém pediu para acompanhar nada (D-354)
+        texto = "nenhum processo em Manter atualizado"
     return _sinal(
         "atualidade",
-        "As fichas estão em dia?",
-        "80% das fichas com captura nos últimos 30 dias, ou 180 se o processo está arquivado",
+        "O que se acompanha está em dia?",
+        "80% dos processos de Manter atualizado vistos no prazo da regra de cada um",
         situacao,
         texto,
         em_dia_pct=pct,

@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import case, delete, func, literal, select, update
+from sqlalchemy import and_, case, delete, func, literal, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import pedidos
@@ -17,8 +17,22 @@ from .biblioteca import Biblioteca
 from .chaves import CNJ_FORMATADO, problema_cnj
 from .conhecimento import normalizar_etiqueta
 from .db import Database, inserir
-from .leitura import ARQUIVADA_DIAS, VELHA_DIAS, em_dia_desde, fora_da_descoberta
-from .schema import ARQUIVADO, AUDIENCIA, acompanhamentos, entidades, etiquetas, indexado
+from .leitura import (
+    ARQUIVADA_DIAS,
+    VELHA_DIAS,
+    captura_que_conta,
+    em_dia_desde,
+    fora_da_descoberta,
+)
+from .schema import (
+    ARQUIVADO,
+    AUDIENCIA,
+    acompanhamentos,
+    brutos,
+    entidades,
+    etiquetas,
+    indexado,
+)
 from .schema import pedidos as fila
 
 DIA = 86_400
@@ -26,6 +40,8 @@ DIA = 86_400
 MAX_POR_VEZ = 1_000
 PRIORIDADE = -1  # depois de tudo o que alguém pediu
 AUTOR = "acompanhamento"
+# O pedido nasce quando o prazo vence, e o robô ainda precisa passar: só depois disto é atraso.
+FOLGA_DIAS = 2
 
 
 def importancia(agora: float) -> list[Any]:
@@ -100,6 +116,44 @@ async def definir(
     )
     assert codigo is not None
     return int(codigo)
+
+
+async def em_dia(conn: AsyncConnection, agora: float) -> dict[str, int]:
+    """Dos processos com regra, quantos foram vistos no prazo dela (D-354). O que não tem regra é
+    trabalho entregue: não conta. Com duas regras, vale o prazo menor; o arquivado espera mais, como
+    em ``varrer``. O segredo de justiça fica de fora: pedir de novo não resolve."""
+    a, e, t, b = acompanhamentos.c, entidades.c, etiquetas.c, brutos.c
+    arquivado = func.coalesce(indexado(ARQUIVADO), 0) == 1
+    espera = case((and_(arquivado, a.dias < ARQUIVADA_DIAS), ARQUIVADA_DIAS), else_=a.dias)
+    diretos = select(a.entidade.label("entidade"), a.dias.label("dias")).where(
+        a.entidade.is_not(None)
+    )
+    pela_etiqueta = (
+        select(t.entidade, espera)
+        .select_from(acompanhamentos)
+        .join(etiquetas, t.etiqueta == a.etiqueta)
+        .outerjoin(entidades, e.entidade == t.entidade)
+    )
+    todos = union_all(diretos, pela_etiqueta).subquery()
+    prazos = (
+        select(todos.c.entidade, func.min(todos.c.dias).label("dias"))
+        .group_by(todos.c.entidade)
+        .subquery()
+    )
+    visto = (
+        select(func.max(b.visto_em))
+        .where(b.entidade == prazos.c.entidade, *captura_que_conta())
+        .scalar_subquery()
+    )
+    q = (
+        select(
+            func.count(), func.count().filter(visto >= agora - (prazos.c.dias + FOLGA_DIAS) * DIA)
+        )
+        .select_from(prazos.outerjoin(entidades, e.entidade == prazos.c.entidade))
+        .where(func.json_extract(e.resumo, "$.campos.segredo_justica").is_distinct_from(1))
+    )
+    total, no_prazo = (await conn.execute(q)).one()
+    return {"total": total, "em_dia": no_prazo}
 
 
 async def remover(conn: AsyncConnection, codigo: int) -> str | None:

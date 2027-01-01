@@ -6,6 +6,9 @@ data
 .mypy_cache
 .ruff_cache
 tests
-docs
+docs/*
+!docs/cliente.md
+!docs/duvidas.md
+!docs/curador.md
 .env
 amostras

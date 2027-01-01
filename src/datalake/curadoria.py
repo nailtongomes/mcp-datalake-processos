@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import (
+    aceitos,
     atendimento,
     coletores,
     conhecimento,
@@ -347,6 +348,7 @@ def _item(
         "argumentos": argumentos,
         "quem_decide": decide,
         "para": _para_quem(tipo, decide),
+        "aceitavel": tipo in aceitos.ACEITAVEIS,
     }
 
 
@@ -460,6 +462,12 @@ async def hoje(
     ``desenvolvimento``. Nomes de cliente dos tokens só aparecem para ele."""
     agora = time.time() if agora is None else agora
     itens: list[dict[str, Any]] = []
+    convive = await aceitos.ler(conn)
+    configuracao = [
+        a
+        for a in configuracao
+        if a.nivel == ERRO or f"{aceitos.CONFIGURACAO}{a.codigo}" not in convive
+    ]
 
     for m in retrato["melhorias"]:
         # Formato e script com problema têm o item deles, com a ferramenta de reparo.
@@ -1033,7 +1041,12 @@ async def hoje(
                 "Configuração arriscada: ajuste no .env e suba de novo",
                 len(configuracao),
                 [
-                    {"codigo": a.codigo, "aviso": a.mensagem, "correcao": a.correcao}
+                    {
+                        "codigo": a.codigo,
+                        "aviso": a.mensagem,
+                        "correcao": a.correcao,
+                        "aceitavel": a.nivel != ERRO,
+                    }
                     for a in configuracao
                 ],
                 None,  # quem corrige é o dono, no .env
@@ -1042,6 +1055,15 @@ async def hoje(
             )
         )
 
+    totais = {i["tipo"]: i["total"] for i in itens}
+    itens = [
+        i
+        for i in itens
+        if i["tipo"] not in convive
+        or not i["aceitavel"]
+        or aceitos.cresceu(i["total"], convive[i["tipo"]]["total"])
+    ]
+    de_volta = {i["tipo"] for i in itens}
     itens.sort(key=lambda i: i["prioridade"])
     return {
         "quando": agora,
@@ -1052,4 +1074,16 @@ async def hoje(
             itens, sum(retrato["pendencias"]["itens_por_motivo"].values())
         ),
         "itens": itens,
+        # O que saiu da fila por decisão do curador, com quantos há agora (D-356).
+        "aceitos": [
+            {
+                "tipo": tipo,
+                "titulo": aceitos.titulo(tipo),
+                "aceito": a["total"],
+                "agora": totais.get(tipo, 0),
+                "desde": a["desde"],
+            }
+            for tipo, a in convive.items()
+            if tipo not in de_volta
+        ],
     }

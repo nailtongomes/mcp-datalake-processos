@@ -3858,3 +3858,45 @@ Completa D-241 e D-350. Toda ferramenta ocupa a conversa de todo agente, use ou 
 - **O que não sai:** o que o cliente usa e a rotina de quem trabalha pelo MCP (a fila do dia, a próxima tarefa, os pedidos de vigilância, anotar problema). Sem uma delas, as outras perdem o começo ou o fim.
 - O serviço não tira nada sozinho: ferramenta rara, como a de consertar parser, pode ser a que faz falta no dia ruim.
 - **Rever quando:** a mesma ferramenta ficar fora por 90 dias sem ninguém pedir de volta. Aí ela sai do código.
+
+**D-352. Quem não sabe o nome da receita escreve o que quer fazer.**
+Completa D-62, D-97 e D-142. Pedir `receitas` com “webhook” ou “backup” devolvia “não encontrado” e mandava o agente a uma rota.
+
+- A busca é por palavras, nas receitas e nos guias do cliente, de dúvidas e do curador, sem serviço de fora nem índice no banco. O trecho mais perto vem inteiro, e os outros quatro pelo nome.
+- Cada um acha só o que é dele: o cliente, as receitas e o guia do cliente; a equipe, tudo. O guia do curador não aparece para cliente nem para robô.
+- `receitas` entra no perfil essencial, sem subir o teto do teste: é por ela que o cliente descobre como integrar.
+- Os guias vão na imagem por cópia no Dockerfile. Continuam escritos num lugar só, em `docs/`.
+- **Rever quando:** as perguntas dos agentes não acharem o trecho certo entre os cinco primeiros.
+
+**D-353. O agente que opera começa pelo dia a dia.**
+Completa D-167 e muda D-215, que mostrava ao agente tudo o que ele pode. Com várias permissões eram 43 ferramentas, perto de 10 mil tokens por conversa.
+
+- Sem dizer o perfil, quem tem a permissão de operar recebe a curadoria, como a IA da equipe, e mais o que o guia dele manda usar. O resto responde pelo nome e aparece em `/mcp?perfil=completo`, e o guia diz isso.
+- Quem só captura, lê, envia ou propõe continua vendo tudo o que pode: já é pouco. O fiscal também, porque a tarefa dele usa todas.
+- **Rever quando:** um agente que opera deixar de fazer uma tarefa por não ver a ferramenta.
+
+**D-354. Só se cobra frescor do que se acompanha.**
+Completa D-117 e muda D-113, D-291 e D-292 no que toca a **Hoje**. A base guarda serviço já entregue, e ele só é atualizado quando o cliente pede de novo.
+
+- O sinal “em dia” conta os processos com regra em **Manter atualizado**, por número ou etiqueta, cada um no prazo da regra dele. Com duas, vale o menor. Arquivado em etiqueta espera 180 dias.
+- Há dois dias de folga: o pedido nasce quando o prazo vence, e o robô ainda precisa passar. Segredo de justiça não conta.
+- Sem regra nenhuma, o sinal não opina. Não há etiqueta especial: qualquer uma serve, e a frequência fica na regra, para mudar num lugar só.
+- Sai de **Hoje** o botão que pedia as 500 fichas mais importantes da base inteira. `velhas=N` continua na API e no MCP, para quem quiser.
+- A ficha continua dizendo a idade dela (`em_dia`, `conferir`, `recapturar`): quem lê precisa saber.
+- **Rever quando:** alguém precisar de um prazo diferente para cada processo da mesma etiqueta.
+
+**D-355. Robô parado só é urgente quando há pedido esperando.**
+Muda o limite do alerta de robô parado. Num serviço por encomenda, robô sem pedido fica parado, e isso é normal.
+
+- Com pedido em aberto, continua grave: sai em **Hoje** e o monitor recebe 503. Sem nenhum, vira nota baixa em **Saúde**. O mesmo vale para a queda de volume.
+- A fila sem robô, o login vencido e a fonte fora do ar avisam como antes.
+- **Rever quando:** um robô que manda sem pedido, por agenda própria, parar e ninguém notar.
+
+**D-356. O curador diz com o que convive, na tela.**
+Completa D-111 e D-204. O aviso que se repete todo dia, e que o dono já decidiu não tratar, esconde o que importa.
+
+- **Convivo com isso** tira o item de **Hoje** e do pedido para a IA. Ele fica numa lista ali mesmo, com quantos há agora, e volta com um clique. Fica na auditoria.
+- Volta sozinho quando cresce metade a mais, e pelo menos cinco: aceitar 7 conflitos não é aceitar 70.
+- Só se aceita o que não atrasa ninguém nem perde dado. Cliente esperando, erro, servidor em risco, login vencido e ficha que perderia dados não têm o botão.
+- O alerta de configuração se aceita um a um. `DATALAKE_AVISOS_ACEITOS` continua valendo, e tira também do log.
+- **Rever quando:** um aviso aceito esconder um problema real.

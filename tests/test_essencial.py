@@ -36,6 +36,7 @@ ESSENCIAIS = {
     "o_que_mudou",
     "solicitar_captura",
     "listar_solicitacoes",
+    "receitas",
 }
 
 

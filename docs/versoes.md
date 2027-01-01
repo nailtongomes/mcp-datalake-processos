@@ -2,6 +2,29 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.70.0 • Só avisa do que importa, e a IA acha os guias
+
+Decisões: D-352 a D-356.
+
+- **Diga o que acompanhar.** O sinal “em dia” conta só os processos com regra em **Processos › Acompanhar › Manter atualizado**: uma etiqueta (ou um processo) e de quantos em quantos dias. O resto da base é serviço entregue: ninguém cobra.
+- **Convivo com isso.** Em **Hoje**, o aviso que não atrasa ninguém sai da fila com um clique, e também do pedido para a IA. Fica numa lista, e volta sozinho se crescer metade a mais. Vale também para cada alerta de configuração.
+- **Robô parado** só é urgente quando há pedido esperando. Sem pedido, fica anotado em **Saúde**, e o monitor não recebe 503.
+- **A IA acha os guias.** `receitas` aceita o que se quer fazer, em palavras (“webhook”, “restaurar o backup”), e procura também nos guias. O cliente acha só o que é dele. Na API: `GET /v1/receitas?q=`.
+- **Agente que opera** começa com a lista do dia a dia, e não com tudo o que pode. O resto responde pelo nome e aparece em `/mcp?perfil=completo`.
+- O botão que pedia as 500 fichas mais importantes da base inteira saiu de **Hoje**.
+
+### Atualização
+
+**Banco:** muda, até a 0047. Entra uma tabela vazia, a dos avisos aceitos; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.69.0 • O MCP só com o que você usa
 
 Decisões: D-351.
