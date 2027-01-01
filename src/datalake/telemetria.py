@@ -20,11 +20,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Integer, case, cast, func, or_, select
+from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from . import (
     __version__,
+    acompanhar,
     backup,
     contatos,
     crescimento,
@@ -37,9 +38,8 @@ from . import (
 )
 from .biblioteca import DEFEITO, Biblioteca
 from .config import Settings
-from .leitura import ARQUIVADA_DIAS, VELHA_DIAS, captura_que_conta, fora_da_descoberta
+from .pedidos import EM_ABERTO
 from .schema import (
-    ARQUIVADO,
     COM_CONFLITO,
     auditoria,
     brutos,
@@ -47,7 +47,6 @@ from .schema import (
     entidades,
     grupos,
     guardados,
-    indexado,
     limpos,
     sinais,
     so_os,
@@ -297,36 +296,12 @@ async def que_muda_devagar(conn: AsyncConnection, agora: float) -> dict[str, Any
     """O que lê tabelas inteiras e quase não muda de uma hora para outra: quem chama guarda por
     alguns minutos e passa para ``coletar``."""
     return {
-        "atualidade": await atualidade(conn, agora),
+        "atualidade": await acompanhar.em_dia(conn, agora),
         "pessoas": {**await pessoas.contagem(conn), **await contatos.contagem(conn)},
         "leituras": await crescimento.em_uso(conn),
         "tamanhos": await crescimento.historico(conn),
         "guardados": await conn.scalar(select(func.count()).select_from(guardados)) or 0,
     }
-
-
-async def atualidade(conn: AsyncConnection, agora: float) -> dict[str, int]:
-    """Quantas fichas foram vistas no tribunal dentro do prazo: 30 dias, ou 180 se o processo está
-    arquivado (D-113, D-291)."""
-    e, b = entidades.c, brutos.c
-    total = await conn.scalar(
-        select(func.count()).select_from(entidades).where(*fora_da_descoberta())
-    )
-    # Uma leitura só de ``brutos``, e a ficha só quando o prazo depende dela: em 100 mil processos,
-    # 420 ms, contra 690 com ``em_dia_desde``.
-    vistas = (
-        select(b.entidade, func.max(b.visto_em).label("em"))
-        .where(b.visto_em >= agora - ARQUIVADA_DIAS * DIA, *captura_que_conta())
-        .group_by(b.entidade)
-        .subquery()
-    )
-    guardado = select(indexado(ARQUIVADO)).where(e.entidade == vistas.c.entidade).scalar_subquery()
-    em_dia = await conn.scalar(
-        select(func.count())
-        .select_from(vistas)
-        .where(or_(vistas.c.em >= agora - VELHA_DIAS * DIA, guardado))
-    )
-    return {"total": total or 0, "em_dia": min(em_dia or 0, total or 0)}
 
 
 async def coletar(
@@ -919,6 +894,10 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
             )
 
     fim_de_semana = datetime.fromtimestamp(agora, UTC).weekday() >= 5
+    # Robô parado só atrasa alguém quando há pedido na fila. Sem nenhum, é robô sem serviço: fica
+    # anotado na Saúde, sem virar urgência nem acordar o monitor (D-355).
+    esperando = (t.get("pedidos") or {}).get("por_estado") or {}
+    ha_pedido = any(esperando.get(e) for e in EM_ABERTO)
     for m in t["motores"]:
         media = m["media_diaria_7d"]
         if media >= 5 and m["recebidos_24h"] == 0:
@@ -927,7 +906,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
             saida.append(
                 _m(
                     "robo_parado",
-                    "alta",
+                    "alta" if ha_pedido else "baixa",
                     f"O robô {m['motor']} não enviou nada nas últimas 24 h",
                     "Conferir se o robô está rodando, se o login/certificado expirou ou se o "
                     "tribunal está fora do ar.",
@@ -939,7 +918,7 @@ def melhorias(t: dict[str, Any], agora: float | None = None) -> list[dict[str, A
             saida.append(
                 _m(
                     "queda_de_volume",
-                    "media",
+                    "media" if ha_pedido else "baixa",
                     f"O robô {m['motor']} enviou bem menos que o normal",
                     "Ver erros do robô; pode ser bloqueio do tribunal ou captcha.",
                     {

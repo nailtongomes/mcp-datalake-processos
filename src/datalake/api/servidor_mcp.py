@@ -44,8 +44,7 @@ from . import comandos
 from .auth import Autenticador, Identidade, token_de
 from .declaracao import (
     ANTIGAS,
-    COMPLETO,
-    DE_AGENTE,
+    DO_AGENTE,
     FERRAMENTAS,
     FORA,
     ONDE_DEVOLVER,
@@ -62,7 +61,7 @@ from .declaracao import (
     scripts_locais,
 )
 from .entradas import Categoria
-from .instrucoes import fora_do_mcp, guia
+from .instrucoes import do_guia_do_agente, fora_do_mcp, guia
 from .mensagens import curtos, parecido
 from .oauth import origem
 from .respostas import BASE, TETO, com_link, em_partes, na_parte
@@ -825,11 +824,12 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             linhas.extend(["", f"> {p['aviso']}"])
         return "\n".join(linhas)
 
-    @declarar(servidor, "leitura", "ver_receita", "ver_receitas", perfis="consulta parsers")
+    @declarar(
+        servidor, "leitura", "ver_receita", "ver_receitas", perfis="essencial consulta parsers"
+    )
     async def receitas(ctx: Context, caso: str | None = None) -> str | CallToolResult:
-        """Como fazer cada tarefa comum pela API, com o pedido pronto: sem ``caso``, o índice;
-        com ``caso`` (o nome que vier no índice; para clientes, comece por "cliente"), a
-        receita."""
+        """Como fazer cada tarefa pela API, e o que dizem os guias. ``caso``: a receita, ou o que
+        se quer fazer, em palavras; sem ele, o índice."""
         if not caso:
             status, r = await api.chamar(ctx, "GET", "/v1/receitas", params={"formato": "json"})
             if status != 200:
@@ -839,7 +839,29 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
                 f"- {i['caso']}: {i['titulo']}" for i in itens
             )
         status, r = await api.chamar(ctx, "GET", f"/v1/receitas/{quote(caso.strip(), safe='')}")
-        return r.text if status == 200 else erro(r)
+        if status != 404:
+            return r.text if status == 200 else erro(r)
+        busca = {"q": caso.strip()[:200], "formato": "json"}
+        status, achadas = await api.chamar(ctx, "GET", "/v1/receitas", params=busca)
+        perto = achadas.json()["receitas"] if status == 200 else []
+        if not perto:
+            return falha(
+                f"Nada sobre {caso[:80]!r} nas receitas nem nos guias.",
+                "Tente outras palavras, ou receitas() sem caso para ver o índice.",
+            )
+        nome = perto[0]["caso"]
+        status, r = await api.chamar(ctx, "GET", f"/v1/receitas/{quote(nome, safe='')}")
+        if status != 200:
+            return erro(r)
+        outras = [f"- {i['caso']}: {i['titulo']}" for i in perto[1:]]
+        return "\n".join(
+            [
+                f"Não há receita com o nome {caso[:80]!r}. O trecho mais perto é {nome}:",
+                "",
+                r.text.rstrip(),
+                *(["", "Não era isso? Peça outro com caso=...:", *outras] if outras else []),
+            ]
+        )
 
     @declarar(servidor, "leitura", "ver_eventos", perfis="essencial consulta")
     async def o_que_mudou(
@@ -1586,7 +1608,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
         ``pecas``: dados (capa e andamentos, o padrão), peticao_inicial, copia_integral (PDF).
         Repetir não duplica, e o que está em dia volta pronto; ``atualizar`` força captura nova.
         Acima do limite diário, o pedido espera a aprovação do curador. ``etiqueta``: só se você
-        tiver mais de uma. Leva de minutos a horas: acompanhe com listar_solicitacoes."""
+        tiver mais de uma. Acompanhe com listar_solicitacoes."""
         if not pecas and not publicacao:  # dito por extenso, o pedido em revisão já aparece
             pecas = ["dados"]  # em obter_processos como capa e andamentos a caminho
         pedido = {"pecas": pecas or [], "etiqueta": etiqueta, "atualizar": atualizar}
@@ -1884,16 +1906,17 @@ class _Protegido:
                 await JSONResponse({"detail": aviso}, status_code=400)(scope, receive, send)
                 return
             cliente = ident.escopo is not None
-            # A lista de um agente já é curta: aparece tudo o que ele pode.
-            nome = nome or (COMPLETO if ident.agente else perfil_padrao(cliente, ident.papel))
+            permitido = ident.agente.permissoes if ident.agente else None
+            do_guia = do_guia_do_agente(permitido) if permitido and not nome else frozenset()
+            nome = nome or perfil_padrao(cliente, ident.papel, permitido)
+            alcanca = self.listar(ident)
             base = BASE.set(origem(Request(scope)))
             fora = FORA.set(self.fora() & FERRAMENTAS.keys())
-            de_agente = DE_AGENTE.set(ident.agente is not None)
-            antes = VISIVEIS.set(self.listar(ident) & do_perfil(nome))
+            do_agente = DO_AGENTE.set(alcanca if ident.agente else None)
+            antes = VISIVEIS.set(alcanca & (do_perfil(nome) | do_guia))
             contar = uso.NO_MCP.set(partial(self.contador.contar, ident, uso.MCP))
             avisos = _avisos.set(tuple(scope.get("datalake.avisos", ())))
             validade = ident.aviso_validade
-            permitido = ident.agente.permissoes if ident.agente else None
             texto = _guia.set(
                 guia(cliente, nome, permitido)
                 + ("" if cliente else fora_do_mcp(FORA.get()))
@@ -1903,7 +1926,7 @@ class _Protegido:
                 await self.app(scope, receive, send)
             finally:
                 BASE.reset(base)
-                DE_AGENTE.reset(de_agente)
+                DO_AGENTE.reset(do_agente)
                 FORA.reset(fora)
                 VISIVEIS.reset(antes)
                 _guia.reset(texto)

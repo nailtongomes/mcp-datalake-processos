@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
@@ -260,7 +260,8 @@ def declarar(
 VISIVEIS: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_visiveis", default=None)
 # O que o dono tirou do MCP desta instalação (D-351). Aqui não é só esconder: a chamada é recusada.
 FORA: ContextVar[frozenset[str]] = ContextVar("ferramentas_fora", default=frozenset())
-DE_AGENTE: ContextVar[bool] = ContextVar("conexao_de_agente", default=False)
+# Nesta conexão, de um agente da equipe: tudo o que o acesso dele alcança, apareça na lista ou não.
+DO_AGENTE: ContextVar[frozenset[str] | None] = ContextVar("ferramentas_do_agente", default=None)
 
 
 def onde_esta(nome: str) -> str:
@@ -268,14 +269,18 @@ def onde_esta(nome: str) -> str:
     vistas = VISIVEIS.get()
     if vistas is None or nome in vistas or nome not in FERRAMENTAS:
         return ""
-    if DE_AGENTE.get():
+    if (pode := DO_AGENTE.get()) is not None and nome not in pode:
         return " (fora do seu acesso: deixe para o curador)"
     perfis = FERRAMENTAS[nome].perfis
     return f" (aparece em /mcp?perfil={next((p for p in PERFIS if p in perfis), COMPLETO)})"
 
 
-def perfil_padrao(cliente: bool, papel: str) -> str:
-    """O que aparece para quem conecta em ``/mcp`` sem dizer o perfil (D-142, D-167)."""
+def perfil_padrao(cliente: bool, papel: str, agente: Iterable[str] | None = None) -> str:
+    """O que aparece para quem conecta em ``/mcp`` sem dizer o perfil (D-142, D-167). ``agente``: as
+    permissões dele. Quem opera começa pelo dia a dia, como a IA da equipe (D-353). A lista de quem
+    só captura, lê ou propõe já é curta, e a tarefa do fiscal usa todas: aparecem inteiras."""
+    if agente is not None:
+        return CURADORIA if "operar" in agente and "fiscalizar" not in agente else COMPLETO
     if cliente:
         return ESSENCIAL
     return CURADORIA if papel in ("ia", "curador") else COMPLETO
@@ -372,8 +377,9 @@ def em_markdown() -> str:
         "| --- | --- |",
         *(f"| `/mcp?perfil={nome}` | {texto} |" for nome, texto in PERFIS.items()),
         "",
-        "Sem perfil, o cliente recebe o essencial, e a IA da equipe e o curador, a curadoria. Uma",
-        "ferramenta que não aparece continua respondendo a quem tem permissão.",
+        "Sem perfil, o cliente recebe o essencial, e a IA da equipe, o agente que opera e o",
+        "curador, a curadoria. O agente que só captura, lê ou propõe vê tudo o que pode.",
+        "Ferramenta que não aparece continua respondendo a quem tem permissão.",
         "",
         "| Ferramenta | Faz | Perfis | O que é |",
         "| --- | --- | --- | --- |",

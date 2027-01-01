@@ -69,7 +69,7 @@ def test_configuracao_arriscada_aparece_em_hoje_com_a_correcao(cliente: Cliente)
         "sql_todo_leitor": "DATALAKE_CONSULTA_SQL=ia",
     }
     texto = _ferramenta(cliente, "ia", "o_que_fazer_hoje")
-    assert "DATALAKE_LIMITE_POR_MINUTO=1200" in texto and "DATALAKE_AVISOS_ACEITOS" in texto
+    assert "DATALAKE_LIMITE_POR_MINUTO=1200" in texto and "convivo com isso" in texto
     # Risco aceito sai da fila; a conferência completa continua mostrando.
     s.avisos_aceitos = [*s.avisos_aceitos, *correcoes]
     assert item() is None

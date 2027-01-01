@@ -2,7 +2,7 @@
 const CATEGORIA = {dado_errado: "dado errado", dado_faltando: "dado faltando", desatualizado: "desatualizado", erro: "erro", lento: "lento", sugestao: "sugestão", situacao_incomum: "situação incomum"};
 const CONTROLE = {ok: "como sempre", diferente: "mudou", nao_lida: "não foi lida", sem_captura: "sem captura", esperando: "esperando a primeira captura"};
 // O que cada ação da auditoria quer dizer, para quem acompanha. O resto aparece pelo nome.
-const FEITO = {capturas: "capturas entregues", descartar: "pendências descartadas", manter_pendencia: "pendências deixadas para consertar", tirar_arquivo: "arquivos tirados de fichas", retirar_processo: "processos retirados", tirar_ferramentas: "ferramentas tiradas do MCP", devolver_ferramentas: "ferramentas devolvidas ao MCP", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", desfazer_acao: "ações desfeitas", etiquetar: "etiquetas postas", desetiquetar: "etiquetas tiradas", etiquetar_filtro: "etiquetas postas em bloco", desetiquetar_filtro: "etiquetas tiradas em bloco", apagar_etiqueta: "etiquetas tiradas da base", eliminar_contatos: "contatos eliminados", apagar_contato: "contatos apagados", retirar_anotacao: "anotações retiradas", remover_modelo: "formatos removidos", remover_webhook: "webhooks removidos", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
+const FEITO = {capturas: "capturas entregues", descartar: "pendências descartadas", manter_pendencia: "pendências deixadas para consertar", tirar_arquivo: "arquivos tirados de fichas", retirar_processo: "processos retirados", aceitar_aviso: "avisos aceitos", voltar_aviso: "avisos de volta", tirar_ferramentas: "ferramentas tiradas do MCP", devolver_ferramentas: "ferramentas devolvidas ao MCP", solicitar_captura: "capturas pedidas", classificados: "leituras de IA", anotar: "anotações", propor_script: "scripts propostos", propor_regra: "regras propostas", salvar_coletor: "coletores salvos", salvar_roteiro: "roteiros salvos", consulta_sql: "consultas SQL", itens: "listas baixadas", fichas: "exportações", visao: "mudanças no que o cliente vê", criar_compartilhamento: "acessos criados", alterar_compartilhamento: "acessos mudados", travar_cliente: "clientes travados", liberar_trava: "travas liberadas", desligar_trava: "travas desligadas", ligar_trava: "travas religadas", revogar_compartilhamento: "acessos revogados", link_amostras: "links de amostras", resolver: "conflitos decididos", resolver_sinal: "problemas resolvidos", aprovar: "scripts aprovados", reverter_proposta: "scripts desfeitos", desfazer_envio: "remessas desfeitas", desfazer_acao: "ações desfeitas", etiquetar: "etiquetas postas", desetiquetar: "etiquetas tiradas", etiquetar_filtro: "etiquetas postas em bloco", desetiquetar_filtro: "etiquetas tiradas em bloco", apagar_etiqueta: "etiquetas tiradas da base", eliminar_contatos: "contatos eliminados", apagar_contato: "contatos apagados", retirar_anotacao: "anotações retiradas", remover_modelo: "formatos removidos", remover_webhook: "webhooks removidos", corrigir_ligacoes: "ligações corrigidas", relacao: "relações cadastradas", definir_controle: "processos de controle", conectar_aplicativo: "aplicativos ligados"};
 const feito = (acao) => FEITO[acao] || acao.replaceAll("_", " ");
 const QUEM = {curador: ["Curador", "token sem nome"], ia: ["IA da equipe", "token ia"], robo: ["Robôs", "token robo"]};
 const deQuem = (nome, token) => {
@@ -97,13 +97,14 @@ Object.assign(OPERACAO, {
       : i.tipo === "esteira" ? '<button class="mini" data-ir="agentes">ver o fiscal</button>'
       : i.tipo.startsWith("troca") ? `<button class="mini" data-troca="${i.exemplos[0].id}">${i.tipo === "trocas_desfeitas" ? "ver" : "ver e desfazer"}</button>`
       : `<button class="mini" data-ir="${ABA_DO_ITEM[i.tipo] || "saude"}" ${ABA_DO_ITEM[i.tipo] === "visoes" && !curador ? "disabled" : ""}>abrir</button>`;
-    const config = (e) => `<div style="margin-top:8px">${esc(e.aviso)}.<br>${/^DATALAKE_\w+=/.test(e.correcao) ? `<code>${esc(e.correcao)}</code>` : esc(e.correcao)} <span class="chip">${esc(e.codigo)}</span></div>`;
+    const convivo = (tipo, n) => curador ? ` <button class="mini" data-convivo="${esc(tipo)}" data-total="${n}" title="Sai da fila. Fica em Com o que você convive, e volta sozinho se crescer muito.">convivo com isso</button>` : "";
+    const config = (e) => `<div style="margin-top:8px">${esc(e.aviso)}.<br>${/^DATALAKE_\w+=/.test(e.correcao) ? `<code>${esc(e.correcao)}</code>` : esc(e.correcao)} <span class="chip">${esc(e.codigo)}</span>${e.aceitavel ? convivo(`configuracao.${e.codigo}`, 1) : ""}</div>`;
     const cartao = (i) => {
       const exemplos = [...new Set(i.exemplos.map(i.tipo.startsWith("formatos") ? pendencia : exemplo))], mostra = exemplos.slice(0, 3);
       return `<div class="grupo"><div><b>${esc(i.titulo)}</b> <span class="chip">${i.total}</span>${i.prioridade === 1 ? '<span class="chip urgente">urgente</span>' : ""}${i.quem_decide === "curador" && !curador ? '<span class="chip">só curador decide</span>' : ""}</div>
-        ${i.tipo === "configuracao" ? `${i.exemplos.map(config).join("")}<div class="alt">Aceita o risco? Ponha o código em <code>DATALAKE_AVISOS_ACEITOS</code>, no mesmo <code>.env</code>, e ele sai daqui.</div>`
+        ${i.tipo === "configuracao" ? `${i.exemplos.map(config).join("")}`
           : i.tipo === "esteira" ? `${naEsteira(i.exemplos)}<div class="alt acoes">${acao(i)}</div>`
-          : `<div class="alt acoes">${mostra.join(" ")}${i.total > mostra.length && mostra.length > 1 ? ' <span class="apagado">e outros</span>' : ""}${acao(i)}</div>`}</div>`;
+          : `<div class="alt acoes">${mostra.join(" ")}${i.total > mostra.length && mostra.length > 1 ? ' <span class="apagado">e outros</span>' : ""}${acao(i)}${i.aceitavel ? convivo(i.tipo, i.total) : ""}</div>`}</div>`;
     };
     const raia = (titulo, dica, itens, topo = "", vazio = "Nada por aqui.") => `<section class="raia" style="padding:0"><h3>${titulo} <span class="cont">${itens.length}</span></h3><p class="apagado">${dica}</p>${topo}${itens.map(cartao).join("") || `<p class="apagado">${vazio}</p>`}</section>`;
     const v = h.atualizacao, dev = h.desenvolvimento, hora = new Date().getHours(), total = h.movimento.reduce((t, n) => t + n, 0), pico = Math.max(1, ...h.movimento);
@@ -112,12 +113,14 @@ Object.assign(OPERACAO, {
         <div class="alt">${v.em_espera || v.sem_captura || v.parada ? '<button class="mini" data-releituras="1">ver o que espera</button> ' : ""}<button class="mini so-curador" data-visto="1">entendi</button></div></div>` : ""}
       <div class="estado"><h2>${meus.length ? `${meus.length} ${meus.length === 1 ? "assunto espera" : "assuntos esperam"} você` : "Nada espera você"}</h2><p>${esc(h.eficiencia.frase)}</p>
         <button class="mini" data-atualizar="1">atualizar</button> <button class="mini" data-ir="como">como fazer</button></div>
-      <ul class="sinais" aria-label="Seis sinais do serviço">${h.eficiencia.sinais.map((s) => `<li title="Meta: ${esc(s.meta)}"><b>${bola(s.situacao)}${esc(s.pergunta)}</b><span>${esc(s.texto)}</span>${s.codigo === "atualidade" && s.situacao !== "verde" && s.situacao !== "sem_dados" ? '<button class="mini" data-velhas="1">pedir as mais importantes</button>' : ""}</li>`).join("")}</ul>
+      <ul class="sinais" aria-label="Seis sinais do serviço">${h.eficiencia.sinais.map((s) => `<li title="Meta: ${esc(s.meta)}"><b>${bola(s.situacao)}${esc(s.pergunta)}</b><span>${esc(s.texto)}</span>${s.codigo === "atualidade" && s.situacao !== "verde" && s.situacao !== "sem_dados" ? '<button class="mini" data-ir="manter">ver o que se acompanha</button>' : ""}</li>`).join("")}</ul>
       <div class="raias">
         ${raia("Você decide", "Só uma pessoa resolve: aprovar, dar acesso, escolher.", meus, "", "Nada esperando a sua decisão.")}
         ${raia("Peça à sua IA", "A IA do dia a dia faz, com as ferramentas do acesso dela.", daIa, daIa.length ? '<p><button class="primario" data-pedido="ia">Copiar pedido para a IA</button></p>' : "", "Nada para ela agora.")}
         ${raia("IA de desenvolvimento", "Só melhora mudando código: parser, coletor ou o serviço.", doDev, `<p class="chamar ${dev.chamar}"><b>${CHAMAR[dev.chamar]}</b>${esc(dev.motivo)}</p>${doDev.length && curador ? '<p><button data-pedido="dev">Preparar pedido</button> <span class="apagado">cria um link de 24 horas com amostras reais</span></p>' : ""}`, "")}
       </div>
+      ${h.aceitos.length ? `<details class="cartao"><summary>Com o que você convive <span class="chip">${h.aceitos.length}</span></summary><p class="apagado">Não entram na fila nem no pedido para a IA. Voltam sozinhos se crescerem metade a mais.</p>
+        ${h.aceitos.map((a) => `<div class="alt acoes">${esc(a.titulo)}${a.tipo.startsWith("configuracao.") ? "" : ` <span class="chip">${fmt(a.agora)}</span>`} <span class="apagado">aceito em ${data(a.desde)}</span>${curador ? ` <button class="mini" data-voltar="${esc(a.tipo)}">voltar a avisar</button>` : ""}</div>`).join("")}</details>` : ""}
       <div class="duas"><div class="cartao" id="quemFez" hidden></div>
         <div class="cartao"><h3>Capturas por hora</h3><p class="apagado">${fmt(total)} nas últimas 24 horas${total ? `, até ${fmt(pico)} em uma hora` : ""}.</p>
           <div class="barras" role="img" aria-label="${total} capturas em 24 horas, no máximo ${pico} em uma hora">${h.movimento.map((n, k) => `<i style="height:${n ? Math.max(3, 100 * n / pico) : 0}%" title="${(hora + k + 1) % 24}h: ${n}"></i>`).join("")}</div>
@@ -148,17 +151,13 @@ Object.assign(OPERACAO, {
         if (b.dataset.processo) await abrir(b.dataset.processo);
         if (b.dataset.reabrir) { await enviar("/v1/tarefas:devolver", {reabrir: JSON.parse(b.dataset.reabrir)}); return await OPERACAO.hoje(); }
         if (b.dataset.visto) { await enviar("/v1/curadoria/hoje:visto", {}); return await OPERACAO.hoje(); }
+        if (b.dataset.convivo) { await enviar("/v1/curadoria/aceitos", {tipo: b.dataset.convivo, acao: "aceitar", total: +b.dataset.total}, "PUT"); return await OPERACAO.hoje(); }
+        if (b.dataset.voltar) { await enviar("/v1/curadoria/aceitos", {tipo: b.dataset.voltar, acao: "voltar"}, "PUT"); return await OPERACAO.hoje(); }
         if (b.dataset.troca) await verProposta(+b.dataset.troca);
         if (b.dataset.regra) return trocar("regras", b.dataset.regra);
         if (b.dataset.conflitos) await conflitosEmLote();
         if (b.dataset.releituras) await fichasEmEspera();
         if (b.dataset.correcoes) await correcoesEmLote();
-        if (b.dataset.velhas) {
-          const s = await enviar("/v1/pedidos:lote", {velhas: 500, simular: true});
-          if (!s.criados) return alert("Nada a pedir: as que estão velhas já têm pedido em aberto ou foram tentadas há pouco.");
-          if (confirm(`Criar ${fmt(s.criados)} pedido(s), a capa e os andamentos de até 500 processos?\nPrimeiro os que têm audiência marcada e os que andaram há pouco; os arquivados, por último.${s.restam ? `\nFicam ${fmt(s.restam)} para a próxima vez.` : ""}`)) { await enviar("/v1/pedidos:lote", {velhas: 500}); await OPERACAO.hoje(); }
-          return;
-        }
         if (b.dataset.parciais) {
           const pedido = {parciais: true, pecas: ["dados"]};
           const s = await enviar("/v1/pedidos:lote", {...pedido, simular: true});

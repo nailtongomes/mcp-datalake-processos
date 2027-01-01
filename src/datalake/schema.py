@@ -763,6 +763,16 @@ fora_do_mcp = Table(
     Column("por", String(100), nullable=False),
 )
 
+# Aviso de Hoje com que o curador aceita conviver (D-356).
+aceitos = Table(
+    "aceitos",
+    metadata,
+    Column("tipo", String(100), primary_key=True),  # conflitos, ou configuracao.<código>
+    Column("total", Integer, nullable=False),  # quantos havia ao aceitar
+    Column("desde", Float, nullable=False),
+    Column("por", String(100), nullable=False),
+)
+
 # Cliente travado por extração em lote, ou com a trava desligada (D-247).
 travas = Table(
     "travas",

@@ -16,6 +16,7 @@ from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import (
+    aceitos,
     aprendizado,
     atualizacao,
     carteira,
@@ -39,9 +40,9 @@ from ..schema import auditoria
 from ..servicos import Servicos
 from ..simples import ficha_simples
 from ..sintese import sintese
-from ..verificacao import a_avisar
+from ..verificacao import ERRO, a_avisar
 from .auth import Identidade, exigir
-from .entradas import Continuar, Remessa
+from .entradas import AceiteIn, Continuar, Remessa
 from .rotas.apoio import conferir_abertura, conferir_entrega, conferir_etiquetas, usar_envio
 from .rotas.filtros import EM_NOME_DE
 
@@ -566,6 +567,32 @@ def registrar(
         async with db.escrita() as conn:
             await atualizacao.marcar_visto(conn, ident.quem)
         return {"visto": True}
+
+    @app.put("/v1/curadoria/aceitos", tags=["organização"])
+    async def conviver(corpo: AceiteIn, ident: Identidade = curador) -> dict[str, Any]:
+        """“Convivo com isso”: tira da fila do dia um aviso que não atrasa ninguém, ou o põe de
+        volta (D-356). Ele volta sozinho se crescer metade a mais, e pelo menos cinco, sobre o
+        ``total`` aceito."""
+        codigo = corpo.tipo.removeprefix(aceitos.CONFIGURACAO)
+        if corpo.acao == "aceitar" and corpo.tipo not in aceitos.ACEITAVEIS:
+            avisos = a_avisar(servicos.settings, app.state.medidor.endereco_errado)
+            alertas = {a.codigo for a in avisos if a.nivel != ERRO}
+            if codigo == corpo.tipo or codigo not in alertas:
+                raise HTTPException(
+                    422,
+                    f"{corpo.tipo!r} não se aceita: pede ação. Dá para aceitar: "
+                    + ", ".join(
+                        [
+                            *aceitos.ACEITAVEIS,
+                            *(aceitos.CONFIGURACAO + c for c in sorted(alertas)),
+                        ]
+                    ),
+                )
+        async with db.escrita() as conn:
+            mudou = await aceitos.decidir(
+                conn, corpo.tipo, corpo.acao, corpo.total, ident.quem, ident.rotulo
+            )
+        return {"mudou": mudou}
 
 
 def resumo_eficiencia(retrato: dict[str, Any]) -> str:

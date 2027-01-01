@@ -137,7 +137,11 @@ cliente** mostra o que ele enxerga.
 **Como respondo perguntas sobre uma lista de processos?** Com um **trabalho**: a lista e as perguntas ficam guardadas, e a próxima planilha aproveita o que
 já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 
-**Há muita ficha velha. Peço tudo?** Não: em **Hoje**, **pedir as mais importantes** leva 500 por vez, primeiro as que têm audiência e as que andaram há pouco.
+<a id="acompanhar"></a>**Como digo quais processos acompanhar, e de quanto em quanto tempo?** Com uma etiqueta e uma regra. Ponha nos processos uma etiqueta como `projeto_semanal` e, em
+**Processos › Acompanhar › Manter atualizado**, diga a etiqueta e os dias (7 para toda semana). Uma etiqueta por ritmo: pôr a etiqueta num processo começa a acompanhar, e tirar para. Serve também para
+um processo só, pela ficha. Acabou o serviço? Apague a regra: a ficha fica como está.
+
+**Há muita ficha velha. Peço tudo?** Não. Serviço entregue não precisa de atualização, e **Hoje** só cobra o que tem regra em **Manter atualizado**. Se o cliente voltar a pedir, capture só os dele, pela etiqueta.
 
 **Um software disse que a leitura está errada. O que faço?** Em **Hoje**, clique em **ver e decidir** e leia o texto. Aceitar corrige só aquela publicação e vira exemplo de
 treino. Recusar não muda nada. A aceita se desfaz na ficha.

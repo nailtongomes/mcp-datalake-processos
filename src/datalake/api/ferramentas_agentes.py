@@ -676,14 +676,16 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         linhas = [f"{BOLAS[d['eficiencia']['situacao']]} {d['eficiencia']['frase']}", ""]
         if d["atualizacao"]:
             linhas = [d["atualizacao"]["texto"], *linhas]
+        if d["aceitos"]:
+            nomes = "; ".join(f"{a['titulo']} ({a['agora']})" for a in d["aceitos"])
+            linhas += [f"O curador aceita conviver, não trate nem cobre: {nomes}.", ""]
         if d["tudo_em_dia"]:
             return "\n".join([*linhas, "Nada esperando decisão."])
         for n, i in enumerate(d["itens"], 1):
             if i["tipo"] == "configuracao":
                 linhas.append(f"{n}. {i['titulo']} (só o dono do servidor)")
                 linhas += [f"   - {e['aviso']}. {e['correcao']}" for e in i["exemplos"]]
-                linhas.append("   Risco aceito sai daqui com DATALAKE_AVISOS_ACEITOS=<código>: ")
-                linhas[-1] += ", ".join(e["codigo"] for e in i["exemplos"])
+                linhas.append("   Risco aceito: o curador clica em “convivo com isso”, em Hoje.")
                 continue
             argumentos = ", ".join(
                 f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in i["argumentos"].items()

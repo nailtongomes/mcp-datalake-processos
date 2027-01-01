@@ -185,6 +185,7 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
     for tabela in (
         "cotas",
         "fora_do_mcp",
+        "aceitos",
         "conferencias",
         "cadernos",
         "sais",

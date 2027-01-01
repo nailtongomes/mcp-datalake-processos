@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import insert, update
 
-from datalake import acompanhar, telemetria
+from datalake import acompanhar
 from datalake.leitura import arquivado
 from datalake.schema import entidades, etiquetas
 
@@ -34,7 +34,7 @@ def _ficha(c: Cliente, numero: str, ha: int, *andamentos: tuple[str, str], **ext
 def _atualidade(c: Cliente) -> dict[str, int]:
     async def contar() -> dict[str, int]:
         async with c.servicos.db.leitura() as conn:
-            return await telemetria.atualidade(conn, time.time())
+            return await acompanhar.em_dia(conn, time.time())
 
     r: dict[str, int] = c.http.portal.call(contar)  # type: ignore[union-attr]
     return r
@@ -63,6 +63,14 @@ def test_arquivado_em_definitivo_vale_por_180_dias(
     assert na_lista.get("confianca", ficha)["situacao"] == situacao
     r = cliente.post("/v1/entidades:frescor", json={"entidades": [n]}).json()
     assert r["itens"][0]["estado"] == ("fresca" if em_dia else "velha")
+    # A telemetria só cobra o que alguém mandou acompanhar (D-354), e pelo mesmo prazo.
+    assert _atualidade(cliente) == {"total": 0, "em_dia": 0}
+    marcar = {"entidades": [n], "etiquetas": ["projeto_mensal"]}
+    cliente.post("/v1/etiquetas", json=marcar).raise_for_status()
+    regra = {"etiqueta": "projeto_mensal", "dias": 30, "pecas": ["dados"]}
+    cliente.http.put(
+        "/v1/acompanhamentos", headers=cabecalho("curador"), json=regra
+    ).raise_for_status()
     assert _atualidade(cliente) == {"total": 1, "em_dia": int(em_dia)}
     # Quem diz o prazo recebe o prazo que disse.
     r = cliente.post("/v1/entidades:frescor", json={"entidades": [n], "dias": 30}).json()

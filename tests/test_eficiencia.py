@@ -9,7 +9,7 @@ import pytest
 from datalake import eficiencia
 from datalake.telemetria import Medidor
 
-from .conftest import Cliente
+from .conftest import Cliente, cabecalho
 from .test_esteira import CNJ
 from .test_mcp import _base, _ferramenta
 
@@ -111,12 +111,16 @@ def test_medidor_ignora_o_que_demora_por_natureza() -> None:
 
 def test_rota_publica_e_mcp_resumido(cliente: Cliente) -> None:
     _base(cliente)
+    regra = {"etiqueta": "cliente_a", "dias": 30, "pecas": ["dados"]}
+    cliente.http.put(
+        "/v1/acompanhamentos", headers=cabecalho("curador"), json=regra
+    ).raise_for_status()
     r = cliente.http.get("/v1/eficiencia")
     assert r.status_code == 200
     corpo = r.json()
     assert len(corpo["sinais"]) == 6 and corpo["frase"] and corpo["quando"]
     atualidade = next(s for s in corpo["sinais"] if s["codigo"] == "atualidade")
-    assert atualidade["numeros"] == {"em_dia_pct": 100.0, "fichas": 2}
+    assert atualidade["numeros"] == {"em_dia_pct": 100.0, "fichas": 1}  # só a etiqueta com regra
     assert CNJ not in r.text and "cliente_a" not in r.text  # só agregados (D-41)
     md = cliente.http.get("/v1/telemetria.md").text
     assert "## Eficiência" in md and "A API responde rápido?" in md

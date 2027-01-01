@@ -250,7 +250,8 @@ def test_melhorias_robo_parado_queda_e_sem_novidade() -> None:
             _motor("caindo", 5, 100),
             _motor("repetitivo", 100, 100, processados=100, sem_mudanca=95),
             _motor("ok", 100, 100),
-        ]
+        ],
+        pedidos={"por_estado": {"aberto": 1}},  # sem pedido esperando, não é urgente (D-355)
     )
     lista = telemetria.melhorias(t, quarta)
     assert [(m["codigo"], m["evidencia"]["motor"]) for m in lista] == [
