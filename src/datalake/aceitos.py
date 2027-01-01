@@ -28,6 +28,7 @@ ACEITAVEIS = {
     "regra_da_ia": "Leituras que a IA repete e poderiam virar regra",
     "scripts_fora_do_repositorio": "Parsers que só existem na produção",
     "scripts_locais_superados": "Scripts locais que a imagem já superou",
+    "vigias_sem_acesso": "Vigias de clientes que ficaram sem acesso",
     "clientes_fora_do_ritmo": "Programas que passam do limite ou repetem a chamada",
 }
 

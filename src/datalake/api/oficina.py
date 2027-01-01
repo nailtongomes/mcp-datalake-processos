@@ -331,8 +331,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         ident: Identidade = leitura,
     ) -> dict[str, Any]:
         """O que falta capturar, com o comando pronto para rodar na sua máquina: ``grupos`` são
-        os pedidos em aberto por coletor; ``buscas``, as vigias que venceram (D-136), e
-        ``buscas_a_mao``, as que se fazem num site. O coletor parado, ou sem cota hoje, vem com o
+        os pedidos em aberto por coletor; ``buscas``, as vigias que venceram, uma por alvo (D-358),
+        e ``buscas_a_mao``, as que se fazem num site. O coletor parado, ou sem cota hoje, vem com o
         motivo em ``parada`` ou ``cota`` (D-348)."""
         async with db.leitura() as conn:
             saida = await pedidos.a_capturar(
@@ -345,7 +345,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
             )
             if sistema or peca:  # quem filtra quer só os pedidos
                 return saida | {"buscas": [], "buscas_a_mao": [], "buscas_sem_coletor": []}
-            return saida | await vigias.a_buscar(conn)
+            return saida | await vigias.a_buscar(conn, fixos=servicos.webhooks.fixos())
 
     # --- Roteiros -------------------------------------------------------------------------
 

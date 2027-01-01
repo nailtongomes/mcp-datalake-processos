@@ -35,7 +35,7 @@ Cada pergunta tem:
 | `nome` | Vira a coluna: `houve_acordo` |
 | `texto` | A pergunta, ou o prompt inteiro |
 | `tipo` | `texto`, `sim_nao`, `numero`, `data` ou `opcao` (com `opcoes`) |
-| `le` | O que precisa ser lido: `ficha`, `andamentos`, `inicial`, `documentos` |
+| `le` | O que precisa ser lido: `ficha`, `andamentos` (com as publicações), `publicacoes`, `inicial`, `documentos`. Se todas leem só `publicacoes`, só elas são capturadas |
 | `usa` | Perguntas anteriores cuja resposta entra nesta. É a sequência de prompts |
 | `na_ficha` | `true`: a resposta também vira anotação na ficha, e todo cliente que vê o processo a vê |
 

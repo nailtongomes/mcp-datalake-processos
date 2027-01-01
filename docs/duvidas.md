@@ -120,7 +120,11 @@ não apaga nem bloqueia.
 
 <a id="vigiar"></a>**Um cliente quer saber de processo novo. Como faço?** Em **Processos › Acompanhar › Vigiar**, diga quem procurar, a etiqueta dele e o que ele recebe: só o que chegou, também os
 andamentos, ou também a petição inicial. Marque onde pesquisar. Se é um site sem coletor, como o de certidões, escreva o nome dele: a busca entra na lista do dia, e você
-diz o que achou em **contar busca**. Não achou nada? Registre em branco. O que veio aparece em **O que chegou**.
+diz o que achou em **contar busca**. Não achou nada? Registre em branco. O que veio aparece em **O que chegou**. É CNPJ? Diga também a razão social: o diário só se pesquisa por nome.
+
+<a id="fim-da-vigia"></a>**O cliente saiu. A vigia dele continua?** Não. Ela para quando ele perde o último acesso, revogado ou vencido, e volta de onde parou se ele ganhar
+outro. Para um contrato com prazo, ponha o último dia em **até**: **Hoje** avisa uma semana antes. Outro cliente vigia o mesmo alvo? A dele continua: a busca é uma
+só, e o resultado vai para quem ainda está ativo. Parou uma que não devia? Clique em **retomar**.
 
 **Posso deixar isso com uma IA?** Sim. Dê a ela um acesso com **Atender pedidos** e peça, uma vez por dia: “veja o que falta buscar, faça, registre e me diga o que chegou”.
 

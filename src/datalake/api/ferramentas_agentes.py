@@ -135,14 +135,20 @@ ENTREGA = {
 
 def _vigia(v: dict[str, Any]) -> str:
     """Uma vigia: quem, de quanto em quanto tempo e o que a última busca trouxe."""
-    texto = f"Vigia {v['id']}: {v['busca']} {v['valor']}, etiqueta {v['etiqueta']}, "
+    quem = f"{v['valor']} ({v['empresa']})" if v["empresa"] else v["valor"]
+    texto = f"Vigia {v['id']}: {v['busca']} {quem}, etiqueta {v['etiqueta']}, "
     texto += f"a cada {v['dias']} dia(s), entrega {ENTREGA[v['entrega']]}"
+    if v["ate"]:
+        texto += f", até {v['ate']}"
     if v.get("cliente"):
         texto += f", do cliente {v['cliente']}"
     if v["estado"] != "ativa":
-        situacao = {"em_analise": "ESPERA APROVAÇÃO", "pausada": "PAUSADA"}.get(
-            v["estado"], "RECUSADA"
-        )
+        situacao = {
+            "em_analise": "ESPERA APROVAÇÃO",
+            "pausada": "PAUSADA",
+            "encerrada": "TERMINOU",
+            "sem_acesso": "PAROU, o cliente ficou sem acesso",
+        }.get(v["estado"], "RECUSADA")
         return f"{texto}; {situacao}" + (f": {v['motivo']}" if v["motivo"] else "")
     for nome, b in v.get("buscas", {}).items():
         if b.get("em"):
@@ -451,6 +457,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         etiqueta: str | None = None,
         entrega: Literal["chegada", "andamentos", "inicial"] | None = None,
         onde: list[str] | None = None,
+        empresa: str | None = None,
+        ate: str | None = None,
         pausar: int | None = None,
         voltar: int | None = None,
         parar: int | None = None,
@@ -459,9 +467,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         achado entra na carteira (veja em o_que_mudou). Sem argumentos: as vigias e em que pé
         estão. ``entrega``: só o número (chegada, o padrão), com andamentos, ou também a inicial.
         ``onde``: coletores ou sites que se consultam à mão (certidao_tjrn); vazio: todo coletor
-        que sabe. ``desde``: AAAA-MM-DD. ``pausar``, ``voltar`` e ``parar`` = o id da vigia. Nome
-        traz homônimos: prefira OAB ou documento. O que passar do limite do cliente espera o
-        curador. ``etiqueta``: a equipe sempre informa; o cliente, só se tiver mais de uma."""
+        que sabe. ``empresa``: a razão social, com o CNPJ, para achar onde só se busca por nome.
+        ``desde`` e ``ate`` (último dia): AAAA-MM-DD. ``pausar``, ``voltar`` e ``parar`` = o id da
+        vigia. Nome traz homônimos: prefira OAB ou documento. O que passar do limite do cliente
+        espera o curador. ``etiqueta``: a equipe sempre informa; o cliente, só se tiver mais de
+        uma."""
         if (codigo := pausar or voltar) is not None:
             mudar = {"pausar": pausar is not None}
             _, r = await api.chamar(ctx, "PATCH", f"/v1/vigias/{codigo}", json=mudar)
@@ -485,8 +495,9 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 if "manter_atualizado" in (VISIVEIS.get() or ())
                 else "Processo da carteira já é acompanhado: veja em o_que_mudou.",
             )
+        extras = (("entrega", entrega), ("fontes", onde), ("empresa", empresa), ("ate", ate))
         corpo: dict[str, Any] = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
-        corpo |= {k: v for k, v in (("entrega", entrega), ("fontes", onde)) if v is not None}
+        corpo |= {k: v for k, v in extras if v is not None}
         _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
         if r.status_code != 200:
             return erro(r)

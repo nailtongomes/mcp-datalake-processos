@@ -195,7 +195,7 @@ def desfazer_ate_0027(conn: sqlite3.Connection) -> None:
         "tamanhos",
     ):
         conn.execute(f"DROP TABLE {tabela}")
-    for coluna in ("papel", "entrega", "fontes"):  # 0044, 0045
+    for coluna in ("papel", "entrega", "fontes", "ate", "empresa", "mantida"):  # 0044, 0045, 0048
         conn.execute(f"ALTER TABLE vigias DROP COLUMN {coluna}")
     conn.execute("DROP INDEX ix_limpos_bruto")
     conn.execute("ALTER TABLE brutos DROP COLUMN visto_em")  # 0037

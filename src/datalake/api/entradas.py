@@ -390,11 +390,12 @@ class PerguntaIn(BaseModel):
     opcoes: list[Annotated[str, Field(max_length=200)]] = Field(
         default_factory=list, max_length=50, description="só no tipo opcao"
     )
-    le: list[Literal["ficha", "andamentos", "inicial", "documentos"]] = Field(
+    le: list[Literal["ficha", "andamentos", "publicacoes", "inicial", "documentos"]] = Field(
         default=["ficha"],
         min_length=1,
-        max_length=4,
-        description="andamentos: todos, com as publicações; documentos: o texto de todos os PDFs",
+        max_length=5,
+        description="andamentos: todos, com as publicações; publicacoes: só elas, e a captura pede "
+        "só elas; documentos: o texto de todos os PDFs",
     )
     usa: list[Annotated[str, Field(pattern=trabalhos.NOME)]] = Field(
         default_factory=list, max_length=20, description="perguntas cuja resposta entra nesta"

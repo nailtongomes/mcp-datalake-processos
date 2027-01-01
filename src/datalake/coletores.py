@@ -57,7 +57,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         "comando": "uv run datajud.py {numeros}",
     },
     "djen": {
-        "versao": 5,
+        "versao": 6,
         "descricao": "API pública do DJEN (CNJ): publicações por processo, OAB, advogado ou "
         "parte. Só responde a acesso a partir do Brasil.",
         "fonte": "djen",

@@ -15,7 +15,7 @@ const buscaFeita = (v, onde) => {
   return `<div><b>${esc(onde)}</b>${v.a_mao.includes(onde) ? " (à mão)" : ""} ${v.vencidas.includes(onde) ? '<span class="chip">por fazer</span>' : ""}<div class="apagado">${b.em ? `${data(b.em)}: ${b.achados} achado(s), ${b.novos} novo(s)` : "ainda não"}${falhou}</div></div>`;
 };
 const ondeDaVigia = (v) => [...new Set([...v.coletores, ...v.a_mao])];
-const situacaoDaVigia = (v) => ({em_analise: "espera aprovação", recusada: "recusada", pausada: "pausada"})[v.estado];
+const situacaoDaVigia = (v) => ({em_analise: "espera aprovação", recusada: "recusada", pausada: "pausada", encerrada: "terminou", sem_acesso: "cliente sem acesso"})[v.estado];
 
 function tabelaDeVigias(itens, cliente, curador) {
   if (!itens.length) return '<p class="apagado">Ninguém vigiado ainda.</p>';
@@ -28,12 +28,12 @@ function tabelaDeVigias(itens, cliente, curador) {
       v.cliente && curador && ["em_analise", "recusada"].includes(v.estado) ? `<button class="mini primario" data-aprovar="${v.id}">aprovar</button>` : "",
       v.cliente && curador && v.estado === "em_analise" ? `<button class="mini" data-recusar="${v.id}">recusar</button>` : "",
       !cliente && v.estado === "ativa" ? `<button class="mini" data-contar="${v.id}">contar busca</button> <button class="mini" data-pausar="${v.id}">pausar</button>` : "",
-      !cliente && v.estado === "pausada" ? `<button class="mini primario" data-voltar="${v.id}">retomar</button>` : "",
+      !cliente && ["pausada", "encerrada", "sem_acesso"].includes(v.estado) ? `<button class="mini primario" data-voltar="${v.id}">retomar</button>` : "",
       cliente ? "" : `<button class="mini" data-mudar="${v.id}">mudar</button>`,
       v.estado === "recusada" && cliente ? "" : `<button class="mini" data-parar="${v.id}">parar</button>`,
     ].filter(Boolean).join(" ");
-    return `<tr><td>${esc(v.valor)}<div class="apagado">${esc(v.busca)}, a cada ${v.dias} dia(s)</div></td>${rotulo ? `<td>${esc(v.etiqueta)}${v.cliente ? `<div class="apagado">cliente ${esc(v.cliente)}</div>` : ""}</td>` : ""}
-      <td>${ENTREGA[v.entrega]}</td><td>${dito ? `<span class="chip conflito">${dito}</span> ${esc(v.motivo || "")}<br>` : ""}${feitas}${semBusca ? `<b>${cliente ? "sem busca automática ainda: pode demorar" : "nenhum coletor sabe buscar isto: diga um lugar em mudar"}</b>` : ""}</td><td>${botoes}</td></tr>`;
+    return `<tr><td>${esc(v.valor)}${v.empresa ? `<div>${esc(v.empresa)}</div>` : ""}<div class="apagado">${esc(v.busca)}, a cada ${v.dias} dia(s)${v.ate ? `, até ${v.ate.split("-").reverse().join("/")}` : ""}</div></td>${rotulo ? `<td>${esc(v.etiqueta)}${v.cliente ? `<div class="apagado">cliente ${esc(v.cliente)}</div>` : ""}</td>` : ""}
+      <td>${ENTREGA[v.entrega]}</td><td>${dito ? `<span class="chip conflito">${dito}</span> ${esc(v.motivo || "")}<br>` : ""}${feitas}${semBusca ? `<b>${cliente ? "sem busca automática ainda: pode demorar" : v.por === "cnpj" ? `nenhum coletor busca por CNPJ: em mudar, diga a razão social${v.empresa_sugerida ? " (nas fichas, " + esc(v.empresa_sugerida) + ")" : ""}` : "nenhum coletor sabe buscar isto: diga um lugar em mudar"}</b>` : ""}</td><td>${botoes}</td></tr>`;
   }).join("")}</tbody></table>`;
 }
 
@@ -64,7 +64,9 @@ Object.assign(OPERACAO, {
         <input id="vgEtiqueta" aria-label="Etiqueta" list="etiquetasConhecidas" placeholder="${cliente ? "etiqueta, se tiver mais de uma" : "etiqueta"}" ${cliente ? "" : "required"}>
         <label>entregar <select id="vgEntrega">${opcoesDeEntrega("chegada")}</select></label>
         <label>a cada <input id="vgDias" type="number" min="1" max="90" value="1" style="width:60px"> dia(s)</label>
-        <label>desde <input id="vgDesde" type="date"></label>${cliente ? "" : ondePesquisar("vgOnde", sabem)}<button class="primario">Vigiar</button></form>
+        <label>desde <input id="vgDesde" type="date"></label>
+        <label>até <input id="vgAte" type="date" title="Último dia de busca. Vazio: sem fim"></label>
+        <input id="vgEmpresa" aria-label="Razão social do CNPJ" placeholder="razão social, se for CNPJ" size="28" maxlength="120">${cliente ? "" : ondePesquisar("vgOnde", sabem)}<button class="primario">Vigiar</button></form>
       ${paradas ? cartaoDasFontes : ""}${tabelaDeVigias(itens, cliente, curador)}
       <div class="cartao" style="margin-top:14px"><h3>O que chegou <select id="vgPeriodo" aria-label="Período"><option value="24">nas últimas 24 horas</option><option value="168" selected>nos últimos 7 dias</option><option value="720">nos últimos 30 dias</option></select></h3><div id="vgChegou">Carregando…</div></div>
       ${paradas ? "" : cartaoDasFontes}`);
@@ -75,6 +77,8 @@ Object.assign(OPERACAO, {
     $("vgForm").onsubmit = (ev) => {
       ev.preventDefault();
       const corpo = {alvo: $("vgPapel").value + $("vgAlvo").value.trim(), etiqueta: $("vgEtiqueta").value.trim() || null, dias: Number($("vgDias").value), desde: $("vgDesde").value || null, entrega: $("vgEntrega").value};
+      if ($("vgAte").value) corpo.ate = $("vgAte").value;
+      if ($("vgEmpresa").value.trim()) corpo.empresa = $("vgEmpresa").value.trim();
       if (!cliente) corpo.fontes = marcados("vgOnde");
       refazer(() => enviar("/v1/vigias", corpo, "PUT"));
     };
@@ -99,9 +103,11 @@ Object.assign(OPERACAO, {
         const v = daVigia(id);
         const historico = Object.entries(v.buscas).map(([onde, b]) => `<h4>${esc(onde)}</h4>${(b.historico || []).map((h) => `<div class="campo"><span>${data(h.em)}</span><span>${h.erro ? `falhou: ${esc(h.erro)}` : `${h.achados} achado(s), ${h.novos} novo(s)`}</span></div>`).join("")}`).join("");
         det(`<div class="cartao"><h3>${esc(v.busca)} ${esc(v.valor)}</h3><form id="mdForm"><p><label>Entregar <select id="mdEntrega">${opcoesDeEntrega(v.entrega)}</select></label></p>
-          <p><label>A cada <input id="mdDias" type="number" min="1" max="90" value="${v.dias}" style="width:60px"> dia(s)</label></p>${ondePesquisar("mdOnde", sabem, v.fontes || [])}
+          <p><label>A cada <input id="mdDias" type="number" min="1" max="90" value="${v.dias}" style="width:60px"> dia(s)</label></p>
+          <p><label>Até <input id="mdAte" type="date" value="${esc(v.ate || "")}"></label> <small class="apagado">Vazio: sem fim.</small></p>
+          ${v.por === "cnpj" ? `<p><label>Razão social <input id="mdEmpresa" maxlength="120" size="32" value="${esc(v.empresa || v.empresa_sugerida || "")}"></label><br><small class="apagado">O diário só se pesquisa por nome. O que vier sem este CNPJ na ficha sai marcado para conferir.</small></p>` : ""}${ondePesquisar("mdOnde", sabem, v.fontes || [])}
           <p class="apagado">Vale para o que chegar daqui em diante.</p><button class="primario">Salvar</button></form></div>${historico ? `<div class="cartao"><h3>Buscas feitas</h3>${historico}</div>` : ""}`);
-        $("mdForm").onsubmit = (ev) => { ev.preventDefault(); mudar(id, {entrega: $("mdEntrega").value, dias: Number($("mdDias").value), fontes: marcados("mdOnde")}); };
+        $("mdForm").onsubmit = (ev) => { ev.preventDefault(); mudar(id, {entrega: $("mdEntrega").value, dias: Number($("mdDias").value), fontes: marcados("mdOnde"), ate: $("mdAte").value || null, ...($("mdEmpresa") ? {empresa: $("mdEmpresa").value.trim() || null} : {})}); };
       },
       contar: (id) => {
         const v = daVigia(id), onde = ondeDaVigia(v);

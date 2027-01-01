@@ -249,10 +249,12 @@ def test_o_cliente_vigia_na_carteira_dele(cliente: Cliente) -> None:
         "/v1/vigias", headers={"Authorization": f"Bearer {TOKENS['ia']}"}, json=da_equipe
     )
     assert r.status_code == 200 and len(cliente.get("/v1/vigias", "ia").json()["itens"]) == 3
-    # O achado entra só na carteira de quem vigia, e aparece nas novidades.
+    # O achado entra na carteira de quem vigia, numa busca só (D-358), e aparece nas novidades.
+    outro = emitir(cliente, "c", pedidos="direto")
     assert _achar(cliente, v["id"], FORA)["novos"] == [FORA]
     assert cliente.http.get(f"/v1/entidades/{FORA}", headers=headers(a)).status_code == 200
-    assert cliente.http.get(f"/v1/entidades/{FORA}", headers=headers(b)).status_code == 404
+    assert cliente.http.get(f"/v1/entidades/{FORA}", headers=headers(b)).status_code == 200
+    assert cliente.http.get(f"/v1/entidades/{FORA}", headers=headers(outro)).status_code == 404
     assert FORA in chamar(cliente, a, "o_que_mudou")
     assert _vigias(cliente, a)["RN1234"]["trazidos"] == 1
     # Um não encerra a do outro.

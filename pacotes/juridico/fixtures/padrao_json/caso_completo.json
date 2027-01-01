@@ -1,0 +1,32 @@
+{
+  "formato": "padrao/1",
+  "numero": "08012341220248200001",
+  "consultado_em": "2026-12-15T09:30:00",
+  "tribunal": "TJRN",
+  "classe": "Execução de Título Extrajudicial",
+  "assuntos": ["Cheque"],
+  "orgao_julgador": "1ª Vara Cível Exemplo",
+  "grau": "G1",
+  "data_distribuicao": "2024-03-05",
+  "valor_causa": 15000.5,
+  "segredo_justica": false,
+  "partes": [
+    {"polo": "ATIVO", "nome": "EMPRESA EXEMPLO LTDA", "documento": "11.222.333/0001-81",
+     "advogados": [{"nome": "CICLANA ADVOGADA", "oab": "RN 1.234"}]},
+    {"polo": "passivo", "nome": "FULANO DE TAL", "papel": "EXECUTADO"}
+  ],
+  "andamentos": [
+    {"data": "2026-12-01T10:00:00", "descricao": "Penhora realizada"},
+    {"data": "2024-03-05", "descricao": "Distribuído por sorteio", "grau": "G1"},
+    {"data": "2026-12-01T10:00:00", "descricao": "Penhora realizada"}
+  ],
+  "publicacoes": [
+    {"data": "2026-12-10", "texto": "<p>Fica a parte ré intimada da penhora, para <b>manifestação</b> em 15 dias.</p>",
+     "orgao": "1ª Vara Cível Exemplo", "tipo": "Intimação"}
+  ],
+  "documentos": [
+    {"id": "9001", "nome": "Petição inicial", "data": "2024-03-05",
+     "link": "https://pje.exemplo.jus.br/doc/9001?inline=1&token=abc"},
+    {"nome": "Auto de penhora"}
+  ]
+}

@@ -479,17 +479,15 @@ async def situacao(
     conn: AsyncConnection, nomes: list[str], dias: int, agora: float | None = None
 ) -> dict[str, str]:
     """Para cada entidade: ``atual``, ``desatualizado`` (não vista no tribunal há ``dias``)
-    ou ``sem_dados`` (nada consolidado ainda)."""
+    ou ``sem_dados`` (nada ainda, ou só o número)."""
     limite = (agora or time.time()) - dias * 86400
     saida = dict.fromkeys(nomes, "sem_dados")
     for parte in _pedacos(nomes):
-        com_dados = set(
-            (
-                await conn.execute(
-                    select(entidades.c.entidade).where(entidades.c.entidade.in_(parte))
-                )
-            ).scalars()
+        achadas = await conn.execute(
+            select(entidades.c.entidade, entidades.c.fontes).where(entidades.c.entidade.in_(parte))
         )
+        # Só o número, vindo de uma lista ou de uma busca, não é captura: não há o que ler.
+        com_dados = {e for e, fontes in achadas if list(fontes or []) != [FONTE_DESCOBERTA]}
         capturas = await ultimas_capturas(conn, parte)
         for nome in parte:
             if nome in com_dados:

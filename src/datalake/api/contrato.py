@@ -665,7 +665,13 @@ class Vigia(BaseModel):
     etiqueta: str
     dias: int = Field(description="busca de novo a cada N dias")
     desde: str
-    estado: Literal["ativa", "pausada", "em_analise", "recusada"]
+    estado: Literal["ativa", "pausada", "em_analise", "recusada", "encerrada"] = Field(
+        description="encerrada: passou do último dia combinado; peça de novo para voltar"
+    )
+    ate: str | None = Field(default=None, description="último dia de busca; nulo: sem fim")
+    empresa: str | None = Field(
+        default=None, description="a razão social do CNPJ, usada onde só se busca por nome"
+    )
     entrega: Literal["chegada", "andamentos", "inicial"] = Field(
         default="chegada", description="o que vem de cada processo que chegar"
     )

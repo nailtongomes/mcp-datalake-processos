@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Annotated, Any, Literal
@@ -48,14 +49,43 @@ class VigiaIn(BaseModel):
     )
     entrega: Entrega | None = Field(default=None, description=ENTREGA)
     fontes: Fontes | None = Field(default=None, description=ONDE + ". Só da equipe")
+    ate: date | None = Field(
+        default=None, description="último dia de busca; vazio: sem fim. Depois dele a vigia para"
+    )
+    empresa: str | None = Field(
+        default=None,
+        max_length=130,
+        description="razão social do CNPJ: onde só se busca por nome, como no DJEN, vale ela",
+    )
 
 
 class MudancaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    pausar: bool | None = Field(default=None, description="false: volta a buscar")
+    pausar: bool | None = Field(
+        default=None,
+        description="false: volta a buscar, também a que terminou ou a do cliente sem acesso",
+    )
     entrega: Entrega | None = Field(default=None, description=ENTREGA)
     fontes: Fontes | None = Field(default=None, description=ONDE)
     dias: int | None = Field(default=None, ge=1, le=90)
+    ate: date | None = Field(
+        default=None, description="último dia de busca; null: sem fim. Depois dele a vigia para"
+    )
+    empresa: str | None = Field(
+        default=None,
+        max_length=130,
+        description="razão social do CNPJ: onde só se busca por nome, como no DJEN, vale ela",
+    )
+
+
+def _fim(corpo: VigiaIn | MudancaIn, por: str) -> dict[str, Any]:
+    """``ate`` e ``empresa``, só se vieram: nulo tira, e calar deixa como estava."""
+    vigias.conferir_fim(corpo.ate)
+    valores = {
+        "ate": corpo.ate.isoformat() if corpo.ate else None,
+        "empresa": vigias.ler_empresa(corpo.empresa, por),
+    }
+    return {k: v for k, v in valores.items() if k in corpo.model_fields_set}
 
 
 class AchadosIn(BaseModel):
@@ -84,12 +114,17 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
     db = servicos.db
     quem_pede = Depends(exigir("ia", "leitor"))
 
+    def fixos() -> set[str]:
+        return servicos.webhooks.fixos()
+
     @app.get("/v1/vigias", tags=["pedidos"])
     async def listar_vigias(ident: Identidade = quem_pede) -> dict[str, Any]:
         """Quem está sendo vigiado, a última busca e o que está atrasado. O cliente vê as dele,
-        com o ``estado``: ativa, em_analise (espera a aprovação da equipe) ou recusada."""
+        com o ``estado``: ativa, em_analise (espera a aprovação da equipe), recusada, encerrada
+        (passou de ``ate``) ou, para a equipe, sem_acesso: o cliente perdeu o último acesso, e a
+        busca volta sozinha se ele ganhar outro."""
         async with db.leitura() as conn:
-            return {"itens": await vigias.listar(conn, cliente=ident.escopo)}
+            return {"itens": await vigias.listar(conn, cliente=ident.escopo, fixos=fixos())}
 
     async def do_cliente(corpo: VigiaIn, ident: Identidade) -> dict[str, Any]:
         """Só na carteira dele, com limite; o que passar espera o curador (D-144)."""
@@ -99,6 +134,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         if corpo.fontes:
             raise HTTPException(403, "onde pesquisar é escolha da equipe")
         por, valor, papel = vigias.ler_alvo(corpo.alvo)
+        fim = _fim(corpo, por)
         settings = servicos.settings
         async with db.escrita() as conn:
             rotulo = await rotulo_da_carteira(conn, ident.escopo, corpo.etiqueta, ident.etiqueta)
@@ -120,17 +156,20 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                     teto=settings.vigia_processos_sem_aprovacao,
                     revisar=ident.pedidos != "direto",
                     entrega=corpo.entrega,
+                    fim=fim,
                 )
             except vigias.LimiteAtingido as exc:
                 raise HTTPException(429, str(exc)) from exc
         async with db.leitura() as conn:
-            minhas = await vigias.listar(conn, cliente=ident.escopo)
+            minhas = await vigias.listar(conn, cliente=ident.escopo, fixos=fixos())
         [v] = [i for i in minhas if i["id"] == codigo]
         await auditar(servicos, ident, "vigiar", f"vigia-{codigo}", {"estado": v["estado"]})
         if v["estado"] == vigias.EM_ANALISE:
             v["aviso"] = f"espera a aprovação da equipe: {v['motivo']}"
         elif not v["busca_automatica"]:
             v["aviso"] = f"a equipe ainda não tem busca automática por {v['busca']}: pode demorar"
+            if v["por"] == "cnpj" and not v["empresa"]:
+                v["aviso"] += ". Mande também a razão social em empresa: pelo nome já há busca"
         return v
 
     @app.put("/v1/vigias", tags=["pedidos"])
@@ -144,6 +183,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         por, valor, papel = vigias.ler_alvo(corpo.alvo)
         if corpo.etiqueta is None:
             raise HTTPException(422, "diga a etiqueta: é ela que marca os processos achados")
+        fim = _fim(corpo, por)
         etiqueta = conhecimento.normalizar_etiqueta(corpo.etiqueta)
         async with db.escrita() as conn:
             codigo = await vigias.definir(
@@ -157,15 +197,20 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 autor=ident.impressao,
                 entrega=corpo.entrega,
                 fontes=vigias.ler_fontes(corpo.fontes),
+                fim=fim,
             )
         async with db.leitura() as conn:
-            [v] = [i for i in await vigias.listar(conn) if i["id"] == codigo]
+            [v] = [i for i in await vigias.listar(conn, fixos=fixos()) if i["id"] == codigo]
         await auditar(servicos, ident, "vigiar", f"vigia-{codigo}", {"por": por, "dias": v["dias"]})
         if not v["coletores"] and not v["a_mao"]:
             v["aviso"] = (
                 f"nenhum coletor em uso busca por {v['busca']}: salve um com o campo buscas, "
                 "ou a busca não acontece"
             )
+            if por == "cnpj":
+                v["aviso"] += ". Ou mande a razão social em empresa, e a busca vai pelo nome"
+                if nome := v.get("empresa_sugerida"):
+                    v["aviso"] += f". Nas fichas, este CNPJ é {nome}"
         return v
 
     @app.patch("/v1/vigias/{codigo}", tags=["pedidos"])
@@ -175,6 +220,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         """Da equipe: pausa, volta, ou muda o que entregar, onde pesquisar e de quanto em quanto
         tempo, em qualquer vigia. Vale para o que chegar daqui em diante."""
         async with db.escrita() as conn:
+            atual = await vigias.obter(conn, codigo)
+            if atual is None:
+                raise NaoEncontrado("vigia não encontrada")
             mudou = await vigias.mudar(
                 conn,
                 codigo,
@@ -182,14 +230,16 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 entrega=corpo.entrega,
                 fontes=vigias.ler_fontes(corpo.fontes),
                 dias=corpo.dias,
+                fim=_fim(corpo, atual["por"]),
+                fixos=fixos(),
             )
         async with db.leitura() as conn:
-            achada = [i for i in await vigias.listar(conn) if i["id"] == codigo]
+            achada = [i for i in await vigias.listar(conn, fixos=fixos()) if i["id"] == codigo]
         if not achada:
             raise NaoEncontrado("vigia não encontrada")
         if not mudou:
             raise Conflito(f"esta vigia está {achada[0]['estado']}: não dá para pausar nem voltar")
-        dito = corpo.model_dump(exclude_none=True)
+        dito = corpo.model_dump(mode="json", exclude_unset=True)
         await auditar(servicos, ident, "mudar_vigia", f"vigia-{codigo}", dito)
         return achada[0]
 
@@ -223,49 +273,58 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         codigo: int, corpo: AchadosIn, ident: Identidade = Depends(exigir("robo", "ia"))
     ) -> dict[str, Any]:
         """O que a busca achou, em que lugar. Processo novo ganha a ficha mínima; todos ganham a
-        etiqueta da vigia, e o que ela promete de cada um vira pedido de captura. Mande também
-        quando não achar nada: é o que diz que a busca foi feita. Não deu certo? ``erro``."""
+        etiqueta da vigia, e o que ela promete de cada um vira pedido de captura. As outras vigias
+        do mesmo alvo recebem também, cada uma na sua etiqueta (D-358). Mande também quando não
+        achar nada: é o que diz que a busca foi feita. Não deu certo? ``erro``."""
+        coletor = corpo.coletor.split("#")[0].split("@")[0]
         async with db.leitura() as conn:
             v = await vigias.obter(conn, codigo)
-        if v is None:
-            raise NaoEncontrado("vigia não encontrada")
-        if v["estado"] != vigias.ATIVA:  # decidida ou parada enquanto a busca rodava
-            return {"achados": 0, "novos": [], "recusados": [], "suspensa": v["estado"]}
+            if v is None:
+                raise NaoEncontrado("vigia não encontrada")
+            turma = await vigias.da_mesma_busca(conn, v, coletor, fixos())
+            procurado = await vigias.pesquisado(conn, v, coletor)
+        nada: dict[str, Any] = {"achados": 0, "novos": [], "recusados": []}
+        suspensa: str | None = None
+        if codigo not in {w["id"] for w in turma}:  # decidida ou parada enquanto a busca rodava
+            suspensa = v["estado"] if v["estado"] != vigias.ATIVA else "parou de buscar"
+        if not turma:
+            return nada | {"suspensa": suspensa}
         nomes = list(dict.fromkeys(normalizar_entidade(n) for n in corpo.numeros))
         bons = [n for n in nomes if CNJ_FORMATADO.fullmatch(n) and not problema_cnj(n)]
-        coletor = corpo.coletor.split("#")[0].split("@")[0]
         if corpo.erro is not None:
             async with db.escrita() as conn:
-                await vigias.registrar_busca(conn, codigo, coletor, erro=corpo.erro)
+                for w in turma:
+                    await vigias.registrar_busca(conn, w["id"], coletor, erro=corpo.erro)
                 if pausas.token_vencido(corpo.erro):
                     nome = pausas.COLETOR + coletor
                     await pausas.pausar(conn, nome, pausas.LOGIN_VENCIDO, corpo.erro, ident.quem)
-            return {"achados": 0, "novos": [], "recusados": [], "erro": corpo.erro[:200]}
-        async with db.leitura() as conn:
-            novos = await vigias.sem_a_etiqueta(conn, v["etiqueta"], bons)
-        if v["teto"] is not None and v["trazidos"] + len(novos) > v["teto"]:
+            return nada | {"erro": corpo.erro[:200]}
+        recebem: list[tuple[dict[str, Any], list[str]]] = []
+        for w in turma:
+            async with db.leitura() as conn:
+                novos = await vigias.sem_a_etiqueta(conn, w["etiqueta"], bons)
+            if w["teto"] is None or w["trazidos"] + len(novos) <= w["teto"]:
+                recebem.append((w, novos))
+                continue
             motivo = (
-                f"trouxe {v['trazidos'] + len(novos)} processos novos, acima dos {v['teto']} "
+                f"trouxe {w['trazidos'] + len(novos)} processos novos, acima dos {w['teto']} "
                 "sem aprovação"
             )
             async with db.escrita() as conn:
-                await vigias.suspender(conn, codigo, motivo)
-            await auditar(servicos, ident, "suspender_vigia", f"vigia-{codigo}")
-            return {"achados": 0, "novos": [], "recusados": [], "suspensa": motivo}
-        if bons:
+                await vigias.suspender(conn, w["id"], motivo)
+            await auditar(servicos, ident, "suspender_vigia", f"vigia-{w['id']}")
+            if w["id"] == codigo:
+                suspensa = motivo
+        if bons and recebem:
             await ingerir(
                 db,
                 [
                     Entrada(
                         chave=f"{FONTE_DESCOBERTA}:{n}:descoberta",
-                        conteudo={
-                            "numero": n,
-                            "busca": {"por": v["por"], "valor": v["valor"]},
-                            "fonte": coletor,
-                        },
+                        conteudo={"numero": n, "busca": procurado, "fonte": coletor},
                         origem="vigia",
                         formato="json",
-                        etiquetas=[v["etiqueta"]],
+                        etiquetas=sorted({w["etiqueta"] for w, _ in recebem}),
                     )
                     for n in bons
                 ],
@@ -273,17 +332,20 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 servicos.biblioteca,
             )
             servicos.pipeline.acordar.set()
+        pedidas = 0
         async with db.escrita() as conn:
-            await vigias.registrar_busca(conn, codigo, coletor, len(bons), len(novos))
-            try:
-                pedidas = await vigias.pedir_capturas(conn, servicos.biblioteca, v, novos)
-            except Conflito:  # todos retirados a pedido
-                pedidas = 0
+            for w, novos in recebem:
+                await vigias.registrar_busca(conn, w["id"], coletor, len(bons), len(novos))
+                with contextlib.suppress(Conflito):  # todos retirados a pedido
+                    pedidas += await vigias.pedir_capturas(conn, servicos.biblioteca, w, novos)
         if pedidas:
             servicos.sinal_pedidos.avisar()
+        if suspensa:
+            return nada | {"suspensa": suspensa}
         return {
             "achados": len(bons),
-            "novos": novos,
+            "novos": next(novos for w, novos in recebem if w["id"] == codigo),
+            "tambem": [w["id"] for w, _ in recebem if w["id"] != codigo],
             "capturas_pedidas": pedidas,
             "recusados": [n[:40] for n in nomes if n not in set(bons)][:100],
         }

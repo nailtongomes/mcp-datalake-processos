@@ -87,11 +87,11 @@ def test_da_lista_a_planilha_e_o_proximo_aproveita(base: Cliente) -> None:
         "em_dia": 2,
         "velha": 0,
         "nunca": 1,
-        "sem_texto": {"inicial": 0, "documentos": 0},
+        "sem_texto": {"inicial": 0, "documentos": 0, "publicacoes": 0},
     }
     assert r["respostas"]["faltam"] == 2 and r["respostas"]["esperam"] == 1
     assert faltam(base, "revisao_x", o_que="capturas")["itens"] == [
-        {"numero": NUNCA, "captura": "nunca", "pecas": []}
+        {"numero": NUNCA, "captura": "nunca", "dados": True, "pecas": []}
     ]
     # O número continua o mesmo ao repetir o pedido, e o que não veio não se perde.
     assert abrir(base, "revisao_x", texto=A)["processos"] == 3
@@ -122,7 +122,7 @@ def test_uma_pergunta_usa_a_resposta_da_outra(base: Cliente) -> None:
     r = abrir(base, "teses", processos=[A, B], perguntas=[PEDIDO, TESE, RISCO])
     # B não tem a inicial: só ele é pedido.
     assert faltam(base, "teses", o_que="capturas")["itens"] == [
-        {"numero": B, "captura": "em_dia", "pecas": ["inicial"]}
+        {"numero": B, "captura": "em_dia", "dados": False, "pecas": ["inicial"]}
     ]
     assert r["captura"]["sem_texto"]["inicial"] == 1
     valores = {"pedido_principal": "rever os juros", "tese": "juros", "risco": "R$ 1.500,50"}
@@ -343,3 +343,72 @@ def test_o_trabalho_inteiro_pelo_mcp(base: Cliente) -> None:
     assert json.loads(usar(nome="mcp", entregar=True))["entrega"] == 1
     assert json.loads(usar(nome="mcp"))["entregas"][0]["numero"] == 1
     assert '"houve_acordo"' in usar() and "não há trabalho" in usar(nome="outro")
+
+
+# --- Só as publicações (D-360) ----------------------------------------------------------------
+
+INTIMACAO = {
+    "nome": "intimado",
+    "texto": "Há intimação com prazo?",
+    "tipo": "sim_nao",
+    "le": ["publicacoes"],
+}
+
+
+def _publicar(c: Cliente, cnj: str, *textos: str) -> None:
+    itens = [
+        {"numero_processo": cnj, "siglaTribunal": "TJRN", "texto": t}
+        | {"data_disponibilizacao": "2026-12-10", "nomeClasse": "MONITÓRIA"}
+        for t in textos
+    ]
+    conteudo = {"status": "success", "count": len(itens), "items": itens}
+    c.enviar(f"djen:{cnj}:captura", conteudo)
+    c.processar()
+
+
+def test_trabalho_so_de_publicacoes_pede_e_espera_so_elas(cliente: Cliente) -> None:
+    c = cliente
+    r = abrir(c, "diario", processos=[A, B], perguntas=[INTIMACAO])
+    assert r["captura"]["nunca"] == 2 and r["respostas"]["esperam"] == 2
+    assert r["proximo"] == "busque o que falta capturar"  # nada para responder ainda
+    assert faltam(c, "diario", o_que="capturas")["itens"] == [
+        {"numero": n, "captura": "nunca", "dados": False, "pecas": ["publicacoes"]} for n in (A, B)
+    ]
+    # Um tem publicação; o outro foi procurado, e não há nada: também é resposta.
+    c.post("/v1/pedidos:lote", "ia", json={"numeros": [A, B], "pecas": ["publicacoes"]})
+    _publicar(c, A, "Fica a parte ré intimada para se manifestar em 15 dias.")
+    _publicar(c, B)
+    r = c.get(f"{URL}/diario", "ia").json()
+    assert r["captura"]["em_dia"] == 2 and r["respostas"]["faltam"] == 2, r
+    assert faltam(c, "diario", o_que="capturas")["itens"] == []
+    responder(c, "diario", {"intimado": "sim"})
+    assert c.get(f"{URL}/diario", "ia").json()["respostas"]["prontas"] == 2
+    # Andamento novo não muda o que a pergunta lê; publicação nova, sim.
+    novo = {"data": "2026-12-11", "descricao": "Conclusos para decisão"}
+    c.enviar(f"robo:{A}:captura", {"formato": "padrao/1", "numero": A, "andamentos": [novo]})
+    c.processar()
+    assert c.get(f"{URL}/diario", "ia").json()["respostas"]["prontas"] == 2
+    _publicar(c, A, "Publicada a sentença que julgou procedente o pedido.")
+    assert c.get(f"{URL}/diario", "ia").json()["respostas"]["rever"] == 1
+    # Procurar de novo e continuar sem nada também fecha o pedido.
+    for _ in range(2):
+        c.post("/v1/pedidos:lote", "ia", json={"numeros": [B], "pecas": ["publicacoes"]})
+        _publicar(c, B)
+        assert c.get("/v1/pedidos?limite=100", "ia").json()["pedidos"][0]["estado"] == "atendido"
+
+
+def test_junto_de_outra_pergunta_pede_tambem_a_ficha(base: Cliente) -> None:
+    abrir(base, "misto", processos=[A, NUNCA], perguntas=[ACORDO, INTIMACAO])
+    itens = {i["numero"]: i for i in faltam(base, "misto", o_que="capturas")["itens"]}
+    assert A not in itens  # a ficha já trouxe as publicações dele
+    assert itens[NUNCA]["dados"] and itens[NUNCA]["pecas"] == ["publicacoes"]
+
+
+def test_so_o_numero_nao_e_captura(base: Cliente) -> None:
+    """A planilha cria a ficha mínima: sem dado nenhum, não há o que a IA responder."""
+    dados = {"dados": f"numero\n{NUNCA}", "etiquetas": "projeto_lista"}
+    assert base.post("/v1/relacoes", "ia", json=dados).status_code == 200
+    base.processar()
+    r = abrir(base, "lista", perguntas=[ACORDO])
+    assert r["captura"]["nunca"] == 1 and r["captura"]["velha"] == 0
+    assert r["respostas"]["faltam"] == 0 and r["respostas"]["esperam"] == 1

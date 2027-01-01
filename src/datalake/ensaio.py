@@ -44,8 +44,9 @@ _DICAS = {
 DICAS_DO_SOFTWARE = {
     **_DICAS,
     "sem_script": "nenhum parser lê este formato ainda: ficou guardado, e a equipe recebeu a "
-    "pendência. Confira se veio a página do processo, e não a de login. Petição inicial precisa "
-    "de tipo peticao-inicial",
+    "pendência. Confira se veio a página do processo, e não a de login. Dado já estruturado "
+    "entra na hora no formato padrão (receita formato-padrao). Petição inicial precisa de tipo "
+    "peticao-inicial",
     "ambiguo": "mais de um parser disputa este formato: informe tipo ou motor",
     "entidade_divergente": "o número dentro do conteúdo não é o que você informou",
     "excecao": "o parser reconheceu o formato e falhou ao ler: a equipe recebeu a pendência",

@@ -59,7 +59,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Um acesso pode ter etiqueta própria, que marca o que ele manda ou pede (D-234).
 - O painel oferece quatro tipos de acesso prontos (D-235).
 - Cliente que pede o que a base já tem recebe na hora e ganha a etiqueta. A equipe só aprova o que ocupa robô (D-236).
-- Segredo de justiça nunca abre sozinho: passa pelo curador, e contribuição não o põe na carteira (D-233, D-236).
+- Segredo de justiça nunca abre sozinho: passa pelo curador, e contribuição não o põe na carteira (D-233, D-236). Quem já tem o dado estruturado manda no formato padrão, e ele entra na ficha sem parser próprio. Vale menos que o tribunal, e a divergência aparece (D-361).
 - O cliente não fica sabendo de processo fora da carteira: nem que existe, nem quando foi capturado. Lê só contas da base, com 20 casos ou mais e sem processo em segredo (D-53, D-67, D-197, D-340).
 - Etiqueta que não é das visões do cliente não aparece para ele (D-49, D-78, D-234).
 - Mostrar processo a cliente pede confirmação, com quem e quantos, na API, no painel e no MCP. Só o curador tira a etiqueta dele (D-252).
@@ -76,7 +76,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - A situação é uma só: `pronto`, `capturando`, `em_analise`, `nao_pedido`, `nao_deu` ou `invalido` (D-115).
 - Quem pediu recebe o evento do fim do pedido (D-108).
 - Acima do limite do dia, o pedido espera o curador. O mesmo vale para as vigias do cliente (D-104, D-144).
-- Manter atualizado é uma regra por processo ou etiqueta, com a frequência. Só se cobra frescor do que tem regra (D-354). O velho é pedido do mais importante ao menos (D-117, D-292). A vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante, e diz onde pesquisar e o que entregar: só o que chegou, com andamentos ou com a inicial. Só ela pede captura sozinha. “O que chegou” sai da ficha e dos pedidos, na hora (D-136, D-345, D-347, D-349).
+- Manter atualizado é uma regra por processo ou etiqueta, com a frequência. Só se cobra frescor do que tem regra (D-354). O velho é pedido do mais importante ao menos (D-117, D-292). A vigia acompanha OAB, CPF, CNPJ ou nome, da parte ou do representante, e diz onde pesquisar e o que entregar: só o que chegou, com andamentos ou com a inicial. Só ela pede captura sozinha. “O que chegou” sai da ficha e dos pedidos, na hora (D-136, D-345, D-347, D-349). A vigia do cliente para quando ele fica sem acesso ou no dia combinado, e volta sozinha (D-357). Vários clientes no mesmo alvo: uma busca, o resultado para cada um, e ninguém sabe do outro (D-358). O CNPJ é procurado também pela razão social, e o achado sem o CNPJ na ficha é para conferir (D-359).
 - O motivo da falha decide o próximo passo; previsão só com a fila andando. Token vencido para o coletor até alguém renovar, e o teto do dia vale para todas as máquinas (D-177, D-181, D-348).
 - O servidor guarda coletores e roteiros e não os executa: uma versão em uso, cinco guardadas (D-121, D-127, D-128). O coletor só captura (D-267). A IA usa o próprio rascunho dizendo a versão; os outros esperam o curador (D-317).
 - Quem edita diz de que versão partiu, e cada captura diz que script a trouxe (D-129, D-130).
@@ -109,7 +109,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 
 ## Trabalhos para clientes
 
-- A lista, as perguntas, as respostas e as entregas ficam guardadas. A resposta vale em outro trabalho enquanto a pergunta e o que ela leu não mudarem (D-264).
+- A lista, as perguntas, as respostas e as entregas ficam guardadas. A resposta vale em outro trabalho enquanto a pergunta e o que ela leu não mudarem (D-264). Trabalho que só lê publicações pede só publicações, e o diário que respondeu “nada publicado” atende o pedido (D-360).
 - Resposta é da equipe; o cliente recebe a planilha. Só a pergunta com `na_ficha` vira anotação (D-264).
 - Script e IA respondem na máquina de quem trabalha, com o trecho conferido. O serviço diz o que falta e guarda (D-265).
 - Perguntas que leem o mesmo podem ir numa chamada, se a pessoa quiser e tiver comparado. O texto se relê só quando muda (D-268).

@@ -1,0 +1,101 @@
+{
+  "fragmentos": [
+    {
+      "tipo": "capa",
+      "dados": {
+        "numero": "0801234-12.2024.8.20.0001",
+        "tribunal": "TJRN",
+        "classe": "Execução de Título Extrajudicial",
+        "orgao_julgador": "1ª Vara Cível Exemplo",
+        "grau": "G1",
+        "data_distribuicao": "2024-03-05",
+        "valor_causa": 15000.5,
+        "segredo_justica": false,
+        "assuntos": [
+          "Cheque"
+        ],
+        "partes": [
+          {
+            "polo": "ativo",
+            "nome": "EMPRESA EXEMPLO LTDA",
+            "documento": "11222333000181",
+            "tipo_documento": "cnpj",
+            "advogados": [
+              {
+                "nome": "CICLANA ADVOGADA",
+                "oab": "RN1234"
+              }
+            ]
+          },
+          {
+            "polo": "passivo",
+            "nome": "FULANO DE TAL",
+            "papel": "EXECUTADO"
+          }
+        ],
+        "consultado_em": "2026-12-15T09:30:00"
+      }
+    },
+    {
+      "tipo": "movimentacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "movimentos": [
+          {
+            "id": "m73860eeadb9f0c77",
+            "data_hora": "2024-03-05",
+            "descricao": "Distribuído por sorteio",
+            "grau": "G1"
+          },
+          {
+            "id": "m5c2e38e08731d6a8",
+            "data_hora": "2026-12-01T10:00:00",
+            "descricao": "Penhora realizada"
+          },
+          {
+            "id": "mb4fa2cab8127a6bc",
+            "data_hora": "2026-12-01T10:00:00",
+            "descricao": "Penhora realizada"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "publicacao",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "publicacoes": [
+          {
+            "id": "td9beb30b9b68a535",
+            "data_disponibilizacao": "2026-12-10",
+            "texto": "Fica a parte ré intimada da penhora, para manifestação em 15 dias.",
+            "orgao": "1ª Vara Cível Exemplo",
+            "tipo_comunicacao": "Intimação"
+          }
+        ]
+      }
+    },
+    {
+      "tipo": "documentos",
+      "dados": {
+        "numero_processo": "0801234-12.2024.8.20.0001",
+        "documentos": [
+          {
+            "id": "d04dc3622c9365a25",
+            "nome": "Auto de penhora",
+            "tipo": "Auto de penhora"
+          },
+          {
+            "id": "9001",
+            "nome": "Petição inicial",
+            "tipo": "Petição inicial",
+            "data_juntada": "2024-03-05",
+            "links": {
+              "arquivo": "https://pje.exemplo.jus.br/doc/9001?inline=1"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

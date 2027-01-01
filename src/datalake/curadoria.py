@@ -11,7 +11,7 @@ import json
 import math
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import func, select
@@ -456,6 +456,7 @@ async def hoje(
     travados: Sequence[dict[str, Any]] = (),
     fora_do_ritmo: Sequence[dict[str, Any]] = (),
     parada: dict[str, Any] | None = None,
+    fixos: Collection[str] = (),
 ) -> dict[str, Any]:
     """Uma fila só, do que mais atrasa o cliente ao que pode esperar. ``quem_decide`` diz se a IA
     resolve ou se é preciso o curador, e ``para``, quem deve pegar: ``curador``, ``ia`` ou
@@ -535,7 +536,7 @@ async def hoje(
             )
         )
 
-    todas = await vigias.listar(conn, agora)
+    todas = await vigias.listar(conn, agora, fixos=fixos)
     if esperando := [v for v in todas if v["estado"] == vigias.EM_ANALISE]:
         itens.append(
             _item(
@@ -807,6 +808,39 @@ async def hoje(
                 f"{len(com_erro)} busca(s) de vigia não deram certo: continuam por fazer",
                 len(com_erro),
                 [{"vigia": v["id"], "onde": onde, "erro": b["erro"]} for v, onde, b in com_erro],
+                "vigiar",
+                {},
+            )
+        )
+
+    if sem_acesso := [v for v in todas if v["estado"] == vigias.SEM_ACESSO]:
+        itens.append(
+            _item(
+                "vigias_sem_acesso",
+                3,
+                f"{len(sem_acesso)} vigia(s) pararam: o cliente ficou sem acesso. Nada a fazer, se "
+                "ele saiu",
+                len(sem_acesso),
+                [{k: v[k] for k in ("id", "cliente", "por")} for v in sem_acesso]
+                if curador
+                else [],
+                "vigiar",
+                {"voltar": sem_acesso[0]["id"]},
+            )
+        )
+
+    hoje_, limite = vigias.hoje(agora), vigias.hoje(agora + vigias.AVISA_ANTES_DIAS * DIA)
+    if terminam := [
+        v for v in todas if v["estado"] == vigias.ATIVA and v["ate"] and hoje_ <= v["ate"] <= limite
+    ]:
+        itens.append(
+            _item(
+                "vigias_terminando",
+                2,
+                f"{len(terminam)} vigia(s) terminam em até {vigias.AVISA_ANTES_DIAS} dias: renove, "
+                "se o cliente continua",
+                len(terminam),
+                [{k: v[k] for k in ("id", "por", "ate")} for v in terminam],
                 "vigiar",
                 {},
             )

@@ -437,6 +437,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         paradas: dict[str, str] = {}
         for b in d["buscas"]:
             quem = f"Vigia {b['id']}, {b['busca']} {b['valor']} (etiqueta {b['etiqueta']})"
+            if b.get("pelo_nome"):
+                quem += f", pelo nome {b['pelo_nome']}"
+            if outras := [str(x["id"]) for x in b["tambem"]]:
+                quem += f"; serve também à vigia {', '.join(outras)}"
             nome = b["coletor"]["nome"]
             if por_que := cotas.em_palavras(b["coletor"]):
                 paradas[nome] = por_que

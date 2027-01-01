@@ -550,6 +550,7 @@ def registrar(
                 fora_do_ritmo=servicos.ritmo.a_ver(),
                 webhooks=await servicos.webhooks.parados(conn),
                 parada=parada,
+                fixos=servicos.webhooks.fixos(),
             )
             for i in fila["itens"]:
                 if i["ferramenta"] in servicos.fora_do_mcp.nomes:  # tirada do MCP: é da pessoa

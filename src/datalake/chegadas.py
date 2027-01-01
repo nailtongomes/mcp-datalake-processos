@@ -18,7 +18,7 @@ from . import inicial, vigias
 from .chaves import FONTE_DESCOBERTA
 from .leitura import faltam
 from .pedidos import EM_ABERTO, EXPIRADO, FALHOU, INEXISTENTE, SEM_ACESSO
-from .schema import entidades, etiquetas, limpos
+from .schema import entidades, etiquetas, limpos, vinculos
 from .schema import pedidos as fila
 from .schema import vigias as tabela
 
@@ -66,17 +66,33 @@ def _quem_se_procurava(
     etiqueta: str,
     *,
     de_fora: bool,
-) -> tuple[str | None, str | None]:
+) -> tuple[str | None, str | None, Any]:
     """A busca da vigia desta etiqueta que achou o processo. A ficha é uma só: quem outro cliente
-    vigia não aparece para este; para a equipe, sim."""
+    vigia não aparece para este; para a equipe, sim. Devolve também a vigia, quando é dela."""
     for pesquisa, fonte in origens:
         if v := procurados.get((etiqueta, pesquisa.casefold())):
-            return f"{vigias.dito(v)} {v['valor']}", fonte
+            return f"{vigias.dito(v)} {v['valor']}", fonte, v
     if de_fora or not origens:
-        return None, None
+        return None, None, None
     pesquisa, fonte = origens[-1]
     por, _, valor = pesquisa.partition(":")
-    return f"{por if por == 'nome' else por.upper()} {valor}", fonte
+    return f"{por if por == 'nome' else por.upper()} {valor}", fonte, None
+
+
+async def _cnpjs(conn: AsyncConnection, nomes: list[str]) -> dict[str, set[str]]:
+    """A raiz do CNPJ das partes de cada processo."""
+    saida: dict[str, set[str]] = {}
+    for i in range(0, len(nomes), _BLOCO):
+        linhas = await conn.execute(
+            select(vinculos.c.entidade, vinculos.c.chave).where(
+                vinculos.c.entidade.in_(nomes[i : i + _BLOCO]),
+                vinculos.c.papel == "parte",
+                vinculos.c.chave.like("cnpj:%"),
+            )
+        )
+        for nome, chave in linhas:
+            saida.setdefault(nome, set()).add(chave.removeprefix("cnpj:")[:8])
+    return saida
 
 
 async def listar(
@@ -142,7 +158,11 @@ async def listar(
             pedidos.setdefault(p.entidade, {}).setdefault(p.peca, set()).add(p.estado)
             if p.estado in _PERDIDOS and p.motivo and cliente is None:
                 motivos[p.entidade] = p.motivo[:160]
-    procurados = {(v["etiqueta"], f"{v['por']}:{v['valor']}".casefold()): v for v in todas}
+    procurados = {
+        (v["etiqueta"], f"nome:{v['empresa']}".casefold()): v for v in todas if v["empresa"]
+    }
+    procurados |= {(v["etiqueta"], f"{v['por']}:{v['valor']}".casefold()): v for v in todas}
+    documentos = await _cnpjs(conn, nomes) if any(v["empresa"] for v in todas) else {}
     itens = []
     for r in linhas:
         nome, res = r["entidade"], r["resumo"] or {}
@@ -161,10 +181,14 @@ async def listar(
         else:
             etapa = "so_numero" if minima else "incompleta"
         da_inicial = _da_inicial(res, estados.get("peticao_inicial", set()))
-        procurado, onde_achou = _quem_se_procurava(
+        procurado, onde_achou, vigia = _quem_se_procurava(
             origens.get(nome, []), procurados, r["etiqueta"], de_fora=cliente is not None
         )
         conferir = []
+        # Veio pela razão social: só o CNPJ nos autos diz que é a mesma empresa (D-359). A filial
+        # tem a mesma raiz.
+        if vigia and vigia["empresa"] and vigia["valor"][:8] not in documentos.get(nome, set()):
+            conferir.append("achado pelo nome, e o CNPJ não aparece na ficha: pode ser homônimo")
         if etapa == "captura_falhou" or da_inicial == "falhou":
             conferir.append("captura: " + motivos.get(nome, "não deu certo"))
         do_texto = res.get("inicial") or {}
