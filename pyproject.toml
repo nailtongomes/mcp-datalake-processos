@@ -6,7 +6,7 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.170.3",
     "uvicorn[standard]>=0.58.0",
     "sqlalchemy[asyncio]>=2.1.10",
     "aiosqlite>=0.20",
@@ -32,7 +32,7 @@ dev = [
     "types-jsonschema",
     "pypdf>=6",
     "openpyxl>=3.1",
-    "types-openpyxl>=3.1.5.20261223",
+    "types-openpyxl>=3.1.5.20261229",
     "coverage>=7.10",
 ]
 # Só para abrir o painel num navegador (docs/telas/gerar.py).
