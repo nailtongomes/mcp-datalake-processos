@@ -7,7 +7,8 @@ item fica como está e espera o curador, que decide uma vez para todas. Ficha cu
 apagada (D-05) não tem como ser relida: fica anotada, com o que pedir de novo.
 
 Antes de mexer na base, uma amostra espalhada é refeita **sem gravar**, com as regras e com os
-parsers de agora (D-298). Se dela saísse dado demais, nada é gravado e o curador decide.
+parsers de agora (D-298). Se dela saísse dado demais, nada é gravado e o curador decide. A que já
+esperava o curador por perder dado não entra na amostra: ela não diz nada da versão nova (D-366).
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ TOLERA, POUCAS = 0.05, 3  # para se piorar em mais de 5% da amostra, e em 3 fich
 AMOSTRADA, PAROU = "amostra_das_fichas", "fichas_pararam"
 SEGUIU, FICOU = "fichas_seguiram", "fichas_ficaram"  # o que o curador decidiu
 EXEMPLOS = 5
+# ``anterior``: esperava o curador por outra versão dos scripts, e esta parou antes de relê-la.
+ESPERAVAM = ("espera", "mantida", "anterior")
 
 
 def assinatura(bib: Biblioteca) -> str:
@@ -207,15 +210,22 @@ async def reler(
     """Relê todas as defasadas, uma por vez, para não disputar os processos com o que chega."""
     feito = Counter[str]()
     leitura = assinatura(bib)
+    de_antes = releituras.c.leitura != leitura
+    esperavam = de_antes & releituras.c.estado.in_(ESPERAVAM)
+    async with db.leitura() as conn:
+        conhecidas = set(await conn.scalars(select(releituras.c.entidade).where(esperavam)))
+    # Uma busca só: repetir a cada cem fichas custava mais que relê-las, numa base grande (D-298).
+    faltam = (await reanalise.defasadas(db, bib, limite=sys.maxsize, leitura=leitura))["entidades"]
+    novas = [e for e in faltam if e not in conhecidas]
+    if faltam and not await pode_seguir(
+        db, bib, "parsers", lambda: _amostra_dos_parsers(db, bib, executor, novas)
+    ):
+        async with db.escrita(fundo=True) as conn:
+            await conn.execute(update(releituras).where(esperavam).values(estado="anterior"))
+        return {}
     async with db.escrita(fundo=True) as conn:
         # O que esperava por outra versão dos scripts é relido com a de agora.
-        await conn.execute(delete(releituras).where(releituras.c.leitura != leitura))
-    # Uma busca só: repetir a cada cem fichas custava mais que relê-las, numa base grande (D-298).
-    faltam = (await reanalise.defasadas(db, bib, limite=sys.maxsize))["entidades"]
-    if faltam and not await pode_seguir(
-        db, bib, "parsers", lambda: _amostra_dos_parsers(db, bib, executor, faltam)
-    ):
-        return {}
+        await conn.execute(delete(releituras).where(de_antes))
     faltam.reverse()
     while faltam:
         entidade = faltam.pop()

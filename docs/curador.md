@@ -53,7 +53,7 @@ base em lote por combinação com você. Não reconhece o uso? Deixe travado e r
 
 ## Pôr um agente de IA para trabalhar
 
-Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode (os tipos **Robô de captura**, **Fiscal de qualidade** e **IA da equipe** já marcam): cuidar do dia a dia, atender pedidos, enviar dados seus, consertar parsers, conferir a qualidade ou ler os textos. A **IA da equipe** ajuda você: ela cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
+Em **Clientes › Acessos › Agentes de IA**, dê um nome ao agente e marque o que ele pode (os tipos **Robô de captura**, **Fiscal de qualidade**, **Saúde do serviço** e **IA da equipe** já marcam): cuidar do dia a dia, atender pedidos, enviar dados seus, consertar parsers, conferir a qualidade, cuidar do serviço ou ler os textos. A **IA da equipe** ajuda você: ela cadastra, organiza, corrige processos ligados e anota problemas. Se quiser, limite as fontes e a quantidade por dia. Copie o texto que aparece e ponha na configuração dele.
 
 Os que atendem a fila perguntam qual é a próxima tarefa, fazem e repetem até não haver mais nada. O que não conseguirem volta para **Hoje**, com o motivo. Aprovar parser (salvo onde você ligou a aprovação automática), aceitar perda de dado e dar acesso continuam só com você. A mesma tela mostra o que cada agente entregou e acertou em 30 dias. O que eles acharem de errado fica em **Operação › Saúde › Problemas**, com um botão que leva a lista à IA de desenvolvimento. Consulta que ficou lenta entra ali sozinha.
 
@@ -62,6 +62,10 @@ Quando um tribunal cai, a fonte para e volta sozinha. Quando o login vence, ela 
 ### O fiscal de qualidade (D-324)
 
 Crie o acesso com o tipo **Fiscal de qualidade** e ponha o texto que aparece para rodar uma vez por dia, na IA que quiser. Ele compara 10 processos com o original, mede o defeito na base e propõe a correção. No alto de **Agentes de IA** ficam os processos corrigidos sem você, o que não procedia e o que entra sozinho, com um botão que **para a esteira**. O achado errado, feche em Problemas com **Não procede**. O **caderno** mostra o que ele já olhou: corrija para mudar o rumo.
+
+### A IA que cuida do serviço (D-367)
+
+Crie o acesso com o tipo **Saúde do serviço** e ponha o texto que aparece para rodar uma vez por dia. **Sozinha, ela** lê rapidez, disco, cópias, erros e versão, diz a causa provável, anota o problema novo e pede uma cópia do banco ou o teste da de fora. **Com você ficam** rodar o comando que ela traz pronto, atualizar, voltar versão, restaurar, apagar, dar acesso e mudar o `.env`. Ela não vê processo, pessoa nem cliente, e não precisa de SSH: não lhe dê a senha do servidor. Se o serviço cair, ela também não o alcança; para isso serve um [monitor de fora](#alertas).
 
 ## Colocar dados
 
@@ -125,13 +129,9 @@ A versão nova só entra quando você quiser. Leia as [notas](versoes.md) e rode
 
 Ele faz o backup, baixa a imagem, troca e confere. Se algo falhar, volta sozinho. Notou um problema dias depois? `deploy/voltar.sh 0.54.0` volta a essa versão com o que chegou nesse
 tempo (D-297). As fichas são refeitas com o serviço no ar; se a versão as piorar, ela para e pergunta em **Hoje** (D-298). A linha **Banco:** das notas diz se a versão muda o banco:
-nesse caso ela muda uma cópia, e precisa haver no disco duas vezes o tamanho dele (D-294). Quer ver antes? Isto sobe a versão nova sobre uma cópia do backup e compara todas as fichas (D-202):
+nesse caso ela muda uma cópia, e precisa haver no disco duas vezes o tamanho dele (D-294).
 
-```bash
-docker compose -f compose.producao.yaml exec datalake datalake backup
-docker compose -f compose.producao.yaml pull
-docker compose -f compose.producao.yaml run --rm datalake ensaiar
-```
+**Quer testar antes, na sua base?** Com `/opt/datalake/deploy/atualizar.sh --ensaiar`, a versão nova sobe primeiro sobre uma cópia, relê o que tiver de reler e compara todas as fichas. Se algo se perder, nada é trocado. Leva de um a poucos minutos, com a produção no ar, e pede livres quatro vezes o tamanho do banco mais 1 GB (D-368).
 
 ### Todo mês (D-244)
 

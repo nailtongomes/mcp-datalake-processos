@@ -21,7 +21,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import agentes_ia
-from ..agentes_ia import CAPTURAR, ENVIAR, FISCALIZAR, LER, OPERAR, PROPOR, Agente
+from ..agentes_ia import CAPTURAR, ENVIAR, FISCALIZAR, LER, OPERAR, PROPOR, SAUDE, Agente
 from ..chaves import parse_chave
 from ..conexoes import ACESSO
 from ..config import Settings, validar_tokens
@@ -254,6 +254,9 @@ ROTAS_DO_AGENTE = {
             "propor_regras",
         }
     ),
+    # Cuida do serviço sem ver dado de ninguém (D-367). Rota com processo, pessoa ou texto de
+    # terceiros não entra aqui.
+    SAUDE: frozenset({"ver_saude", "pedir_copia"}),
     # O braço direito do curador (D-215): vê tudo, organiza, pede e anota. Decidir fica fora.
     OPERAR: frozenset(
         {

@@ -29,6 +29,7 @@ from .. import (
     leitura,
     relacoes,
     releitura,
+    saude,
 )
 from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
 from ..entender import Dia, em_ordem
@@ -43,7 +44,13 @@ from ..sintese import sintese
 from ..verificacao import ERRO, a_avisar
 from .auth import Identidade, exigir
 from .entradas import AceiteIn, Continuar, Remessa
-from .rotas.apoio import conferir_abertura, conferir_entrega, conferir_etiquetas, usar_envio
+from .rotas.apoio import (
+    auditar,
+    conferir_abertura,
+    conferir_entrega,
+    conferir_etiquetas,
+    usar_envio,
+)
 from .rotas.filtros import EM_NOME_DE
 
 DATA = r"^\d{4}-\d{2}(-\d{2})?$"
@@ -102,6 +109,11 @@ class Decisoes(BaseModel):
     aplicar: bool = Field(default=False, description="false só simula; true exige curador")
 
 
+class CopiaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: saude.Acao
+
+
 class RelacaoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dados: str | list[Any] | dict[str, Any] = Field(
@@ -143,6 +155,8 @@ def registrar(
     ia = Depends(exigir("ia"))
     curador = Depends(exigir("curador"))
     robo = Depends(exigir("robo", "ia"))
+    # Só o agente com essa permissão: a IA da equipe já tem ver_operacao, e a lista dela tem teto.
+    da_saude = Depends(exigir("agente"))
 
     @app.post("/v1/relacoes", tags=["robôs"])
     async def enviar_relacao(corpo: RelacaoIn, ident: Identidade = robo) -> dict[str, Any]:
@@ -560,6 +574,25 @@ def registrar(
             return {**fila, "atualizacao": aviso}
 
         return await db.num_passo(ler)
+
+    @app.get("/v1/operacao/saude", tags=["saúde"])
+    async def ver_saude(ident: Identidade = da_saude) -> dict[str, Any]:
+        """A saúde do serviço para a IA que cuida dele: eficiência, máquina, cópias, erros e o que
+        fazer, com o comando pronto para o dono. Sem processo, pessoa, cliente nem texto de
+        terceiros (D-367)."""
+        fila = await fazer_hoje(ident)
+        async with db.leitura() as conn:
+            percebidos = await saude.anotados(conn)
+        return saude.montar(await retrato(), fila["itens"], percebidos, servicos.copia.ultima)
+
+    @app.post("/v1/operacao/copia", tags=["saúde"], status_code=202)
+    async def pedir_copia(corpo: CopiaIn, ident: Identidade = da_saude) -> dict[str, Any]:
+        """Faz agora uma cópia do banco (``fazer``) ou baixa e abre a de fora do servidor
+        (``testar_fora``). Responde na hora; o resultado sai em ``copias.pedida`` da saúde. Uma por
+        vez, com uma hora entre cópias e seis entre testes."""
+        feito = servicos.copia.pedir(corpo.acao)
+        await auditar(servicos, ident, "pedir_copia", None, {"acao": corpo.acao})
+        return feito
 
     @app.post("/v1/curadoria/hoje:visto", tags=["organização"])
     async def visto(ident: Identidade = curador) -> dict[str, Any]:

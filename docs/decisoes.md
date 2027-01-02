@@ -3989,3 +3989,31 @@ Completa D-131. O dono roda as buscas logo depois de renovar o token, e não que
 - `datalake.py capturar --buscas` roda as que venceram, de acervo e de processo novo, e entrega. Serve à pessoa, à IA e ao cron. `capturas_pendentes(buscas=true)` mostra a mesma fila.
 - O serviço continua sem agendador: o cron é de quem roda, porque a credencial está lá (D-131).
 - **Rever quando:** uma fonte aceitar credencial que não vence.
+
+## Ensaio, saúde e menos alarme falso (0.73.0)
+
+**D-366. Quem já esperava o curador não entra na amostra da versão seguinte.**
+Corrige D-149 e D-298. Em produção, 139 de cerca de 5 mil fichas esperavam decisão. A versão seguinte tirou a amostra só delas, porque as outras já estavam em dia, e avisou que todas piorariam. Não dizia nada da versão nova.
+
+- A amostra sai das fichas que a versão anterior leu sem perda. Sem nenhuma, a releitura segue: ela nunca tira dado sozinha (D-149).
+- A que esperava é relida com os parsers de agora e volta a esperar, se ainda perder.
+- Se a versão para, as que esperavam saem da fila: a decisão é uma só, a da versão. O serviço lembra delas para a próxima.
+- O teste faz duas atualizações seguidas numa base com fichas esperando.
+- **Rever quando:** uma versão ruim passar sem parar.
+
+**D-367. A IA que cuida do serviço tem acesso próprio, vê a saúde e não vê processo.**
+Completa D-176 e D-215. Não é o assento que vigiaria o fiscal (D-324, D-327): este cuida da máquina, e não dos dados.
+
+- A permissão `saude` abre duas rotas: a leitura da saúde e o pedido de cópia. Fora isso, só o que todo agente tem, como anotar um problema.
+- A leitura é por lista do que entra. Não há processo, pessoa, cliente nem texto escrito por terceiros: uma frase plantada numa página não pode virar conselho de comando para o servidor. Aviso novo em Hoje só vira contagem até alguém o escolher.
+- O comando vem pronto do serviço, e quem roda é o dono. Atualizar, voltar versão, restaurar, apagar e dar acesso não têm rota para ela. Ela não tem SSH.
+- A cópia pedida é uma só, uma por vez, com uma hora entre elas e seis entre testes da cópia de fora. Não tira as diárias nem adia a do dia, e não roda sem folga de disco.
+- **Rever quando:** o mesmo comando for sugerido e aceito todo mês, sem mudança.
+
+**D-368. O `atualizar.sh --ensaiar` testa a versão nova numa cópia da base antes de trocar.**
+Completa D-202 e D-294. O ensaio existia, em três comandos à parte, e ninguém o rodava.
+
+- Roda depois do backup, com a produção no ar. Ficha que perde dado, erro, releitura que parou ou falta de espaço: nada é trocado.
+- É opcional. Medido numa máquina de 4 processadores: 11 mil fichas e banco de 432 MB, sem nada a reler, em 13 s e 775 MB de disco. Reler 2 mil fichas levou 27 s ao todo, perto de 10 ms por ficha.
+- A imagem recusada no ensaio não é marcada: dá para tentar de novo.
+- **Rever quando:** o ensaio pegar dois problemas que a troca comum deixaria passar. Aí vale ser o padrão.

@@ -167,6 +167,15 @@ pessoas: não o ponha em lugar público.
 /opt/datalake/deploy/atualizar.sh
 ```
 
+**Dá para testar a atualização na minha base antes de trocar?** Dá. Ela sobe numa cópia, compara todas as fichas e só troca se nada se perdeu:
+
+```bash
+/opt/datalake/deploy/atualizar.sh --ensaiar
+```
+
+**Posso deixar uma IA cuidando do servidor?** Da saúde dele, sim, sem senha do servidor. Em **Clientes › Acessos › Agentes de IA**, crie o tipo **Saúde do serviço**:
+ela vê disco, cópias e erros, pede cópia do banco e traz o comando pronto para você rodar. Não vê processo nenhum ([o que ela faz](curador.md#a-ia-que-cuida-do-serviço-d-367)).
+
 **Uma atualização pode estragar o banco?** Não. A versão que muda o banco muda uma cópia e confere antes de trocar. Se algo sumiu, ela não sobe,
 diz o motivo e o banco fica como estava. Com 100 mil processos, o serviço para por uns 10 segundos.
 

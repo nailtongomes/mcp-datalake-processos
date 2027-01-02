@@ -531,19 +531,24 @@ async def defasadas(
     *,
     fonte: str | None = None,
     depois_de: str | None = None,
+    leitura: str | None = None,
 ) -> dict[str, Any]:
     """Entidades cuja versão vigente de alguma chave veio de outra versão do script: a mais velha
     ou a que foi desfeita (D-183).
 
     Em ordem de número; um lote grande avança por ``proximo`` (D-109). A que já foi relida e
-    espera decisão, ou não tem mais a captura, sai da conta e vai em ``esperando`` (D-149)."""
+    espera decisão, ou não tem mais a captura, sai da conta e vai em ``esperando`` (D-149).
+    ``leitura``: só sai a que foi relida com estes scripts; a que esperava por outros volta."""
     nova = limpos.alias("nova")
     vigente = ~exists().where(nova.c.chave == limpos.c.chave, nova.c.versao > limpos.c.versao)
     nomes = [script] if script else sorted(bib.scripts)
     por_script: dict[str, int] = {}
     entidades: set[str] = set()
     async with db.leitura() as conn:
-        relidas = set((await conn.execute(select(releituras.c.entidade))).scalars())
+        ja = select(releituras.c.entidade)
+        if leitura is not None:
+            ja = ja.where(releituras.c.leitura == leitura)
+        relidas = set((await conn.execute(ja)).scalars())
         for nome in nomes:
             s = bib.scripts.get(nome)
             if s is None:

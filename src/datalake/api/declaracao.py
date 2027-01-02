@@ -66,6 +66,7 @@ _TITULOS = {
     "ficha_processo": "Ficha do processo",
     "ingerir_bruto": "Enviar captura",
     "listar_sinais": "Problemas anotados",
+    "saude_do_servico": "Saúde do serviço",
 }
 
 
@@ -184,6 +185,7 @@ NA_TELA = {
     "salvar_coletor": "Scripts › Coletores",
     "salvar_roteiro": "Scripts › Roteiros",
     "trabalho": "Hoje › Trabalhos",
+    "saude_do_servico": "Operação › Saúde",
     "ver_operacao": "Operação › Saúde",
 }
 # A rotina de quem trabalha por aqui: sem uma delas, as outras perdem o começo ou o fim. As do

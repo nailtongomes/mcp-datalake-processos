@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -156,6 +157,60 @@ def test_parser_que_le_menos_para_antes_de_gravar(base: Cliente, pacote: Path) -
     # O que sairia continua esperando, ficha por ficha: seguir não é aceitar.
     assert base.http.portal.call(fim) == {"atualizadas": 8, "esperando": 4}
     assert base.get(ESPERA).json()["total"] == 4
+
+
+def _versao_seguinte(pacote: Path) -> None:
+    """Uma versão que mexe só num parser que estas fichas não usam."""
+    caminho = pacote / "scripts" / "pagina_lixo.py"
+    codigo = re.sub(
+        r"(?m)^VERSAO = (\d+)", lambda m: f"VERSAO = {int(m[1]) + 1}", caminho.read_text("utf-8")
+    )
+    caminho.write_text(codigo, encoding="utf-8")
+
+
+def _seguir(base: Cliente) -> None:
+    base.post(ESPERA, json={"acao": "continuar", "motivo": "o andamento era lixo"})
+
+    async def fim() -> dict[str, int]:
+        assert base.servicos._relendo is not None
+        return await base.servicos._relendo
+
+    base.http.portal.call(fim)
+
+
+def test_a_versao_seguinte_nao_para_por_quem_ja_esperava(base: Cliente, pacote: Path) -> None:
+    """Na produção, 139 fichas esperavam o curador e outras 4,8 mil já estavam em dia. A versão
+    seguinte tirou a amostra só das 139 e disse que todas piorariam (D-366)."""
+    _script(pacote, 2, corrigido=True)
+    _reler(base)
+    _seguir(base)
+    assert base.get(ESPERA).json()["total"] == 4
+    for _ in range(2):  # duas atualizações seguidas, e a fila continua a mesma
+        _versao_seguinte(pacote)
+        assert _reler(base)["esperando"] == 4
+        assert _parada(base) is None and _hoje(base, "fichas_pararam") is None
+        assert base.get(ESPERA).json()["total"] == 4
+
+
+def test_quem_ja_esperava_nao_esconde_a_versao_ruim(base: Cliente, pacote: Path) -> None:
+    """A que lê pior nas outras para como antes. Ao seguir, todas voltam à fila."""
+    _script(pacote, 2, corrigido=True)
+    _reler(base)
+    _seguir(base)
+    _script(pacote, 3, corrigido=True)
+    caminho = pacote / "scripts" / "robo_teste_json.py"
+    codigo = caminho.read_text("utf-8")
+    partes = '[{"polo": "ativo", "nome": d["autor"]}]'
+    assert partes in codigo
+    caminho.write_text(codigo.replace(partes, "[]"), encoding="utf-8")
+    assert _reler(base) == {}
+    p = _parada(base)
+    assert (p["vistas"], p["piores"]) == (4, 4)
+    assert base.get(ESPERA).json()["total"] == 0, "a decisão é uma só: a da versão"
+
+    # Saiu outra versão, boa: a que esperava continua conhecida, e nada para.
+    _script(pacote, 4, corrigido=True)
+    assert _reler(base)["esperando"] == 4 and _parada(base) is None
 
 
 def test_parser_que_quebra_na_amostra_para(

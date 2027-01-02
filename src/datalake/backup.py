@@ -37,6 +37,7 @@ SOBRA = 86_400  # arquivo provisório mais velho que isto é resto de uma queda
 # Cópias feitas antes de atualizar ou de ação grande: não disputam lugar com as diárias (D-255).
 A_PARTE = ("atualizacao", "antes")
 MANTER_A_PARTE = 3
+PEDIDA = "pedida"  # a que a IA da saúde pede (D-367): uma só, e não conta como a do dia
 
 
 class BackupInvalido(RuntimeError):
@@ -154,8 +155,13 @@ def listar(settings: Settings) -> list[Path]:
     return sorted(achados, key=lambda p: p.name, reverse=True)
 
 
-def ultimo(settings: Settings) -> dict[str, Any] | None:
-    arquivos = listar(settings)
+def _motivo(arquivo: Path) -> str:
+    return arquivo.name.partition(".")[0].rpartition("-")[2]
+
+
+def ultimo(settings: Settings, pedidas: bool = True) -> dict[str, Any] | None:
+    """O mais novo. ``pedidas=False``: sem contar a que a IA pediu."""
+    arquivos = [a for a in listar(settings) if pedidas or _motivo(a) != PEDIDA]
     if not arquivos:
         return None
     a = arquivos[0]
@@ -234,9 +240,10 @@ def fazer(settings: Settings, motivo: str = "diario") -> dict[str, Any]:
         copia.unlink(missing_ok=True)
         pacote.unlink(missing_ok=True)
     todos = listar(settings)
-    a_parte = [p for p in todos if p.name.partition(".")[0].rpartition("-")[2] in A_PARTE]
-    diarios = [p for p in todos if p not in a_parte]
-    sobram = diarios[max(settings.backup_manter, 1) :] + a_parte[MANTER_A_PARTE:]
+    a_parte = [p for p in todos if _motivo(p) in A_PARTE]
+    pedidas = [p for p in todos if _motivo(p) == PEDIDA]
+    diarios = [p for p in todos if p not in a_parte and p not in pedidas]
+    sobram = diarios[max(settings.backup_manter, 1) :] + a_parte[MANTER_A_PARTE:] + pedidas[1:]
     if not info["brutos"]:
         sobram = []  # cópia de base vazia nunca toma o lugar de uma com dados (D-258)
     apagados = [p.name for p in sobram]

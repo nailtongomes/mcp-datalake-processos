@@ -99,7 +99,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Correção pode chegar pela API: testada isolada, comparada com o que há, também onde falta dado, aprovada pelo curador e reavaliada nessa hora (D-48, D-73, D-82, D-83, D-290).
 - Perda de dado bloqueia, salvo se for o único bloqueio e o curador aceitar (D-82, D-150).
 - Toda troca pode ser desfeita e é observada nas primeiras capturas (D-84, D-183). Se a do fiscal piorar, volta e a esteira dele para (D-326).
-- Parser novo relê as fichas sozinho e não tira nada sem o curador. Parser ou regra que piora uma amostra delas para antes de gravar, e o resto corre com o serviço no ar (D-39, D-149, D-298).
+- Parser novo relê as fichas sozinho e não tira nada sem o curador. Parser ou regra que piora uma amostra delas para antes de gravar, e o resto corre com o serviço no ar. Quem já esperava decisão não entra na amostra (D-39, D-149, D-298, D-366).
 - Reparo e triagem acontecem fora, com casos e referências; nelas, só bloqueia o parser que lê diferente do que está em uso. Aplicar é do curador (D-89, D-94, D-95, D-96, D-179, D-284, D-287).
 - Os parsers rodam também na máquina de quem programa, com a mesma escolha do serviço e sem gravar nada. O sistema sai do nome do parser (D-262).
 - A melhoria volta como proposta: código, motivo e contagem, nunca os arquivos. O que foi medido fora não conta para aprovar (D-263).
@@ -131,7 +131,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 ## MCP e agentes
 
 - O MCP usa a própria API, com o token de quem chama. Ele lê e escreve (D-49, D-111).
-- Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218). O agente que opera começa pela curadoria (D-353).
+- Cada público vê poucas ferramentas, uma por pergunta, e os tetos do teste não sobem (D-107, D-142, D-161, D-167, D-184, D-205, D-218). O agente que opera começa pela curadoria (D-353). O da saúde cuida do serviço, pede cópia e não vê processo nem texto de terceiros (D-367).
 - Nenhuma resposta passa de 30 mil caracteres (D-217). O MCP só promete o que cumpre, e o que é melhor na tela fica no painel, como acesso e ficha em espera; o que ninguém chama o dono tira, e devolve, pela tela (D-219, D-350, D-351).
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
@@ -178,7 +178,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Backup diário conferido, em `.db.gz`, gravado aos poucos, com cópia cifrada fora da VPS se configurada. A da base auxiliar só se refaz quando ela muda (D-43, D-138, D-211, D-230, D-305).
 - A imagem sai depois do CI verde, com release automática. **A VPS é atualizada à mão** (D-44, D-119, D-224).
 - Versão que muda o banco muda uma cópia, confere e troca. Perdeu dado, não sobe, e o banco fica como estava. O script espera enquanto anda. Voltar leva junto o que chegou depois (D-294, D-295, D-297).
-- O Python e o SQLite da imagem são os do uv, conferidos no CI (D-271). Dá para ensaiar a troca antes (D-202).
+- O Python e o SQLite da imagem são os do uv, conferidos no CI (D-271). `atualizar.sh --ensaiar` testa a troca antes, numa cópia da base (D-202, D-368).
 - A manutenção é mensal: atualizar a VPS, um PR de bibliotecas, amostras e uso (D-244).
 
 ## Desenvolvimento

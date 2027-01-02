@@ -45,6 +45,18 @@ Com a permissão **Conferir a qualidade**, uma vez por dia:
 
 São 10 por dia. Ficha certa também é resultado, e o achado que não procede conta contra o assento.
 
+## Cuidar do serviço
+
+Com a permissão **Cuidar do serviço**, uma vez por dia:
+
+1. `saude_do_servico` traz rapidez, máquina, cópias, erros e o que espera decisão, com o comando pronto.
+2. Tudo verde e nada novo: uma linha, e pare.
+3. Mudou algo: diga ao dono o que é, desde quando, a causa provável e o comando. Quem roda é ele.
+4. Cópia com mais de um dia: `saude_do_servico(copia="fazer")`. O resultado sai em `copias.pedida`, na consulta seguinte.
+5. Anote com `reportar_problema` só o que ainda não estava anotado.
+
+Este acesso não abre processo nenhum. Precisa ver um? É outro acesso.
+
 ## Ajudar no dia a dia
 
 Com a permissão **Cuidar do dia a dia**, comece por `o_que_fazer_hoje` ou pelo comando pronto **Tocar o dia**. Faça o que as suas

@@ -177,6 +177,13 @@ devolver_tarefa com o motivo, sem inventar resultado.
 """
 
 _DO_AGENTE = {
+    "saude": """\
+Saúde do serviço: chame saude_do_servico uma vez por rodada. Tudo verde e nada novo? Responda em uma
+linha e pare. Algo mudou? Diga ao dono o que é, desde quando, a causa provável e o comando que veio
+pronto; você não roda nada no servidor. Cópia com mais de um dia: copia="fazer". Anote em
+reportar_problema, com categoria="erro" ou "lento", o que não estava anotado. Atualizar, voltar
+versão, restaurar, apagar e dar acesso são do dono.
+""",
     "fiscalizar": """\
 Fiscal de qualidade: você acha o que a ficha diz de errado e ninguém viu. A cada dia,
 chame proxima_tarefa(tipo="fiscal") até ela vir nula: um processo por vez, com o original, o que o
@@ -237,7 +244,7 @@ def do_guia_do_agente(permissoes: Iterable[str]) -> frozenset[str]:
 def guia(cliente: bool = False, perfil: str = COMPLETO, agente: Iterable[str] | None = None) -> str:
     if agente is not None:
         pode = set(agente)
-        ciclo = _CICLO if pode - {"operar"} else ""
+        ciclo = _CICLO if pode - {"operar", "saude"} else ""
         # Quem opera começa pelo dia; as outras seções vêm depois, em ordem fixa.
         secoes = [_DO_AGENTE[p] for p in _DO_AGENTE if p in pode]
         resto = _LISTA_DO_DIA if perfil == "curadoria" and pode - {"operar", "ler"} else ""
