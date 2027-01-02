@@ -54,6 +54,26 @@ def test_nenhum_link_quebrado_entre_os_documentos() -> None:
     assert quebrados == []
 
 
+def _ancoras(texto: str) -> set[str]:
+    """As do GitHub: minúsculas, sem pontuação, espaço vira hífen."""
+    titulos = re.findall(r"^#{1,6} (.+)$", re.sub(r"```.*?```", "", texto, flags=re.S), re.M)
+    limpos = (re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-") for t in titulos)
+    return {*limpos, *re.findall(r'<a id="([^"]+)"', texto)}
+
+
+def test_nenhuma_ancora_quebrada_nos_guias() -> None:
+    """O link que abre o guia no começo, e não na resposta, parece certo e não ajuda."""
+    documentos = [RAIZ / "README.md", *(RAIZ / "docs").glob("*.md"), *RAIZ.glob("examples/**/*.md")]
+    quebradas = []
+    for p in documentos:
+        texto = p.read_text(encoding="utf-8")
+        for arquivo, ancora in re.findall(r"\]\(([^)#\s:]*\.md)?#([^)\s]+)\)", texto):
+            alvo = (p.parent / arquivo) if arquivo else p
+            if alvo.suffix == ".md" and ancora not in _ancoras(alvo.read_text(encoding="utf-8")):
+                quebradas.append(f"{p.relative_to(RAIZ)}: {arquivo}#{ancora}")
+    assert quebradas == []
+
+
 def test_o_site_so_leva_a_guia_que_existe() -> None:
     paginas = {p.name: p.read_text(encoding="utf-8") for p in (RAIZ / "site").glob("*.html")}
     citados = set(re.findall(r'"(?:docs\.html\?doc=)?(\w+\.md)"', "".join(paginas.values())))
@@ -78,13 +98,22 @@ def test_cada_documento_tem_dono() -> None:
     assert {p.stem for p in (RAIZ / "docs").glob("*.md")} == {
         *("cliente", "curador", "duvidas", "sucessor", "agentes", "desenvolver"),
         *("api", "ferramentas", "decisoes", "recusadas", "versoes"),
-        *("resumo-decisoes", "etiquetas"),
+        *("resumo-decisoes", "etiquetas", "emergencia", "preco"),
     }
 
 
 def test_o_readme_leva_cada_leitor_ao_seu_guia() -> None:
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
-    for guia in ("cliente", "curador", "duvidas", "sucessor", "agentes", "desenvolver"):
+    for guia in (
+        "cliente",
+        "curador",
+        "duvidas",
+        "sucessor",
+        "agentes",
+        "desenvolver",
+        "emergencia",
+        "preco",
+    ):
         texto = (RAIZ / f"docs/{guia}.md").read_text(encoding="utf-8")
         assert f"(docs/{guia}.md)" in readme and len(texto.split("\n")) <= 200
 

@@ -53,12 +53,46 @@ def do_cliente() -> str:
     return "# Guia do cliente\n\n" + "\n".join(_secoes()[caso][1] for caso in CLIENTE)
 
 
+# O índice por assunto (D-369). Receita nova entra num destes: o teste cobra.
+ASSUNTOS = {
+    "Para o cliente": (*CLIENTE,),
+    "Começar": ("onboarding", "agente", "hoje", "saude"),
+    "Mandar dados": ("relacao", "lote-cnj", "enviar", "pasta", "links", "devolver", "publicar"),
+    "Pedir e acompanhar": ("pedidos", "capturar", "frescor", "revisar-pedidos"),
+    "Achar processos de alguém": (
+        "acervo",
+        "vigiar",
+        "descoberta",
+        "pessoa",
+        "advogado",
+        "contatos",
+    ),
+    "Analisar e entregar": ("trabalho", "sintese", "ia", "exportar", "sql", "classificar"),
+    "Buscar nas fontes": ("coletores", "roteiros", "ler-fora"),
+    "Parsers e correções": (
+        *("curadoria", "formato-novo", "replay", "indicadores", "scripts-locais", "amostras"),
+    ),
+}
+
+
 def indice(cliente: bool = False) -> list[dict[str, str]]:
+    """Por assunto. O do cliente vem primeiro só para ele; para a equipe, no fim."""
+    secoes, grupos = _secoes(), list(ASSUNTOS.items())
     return [
-        {"caso": caso, "titulo": titulo}
-        for caso, (titulo, _) in _secoes().items()
-        if not cliente or caso in CLIENTE
+        {"caso": caso, "titulo": secoes[caso][0], "assunto": assunto}
+        for assunto, casos in (grupos[:1] if cliente else grupos[1:] + grupos[:1])
+        for caso in casos
     ]
+
+
+def em_lista(itens: list[dict[str, str]]) -> str:
+    linhas, assunto = [], ""
+    for i in itens:
+        if i["assunto"] != assunto:
+            assunto = i["assunto"]
+            linhas.append(f"{assunto}:")
+        linhas.append(f"- {i['caso']}: {i['titulo']}")
+    return "\n".join(linhas)
 
 
 def receita(caso: str, cliente: bool = False, equipe: bool = False) -> str | None:
@@ -71,7 +105,10 @@ def receita(caso: str, cliente: bool = False, equipe: bool = False) -> str | Non
 
 # Na imagem, o Dockerfile copia os guias para dentro do pacote; no repositório, eles estão em docs/.
 GUIAS_DO_CLIENTE = ("cliente",)
-GUIAS_DA_EQUIPE = ("cliente", "duvidas", "curador")
+GUIAS_DA_EQUIPE = (
+    *("cliente", "duvidas", "curador"),
+    *("sucessor", "etiquetas", "emergencia", "preco"),
+)
 _PASTAS = (Path(__file__).with_name("guias"), Path(__file__).parents[2] / "docs")
 # Pergunta é o negrito que abre um parágrafo; no meio do texto, é só destaque.
 _TITULO = re.compile(
@@ -89,11 +126,44 @@ _COMUNS = frozenset(
 )
 _RAIZ = 6  # letras: "acompanhar" acha "acompanhamento"
 _NO_TITULO, _REPETE = 4, 3
+# Quem pergunta usa a palavra dele, e não a do guia (D-369). Cada linha é um sentido só: palavra de
+# dois sentidos puxa o trecho errado. Entra a que uma pergunta real não achou.
+_SINONIMOS = (
+    "caiu queda parou derrubou",
+    "backup copia",
+    "apagar excluir remover retirar deletar",
+    "cobrar cobranca preco custa custo valor pagar fatura plano",
+    "codigo token senha credencial",
+    "vazou vazado vazamento",
+    "trocar renovar",
+    "agendar cron rotina",
+    "lento demora lentidao",
+    "disco espaco",
+    "parser script leitor",
+    "alerta avisar monitor",
+    "monitorar vigiar acompanhar",
+    "limite chamada requisicao",
+    "cuidar cuida cuidando",
+    "capturar baixar captura",
+    "descobrir achar encontrar",
+    "lgpd titular",
+    "planilha excel csv",
+    "voltar desfazer",
+    "empresa cnpj",
+)
+_VALE_MENOS = 0.6  # o sinônimo, perto da palavra que foi escrita
 
 
 def _palavras(frase: str) -> list[str]:
     achadas = re.findall(r"[a-z0-9]{2,}", sem_acento(frase).lower())
     return [w[:_RAIZ] for w in achadas if w not in _COMUNS]
+
+
+@cache
+def _parecidas(palavra: str) -> frozenset[str]:
+    """As outras palavras do mesmo sentido, já cortadas na raiz."""
+    linhas = [set(_palavras(linha)) for linha in _SINONIMOS]
+    return frozenset().union(*(x for x in linhas if palavra in x)) - {palavra}
 
 
 @cache
@@ -137,16 +207,22 @@ def _contagens(cliente: bool, equipe: bool) -> dict[str, tuple[frozenset[str], C
 def buscar(
     frase: str, cliente: bool = False, equipe: bool = False, limite: int = 5
 ) -> list[dict[str, str]]:
-    """Do mais perto ao menos. Palavra rara pesa mais, e no título mais ainda."""
+    """Do mais perto ao menos. Palavra rara pesa mais, e no título mais ainda. De um grupo de
+    sinônimos conta só o melhor: senão o trecho que usa todos passaria na frente."""
     trechos, pedidas = _contagens(cliente, equipe), set(_palavras(frase))
+    grupos = [{w: 1.0} | dict.fromkeys(_parecidas(w), _VALE_MENOS) for w in sorted(pedidas)]
     peso = {
         w: math.log((1 + len(trechos)) / n)
-        for w in pedidas
+        for w in set().union(*grupos)
         if (n := sum(w in titulo or w in corpo for titulo, corpo in trechos.values()))
     }
     pontos = {
         caso: sum(
-            p * (_NO_TITULO * (w in titulo) + min(corpo[w], _REPETE)) for w, p in peso.items()
+            max(
+                vale * peso.get(w, 0) * (_NO_TITULO * (w in titulo) + min(corpo[w], _REPETE))
+                for w, vale in grupo.items()
+            )
+            for grupo in grupos
         )
         for caso, (titulo, corpo) in trechos.items()
     }

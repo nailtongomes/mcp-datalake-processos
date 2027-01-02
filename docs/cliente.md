@@ -42,7 +42,7 @@ Funciona com modelo pequeno que saiba usar ferramentas (Qwen 3.5 de 2B ou 4B no 
 - Use o endereço `/mcp`, sem `?perfil=`: é a lista curta.
 - Uma pergunta por vez, com o número do processo quando tiver. Confira na ficha as datas e os valores que ele citar.
 
-## Acompanhar
+## Acompanhar e descobrir processos novos
 
 | Pergunta | Painel | Agente (MCP) | API |
 |---|---|---|---|
@@ -57,9 +57,6 @@ Para manter uma cópia local sem baixar de novo o que não mudou, use o cliente 
 
 ```bash
 curl -fsS "$URL/consumir.py" -o consumir.py
-```
-
-```bash
 uv run consumir.py "$URL" sincronizar ./processos
 ```
 
@@ -192,5 +189,9 @@ O seu programa continua funcionando quando o serviço é atualizado. Vale para a
 | Resposta lenta, com `X-Datalake-Aviso` | Mais de 1.200 chamadas por minuto, somando os seus acessos, ou a mesma chamada repetida à toa. O cabeçalho diz qual e como corrigir. Volta ao normal sozinho |
 | 429 | O triplo desse limite, ou código errado várias vezes: espere o tempo de `Retry-After`. Até 8 chamadas são atendidas ao mesmo tempo; as outras esperam a vez, sem erro |
 | 507 | O servidor está sem espaço para gravar. Ler continua funcionando; repita o pedido mais tarde |
+
+## Quanto custa
+
+O preço e a franquia são os combinados com quem lhe deu o código. Consultar não gasta pedido: o que conta é processo na carteira, alvo vigiado e peça pedida. O aviso de limite é técnico, e não cobrança.
 
 [Mais exemplos em Python e n8n](../examples/consumo/README.md) · [descobrir tudo por programa](agentes.md#integrar-por-programa)

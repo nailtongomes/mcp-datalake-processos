@@ -622,7 +622,7 @@ uv run .datalake/datalake.py coletar datajud 0801234-12.2024.8.20.0001 --enviar
 8. Num servidor em vez da sua máquina: `coletores(nome=...)` traz o pedido montado para o shutup-and-run (`run_script`). O token e as
    credenciais quem põe é o dono (D-323).
 
-## `capturar` — O que falta capturar, com o comando pronto
+## `capturar` — O que falta capturar, com o comando pronto, à mão ou no cron
 
 Na pasta ligada (receita `pasta`), o programa busca a lista, baixa os coletores em uso, roda, guarda cada captura no
 disco e entrega. Se cair no meio, rode de novo: continua de onde parou (D-134).
@@ -631,6 +631,15 @@ disco e entrega. Se cair no meio, rode de novo: continua de onde parou (D-134).
 uv run .datalake/datalake.py capturar --conferir     # só mostra o que faria
 uv run .datalake/datalake.py capturar
 ```
+
+**Agendar.** O serviço não tem agendador: o cron é da máquina que captura, porque é lá que estão o login e o token. `--buscas` roda só as
+buscas que venceram (vigias e acervos). No `crontab -e`, todo dia às 6h17, com o caminho da sua pasta:
+
+```bash
+17 6 * * * cd /caminho/da/pasta && uv run .datalake/datalake.py capturar --buscas >> captura.log 2>&1
+```
+
+O token da fonte vence? Rode à mão logo depois de renovar, com o mesmo comando.
 
 Já tem as capturas numa pasta (HTML, JSON, CSV, PDF)? É a receita `pasta`. No Jupyter, com `.datalake` no `sys.path`:
 `from captura import coletar, entregar`.

@@ -145,6 +145,8 @@ cliente** mostra o que ele enxerga.
 **Como respondo perguntas sobre uma lista de processos?** Com um **trabalho**: a lista e as perguntas ficam guardadas, e a próxima planilha aproveita o que
 já se sabe. Veja [trabalho para um cliente](../examples/trabalho/README.md).
 
+**Como capturo só as publicações de uma lista?** Com um **trabalho** em que todas as perguntas leem só as publicações: o pedido vai ao diário, sem capa nem documento.
+
 <a id="acompanhar"></a>**Como digo quais processos acompanhar, e de quanto em quanto tempo?** Com uma etiqueta e uma regra. Ponha nos processos uma etiqueta como `projeto_semanal` e, em
 **Processos › Acompanhar › Manter atualizado**, diga a etiqueta e os dias (7 para toda semana). Uma etiqueta por ritmo: pôr a etiqueta num processo começa a acompanhar, e tirar para. Serve também para
 um processo só, pela ficha. Acabou o serviço? Apague a regra: a ficha fica como está.
