@@ -4017,3 +4017,22 @@ Completa D-202 e D-294. O ensaio existia, em três comandos à parte, e ninguém
 - É opcional. Medido numa máquina de 4 processadores: 11 mil fichas e banco de 432 MB, sem nada a reler, em 13 s e 775 MB de disco. Reler 2 mil fichas levou 27 s ao todo, perto de 10 ms por ficha.
 - A imagem recusada no ensaio não é marcada: dá para tentar de novo.
 - **Rever quando:** o ensaio pegar dois problemas que a troca comum deixaria passar. Aí vale ser o padrão.
+
+## Achar a resposta (0.74.0)
+
+**D-369. Quem pergunta usa a palavra dele, e um teste cobra a resposta.**
+Completa D-352. De 42 perguntas de gente, 29 tinham a resposta entre as três primeiras. “Servidor caiu”, “trocar código vazado” e “remover cliente” não achavam nada útil.
+
+- A busca olha também o manual do sucessor, as etiquetas, a emergência e o preço, só para a equipe.
+- Uma lista curta de sinônimos, um sentido por linha. Entra a palavra que uma pergunta real não achou, e vale menos que a palavra escrita.
+- O teste guarda as 42 perguntas e aceita no máximo 3 sem resposta entre as três primeiras. Caiu? Conserta-se o texto, e não a lista.
+- As receitas saem agrupadas por assunto, e a nova precisa entrar num deles.
+- **Rever quando:** a lista de sinônimos passar de 40 linhas. Aí vale medir uma busca por significado, feita fora do serviço.
+
+**D-370. Emergência e preço têm página própria, e o README tem índice por tarefa.**
+Completa D-174 e D-256. Com o serviço fora do ar, ninguém lê um manual de 200 linhas.
+
+- [Emergência](emergencia.md) está em ordem de fazer, com o comando. O painel pode não abrir nessa hora, então ela fica também no GitHub e no site.
+- [Preço](preco.md) diz o que cobrar e onde está o número. Não traz valores: o repositório é público. O serviço continua sem medir cobrança (D-236).
+- Link para uma seção que não existe quebra o teste, e o site passou a abrir na seção.
+- **Rever quando:** a forma de cobrar estiver decidida.

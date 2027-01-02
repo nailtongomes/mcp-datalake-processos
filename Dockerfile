@@ -18,7 +18,8 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 # Os guias que a busca das receitas lê (D-352): os mesmos de receitas.GUIAS_DA_EQUIPE.
-COPY docs/cliente.md docs/duvidas.md docs/curador.md ./src/datalake/guias/
+COPY docs/cliente.md docs/duvidas.md docs/curador.md docs/sucessor.md docs/etiquetas.md \
+     docs/emergencia.md docs/preco.md ./src/datalake/guias/
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM base

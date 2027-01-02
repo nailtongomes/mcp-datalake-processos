@@ -25,6 +25,34 @@ Se a ficha existe, ela vem; se falta, a captura é pedida. Repita até `situacao
 | **Quem responde perguntas de clientes** sobre uma lista de processos, até a planilha | [Trabalho para um cliente](examples/trabalho/README.md) |
 | **Quem desenvolve**: muda o código, escreve parser ou integra um robô | [Guia de quem desenvolve](docs/desenvolver.md) |
 
+### O que você quer fazer?
+
+| Atender um cliente | |
+|---|---|
+| Ele mandou uma planilha com os números | [Trabalho para um cliente](examples/trabalho/README.md) · [só as publicações](docs/duvidas.md#clientes) |
+| Quer saber de processo novo de um CPF, CNPJ, OAB ou nome | [Vigiar](docs/duvidas.md#vigiar) |
+| Quer o acervo ativo de um advogado ou empresa | [Dúvidas › Clientes](docs/duvidas.md#clientes) |
+| Quer acesso, no navegador, no agente ou no sistema dele | [Dar acesso](docs/curador.md#dar-acesso-a-um-cliente) |
+| Saiu, ou tem processo em segredo de justiça | [Etiquetas e acessos](docs/etiquetas.md#remover-um-cliente) |
+| Quero cobrar, ou saber quanto ele usou | [Cobrar pelo serviço](docs/preco.md) |
+
+| Cuidar do serviço | |
+|---|---|
+| **Caiu, está lento ou sem disco** | [Emergência](docs/emergencia.md) |
+| Atualizar, testar antes ou voltar à versão anterior | [Atualizar](docs/curador.md#atualizar) |
+| Cópia fora do servidor e restauração | [Backup](docs/curador.md#backup-fora-da-vps-d-138) · [restaurar](docs/curador.md#restaurar) |
+| Pôr uma IA para cuidar dele, sem dar a senha do servidor | [A IA que cuida do serviço](docs/curador.md#a-ia-que-cuida-do-serviço-d-367) |
+| Mandei errado, ou cliquei onde não devia | [Errei, e agora?](docs/sucessor.md#errei-e-agora) |
+| Pediram para excluir os dados de uma pessoa | [LGPD](docs/sucessor.md#uma-pessoa-pediu-para-excluir-os-dados-dela-lgpd) |
+
+| Capturar e programar | |
+|---|---|
+| Escrever ou guardar um script que consulta uma fonte | [Coleta das fontes](examples/coleta/README.md) |
+| Mandar o que já tenho no computador | [Popular a base](docs/duvidas.md#popular-a-base-com-o-que-tenho-no-computador) |
+| Ligar um software à API | [Integrar por programa](docs/agentes.md#integrar-por-programa) · [rotas](docs/api.md) |
+
+Não achou? No agente, `receitas(caso="o que você quer fazer")`. Na API, `GET /v1/receitas?q=`. A busca olha as receitas e os guias.
+
 Para agentes: conecte em `/mcp`, com o código de acesso. A instância se descreve em `/llms.txt`, `/integracoes.json` e
 `/conectar`. Um processo inteiro cabe numa pergunta: “resuma o 0801234-56.2024.8.20.0001 e diga a próxima audiência”.
 

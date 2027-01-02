@@ -51,8 +51,20 @@ Em **Clientes › Acessos**, ela está em **Mais opções** e no botão **Etique
 - **Etiqueta não esconde parte da ficha.** Dois clientes no mesmo processo veem a mesma ficha, com o que cada um trouxe. O que não pode
   ser compartilhado não deve entrar na base.
 - **Leia o número antes de confirmar.** O serviço diz quantos processos o cliente passa a ver. Errou? A **Auditoria** desfaz por 30 dias (D-253).
-- **Tire a etiqueta quando o cliente sair.** Revogar o acesso o desconecta; a etiqueta continua contando.
 - **Avise nos termos de uso** que a base é compartilhada. Há um texto pronto no [README](../README.md#conectar-um-software-como-contribuidor).
+
+## Remover um cliente
+
+1. **Clientes › Acessos › Revogar**, em cada acesso dele. Ele para de ver na hora, e as vigias dele param sozinhas (D-357).
+2. Apague a regra dele em **Processos › Acompanhar › Manter atualizado**, se houver. Ela não depende do acesso.
+3. Guarde o número do fechamento e tire a etiqueta dele. Enquanto ela existir, continua contando processo.
+
+As fichas ficam: servem a outros clientes e a você. Dois clientes no mesmo processo, ou vigiando o mesmo CPF? O outro não percebe nada.
+
+## Segredo de justiça
+
+Processo em segredo nunca abre sozinho, nem para quem o pediu: o pedido espera você em **Hoje**, e contribuição de software não o põe na carteira de ninguém. Confira se o
+cliente é parte ou representa uma antes de liberar. Passou a correr em segredo depois? Tire a etiqueta ou [retire o processo](duvidas.md#mandei-errado).
 
 ## Se um dia for cobrar
 

@@ -39,6 +39,7 @@ from ..entender import Pecas, Valor, lista_de_numeros
 from ..inicial import em_palavras
 from ..numero import INSTANCIAS
 from ..pessoas import POLOS
+from ..receitas import em_lista
 from ..trajeto import fase_em_palavras
 from . import comandos
 from .auth import Autenticador, Identidade, token_de
@@ -835,9 +836,7 @@ def criar_servidor_mcp(api_app: ASGI) -> MCPServer:
             if status != 200:
                 return erro(r)
             itens = r.json()["receitas"]
-            return "Receitas (peça uma com caso=...):\n" + "\n".join(
-                f"- {i['caso']}: {i['titulo']}" for i in itens
-            )
+            return "Receitas (peça uma com caso=...):\n" + em_lista(itens)
         status, r = await api.chamar(ctx, "GET", f"/v1/receitas/{quote(caso.strip(), safe='')}")
         if status != 404:
             return r.text if status == 200 else erro(r)

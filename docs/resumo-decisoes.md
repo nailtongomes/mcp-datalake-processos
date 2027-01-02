@@ -136,7 +136,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Argumento que não existe é erro, com o próximo passo. Na leitura, o óbvio é resolvido e dito; na escrita, continua erro (D-107, D-142, D-248).
 - Data, valor, tribunal, número e nome de peça são entendidos como se escreve no Brasil, igual na API e no MCP. Filtro impossível é erro (D-250).
 - Conecta-se só com o endereço e um código, e há uma página com o passo a passo de cada agente (D-140, D-141).
-- Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99). A busca por palavras acha também os guias, cada um só os seus (D-352).
+- Receitas por tarefa, catálogo público e programa de exemplo são servidos pelo próprio serviço (D-62, D-97, D-98, D-99). A busca por palavras acha também os guias, cada um só os seus; 42 perguntas de gente são cobradas no teste (D-352, D-369).
 - O link da ficha não dá acesso a ninguém (D-220).
 
 ## Painel
@@ -188,7 +188,7 @@ item novo lá, e troque a linha daqui no mesmo PR. Um teste confere que toda dec
 - Amostras da produção vêm sem máscara, por um link do dia, e não saem da máquina (D-120).
 - Ação do CI pelo commit, imagem base pelo digest, bibliotecas pelo `uv.lock` (D-273).
 - Rotas e telas em arquivos por assunto (D-163).
-- Um guia por leitor, e guia vencido sai (D-174, D-192). Quem assume tem o dele, em [sucessor.md](sucessor.md) (D-256).
+- Um guia por leitor, e guia vencido sai (D-174, D-192). Quem assume tem o dele, em [sucessor.md](sucessor.md) (D-256). Emergência e preço têm página própria, e o README, índice por tarefa (D-370).
 - Rota nova que grava diz, no teste, se tem volta; a de leitura diz se é do cliente (D-256, D-342).
 - Etiqueta com prefixo, um acesso por software, rota nova só com quem vai usar, e o que ninguém usa sai (D-237, D-238).
 - Só é variável de ambiente o que alguém ajusta; todas estão no `.env.example` (D-240).

@@ -1,7 +1,7 @@
 # Guia do curador
 
 Para quem mantém a base: o que olhar por dia, como atender os clientes e como cuidar do servidor. Quer só o passo a passo de uma tarefa?
-**Operação › Como fazer**, no painel, ou [dúvidas comuns](duvidas.md). Está assumindo agora? Veja o [manual do sucessor](sucessor.md).
+**Operação › Como fazer**, no painel, ou [dúvidas comuns](duvidas.md). Está assumindo agora? Veja o [manual do sucessor](sucessor.md). **Caiu?** [Emergência](emergencia.md).
 
 ## O dia
 

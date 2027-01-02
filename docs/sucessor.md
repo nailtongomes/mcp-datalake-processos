@@ -87,6 +87,16 @@ de novo: os outros continuam valendo. Depois veja na Auditoria o que ele fez.
 Desfazer remessa ou contribuição, tirar um arquivo da ficha, retirar um processo (só o número se libera), apagar contato ou anotação, remover o formato ou o webhook de um cliente, e revogar um acesso (cria-se outro,
 com outro código). **Hoje** mostra as da semana, com o nome de quem fez. As duas primeiras pedem o nome escrito no painel.
 
+## Uma pessoa pediu para excluir os dados dela (LGPD)
+
+Nem todo pedido obriga a apagar: processo público pode ter outra base legal. Responda no prazo, anote a decisão e, na dúvida, pergunte ao jurídico antes.
+
+1. Procure pelo CPF em **Processos**, para saber em quais ela aparece.
+2. Telefone, e-mail e endereço: `DELETE /v1/pessoas/{cpf}/contatos` apaga todos, com o código de curador.
+3. O processo inteiro: abra a ficha e clique em **Retirar da base**. O número fica bloqueado, e robô nenhum o traz de volta.
+
+Diga a ela o que fica: o registro de quem apagou, as planilhas já entregues a clientes e as cópias de segurança, até vencerem.
+
 ## Proteções que ficam fora do serviço
 
 Só o dono das contas liga. Confira se estão ligadas:

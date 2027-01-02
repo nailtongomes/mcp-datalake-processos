@@ -10,5 +10,9 @@ docs/*
 !docs/cliente.md
 !docs/duvidas.md
 !docs/curador.md
+!docs/sucessor.md
+!docs/etiquetas.md
+!docs/emergencia.md
+!docs/preco.md
 .env
 amostras

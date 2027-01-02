@@ -2,6 +2,29 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.74.0 • Achar a resposta
+
+Decisões: D-369 e D-370.
+
+- **[Emergência](emergencia.md):** o serviço caiu, disco cheio, lentidão, voltar versão e código vazado, na ordem de fazer e com os comandos.
+- **[Cobrar pelo serviço](preco.md):** o que cobrar, onde está o número e como testar o preço sem programar nada.
+- **Índice por tarefa** no README: atender um cliente, cuidar do serviço, capturar e programar.
+- **Busca que entende a sua palavra.** `receitas` e `GET /v1/receitas?q=` acham também o manual do sucessor, as etiquetas e as páginas novas. De 42 perguntas comuns, todas têm a resposta entre as três primeiras; eram 29.
+- **Respostas que faltavam:** remover um cliente, segredo de justiça, pedido de exclusão (LGPD), só as publicações e agendar no cron.
+- As receitas saem por assunto, e `GET /v1/receitas?formato=json` traz também o campo `assunto`.
+
+### Atualização
+
+**Banco:** não muda. Nenhuma ficha é refeita.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.73.0 • Menos surpresa depois de atualizar
 
 Decisões: D-366 a D-368.

@@ -29,7 +29,7 @@ RAIZ = Path(__file__).parents[1]
         ("o token da API venceu", "token"),
         ("processos novos de um advogado", "advogado"),
         ("exportar para planilha", "exportar"),
-        ("voltar para a versão anterior", "atualizei"),
+        ("voltar para a versão anterior", "voltar-a-versao"),
     ],
 )
 def test_acha_entre_os_primeiros(frase: str, esperado: str) -> None:
@@ -37,6 +37,80 @@ def test_acha_entre_os_primeiros(frase: str, esperado: str) -> None:
     assert any(esperado in caso for caso in achados), achados
     for caso in achados:  # o que a busca mostra, a leitura abre
         assert receitas.receita(caso, equipe=True)
+
+
+# O que gente pergunta, e onde está a resposta (D-369). Achou outra sem resposta? Ponha aqui.
+DA_EQUIPE = {
+    "cliente mandou planilha com números": "relacao duvidas.tenho-uma-lista",
+    "capturar só publicações": "duvidas.como-capturo-so-as-publicacoes",
+    "pegar petição inicial": "duvidas.quais-processos-ja-tem-a-peticao pedidos",
+    "monitorar CPF": "vigiar",
+    "monitorar CNPJ de empresa": "vigiar",
+    "acervo ativo de advogado": "acervo",
+    "processos novos de uma OAB": "vigiar cliente.acompanhar-e-descobrir",
+    "agendar script no cron": "capturar",
+    "renovar token da fonte": "emergencia.uma-fonte-parou",
+    "restaurar backup": "curador.restaurar",
+    "servidor caiu o que fazer": "emergencia.o-servidor-caiu",
+    "disco cheio": "emergencia.disco-cheio",
+    "atualizar a versão": "curador.atualizar",
+    "voltar versão anterior": "emergencia.a-versao-nova",
+    "dar acesso a cliente": "curador.dar-acesso",
+    "revogar acesso": "emergencia.um-codigo etiquetas.remover-um-cliente",
+    "remover cliente": "etiquetas.remover-um-cliente",
+    "trocar código vazado": "emergencia.um-codigo",
+    "como cobrar cliente": "preco.como-cobrar",
+    "quanto cada cliente usou": "preco.quanto-cada",
+    "webhook parou": "curador.webhook",
+    "cliente travado": "curador.cliente-travado",
+    "excluir dados de uma pessoa LGPD": "sucessor.uma-pessoa-pediu",
+    "segredo de justiça": "etiquetas.segredo",
+    "parser quebrou": "curador.aprovar-um-parser duvidas.algo-quebrou",
+    "agente de IA cuidar do serviço": "curador.a-ia-que-cuida",
+    "receber alerta no whatsapp": "curador.alertas emergencia.saber-da-queda",
+    "servidor lento": "emergencia.o-servidor-esta-lento",
+    "limite de requisições": "cliente.quando-algo",
+    "manter atualizado com frequência": "pedidos duvidas.como-digo-quais",
+}
+DO_CLIENTE = {
+    "consultar um processo": "cliente.pedir-um-processo carteira",
+    "acompanhar meus processos": "cliente.acompanhar",
+    "receber aviso webhook": "cliente.ser-avisado",
+    "pedir petição inicial": "solicitar",
+    "mandar dados do meu sistema": "cliente.mandar",
+    "publicações do dia": "cliente.mandar novidades",
+    "limite de chamadas": "cliente.quando-algo",
+    "meu código não funciona": "cliente.quando-algo",
+    "quanto custa": "cliente.quanto-custa",
+    "baixar planilha": "cliente.ganhou-ou-perdeu",
+    "processo não encontrado": "cliente.quando-algo cliente",
+    "descobrir processos novos do meu cliente": "cliente.acompanhar",
+}
+
+
+def test_a_resposta_esta_entre_as_tres_primeiras() -> None:
+    """Eram 29 de 42. Mudou um título ou um guia e caiu? Conserte o texto, e não a lista."""
+    perdidas = []
+    for perguntas, do_cliente in ((DA_EQUIPE, False), (DO_CLIENTE, True)):
+        for frase, certas in perguntas.items():
+            vistas = receitas.buscar(frase, do_cliente, not do_cliente, limite=3)
+            casos = [i["caso"] for i in vistas]
+            if not any(
+                c == certa or ("." in certa and c.startswith(certa))
+                for c in casos
+                for certa in certas.split()
+            ):
+                perdidas.append((frase, casos))
+    assert len(DA_EQUIPE) + len(DO_CLIENTE) == 42
+    assert len(perdidas) <= 3, perdidas
+
+
+def test_toda_receita_tem_um_assunto() -> None:
+    casos = [c for lista in receitas.ASSUNTOS.values() for c in lista]
+    assert sorted(casos) == sorted(receitas._secoes())
+    assert {i["caso"] for i in receitas.indice(cliente=True)} == set(receitas.CLIENTE)
+    lista = receitas.em_lista(receitas.indice())
+    assert lista.startswith("Começar:\n- onboarding") and "\nAnalisar e entregar:\n" in lista
 
 
 def test_acento_e_caixa_nao_importam_e_nada_e_nada() -> None:
