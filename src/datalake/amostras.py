@@ -63,6 +63,7 @@ FORA = (
     "acompanhamentos",
     "controles",
     "vigias",
+    "acervo",
     "cotas",
     "fora_do_mcp",
     "aceitos",

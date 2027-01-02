@@ -28,6 +28,7 @@ from .executor import Executor
 from .fiscal import CRITERIOS
 from .reanalise import reanalisar
 from .schema import (
+    acervo,
     acessos,
     acompanhamentos,
     anotacoes,
@@ -158,6 +159,7 @@ async def retirar(
         for tabela in _DELE:
             await conn.execute(delete(tabela).where(tabela.c.entidade == nome))
         await conn.execute(delete(solicitacoes).where(solicitacoes.c.numero == nome))
+        await conn.execute(delete(acervo).where(acervo.c.numero == nome))
         dele = [f"leitura:{nome}", *(f"fiscal:{por}:{nome}" for por in CRITERIOS)]
         await conn.execute(delete(tarefas).where(tarefas.c.chave.in_(dele)))
         await conn.execute(delete(ligacoes_decididas).where(ligacoes_decididas.c.ligado == nome))

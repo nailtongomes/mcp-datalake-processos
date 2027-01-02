@@ -665,7 +665,7 @@ vigias = Table(
     Column("cliente", String(80), nullable=False),  # vazio: da equipe (D-144)
     Column("por", String(8), nullable=False),  # oab, cpf, cnpj, nome
     Column("papel", String(16)),  # representante; NULL: da parte (D-345)
-    Column("entrega", String(12)),  # andamentos, inicial; NULL: só o que chegou (D-347)
+    Column("entrega", String(12)),  # andamentos, inicial, acervo; NULL: só o que chegou (D-347)
     Column("fontes", JSON),  # onde pesquisar; NULL: todo coletor que sabe
     Column("valor", String(130), nullable=False),
     Column("etiqueta", String(80), nullable=False),  # vai em todo processo achado
@@ -682,7 +682,23 @@ vigias = Table(
     Column("ate", String(10)),  # último dia de busca, AAAA-MM-DD; NULL: sem fim (D-357)
     Column("empresa", String(130)),  # razão social do CNPJ, para buscar onde só há nome (D-359)
     Column("mantida", Integer),  # 1: a equipe manteve, mesmo sem acesso do cliente (D-357)
+    Column("unica_em", Float),  # pedida para rodar uma vez, e quando; NULL: repete (D-364)
     UniqueConstraint("cliente", "alvo", name="uq_vigias_cliente_alvo"),
+)
+# O que cada busca de acervo trouxe (D-362): a situação dita pela fonte, e quando cada um apareceu,
+# mudou ou sumiu.
+acervo = Table(
+    "acervo",
+    metadata,
+    Column("vigia", Integer, primary_key=True, autoincrement=False),
+    Column("onde", String(80), primary_key=True),
+    Column("numero", String(200), primary_key=True),
+    Column("situacao", String(10)),  # ativo, encerrado; NULL: a fonte não disse
+    Column("base", String(160)),  # o que a fonte escreveu
+    Column("ultimo_movimento", String(10)),
+    Column("entrou_em", Float),  # NULL: já estava na primeira busca
+    Column("mudou_em", Float),  # de ativo para encerrado, ou o contrário
+    Column("saiu_em", Float),  # a busca completa não o trouxe mais
 )
 
 # Sinais de melhoria (D-42): quem consome (agente, pessoa, robô) diz o que está errado ou falta.

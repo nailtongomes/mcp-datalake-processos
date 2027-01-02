@@ -117,6 +117,29 @@ O campo **buscas** diz o comando de cada busca, com `{valor}` e, se servir, `{de
 
 Na vigia, escreva `representante:` antes do CPF ou do nome do advogado. Sem isso, é da parte.
 
+### Dizer o acervo
+
+Na vigia de acervo, o comando vai sem `--desde`, para trazer a lista inteira. O programa procura a situação na resposta: `situacaoAtual` ou `situacao`, a baixa no último
+movimento e a marca `ativo` da tramitação. A sua fonte usa outro nome? Ponha `situacao` e `ultimo_movimento` na própria linha:
+
+```json
+{"fonte": "apicnj", "entidade": "0801234-12.2024.8.20.0001", "tipo": "captura", "situacao": "Baixado", "ultimo_movimento": "2026-12-01", "conteudo": {}}
+```
+
+Parou no meio? Termine com código diferente de zero: o que veio é guardado, e a busca continua por fazer.
+
+Para rodar só as buscas, na mão ou pelo cron da sua máquina:
+
+```bash
+uv run .datalake/datalake.py capturar --buscas
+```
+
+```cron
+17 6 * * 1-5  cd /home/voce/pasta-ligada && uv run .datalake/datalake.py capturar --buscas >> buscas.log 2>&1
+```
+
+O cron pode passar todo dia: só roda o que venceu. Fonte com token de poucas horas não serve para a madrugada: renove e rode na hora.
+
 ### Entregar uma peça
 
 Ponha `{pecas}` no comando para receber as que foram pedidas: `uv run apicnj.py {numero} --pecas {pecas}`. Sem pedido, a opção não vai. Os pedidos do mesmo processo

@@ -3952,3 +3952,40 @@ Completa D-232. Cada software mandava o JSON dele, e a ficha esperava um parser.
 - A fonte é a de quem mandou. O tribunal vale mais, e a divergência aparece na ficha.
 - O marcador é obrigatório: adivinhar que um JSON parecido é deste formato esconderia campo trocado.
 - **Rever quando:** um parceiro precisar de um campo que a ficha tem e o formato não.
+
+## Acervo ativo (0.72.0)
+
+**D-362. O acervo é uma entrega da vigia: a lista inteira, sem captura.**
+Completa D-136 e D-347. Dizer quais processos alguém tem é um serviço à parte, e a vigia comum perde os antigos: depois da primeira busca, ela só olha os últimos dias.
+
+- `entrega: acervo` busca tudo toda vez, sem data de começo, e não pede capa nem documento. Vale para a equipe e para o cliente, com os limites de sempre.
+- Convive com a vigia de processo novo do mesmo alvo: são dois pedidos. Um não vira o outro.
+- Cada busca é comparada com a anterior: entrou, encerrou, reabriu, sumiu. A primeira é o ponto de partida. Falha, busca interrompida e lista no tamanho máximo não fazem ninguém sumir.
+- Com mais de um lugar, só sumiu quem sumiu de todos.
+- O diário fica de fora, a não ser que se peça: ele diz o que foi publicado, e não o que a pessoa tem.
+- Dois clientes no mesmo alvo dividem a consulta quando ela vence para os dois. Fora disso, cada um recebe na frequência que contratou, ao contrário da vigia comum (D-358).
+- **Rever quando:** um acervo passar de 5 mil processos, que é o que cabe numa entrega.
+
+**D-363. Ativo ou encerrado é o que a fonte disse; o resto é “não informado”.**
+Adivinhar pela data do último movimento chamaria de encerrado o processo parado, que é o que mais interessa.
+
+- Vale, nesta ordem: a situação que o script pôs na linha, a que a resposta traz, a baixa no último movimento e a marca da tramitação.
+- Suspenso, sobrestado e arquivado provisoriamente são acervo ativo. Com várias tramitações, basta uma tramitando.
+- `base` guarda o que a fonte escreveu, e vai na planilha: dá para conferir.
+- Quem lê é o programa que captura, e não o serviço, que não roda código de script (D-08).
+- **Rever quando:** mais de 10% de um acervo sair como não informado.
+
+**D-364. A vigia pode rodar uma vez só, e a frequência vai até 365 dias.**
+Migrar uma carteira ou entregar um acervo avulso dependia de alguém lembrar de desligar.
+
+- `uma_vez` termina quando a busca dá certo em cada lugar; a que falhou continua por fazer. Vale para qualquer entrega. Acervo sem `dias` já é assim.
+- Pedir de novo repete e compara com a anterior. Dizer os dias a torna recorrente.
+- No limite do cliente, a que já rodou só abre vaga no dia seguinte.
+- **Rever quando:** o contrato virar plano, com renovação própria.
+
+**D-365. Um comando só para as buscas.**
+Completa D-131. O dono roda as buscas logo depois de renovar o token, e não quer a fila de capturas junto.
+
+- `datalake.py capturar --buscas` roda as que venceram, de acervo e de processo novo, e entrega. Serve à pessoa, à IA e ao cron. `capturas_pendentes(buscas=true)` mostra a mesma fila.
+- O serviço continua sem agendador: o cron é de quem roda, porque a credencial está lá (D-131).
+- **Rever quando:** uma fonte aceitar credencial que não vence.

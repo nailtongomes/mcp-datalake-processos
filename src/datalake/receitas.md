@@ -672,6 +672,7 @@ curl -X POST "$URL/v1/vigias/7/achados" -H "$AUTH" -H 'Content-Type: application
    consultar? Mande `erro` no lugar de `numeros`: a busca continua por fazer.
 5. O que chegou, em que etapa está e o que conferir: `GET /v1/chegadas?horas=24&etiqueta=cliente_silva`.
 6. Pausar, retomar ou mudar: `PATCH /v1/vigias/7` com `{"pausar": true}`, `entrega`, `fontes`, `dias`, `ate` ou `empresa`.
+   Para buscar uma vez em cada lugar e terminar, crie com `"uma_vez": true` (D-364).
 7. **Prazo:** `"ate": "2027-06-30"` é o último dia de busca. A vigia do cliente também para quando ele perde o último acesso, e
    volta sozinha com um acesso novo. `{"pausar": false}` retoma qualquer uma delas (D-357).
 8. **CNPJ:** mande a razão social junto, `"empresa": "EMPRESA EXEMPLO LTDA"`. O diário só se pesquisa por nome, e o que vier sem o
@@ -689,6 +690,45 @@ vigias ou de processos trazidos, o `estado` fica `em_analise` até o curador dec
 curl -X POST "$URL/v1/vigias/7/decidir" -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"acao": "aprovar"}'
 ```
+
+## `acervo` — O acervo ativo de um advogado, CPF ou empresa
+
+A lista de processos de alguém, com o que tramita e o que acabou. Não pede capa nem documento (D-362).
+
+1. Crie o pedido. Sem `dias`, busca uma vez e termina; com `dias`, de 1 a 365, repete na frequência contratada:
+
+```bash
+curl -X PUT "$URL/v1/vigias" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"alvo": "RN1234", "etiqueta": "cliente_silva", "entrega": "acervo", "dias": 30}'
+```
+
+2. Esvazie a fila na sua máquina. Roda só as buscas que venceram, sem tocar nos pedidos de captura:
+
+```bash
+uv run .datalake/datalake.py capturar --buscas
+```
+
+3. Leia o resultado, ou baixe a planilha. `desde` diz o que mudou a partir de um dia; sem ele, na última busca:
+
+```bash
+curl -s "$URL/v1/vigias/7/acervo?formato=csv&desde=2026-12-01" -H "$AUTH" -o acervo.csv
+```
+
+4. **Situação:** `ativo`, `encerrado` ou nula. Nula é “a fonte não disse”, e `base` traz o que ela escreveu (D-363).
+5. **O que mudou:** `entrou`, `encerrou`, `reabriu` ou `sumiu`. Busca que falhou ou parou no meio não faz ninguém sumir.
+6. Buscou num site, à mão? Mande a lista inteira em `numeros` e, se souber, a situação de cada um:
+
+```bash
+curl -X POST "$URL/v1/vigias/7/achados" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"coletor": "consulta_tjrn", "numeros": ["0801234-12.2024.8.20.0001"],
+       "situacoes": {"0801234-12.2024.8.20.0001": {"situacao": "ativo", "base": "Em andamento"}}}'
+```
+
+7. Para repetir o de uma vez só, peça de novo: ele compara com a busca anterior.
+
+No MCP: `vigiar(alvo="RN1234", etiqueta="cliente_silva", entrega="acervo")` cria, `capturas_pendentes(buscas=true)` mostra a
+fila e `vigiar(ver=7)` resume. O diário fica de fora, a não ser que você o escolha em `fontes`: ele diz o que foi publicado, e
+não o que a pessoa tem. Fonte cheia, acima do teto de consultas do script, não conclui: aumente o teto na máquina de quem roda.
 
 ## `sintese` — O processo em poucas linhas, para um agente
 

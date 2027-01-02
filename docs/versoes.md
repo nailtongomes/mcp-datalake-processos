@@ -2,6 +2,32 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.72.0 • O acervo ativo, sem capturar nada
+
+Decisões: D-362 a D-365.
+
+- **Acervo de um advogado, CPF ou empresa.** Em **Processos › Acompanhar › Vigiar**, entregue **o acervo**: a busca traz a lista inteira e não pede capa nem documento.
+- **Ativo, encerrado ou não informado.** É o que a fonte disse, com as palavras dela ao lado. O serviço não adivinha.
+- **O que mudou** desde a busca anterior, ou desde um dia: quem entrou, encerrou, reabriu ou sumiu. Busca interrompida não faz ninguém sumir.
+- **Planilha pronta** para entregar, em **ver acervo**.
+- **Uma vez só**, e a vigia termina sozinha, ou de 1 a 365 dias. Serve também para trazer uma carteira inteira sem lembrar de desligar.
+- **Um comando para a fila:** `datalake.py capturar --buscas` faz só as buscas que venceram. Serve a você, à sua IA e ao cron.
+
+### Atualização
+
+**Banco:** muda, até a 0049. Entram uma coluna vazia nas vigias e uma tabela vazia, a do acervo; nenhum dado muda. Leva o tempo de copiar o banco. As fichas não são refeitas.
+
+Quem captura pela pasta ligada recebe o programa novo sozinho. O coletor da API privada não precisa mudar: a busca sai sem `--desde`. Depois do primeiro acervo, olhe
+quantos saíram **não informado**: muitos pedem uma linha a mais no script, a [situação](../examples/coleta/README.md#dizer-o-acervo).
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh
+```
+
 ## 0.71.0 • Vigia com fim, só publicações e formato padrão
 
 Decisões: D-357 a D-361.

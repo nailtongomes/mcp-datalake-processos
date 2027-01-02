@@ -117,6 +117,8 @@ def _envelhecer(cliente: Cliente, codigo: int, dias: float) -> None:
             feitas = {c: {**b, "em": em} for c, b in v["buscas"].items()}
             onde = update(tabela).where(tabela.c.id == codigo)
             await conn.execute(onde.values(buscas=feitas, criado_em=em))
+            if v["unica_em"]:  # foi pedida antes de a busca rodar
+                await conn.execute(onde.values(unica_em=em - 60))
 
     cliente.http.portal.call(fazer)  # type: ignore[union-attr]
 
