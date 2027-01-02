@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Atualiza a VPS numa vez (D-44). Rode à mão, quando quiser trocar de versão:
 #   /opt/datalake/deploy/atualizar.sh
+#   /opt/datalake/deploy/atualizar.sh --ensaiar   (antes de trocar, testa numa cópia da base; D-368)
 # A produção não se atualiza sozinha (D-224): não ponha no cron.
 #
 # Se o GHCR tem imagem nova: backup consistente -> confere o disco -> troca a imagem -> espera
@@ -9,6 +10,13 @@
 # anterior, e o banco ao formato dela, com o que chegou nesse meio tempo. Só faz algo quando a
 # imagem muda. Notou um problema dias depois? voltar.sh.
 set -euo pipefail
+
+ensaiar=nao
+case "${1:-}" in
+  "") ;;
+  --ensaiar) ensaiar=sim ;;
+  *) echo "opção desconhecida: $1 (a única é --ensaiar)" >&2; exit 2 ;;
+esac
 
 cd "$(dirname "$0")"
 exec 9>/tmp/datalake-atualizar.lock
@@ -47,6 +55,15 @@ if [ "$cabe" = 3 ]; then
   docker tag "$atual" "$IMAGEM"
   log "nada foi trocado: resolva o que está acima e rode de novo"
   exit 1
+fi
+if [ "$ensaiar" = sim ]; then
+  log "ensaio da versão nova numa cópia da base; a produção continua no ar"
+  # Ela para se alguma ficha perder dado ou se o ensaio não couber no disco ou na memória.
+  if ! "${COMPOSE[@]}" run --rm --no-deps -T "$SERVICO" ensaiar; then
+    docker tag "$atual" "$IMAGEM"
+    log "nada foi trocado: o motivo está acima. Mande-o à IA de desenvolvimento"
+    exit 1
+  fi
 fi
 docker tag "$atual" datalake:anterior
 

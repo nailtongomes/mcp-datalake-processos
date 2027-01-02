@@ -432,7 +432,7 @@ ROTAS = {
         POST /v1/coletores/{nome}/consultas
         POST /v1/grupos/{grupo_id}/reservar  POST /v1/pendencias/devolver
         POST /v1/biblioteca/recarregar  POST /v1/webhook:testar
-        POST /v1/trabalhos/{nome}/entregas
+        POST /v1/trabalhos/{nome}/entregas  POST /v1/operacao/copia
     """,
     "volta": """
         POST /v1/etiquetas  POST /v1/etiquetas:filtro  DELETE /v1/etiquetas/{etiqueta}

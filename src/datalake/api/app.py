@@ -140,7 +140,7 @@ async def _laco_manutencao(servicos: Servicos, parar: asyncio.Event) -> None:
         except Exception:
             espera = UMA_HORA
             log.exception("falha na manutenção")
-        recente = backup.ultimo(servicos.settings)
+        recente = backup.ultimo(servicos.settings, pedidas=False)
         if (
             servicos.settings.backup_diario
             and servicos.settings.arquivo_banco is not None

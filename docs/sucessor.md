@@ -31,6 +31,8 @@ docker compose -f compose.producao.yaml exec datalake datalake backup-remoto lis
 docker compose -f compose.producao.yaml run --rm datalake ensaiar
 ```
 
+Ao atualizar, `deploy/atualizar.sh --ensaiar` faz isso com a versão nova antes de trocar.
+
 ## O que nunca fazer
 
 | Não faça | Por quê |

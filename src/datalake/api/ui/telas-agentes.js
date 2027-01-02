@@ -5,6 +5,7 @@ const PODE = {
   enviar: ["Enviar meus dados", "manda arquivos, planilhas e dados de uma pasta sua, mostra como ficariam e desfaz o que mandou"],
   propor: ["Consertar parsers", "testa e envia propostas; quem aprova é você"],
   fiscalizar: ["Conferir a qualidade", "compara fichas com o original, mede o defeito na base e propõe a correção"],
+  saude: ["Cuidar do serviço", "vê rapidez, disco, cópias e erros, sem ver processo nenhum, e pede cópia do banco"],
   ler: ["Ler os textos", "vê todos os processos e responde o que o texto diz"],
 };
 const GASTO = {solicitados: "capturas pedidas", pedidos: "pedidos", avulsas: "capturas avulsas", propostas: "scripts enviados", leituras: "leituras", conferidos: "conferidos"};

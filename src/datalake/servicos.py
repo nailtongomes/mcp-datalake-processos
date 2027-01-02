@@ -39,6 +39,7 @@ from .fora_do_mcp import ForaDoMcp
 from .pedidos import Sinal
 from .pipeline import Conflito, NaoEncontrado, Pipeline
 from .ritmo import Ritmo
+from .saude import Copia
 from .schema import auditoria, scripts
 from .schema import propostas as tabela_propostas
 from .travas import Travas
@@ -117,6 +118,7 @@ class Servicos:
         self.travas = Travas(self.db, settings.processos_por_dia)
         self.fora_do_mcp = ForaDoMcp(self.db)
         self.ritmo = Ritmo(settings.limite_por_minuto)
+        self.copia = Copia(settings)  # a que a IA da saúde pede (D-367)
         self.leituras = Leituras()
         self.esperar = Esperar()
         self.sinal_pedidos = Sinal()  # acorda workers em espera longa (D-35)

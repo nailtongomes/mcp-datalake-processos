@@ -48,7 +48,7 @@ MAX_LOTE = 100
 MAX_DECISOES = 500
 
 
-Permissao = Literal["operar", "capturar", "enviar", "propor", "ler", "fiscalizar"]
+Permissao = Literal["operar", "capturar", "enviar", "propor", "ler", "fiscalizar", "saude"]
 Fonte = Annotated[str, Field(pattern=r"^[a-z0-9*][a-z0-9*._-]{0,59}$")]
 
 
@@ -73,7 +73,8 @@ class Compartilhar(BaseModel):
         "registrar problemas); capturar: pegar pedidos e entregar; enviar: mandar dados "
         "que já tem (pasta, planilha), que ele mesmo desfaz; propor: parser, coletor e "
         "roteiro, que o curador decide; ler: fichas e textos, e devolver o que entendeu; "
-        "fiscalizar: conferir fichas com o original, medir o defeito e propor a correção",
+        "fiscalizar: conferir fichas com o original, medir o defeito e propor a correção; "
+        "saude: a saúde do serviço, sem processo nenhum, e pedir cópia do banco",
     )
     fontes: list[Fonte] = Field(
         default_factory=list,

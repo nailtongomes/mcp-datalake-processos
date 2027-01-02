@@ -74,6 +74,7 @@ Ferramenta que não aparece continua respondendo a quem tem permissão.
 | `salvar_coletor` | grava | parsers | (ia ou curador) Guarda um script de obtenção de dados que você testou na sua máquina. |
 | `salvar_referencia` | grava | parsers | Curador. Após conferir a ficha, salva captura e consolidado mascarados para regressão. |
 | `salvar_roteiro` | grava | parsers | (ia ou curador) Guarda em Markdown como usar um ou mais `coletores`: comandos, células de Jupyter, filtros, limites e campos instáveis da fonte. |
+| `saude_do_servico` | grava | completo | Como está o serviço, sem dado de processo: rapidez, máquina, cópias do banco, erros, o que espera decisão e o comando pronto para o dono. |
 | `testar_captura` | lê | parsers | (robô, ia ou curador) Prévia, sem gravar nada: passa até 20 capturas pelo mesmo caminho de verdade, diz qual parser leu e o que tirou, e mostra como ficaria a ficha dos cinco primeiros processos: o que ganha, o que muda e o que falta. |
 | `testar_script` | lê | parsers | IA. Testa código em isolamento sem proposta. |
 | `trabalho` | grava | curadoria | Lista de processos com perguntas de um cliente, aproveitando o que já se respondeu. |

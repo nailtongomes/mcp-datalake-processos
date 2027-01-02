@@ -585,6 +585,16 @@ def testar(
     return {"nome": pacote["nome"], **manifesto, "segundos": round(time.time() - inicio, 1)}
 
 
+def testar_e_anotar(s: Settings, deposito: Deposito | None = None) -> dict[str, Any]:
+    """O teste, com a falha guardada para a telemetria."""
+    _anotar(s, teste_tentado_em=time.time())
+    try:
+        return testar(s, deposito=deposito)
+    except Exception as exc:
+        _anotar(s, erro_teste=f"{type(exc).__name__}: {exc}"[:300])
+        raise
+
+
 def restaurar(
     s: Settings, nome: str | None = None, deposito: Deposito | None = None
 ) -> dict[str, Any]:

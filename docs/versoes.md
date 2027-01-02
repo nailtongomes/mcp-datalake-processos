@@ -2,6 +2,32 @@
 
 A mais nova primeiro. Cada release do GitHub sai daqui. As decisões citadas (D-…) estão em [decisoes.md](decisoes.md).
 
+## 0.73.0 • Menos surpresa depois de atualizar
+
+Decisões: D-366 a D-368.
+
+- **Alarme falso corrigido.** Quem tinha fichas esperando decisão via, na atualização seguinte, “todas as testadas perderiam dado”. A amostra agora sai das outras fichas.
+- **Ensaio antes da troca:** `atualizar.sh --ensaiar` sobe a versão nova numa cópia da sua base e compara todas as fichas. Não passou, nada é trocado.
+- **Uma IA para cuidar do serviço.** O acesso **Saúde do serviço** mostra rapidez, disco, cópias e erros, com o comando pronto para você rodar, e pede cópia do banco. Não vê processo, pessoa nem cliente, e não muda nada no servidor.
+
+### Atualização
+
+**Banco:** não muda. As fichas que esperavam decisão são relidas e voltam a esperar, sem perder nada.
+
+**Hoje** já diz que a versão parou antes de refazer as fichas? Clique uma vez em **Refazer assim mesmo**: nenhuma perde dado, e as que perderiam ficam esperando a sua decisão. Sem isso o aviso continua, porque a versão antiga esqueceu quem já esperava.
+
+O `--ensaiar` só vale a partir da próxima atualização se o seu `atualizar.sh` ainda for o antigo: o `git pull` abaixo traz o novo. Ele pede, livres, quatro vezes o tamanho do banco mais 1 GB, e costuma levar de um a poucos minutos.
+
+```bash
+git -C /opt/datalake pull
+```
+
+```bash
+/opt/datalake/deploy/atualizar.sh --ensaiar
+```
+
+Depois, crie o acesso em **Clientes › Acessos › Agentes de IA**, tipo **Saúde do serviço**, e ponha o texto que aparece para rodar uma vez por dia na IA que quiser.
+
 ## 0.72.0 • O acervo ativo, sem capturar nada
 
 Decisões: D-362 a D-365.

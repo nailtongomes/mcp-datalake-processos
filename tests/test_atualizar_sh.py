@@ -29,6 +29,7 @@ case "$*" in
   *" voltar "*"--sim") exit "$(ler volta 0)" ;;
   "tag sha256:antiga000000 "*) echo antiga >"$aqui/etiqueta" ;;
   *" backup --motivo "*) echo /data/backups/x-atualizacao.db.gz ;;
+  *" datalake ensaiar") echo "Não atualize ainda."; exit "$(ler ensaio 0)" ;;
   *"migrate --andamento") [ "$(no_ar)" = nova ] && gastar anda && echo "mudando a cópia" ;;
   *"migrate --conferir") ler banco em-dia; exit "$(ler cabe 0)" ;;
   "tag sha256:velha0000000 datalake:anterior") echo nova >"$aqui/etiqueta" ;;
@@ -117,6 +118,31 @@ def test_sem_espaco_nao_troca_nada(vps: Vps) -> None:
     assert not vps.fez("up -d") and not vps.fez("stop")
     assert vps.fez("tag sha256:velha0000000 ghcr.io/"), "um up à mão não sobe a nova sem querer"
     assert not (vps.pasta / "deploy" / ".imagem-recusada").exists()
+
+
+def test_ensaio_ruim_nao_troca_nada(vps: Vps) -> None:
+    for saida in (1, 2):  # perdeu dado, ou não coube
+        p = vps.rodar("--ensaiar", ensaio=saida)
+        assert p.returncode == 1 and "nada foi trocado" in p.stdout, p.stdout + p.stderr
+        assert not vps.fez("up -d") and not vps.fez("stop")
+        assert vps.fez("tag sha256:velha0000000 ghcr.io/")
+        assert not (vps.pasta / "deploy" / ".imagem-recusada").exists()
+
+
+def test_ensaio_bom_troca(vps: Vps) -> None:
+    p = vps.rodar("--ensaiar", ensaio=0)
+    assert p.returncode == 0 and "versão nova pronta" in p.stdout, p.stdout + p.stderr
+    ordem = [
+        next(i for i, x in enumerate(vps.registro) if y in x)
+        for y in ("backup --m", "ensaiar", "up -d")
+    ]
+    assert ordem == sorted(ordem), "o ensaio usa a cópia que acabou de sair, antes da troca"
+
+
+def test_sem_pedir_nao_ensaia_e_opcao_errada_para(vps: Vps) -> None:
+    assert vps.rodar().returncode == 0 and not vps.fez("ensaiar")
+    p = vps.rodar("--ensaia")
+    assert p.returncode == 2 and "--ensaiar" in p.stderr
 
 
 def test_recusada_volta_so_a_imagem(vps: Vps) -> None:

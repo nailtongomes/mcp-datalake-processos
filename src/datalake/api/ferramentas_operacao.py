@@ -164,6 +164,18 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             return json.dumps(uso, ensure_ascii=False)
         return _notas(r.json()) if visao == "notas" else r.text
 
+    @declarar(servidor, "registro", "ver_saude", "pedir_copia")
+    async def saude_do_servico(
+        ctx: Context, copia: Literal["fazer", "testar_fora"] | None = None
+    ) -> str | CallToolResult:
+        """Como está o serviço, sem dado de processo: rapidez, máquina, cópias do banco, erros, o
+        que espera decisão e o comando pronto para o dono. ``copia="fazer"`` faz agora uma cópia do
+        banco; ``"testar_fora"`` confere se a de fora do servidor abre. As duas andam em segundo
+        plano: o resultado vem em copias.pedida, na próxima consulta."""
+        if copia is not None:
+            return await postar(ctx, "/v1/operacao/copia", acao=copia)
+        return await texto(ctx, "/v1/operacao/saude")
+
     @declarar(
         servidor,
         "leitura",
