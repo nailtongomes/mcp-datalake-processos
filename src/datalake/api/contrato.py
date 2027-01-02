@@ -664,16 +664,18 @@ class Vigia(BaseModel):
     valor: str
     etiqueta: str
     dias: int = Field(description="busca de novo a cada N dias")
+    uma_vez: bool = Field(default=False, description="busca uma vez em cada lugar e termina")
     desde: str
     estado: Literal["ativa", "pausada", "em_analise", "recusada", "encerrada"] = Field(
-        description="encerrada: passou do último dia combinado; peça de novo para voltar"
+        description="encerrada: passou do último dia, ou já rodou a sua vez; peça de novo"
     )
     ate: str | None = Field(default=None, description="último dia de busca; nulo: sem fim")
     empresa: str | None = Field(
         default=None, description="a razão social do CNPJ, usada onde só se busca por nome"
     )
-    entrega: Literal["chegada", "andamentos", "inicial"] = Field(
-        default="chegada", description="o que vem de cada processo que chegar"
+    entrega: Literal["chegada", "andamentos", "inicial", "acervo"] = Field(
+        default="chegada",
+        description="o que vem de cada processo que chegar. acervo: a lista inteira a cada busca",
     )
     motivo: str | None = Field(description="por que espera a equipe, ou por que foi recusada")
     trazidos: int = Field(description="processos novos até aqui")
@@ -686,6 +688,41 @@ class Vigia(BaseModel):
 
 class Vigias(BaseModel):
     itens: list[Vigia]
+
+
+class NoAcervo(BaseModel):
+    numero: str
+    situacao: Literal["ativo", "encerrado"] | None = Field(description="nulo: a fonte não disse")
+    base: str | None = Field(description="o que a fonte escreveu")
+    ultimo_movimento: str | None = Field(description="AAAA-MM-DD")
+    mudou: Literal["entrou", "encerrou", "reabriu", "sumiu"] | None = Field(
+        description="desde a busca anterior, ou desde a data pedida. sumiu: a busca não o trouxe"
+    )
+    tribunal: str | None
+    classe: str | None
+    orgao_julgador: str | None
+
+
+class Mudancas(BaseModel):
+    entrou: int
+    encerrou: int
+    reabriu: int
+    sumiu: int
+
+
+class Acervo(BaseModel):
+    """Os processos de quem se vigia com ``entrega`` acervo."""
+
+    vigia: int
+    valor: str
+    etiqueta: str
+    ultima_em: float | None = Field(description="última busca; nulo: ainda nenhuma")
+    total: int
+    ativos: int
+    encerrados: int
+    nao_informados: int
+    mudancas: Mudancas
+    itens: list[NoAcervo]
 
 
 class VigiaEncerrada(BaseModel):
@@ -1021,6 +1058,7 @@ ROTAS: dict[str, type[BaseModel] | None] = {
     "listar_solicitacoes": Pedidos,
     "vigiar": Vigia,
     "listar_vigias": Vigias,
+    "ver_acervo": Acervo,
     "parar_de_vigiar": VigiaEncerrada,
     "o_que_falta": Faltas,
     "contribuir": Contribuicao,

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import coletores, conhecimento, pausas, vigias
+from .. import acervo, analises, coletores, conhecimento, pausas, vigias
+from ..acentos import sem_acento
 from ..chaves import CNJ_FORMATADO, FONTE_DESCOBERTA, normalizar_entidade, problema_cnj
 from ..erros import Conflito, NaoEncontrado
 from ..ingestao import Entrada, ingerir
@@ -18,10 +20,15 @@ from ..servicos import Servicos
 from .auth import Identidade, exigir
 from .compartilhar import rotulo_da_carteira
 
-Entrega = Literal["chegada", "andamentos", "inicial"]
+Mudavel = Literal["chegada", "andamentos", "inicial"]
+Entrega = Literal["chegada", "andamentos", "inicial", "acervo"]
 ENTREGA = (
     "o que o cliente recebe de cada processo que chegar. chegada: o número e de onde veio; "
     "andamentos: também a capa e os andamentos; inicial: também a petição inicial"
+)
+DO_ACERVO = (
+    ". acervo: a lista inteira a cada busca, com o que é ativo e o que mudou, sem pedir captura; "
+    "sem dias, uma vez só"
 )
 ONDE = (
     "onde pesquisar: coletores (apicnj, djen) ou lugares que se consultam à mão, como "
@@ -43,11 +50,17 @@ class VigiaIn(BaseModel):
         max_length=80,
         description="vai em todo processo achado; o cliente só precisa dela se tiver mais de uma",
     )
-    dias: int = Field(default=1, ge=1, le=90, description="busca de novo a cada N dias")
-    desde: date | None = Field(
-        default=None, description="primeira busca a partir daqui; vazio: 30 dias atrás"
+    dias: int | None = Field(
+        default=None, ge=1, le=365, description="busca de novo a cada N dias; vazio: todo dia"
     )
-    entrega: Entrega | None = Field(default=None, description=ENTREGA)
+    uma_vez: bool = Field(
+        default=False, description="busca uma vez em cada lugar e termina; pedir de novo repete"
+    )
+    desde: date | None = Field(
+        default=None,
+        description="primeira busca a partir daqui; vazio: 30 dias atrás, e no acervo, tudo",
+    )
+    entrega: Entrega | None = Field(default=None, description=ENTREGA + DO_ACERVO)
     fontes: Fontes | None = Field(default=None, description=ONDE + ". Só da equipe")
     ate: date | None = Field(
         default=None, description="último dia de busca; vazio: sem fim. Depois dele a vigia para"
@@ -58,6 +71,10 @@ class VigiaIn(BaseModel):
         description="razão social do CNPJ: onde só se busca por nome, como no DJEN, vale ela",
     )
 
+    @property
+    def unica(self) -> bool:
+        return self.uma_vez or (self.entrega == vigias.ACERVO and self.dias is None)
+
 
 class MudancaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -65,9 +82,9 @@ class MudancaIn(BaseModel):
         default=None,
         description="false: volta a buscar, também a que terminou ou a do cliente sem acesso",
     )
-    entrega: Entrega | None = Field(default=None, description=ENTREGA)
+    entrega: Mudavel | None = Field(default=None, description=ENTREGA)
     fontes: Fontes | None = Field(default=None, description=ONDE)
-    dias: int | None = Field(default=None, ge=1, le=90)
+    dias: int | None = Field(default=None, ge=1, le=365, description="a de uma vez passa a repetir")
     ate: date | None = Field(
         default=None, description="último dia de busca; null: sem fim. Depois dele a vigia para"
     )
@@ -88,6 +105,13 @@ def _fim(corpo: VigiaIn | MudancaIn, por: str) -> dict[str, Any]:
     return {k: v for k, v in valores.items() if k in corpo.model_fields_set}
 
 
+class SituacaoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    situacao: Literal["ativo", "encerrado"] | None = None
+    base: str | None = Field(default=None, max_length=160, description="o que a fonte escreveu")
+    ultimo_movimento: date | None = None
+
+
 class AchadosIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     coletor: str = Field(
@@ -96,8 +120,13 @@ class AchadosIn(BaseModel):
     )
     numeros: list[Annotated[str, Field(max_length=60)]] = Field(
         default_factory=list,
-        max_length=5_000,
+        max_length=acervo.MAX_ACHADOS,
         description="CNJs achados; vazio: a busca rodou e não achou nada",
+    )
+    situacoes: dict[Annotated[str, Field(max_length=60)], SituacaoIn] = Field(
+        default_factory=dict,
+        max_length=acervo.MAX_ACHADOS,
+        description="por CNJ, o que a busca disse: só a vigia de acervo guarda",
     )
     erro: str | None = Field(
         default=None, max_length=1000, description="a busca não deu certo: continua por fazer"
@@ -149,7 +178,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                     valor=valor,
                     papel=papel,
                     etiqueta=rotulo,
-                    dias=corpo.dias,
+                    dias=corpo.dias or 1,
+                    uma_vez=corpo.unica,
                     desde=corpo.desde,
                     autor=ident.impressao,
                     livres=settings.vigias_por_cliente,
@@ -192,7 +222,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                 valor=valor,
                 papel=papel,
                 etiqueta=etiqueta,
-                dias=corpo.dias,
+                dias=corpo.dias or 1,
+                uma_vez=corpo.unica,
                 desde=corpo.desde,
                 autor=ident.impressao,
                 entrega=corpo.entrega,
@@ -223,6 +254,8 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
             atual = await vigias.obter(conn, codigo)
             if atual is None:
                 raise NaoEncontrado("vigia não encontrada")
+            if corpo.entrega and atual["entrega"] == vigias.ACERVO:
+                raise Conflito("o acervo é um pedido à parte: crie outra vigia para processo novo")
             mudou = await vigias.mudar(
                 conn,
                 codigo,
@@ -251,7 +284,41 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
         if alvo is None:
             raise NaoEncontrado("vigia não encontrada")
         await auditar(servicos, ident, "parar_de_vigiar", f"vigia-{codigo}")
-        return {"removida": codigo, "alvo": alvo}
+        return {"removida": codigo, "alvo": alvo.removeprefix(f"{vigias.ACERVO}:")}
+
+    @app.get("/v1/vigias/{codigo}/acervo", tags=["pedidos"], response_model=None)
+    async def ver_acervo(
+        codigo: int,
+        formato: Literal["json", "csv"] = "json",
+        desde: date | None = Query(
+            None, description="o que mudou a partir deste dia; vazio: na última busca"
+        ),
+        ident: Identidade = quem_pede,
+    ) -> Response | dict[str, Any]:
+        """O acervo que a vigia achou: ativos, encerrados, os que a fonte não informou e o que
+        mudou. ``csv`` é a planilha para entregar. O cliente vê só o dele."""
+        inicio = None
+        if desde is not None:
+            inicio = datetime.combine(desde, datetime.min.time(), pausas.BRASIL).timestamp()
+        async with db.leitura() as conn:
+            v = await vigias.obter(conn, codigo)
+            if v is None or ident.escopo not in (None, v["cliente"]):
+                raise NaoEncontrado("vigia não encontrada")
+            if v["entrega"] != vigias.ACERVO:
+                raise Conflito("esta vigia avisa de processo novo: o acervo é outro pedido")
+            dados = await acervo.ver(conn, v, inicio)
+        if ident.escopo is not None:  # onde se pesquisa é assunto da equipe
+            dados["itens"] = [{k: x for k, x in i.items() if k != "onde"} for i in dados["itens"]]
+        if formato == "json":
+            return dados
+        texto = analises.csv_cabecalho(list(acervo.COLUNAS.values()), ";")
+        texto += analises.csv_linhas(acervo.para_planilha(dados), list(acervo.COLUNAS), ";")
+        nome = re.sub(r"[^a-z0-9]+", "-", sem_acento(v["valor"]).lower()).strip("-")
+        return Response(
+            texto,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="acervo-{nome}.csv"'},
+        )
 
     @app.post("/v1/vigias/{codigo}/decidir", tags=["pedidos"])
     async def decidir_vigia(
@@ -315,7 +382,12 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
             await auditar(servicos, ident, "suspender_vigia", f"vigia-{w['id']}")
             if w["id"] == codigo:
                 suspensa = motivo
-        if bons and recebem:
+        # O acervo volta inteiro a cada busca: o que já está na carteira não é gravado de novo.
+        gravar = bons
+        if all(w["entrega"] == vigias.ACERVO for w, _ in recebem):
+            ditos = {n for _, novos in recebem for n in novos}
+            gravar = [n for n in bons if n in ditos]
+        if gravar and recebem:
             await ingerir(
                 db,
                 [
@@ -326,16 +398,27 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Callable[..., Awaitable
                         formato="json",
                         etiquetas=sorted({w["etiqueta"] for w, _ in recebem}),
                     )
-                    for n in bons
+                    for n in gravar
                 ],
                 ident.impressao,
                 servicos.biblioteca,
             )
             servicos.pipeline.acordar.set()
         pedidas = 0
+        situacoes = {
+            normalizar_entidade(n): s.model_dump(mode="json") for n, s in corpo.situacoes.items()
+        }
         async with db.escrita() as conn:
             for w, novos in recebem:
-                await vigias.registrar_busca(conn, w["id"], coletor, len(bons), len(novos))
+                await vigias.registrar_busca(
+                    conn,
+                    w["id"],
+                    coletor,
+                    len(bons),
+                    len(novos),
+                    lista=bons,
+                    situacoes=situacoes,
+                )
                 with contextlib.suppress(Conflito):  # todos retirados a pedido
                     pedidas += await vigias.pedir_capturas(conn, servicos.biblioteca, w, novos)
         if pedidas:

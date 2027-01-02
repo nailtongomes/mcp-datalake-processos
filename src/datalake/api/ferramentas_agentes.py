@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from .. import trajeto
+from .. import acervo, trajeto
 from ..chaves import CNJ_FORMATADO, documento_forte, normalizar_entidade, problema_cnj
 from ..eficiencia import BOLAS
 from ..entender import Pecas, escolha, lista_de_numeros
@@ -130,6 +130,7 @@ ENTREGA = {
     "chegada": "só o que chegou",
     "andamentos": "o que chegou, com os andamentos",
     "inicial": "o que chegou, com os andamentos e a petição inicial",
+    "acervo": "o acervo inteiro: o que é ativo e o que mudou",
 }
 
 
@@ -137,7 +138,8 @@ def _vigia(v: dict[str, Any]) -> str:
     """Uma vigia: quem, de quanto em quanto tempo e o que a última busca trouxe."""
     quem = f"{v['valor']} ({v['empresa']})" if v["empresa"] else v["valor"]
     texto = f"Vigia {v['id']}: {v['busca']} {quem}, etiqueta {v['etiqueta']}, "
-    texto += f"a cada {v['dias']} dia(s), entrega {ENTREGA[v['entrega']]}"
+    texto += "uma vez" if v["uma_vez"] else f"a cada {v['dias']} dia(s)"
+    texto += f", entrega {ENTREGA[v['entrega']]}"
     if v["ate"]:
         texto += f", até {v['ate']}"
     if v.get("cliente"):
@@ -452,26 +454,30 @@ def registrar(servidor: MCPServer, api: Api) -> None:
     async def vigiar(
         ctx: Context,
         alvo: str | None = None,
-        dias: int = 1,
+        dias: int | None = None,
         desde: str | None = None,
         etiqueta: str | None = None,
-        entrega: Literal["chegada", "andamentos", "inicial"] | None = None,
+        entrega: Literal["chegada", "andamentos", "inicial", "acervo"] | None = None,
+        uma_vez: bool = False,
         onde: list[str] | None = None,
         empresa: str | None = None,
         ate: str | None = None,
         pausar: int | None = None,
         voltar: int | None = None,
         parar: int | None = None,
+        ver: int | None = None,
     ) -> str | CallToolResult:
         """Acompanha uma OAB (RN1234), CPF, CNPJ ou nome: a cada ``dias`` alguém busca, e o processo
         achado entra na carteira (veja em o_que_mudou). Sem argumentos: as vigias e em que pé
         estão. ``entrega``: só o número (chegada, o padrão), com andamentos, ou também a inicial.
-        ``onde``: coletores ou sites que se consultam à mão (certidao_tjrn); vazio: todo coletor
-        que sabe. ``empresa``: a razão social, com o CNPJ, para achar onde só se busca por nome.
-        ``desde`` e ``ate`` (último dia): AAAA-MM-DD. ``pausar``, ``voltar`` e ``parar`` = o id da
-        vigia. Nome traz homônimos: prefira OAB ou documento. O que passar do limite do cliente
-        espera o curador. ``etiqueta``: a equipe sempre informa; o cliente, só se tiver mais de
-        uma."""
+        ``acervo``: a lista inteira a cada busca, com ativos, encerrados e o que mudou, sem pedir
+        captura; sem ``dias``, uma vez só. ``ver`` = o id mostra o acervo. ``uma_vez``: busca e
+        termina. ``onde``: coletores ou sites que se consultam à mão (certidao_tjrn); vazio: todo
+        coletor que sabe. ``empresa``: a razão social, com o CNPJ, para achar onde só se busca por
+        nome. ``desde`` e ``ate`` (último dia): AAAA-MM-DD. ``pausar``, ``voltar`` e ``parar`` = o
+        id da vigia. Nome traz homônimos: prefira OAB ou documento. O que passar do limite do
+        cliente espera o curador. ``etiqueta``: a equipe sempre informa; o cliente, só se tiver
+        mais de uma."""
         if (codigo := pausar or voltar) is not None:
             mudar = {"pausar": pausar is not None}
             _, r = await api.chamar(ctx, "PATCH", f"/v1/vigias/{codigo}", json=mudar)
@@ -481,6 +487,13 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             if not r.is_success:
                 return erro(r)
             return com_dados(f"Vigia {parar} removida: {r.json()['alvo']}.", r.json())
+        if ver is not None:
+            r = await ler(ctx, f"/v1/vigias/{ver}/acervo")
+            if r.status_code != 200:
+                return erro(r)
+            d = r.json()
+            novidades = [i for i in d["itens"] if i["mudou"]][:200]
+            return com_dados(acervo.em_texto(d), d | {"itens": novidades})
         if alvo is None:
             r = await ler(ctx, "/v1/vigias")
             if r.status_code != 200:
@@ -488,7 +501,7 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             itens = r.json()["itens"]
             return com_dados("\n".join(map(_vigia, itens)) or "Ninguém vigiado ainda.", r.json())
         if CNJ_FORMATADO.match(numero := normalizar_entidade(alvo)):
-            como = f'manter_atualizado(numero="{numero}", dias={dias})'
+            como = f'manter_atualizado(numero="{numero}", dias={dias or 1})'
             return falha(
                 "vigiar procura processos novos de uma pessoa; este alvo é um processo.",
                 f"Repita com {como}."
@@ -498,6 +511,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         extras = (("entrega", entrega), ("fontes", onde), ("empresa", empresa), ("ate", ate))
         corpo: dict[str, Any] = {"alvo": alvo, "etiqueta": etiqueta, "dias": dias, "desde": desde}
         corpo |= {k: v for k, v in extras if v is not None}
+        if uma_vez:
+            corpo["uma_vez"] = True
         _, r = await api.chamar(ctx, "PUT", "/v1/vigias", json=corpo)
         if r.status_code != 200:
             return erro(r)

@@ -126,6 +126,10 @@ diz o que achou em **contar busca**. Não achou nada? Registre em branco. O que 
 outro. Para um contrato com prazo, ponha o último dia em **até**: **Hoje** avisa uma semana antes. Outro cliente vigia o mesmo alvo? A dele continua: a busca é uma
 só, e o resultado vai para quem ainda está ativo. Parou uma que não devia? Clique em **retomar**.
 
+<a id="acervo"></a>**Um cliente quer o acervo ativo de um advogado, CPF ou empresa.** Em **Vigiar**, escolha entregar **o acervo**. Uma vez só, ou a cada tantos dias, até 365. Nada
+é capturado além da lista. Depois rode, na pasta ligada, `uv run .datalake/datalake.py capturar --buscas`: ele faz as buscas que venceram e entrega. Em **ver acervo** estão
+os ativos, os encerrados, o que mudou e a planilha. **Não informado** quer dizer que a fonte não disse a situação: o serviço não adivinha.
+
 **Posso deixar isso com uma IA?** Sim. Dê a ela um acesso com **Atender pedidos** e peça, uma vez por dia: “veja o que falta buscar, faça, registre e me diga o que chegou”.
 
 **O token de uma API venceu no meio.** A fonte para sozinha e nada se perde. Renove a credencial na sua máquina e clique em **retomar**. Em **De onde vêm os dados** você também limita as

@@ -605,6 +605,16 @@ def _fora_do_contrato(valor: Any, esquema: dict[str, Any], defs: dict[str, Any])
     return []
 
 
+def _acervo(c: Cliente, h: dict[str, str]) -> Any:
+    v = c.http.put("/v1/vigias", headers=h, json={"alvo": "RN4321", "entrega": "acervo"}).json()
+    corpo = {"coletor": "site_x", "numeros": [CNJ], "situacoes": {CNJ: {"situacao": "ativo"}}}
+    c.post(f"/v1/vigias/{v['id']}/achados", "robo", json=corpo)
+    c.processar()
+    r = c.http.get(f"/v1/vigias/{v['id']}/acervo", headers=h)
+    assert r.json()["ativos"] == 1
+    return r
+
+
 def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
     _base(cliente)
     _conflito(cliente)
@@ -663,6 +673,7 @@ def test_contrato_bate_com_as_respostas(cliente: Cliente) -> None:
         "listar_solicitacoes": cliente.http.get(FILA, headers=h),
         "vigiar": cliente.http.put("/v1/vigias", headers=h, json={"alvo": "RN1234"}),
         "listar_vigias": cliente.http.get("/v1/vigias", headers=h),
+        "ver_acervo": _acervo(cliente, h),
         "parar_de_vigiar": cliente.http.delete("/v1/vigias/1", headers=h),
         "o_que_falta": cliente.http.get("/v1/faltas", headers=h),
     }

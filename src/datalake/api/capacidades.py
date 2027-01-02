@@ -116,7 +116,7 @@ def catalogo(
         # Só cliente pede; quem cura usa a fila.
         permitidas -= {"solicitar_captura", "solicitar_lote"}
     if ident.escopo is not None and not ident.solicitar:
-        permitidas -= {"listar_vigias"}  # quem não pede também não vigia
+        permitidas -= {"listar_vigias", "ver_acervo"}  # quem não pede também não vigia
     return {
         "papel": papel,
         "ferramentas": _nomes(permitidas, fora),

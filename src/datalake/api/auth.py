@@ -78,6 +78,7 @@ LEITURAS_COMPARTILHADAS = frozenset(
         "ver_receitas",
         "ver_receita",
         "listar_vigias",
+        "ver_acervo",
     }
 )
 # O que o cliente grava: o próprio formato (D-105), o próprio webhook (D-212) e o aviso de dado
@@ -175,6 +176,7 @@ ROTAS_DO_AGENTE = {
             "a_consultar",
             # A rotina de vigilância: o que vence, o que se achou e o que chegou (D-347).
             "listar_vigias",
+            "ver_acervo",
             "achados",
             "consultar_fonte",
             "o_que_chegou",
@@ -259,6 +261,7 @@ ROTAS_DO_AGENTE = {
             "fazer_hoje",
             "listar_conflitos",
             "listar_vigias",
+            "ver_acervo",
             "o_que_chegou",
             "frescor",
             "o_que_falta",

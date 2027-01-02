@@ -422,14 +422,19 @@ def registrar(servidor: MCPServer, api: Api) -> None:
 
     @declarar(servidor, "leitura", "o_que_capturar", perfis="curadoria parsers")
     async def capturas_pendentes(
-        ctx: Context, sistema: str | None = None, peca: str | None = None, limite: Limite = 100
+        ctx: Context,
+        sistema: str | None = None,
+        peca: str | None = None,
+        limite: Limite = 100,
+        buscas: bool = False,
     ) -> str | CallToolResult:
         """(robô, ia ou curador) O que falta capturar: os pedidos em aberto e as buscas de vigia
-        que venceram, já com o coletor e o comando, e as que se fazem à mão. Para rodar tudo e
-        entregar, na sua máquina, na pasta ligada por ``uv run <endereço do
-        serviço>/datalake.py ligar``: ``uv run .datalake/datalake.py capturar``. O pedido fecha
-        quando a captura chega."""
-        r = await ler(ctx, "/v1/pedidos/a-capturar", sistema=sistema, peca=peca, limite=limite)
+        que venceram, já com o coletor e o comando, e as que se fazem à mão. ``buscas=true``: só as
+        de vigia, como acervo. Para rodar tudo e entregar, na sua máquina, na pasta ligada por
+        ``uv run <endereço do serviço>/datalake.py ligar``: ``uv run .datalake/datalake.py
+        capturar`` (``--buscas``: só elas). O pedido fecha quando a captura chega."""
+        filtros: dict[str, Any] = {"sistema": sistema, "peca": peca, "limite": limite}
+        r = await ler(ctx, "/v1/pedidos/a-capturar", **({"buscas": "true"} if buscas else filtros))
         if r.status_code != 200:
             return erro(r)
         d = r.json()
@@ -437,6 +442,8 @@ def registrar(servidor: MCPServer, api: Api) -> None:
         paradas: dict[str, str] = {}
         for b in d["buscas"]:
             quem = f"Vigia {b['id']}, {b['busca']} {b['valor']} (etiqueta {b['etiqueta']})"
+            if b["entrega"] == "acervo":
+                quem += ", acervo inteiro"
             if b.get("pelo_nome"):
                 quem += f", pelo nome {b['pelo_nome']}"
             if outras := [str(x["id"]) for x in b["tambem"]]:
@@ -450,9 +457,10 @@ def registrar(servidor: MCPServer, api: Api) -> None:
             linhas += [f"{CERCA}bash", b["comando"], CERCA]
         for b in d["buscas_a_mao"]:
             como = f"; como fazer: coletores(roteiro={b['roteiro']!r})" if b["roteiro"] else ""
+            quanto = f"desde {b['desde']}" if b["desde"] else "a lista inteira"
             linhas.append(
-                f"\nÀ mão: vigia {b['id']}, {b['busca']} {b['valor']} em {b['onde']}, desde "
-                f"{b['desde']}{como}. Conte em registrar_busca(vigia={b['id']}, "
+                f"\nÀ mão: vigia {b['id']}, {b['busca']} {b['valor']} em {b['onde']}, "
+                f"{quanto}{como}. Conte em registrar_busca(vigia={b['id']}, "
                 f"onde={b['onde']!r}, numeros=[...]), também se não achar."
             )
         for b in d["buscas_sem_coletor"]:
@@ -469,6 +477,11 @@ def registrar(servidor: MCPServer, api: Api) -> None:
                 + "; ".join(f"{n}: {p}" for n, p in paradas.items())
                 + ". Avise a pessoa; o que é dessas fontes espera, sem se perder."
             ]
+        if buscas:
+            if d["buscas"]:
+                como = "Rode todas de uma vez: `uv run .datalake/datalake.py capturar --buscas`."
+                linhas.insert(0, como)
+            return "\n".join(linhas) or "Nenhuma busca por fazer."
         if not d["total"]:
             return "\n".join(["Nenhum pedido de captura em aberto.", *linhas])
         linhas.append(f"{d['total']} pedido(s) em aberto; abaixo, os {d['lidos']} primeiros.")

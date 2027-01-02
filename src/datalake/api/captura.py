@@ -53,10 +53,11 @@ import sys
 import threading
 import time
 import tomllib
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -236,13 +237,97 @@ def _enviar_itens(servico: Servico, itens: list[Item]) -> tuple[Counter[str], li
     return contagem, recusados
 
 
+# Como a fonte chama o processo que acabou e o que segue. O arquivado provisoriamente, o suspenso e
+# o que voltou seguem no acervo; a ordem das três conta.
+_SEGUE = re.compile(r"provis|desarquiv|reativ")
+_ACABOU = re.compile(r"\b(?:inativ|baixad|baixa def|arquivad|arquivamento|encerrad|extint|finaliz)")
+_TRAMITA = re.compile(r"\b(?:ativ|tramit|em andamento|em curso|pendente|suspens|sobrest|julgad)")
+_BAIXA = re.compile(r"\b(?:baixa def|arquivamento def|arquivado def)")
+
+
+def _dito(valor: Any) -> str:
+    """O texto de um campo, que pode vir como ``{"descricao": ...}``."""
+    if isinstance(valor, dict):
+        valor = valor.get("descricao") or valor.get("nome")
+    return " ".join(valor.split()) if isinstance(valor, str) else ""
+
+
+def _ler_situacao(texto: str) -> str | None:
+    limpo = unicodedata.normalize("NFD", texto.lower())
+    limpo = "".join(c for c in limpo if not unicodedata.combining(c))
+    if _SEGUE.search(limpo):
+        return "ativo"
+    if _ACABOU.search(limpo):
+        return "encerrado"
+    return "ativo" if _TRAMITA.search(limpo) else None
+
+
+def _tramitacoes(d: dict[str, Any]) -> list[dict[str, Any]]:
+    atual, todas = d.get("tramitacaoAtual"), d.get("tramitacoes")
+    if isinstance(atual, dict):
+        return [atual]
+    return [t for t in todas if isinstance(t, dict)] if isinstance(todas, list) else []
+
+
+def situacao(item: Item) -> dict[str, Any]:
+    """O que a busca disse deste processo, com as palavras dela em ``base`` (D-363). Vale, nesta
+    ordem: a ``situacao`` que o script pôs na linha, a situação da fonte, a baixa no último
+    movimento e a marca da tramitação. Nada disso? Sai sem situação: não se adivinha."""
+    d = item.get("conteudo")
+    if isinstance(d, list):
+        d = d[0] if len(d) == 1 else None
+    d = d if isinstance(d, dict) else {}
+    partes = _tramitacoes(d)
+    movimentos = [m for x in (d, *partes) if isinstance(m := x.get("ultimoMovimento"), dict)]
+    datas = [item.get("ultimo_movimento"), d.get("dataHoraUltimoMovimento")]
+    datas += [m.get("dataHora") for m in movimentos]
+    dias = [x[:10] for x in datas if isinstance(x, str) and _dia(x[:10])]
+    saida: dict[str, Any] = {"ultimo_movimento": dias[0]} if dias else {}
+
+    def com(qual: str | None, base: str) -> dict[str, Any]:
+        return {**saida, "situacao": qual, "base": base[:160]}
+
+    ditas = [_dito(item.get("situacao"))]
+    ditas += [_dito(d.get("situacaoAtual")) or _dito(d.get("situacao"))]
+    for texto in filter(None, ditas):
+        return com(_ler_situacao(texto), texto)
+    das_partes = [_dito(t.get("situacaoAtual")) or _dito(t.get("situacao")) for t in partes]
+    if das_partes := [t for t in das_partes if t]:
+        lidas = {_ler_situacao(t): t for t in reversed(das_partes)}
+        # Basta uma tramitando; para estar encerrado, todas.
+        qual = next(q for q in ("ativo", None, "encerrado") if q in lidas)
+        return com(qual, lidas[qual])
+    ultimos = [_dito(m) for m in movimentos]
+    if ultimos and all(_BAIXA.search(u.lower()) for u in ultimos):
+        return com("encerrado", f"último movimento: {ultimos[0]}")
+    marcas = [t["ativo"] for t in partes if isinstance(t.get("ativo"), bool)]
+    if marcas:
+        qual = "ativo" if any(marcas) else "encerrado"
+        return com(qual, f"tramitação marcada como {'ativa' if any(marcas) else 'inativa'}")
+    return saida
+
+
+def _dia(texto: str) -> bool:
+    try:
+        date.fromisoformat(texto)
+    except ValueError:
+        return False
+    return True
+
+
 def _entregar_arquivo(servico: Servico, pasta: Path, caminho: Path) -> Counter[str]:
     """Envia um arquivo do disco e o move. Enviar de novo é seguro: igual não duplica."""
     dados = json.loads(caminho.read_text(encoding="utf-8"))
+    situacoes = {i["entidade"]: s for i in dados["itens"] if (s := situacao(i))}
+    for item in dados["itens"]:  # é da busca, e não da captura
+        item.pop("situacao", None)
+        item.pop("ultimo_movimento", None)
     contagem, recusados = _enviar_itens(servico, dados["itens"])
     if vigia := dados.get("vigia"):
         numeros = sorted({i["entidade"] for i in dados["itens"]})
         corpo = {"coletor": dados["coletor"], "numeros": numeros[:5_000]}
+        if situacoes and dados.get("acervo"):
+            corpo["situacoes"] = {n: situacoes[n] for n in corpo["numeros"] if n in situacoes}
         r = servico.chamar("POST", f"/v1/vigias/{vigia}/achados", json=corpo)
         if r.status_code != 404:  # a vigia pode ter sido removida nesse meio-tempo
             d = _corpo(r)
@@ -740,10 +825,16 @@ def capturar(
     so: str | None = None,
     conferir: bool = False,
     insistir: bool = False,
+    buscas: bool = False,
 ) -> int:
-    """Uma volta completa. Devolve 1 se algo falhou ou ficou por enviar."""
+    """Uma volta completa; com ``buscas``, só as das vigias. Devolve 1 se algo falhou ou
+    ficou por enviar."""
     pasta = Path(pasta)
-    filtros = {"sistema": sistema, "peca": peca, "limite": 1000}
+    if buscas and (sistema or peca):
+        raise Parar("--buscas são as das vigias: não combina com --sistema nem --peca")
+    filtros: dict[str, Any] = {"sistema": sistema, "peca": peca, "limite": 1000}
+    if buscas:
+        filtros = {"buscas": "true"}
     d = servico.ler("/v1/pedidos/a-capturar", **filtros)
     if conferir:
         _conferir(d, _tarefas(d, {} if insistir else _tentados(pasta), so))
@@ -811,7 +902,14 @@ def capturar(
                 if itens or (t["vigia"] and erro is None):
                     vigia = t["vigia"] if erro is None else None  # pela metade não vale
                     nome = f"{c['nome']}@{c['versao']}"
-                    caminho = _guardar(pasta, itens, c["nome"], coletor=nome, vigia=vigia)
+                    caminho = _guardar(
+                        pasta,
+                        itens,
+                        c["nome"],
+                        coletor=nome,
+                        vigia=vigia,
+                        acervo=t.get("entrega") == "acervo",
+                    )
                     if not fora:
                         try:
                             total += _entregar_arquivo(servico, pasta, caminho)
@@ -1175,6 +1273,7 @@ def opcoes(parser: argparse.ArgumentParser, acao: str) -> None:
     parser.add_argument("--paralelo", type=int, default=3, choices=range(1, 17), metavar="1-16")
     parser.add_argument("--sistema", help="só os pedidos deste sistema")
     parser.add_argument("--peca", help="só esta peça: movimentos, publicacoes...")
+    parser.add_argument("--buscas", action="store_true", help="só as buscas das vigias e acervos")
     parser.add_argument("--so", metavar="COLETOR", help="só este script")
     parser.add_argument("--insistir", action="store_true", help="repete o que não deu resultado")
 
@@ -1213,7 +1312,8 @@ def executar(args: argparse.Namespace, http: httpx.Client | None = None) -> int:
         fazer = lambda: consultar(servico, **ditos)  # noqa: E731
     else:
         ditos = {
-            k: getattr(args, k) for k in (*nomes, "paralelo", "sistema", "peca", "so", "insistir")
+            k: getattr(args, k)
+            for k in (*nomes, "paralelo", "sistema", "peca", "so", "insistir", "buscas")
         }
         fazer = lambda: capturar(servico, **ditos)  # noqa: E731
     if not args.repetir:

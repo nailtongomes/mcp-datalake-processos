@@ -328,6 +328,7 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         sistema: str | None = Query(None, max_length=80),
         peca: str | None = Query(None, max_length=40),
         limite: int = Query(100, ge=1, le=1000),
+        buscas: bool = Query(False, description="só as buscas de vigia, sem os pedidos"),
         ident: Identidade = leitura,
     ) -> dict[str, Any]:
         """O que falta capturar, com o comando pronto para rodar na sua máquina: ``grupos`` são
@@ -335,6 +336,9 @@ def registrar(app: FastAPI, servicos: Servicos, auditar: Auditar) -> None:
         e ``buscas_a_mao``, as que se fazem num site. O coletor parado, ou sem cota hoje, vem com o
         motivo em ``parada`` ou ``cota`` (D-348)."""
         async with db.leitura() as conn:
+            if buscas:
+                saida = {"total": 0, "lidos": 0, "grupos": [], "sem_coletor": []}
+                return saida | await vigias.a_buscar(conn, fixos=servicos.webhooks.fixos())
             saida = await pedidos.a_capturar(
                 conn,
                 servicos.biblioteca,
